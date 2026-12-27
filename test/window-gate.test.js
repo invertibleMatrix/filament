@@ -49,8 +49,11 @@ const AGENTS_MD = Array.from({ length: 12 }, (_, i) => `## Part ${i}\n${Array.fr
 /** A long message of the person's: a report pasted in. */
 const REPORT = `Take this report in:\n${Array.from({ length: 30 }, (_, i) => `Finding ${i} of the report: what was seen, where it was seen and what it costs, in words of its own.`).join("\n")}`;
 
-/** A Filament with one chat on `model`, its graph of 60 tasks under way: 20 done, 3 paused with long checkpoints, 1 running. @param {string} model */
-async function dayOn(model) {
+/**
+ * A Filament with one chat on `model`, its graph of 60 tasks under way: 20 done, 3 paused with long checkpoints, 1 running.
+ * @param {string} model @param {Record<string, string>} [cxEnv] what the fake Codex is started with beside its logs
+ */
+async function dayOn(model, cxEnv = {}) {
   const root = mkdtempSync(join(tmpdir(), "filament-window-gate-"));
   const at = (/** @type {string} */ name) => join(root, name);
   const projDir = at("project");
@@ -77,8 +80,8 @@ async function dayOn(model) {
   const configure = (/** @type {any} */ cfg) => {
     cfg.upstreams = [
       { id: "cur", name: "Cursor", type: "cursor-sdk", apiKey: "ck-test", acp: { cwdDefault: projDir, permissions: "allow-all", hints: false } },
-      acp("own", { FAKE_ACP_CLAUDE: "1", FAKE_ACP_SESSION_CAPS: "resume,close,fork,delete", FAKE_ACP_CLAUDE_VERSION: "0.114.0", FAKE_ACP_STEP_GATE: at("step"), FAKE_ACP_WALL: at("wall") }),
-      { id: "cx", name: "Codex", type: "codex", acp: { command: NODE, args: [join(FIXTURES, "fake-codex-app-server.mjs")], env: { FAKE_CODEX_CALLS: at("cx.jsonl"), FAKE_CODEX_SEEN: at("cx-seen.jsonl"), FAKE_CODEX_HISTORY: at("cxhist"), FAKE_CODEX_WALL: at("wall") }, cwdDefault: projDir, permissions: "allow-all" } },
+      acp("own", { FAKE_ACP_CLAUDE: "1", FAKE_ACP_SESSION_CAPS: "resume,close,fork,delete", FAKE_ACP_CLAUDE_VERSION: "0.114.0", FAKE_ACP_STEP_GATE: at("step"), FAKE_ACP_WALL: at("wall"), FAKE_ACP_RESUME_FAIL_GATE: at("lost") }),
+      { id: "cx", name: "Codex", type: "codex", acp: { command: NODE, args: [join(FIXTURES, "fake-codex-app-server.mjs")], env: { FAKE_CODEX_CALLS: at("cx.jsonl"), FAKE_CODEX_SEEN: at("cx-seen.jsonl"), FAKE_CODEX_HISTORY: at("cxhist"), FAKE_CODEX_WALL: at("wall"), ...cxEnv }, cwdDefault: projDir, permissions: "allow-all" } },
       { id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true, pricing: { "m-1": { input: 1, output: 1, contextTokens: 200000 } } },
     ];
     cfg.routes = [
@@ -307,6 +310,8 @@ const heads = (/** @type {string} */ line) => /^(?:\[Filament handed these over 
 describe("a change of the chat's model", () => {
   /** The most a side that still holds the chat is told on its return, the turns it missed aside. */
   const RETURN = 450;
+  /** The most any side holds, the conversation's own short turns, the summary and the person's rules in it. */
+  const MOST = 5_500;
   /**
    * A chat with a summary behind it, moved about: what each side holds is checked as each move ends.
    * @param {Awaited<ReturnType<typeof dayOn>>} day
@@ -333,6 +338,9 @@ describe("a change of the chat's model", () => {
       assert.equal(times(all, "rule of the person's number 7:"), 1, `${at}: ${who} holds the person's rules, once`);
       assert.ok(all.includes("what was found in 22 and what is next."), `${at}: ${who} holds the newest checkpoint`);
       assert.deepEqual(saidTwice({ session: "", after: "open", parts }).filter((x) => !heads(x.line)), [], `${at}: ${who}, nothing twice`);
+      // The fake model's answers are one sentence over and over, none of Filament's.
+      const weight = weightOf(parts.map((p) => ({ ...p, text: p.text.replace(/(?:it says what was done\. ?)+/g, "") })));
+      assert.ok(weight <= MOST, `${at}: ${who} holds ${weight} tokens`);
     };
     return { partsOf, knows };
   };
@@ -523,6 +531,237 @@ describe("a change of the chat's model", () => {
         knows(who, "as it goes on");
         await day.say("after");
         knows(who, "the turn after");
+      } finally {
+        await day.end();
+      }
+    });
+
+  /** What a hand-over carries beside the scratch pad, by the tag each opens with. */
+  const CARRIED = ["<file ", "<work>", "<open>"];
+  /** How often each stands in these parts. @param {{ text: string }[]} parts */
+  const carried = (parts) => CARRIED.map((tag) => times(parts.map((p) => p.text).join("\n"), tag));
+  /**
+   * A day with a file read, places in it, and a thread that failed, all before a compaction.
+   * @param {string} model @param {Record<string, string>} [cxEnv]
+   */
+  const workedOn = async (model, cxEnv) => {
+    const day = await dayOn(model, cxEnv);
+    writeFileSync(join(day.at("project"), "part.js"), Array.from({ length: 8 }, (_, i) => `/** What part ${i} of the lexer reads. */\nexport function part${i}(source) {\n  const tokens = source.split("${i}");\n  const found = tokens.filter((t) => t.length > ${i});\n  return found.concat("${i}, the end");\n}\n`).join("\n"));
+    await day.say("one");
+    for (const [name, text] of [["notes.txt", "hello\nworld\n"], ["README.md", "The lexer.\n"]]) writeFileSync(join(day.at("project"), name), text);
+    await day.say(model.startsWith("own/") ? "~ownread part.js" : "~work");
+    await day.say("two ~holds 150000");
+    await day.threadFails();
+    await day.post("/compact", { way: "ours", method: "summary" });
+    await day.say("three");
+    return day;
+  };
+
+  test("the files, the places in them and what is open cross with the chat, once on each side; a side that comes back and holds them still is told none of them again", async () => {
+    const day = await workedOn("own/fake-a");
+    try {
+      const { partsOf, knows } = rig(day);
+      assert.deepEqual(carried(partsOf("own")), [1, 1, 1], "after the compaction");
+      const been = new Set(["own"]);
+      for (const who of /** @type {const} */ (["cx", "m-1", "own", "cx", "m-1", "own"])) {
+        const n = partsOf(who).length;
+        await day.say(`to ${who}`, 200, to({ own: "own/fake-a", cx: "cx/gpt-6-astra", "m-1": "m-1" }[who]));
+        knows(who, `to ${who}`);
+        assert.deepEqual(carried(partsOf(who)), [1, 1, 1], `to ${who}`);
+        if (been.has(who) && who !== "m-1") assert.deepEqual(carried(partsOf(who).slice(n)), [0, 0, 0], `back on ${who}`);
+        been.add(who);
+      }
+      // Another thread fails while the chat is elsewhere: the side it comes back to is told what is open now.
+      await day.threadFails();
+      const n = partsOf("cx").length;
+      await day.say("back again", 200, to("cx/gpt-6-astra"));
+      assert.deepEqual(carried(partsOf("cx").slice(n)), [0, 0, 1]);
+    } finally {
+      await day.end();
+    }
+  });
+
+  for (const [from, who] of /** @type {const} */ ([["own", "cx"], ["cx", "own"], ["own", "cur"]]))
+    test(`a move from ${from} to ${who} its provider refuses, tried again until it goes: each part of the hand-over is in the window once, whatever the clock added to it`, async () => {
+      const day = await workedOn({ own: "own/fake-a", cx: "cx/gpt-6-astra" }[from]);
+      try {
+        const { partsOf, knows } = rig(day);
+        writeFileSync(day.at("wall"), "");
+        for (let i = 0; i < 3; i++) {
+          await day.say("go on there", 502, to({ own: "own/fake-a", cx: "cx/gpt-6-astra", cur: "cur/composer-9" }[who]));
+          // What is open is said with how long it has waited, which a later try says otherwise.
+          await new Promise((r) => setTimeout(r, 1_100));
+        }
+        rmSync(day.at("wall"));
+        await day.say("go on there");
+        assert.deepEqual(carried(partsOf(who)), [1, 1, 1]);
+        if (who !== "cur") knows(who, "after the tries");
+      } finally {
+        await day.end();
+      }
+    });
+
+  test("a move whose first session is refused for its size: the session made in its place holds each part once", async () => {
+    const day = await workedOn("own/fake-a", { FAKE_CODEX_OVERFLOW_SEEDED: "once" });
+    try {
+      const { partsOf, knows } = rig(day);
+      await day.say("go on there", 200, to("cx/gpt-6-astra"));
+      assert.equal(day.windows("cx").length, 2, "the refused one, and the one in its place");
+      assert.deepEqual(carried(partsOf("cx")), [1, 0, 1], "the places went with the turns summarised to make room");
+      knows("cx", "in the session made in its place");
+    } finally {
+      await day.end();
+    }
+  });
+
+  // The second fails before: yes — the review of 12-27: after a restart the places came back by nothing, and were left
+  // out of what was said again.
+  for (const restarted of [false, true]) test(`Codex compacts its context as it takes the chat over${restarted ? ", after a restart of Filament" : ""}: what it holds after is said once`, async () => {
+    const day = await workedOn("own/fake-a");
+    try {
+      const { partsOf } = rig(day);
+      if (restarted) await day.restart();
+      await day.say("~compact go on there", 200, to("cx/gpt-6-astra"));
+      assert.equal(partsOf("cx").filter((p) => p.what === "history").length, 0, "its own summary stands for what it was seeded with");
+      await day.say("after");
+      await day.say("and after");
+      assert.deepEqual(carried(partsOf("cx")), [1, 1, 1]);
+    } finally {
+      await day.end();
+    }
+  });
+
+  // (fails before: yes — the review of 12-27: that session was told the chat's files, its scratch pad and what was open as
+  // they stood at the summary, turns ago, and that the message answers a reply long gone)
+  test("a chat that carries its turns folded, its session reset: the fresh one reads what stands now, once", async () => {
+    const day = await workedOn("own/fake-a");
+    try {
+      const { partsOf, knows } = rig(day);
+      await day.say("four", 200, { settingsPatch: { context: { carry: "fold" } } });
+      day.plan({ action: "done", id: "t23", summary: "In." });
+      day.plan({ action: "start", ids: ["t24"] });
+      await day.threadFails();
+      const n = day.windows("own").length;
+      await day.post("/reset", {});
+      await day.say("five", 200, { carry: "fold" });
+      assert.equal(day.windows("own").length, n + 1, "a fresh session");
+      knows("own", "in the fresh session");
+      const all = partsOf("own").map((p) => p.text).join("\n");
+      assert.ok(all.includes("(t24)") && !all.includes("<last-reply") && !all.includes("<file "), all);
+      assert.deepEqual([times(all, ":failed:1]"), times(all, "User: four\n"), times(all, "## Turn ")], [2, 1, 5], all);
+    } finally {
+      await day.end();
+    }
+  });
+
+  test("a session its agent refuses to open again after a restart: the one made in its place holds what stands now, once", async () => {
+    const day = await workedOn("own/fake-a");
+    try {
+      const { knows } = rig(day);
+      await day.say("four");
+      day.plan({ action: "done", id: "t23", summary: "In." });
+      day.plan({ action: "start", ids: ["t24"] });
+      await day.threadFails();
+      const n = day.windows("own").length;
+      writeFileSync(day.at("lost"), "");
+      await day.restart();
+      await day.say("five");
+      assert.equal(day.windows("own").length, n + 1, "a fresh session");
+      knows("own", "in the fresh session");
+      await day.say("six");
+      knows("own", "a message on");
+    } finally {
+      await day.end();
+    }
+  });
+
+  test("a side the chat comes back to with its turns folded holds its own turns already: it is told the ones it missed alone", async () => {
+    const day = await workedOn("own/fake-a");
+    try {
+      const { partsOf, knows } = rig(day);
+      await day.say("away", 200, to("cx/gpt-6-astra"));
+      const n = partsOf("own").length;
+      await day.say("back", 200, { settingsPatch: { model: { name: "own/fake-a" }, context: { carry: "fold" } } });
+      const handed = partsOf("own").slice(n).map((p) => bare(p.text)).join("\n");
+      assert.ok(estimateTokens(handed) <= RETURN && handed.includes("away") && !handed.includes("three"), handed);
+      knows("own", "back, folded");
+    } finally {
+      await day.end();
+    }
+  });
+
+  test("a side the chat comes back to with little room left under its line: the files read meanwhile are handed over within half of it", async () => {
+    const day = await workedOn("own/fake-a");
+    try {
+      const { partsOf } = rig(day);
+      await day.say("~holds 162000");
+      writeFileSync(join(day.at("project"), "notes.txt"), Array.from({ length: 330 }, (_, i) => `Line ${i} of the notes, one of many in a file that is long.`).join("\n"));
+      await day.say("~work", 200, to("cx/gpt-6-astra"));
+      const n = partsOf("own").length;
+      // Folded, as Whole shows the calls that read them.
+      await day.say("back", 200, { settingsPatch: { model: { name: "own/fake-a" }, context: { carry: "fold" } } });
+      const handed = partsOf("own").slice(n).map((p) => bare(p.text)).join("\n");
+      assert.ok(handed.includes("notes.txt\" shown=\"no\""), handed);
+      assert.ok(estimateTokens(handed) <= 4_500, `${estimateTokens(handed)} tokens: ${handed.slice(0, 2_000)}`);
+    } finally {
+      await day.end();
+    }
+  });
+});
+
+describe("a long chat, folded again and again with no model call", () => {
+  /** The most a window opens with after a fold: 20,000 tokens of the newest turns, 2,000 of lines, the summary, and what a compaction hands back. */
+  const FOLDED = 27_000;
+  /** Cursor's own takes Filament's standing words in its prompt too, having no other place for them. */
+  const STANDING = 6_000;
+  /** A long message of the person's, no line of it like another's. @param {number} n */
+  const long = (n) => `Message ${n} of the person's:\n${Array.from({ length: 70 }, (_, i) => `Line ${i} of message ${n}: what they saw there, what they want of it and why, said in words of their own.`).join("\n")}`;
+  /** What a side was handed in its newest window, or in the loop's newest request. @param {Awaited<ReturnType<typeof dayOn>>} day @param {string} who */
+  const now = (day, who) => {
+    if (who !== "m-1") return day.windows(who).at(-1)?.parts || [];
+    const body = day.up.received.map((/** @type {any} */ x) => x.body).filter((/** @type {any} */ b) => (b?.tools || []).length).at(-1);
+    return body.messages.filter((/** @type {any} */ m) => m.role === "user").flatMap((/** @type {any} */ m) => (Array.isArray(m.content) ? m.content : [{ type: "text", text: m.content }])).filter((/** @type {any} */ b) => b.type === "text").map((/** @type {any} */ b) => ({ what: "prompt", text: String(b.text) }));
+  };
+  for (const [who, model] of Object.entries({ own: "own/fake-a", cx: "cx/gpt-6-astra", cur: "cur/composer-2.5", "m-1": "m-1" }))
+    test(`${who}: each fold leaves one size, the same after ten as after one, and it crosses to another model so`, async (t) => {
+      const day = await dayOn(model);
+      try {
+        let n = 0;
+        const turns = async (/** @type {number} */ count, adds = 3_500) => {
+          // A fake agent says what its session holds as it is told to: Cursor's, what each run adds to it.
+          for (let i = 0; i < count; i++) await day.say(`${long(n++)}\n${who === "cur" ? `~adds ${adds}` : "~holds 150000"}`);
+        };
+        await turns(4);
+        await day.post("/compact", { ...(who === "m-1" ? {} : { way: "ours" }), method: "summary" });
+        await turns(22);
+        /** @type {number[]} */
+        const weights = [];
+        /** @param {string} side @param {string} at */
+        const check = (side, at) => {
+          // A fake agent's answer is what it was asked, said back.
+          const parts = now(day, side).map((p) => ({ ...p, text: bare(p.text).replace(/^(?:Assistant: )?echo(?:\(\d+\))?: [^]*?(?=\n\n|$(?![^]))/gim, "") }));
+          const all = parts.map((p) => p.text).join("\n");
+          assert.deepEqual(saidTwice({ session: "", after: "compacted", parts }), [], `${at}: nothing twice`);
+          for (const [what, words] of /** @type {const} */ ([["the scratch pad", PAD_HEAD], ["the person's rules", "rule of the person's number 7:"], ["the summary", "The work so far, kept."], [`message ${n - 1}`, `Line 7 of message ${n - 1}:`]])) assert.equal(times(all, words), 1, `${at}: ${what}, once`);
+          weights.push(weightOf(parts));
+          assert.ok(weights[weights.length - 1] <= FOLDED + (side === "cur" ? STANDING : 0), `${at}: ${weights[weights.length - 1]} tokens`);
+        };
+        for (let i = 0; i < 10; i++) {
+          await day.post("/compact", { method: "fold" });
+          await day.say(`on ${i}`);
+          check(who, `after fold ${i + 1}`);
+          // What came since the fold is added to it, and nothing before that moves.
+          const before = now(day, who);
+          await turns(1, 35_000);
+          assert.deepEqual(now(day, who).slice(0, before.length), before, `the turn after fold ${i + 1}`);
+        }
+        const sizes = `its windows after each fold: ${weights.join(", ")} tokens`;
+        t.diagnostic(sizes);
+        assert.ok(Math.max(...weights) - Math.min(...weights) < 1_500, `one size, however often: ${sizes}`);
+        const other = who === "cx" ? "own" : "cx";
+        await day.post("/compact", { method: "fold" });
+        await day.say("over there", 200, { settingsPatch: { model: { name: { own: "own/fake-a", cx: "cx/gpt-6-astra" }[other] } } });
+        check(other, `on ${other}`);
       } finally {
         await day.end();
       }

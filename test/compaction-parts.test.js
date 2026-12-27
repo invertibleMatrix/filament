@@ -20,7 +20,7 @@ import { readFileSync } from "node:fs";
 import { appSource } from "./helpers/page-source.js";
 
 /** The compactor's plan as the preview carries it (`compaction`): a 200K window, 120K now, the same model's cache warm
- *  with room for a fork; a fold leaves 18K of the earlier turns, under the instant line. */
+ *  with room for a fork; a fold keeps each turn's words, 18K of them. */
 const PLAN = Object.freeze({
   native: true, now: 120_000, window: 200_000, line: 170_000, mode: "auto", method: "summary", writer: null, instantTokens: 20_000, recommended: "session", fromTurn: 1, turns: 12,
   methods: {
@@ -161,19 +161,20 @@ test("the method in force with what it would leave, and who writes it at what co
 // visible any time" — the popover named no fold, and Compact now… was the only way to one)
 // (fails before: yes — the owner's of 11-05: "sometimes the tokens are ever so slightly above 20K so if i want i can just
 // go and select that strategy myself": over the line no Fold now stood)
-test("the ring's popover offers the instant fold with its count where it leaves the earlier turns at the line or under; over it too, saying so", async () => {
+test("the ring's popover offers the instant fold with its count, and which turns' words it keeps", async () => {
   const w = world();
   const body = w.pop();
   await settle();
-  assert.equal(textOf(find(body, "inst-fold-offer")), "Instant fold: leaves 18K of the earlier turns, no model call|Fold now");
+  assert.equal(textOf(find(body, "inst-fold-offer")), "Instant fold: keeps each turn's words, 18K in all, no model call|Fold now");
   button(body, "Fold now").dispatch("click");
   assert.deepEqual(w.did.slice(-2), ["closed", "fold now"]);
-  const over = world({ preview: { compaction: { ...PLAN, methods: { ...PLAN.methods, fold: { ...PLAN.methods.fold, earlier: 31_000, instant: false } } }, compactions: [] } });
+  const over = world({ preview: { compaction: { ...PLAN, methods: { ...PLAN.methods, fold: { ...PLAN.methods.fold, earlier: 20_000, instant: false, lines: { from: 1, to: 9 } } } }, compactions: [] } });
   const b2 = over.pop();
   await settle();
-  assert.equal(textOf(find(b2, "inst-fold-offer")), "A fold leaves 31K of the earlier turns, over your 20K instant line — no model call|Fold now");
+  assert.equal(textOf(find(b2, "inst-fold-offer")), "Instant fold: keeps the newest turns' words and a line for each of turns 1–9, 20K in all, no model call|Fold now");
   button(b2, "Fold now").dispatch("click");
-  assert.deepEqual(over.did.slice(-2), ["closed", "fold now"], "offered over the line too");
+  assert.deepEqual(over.did.slice(-2), ["closed", "fold now"], "offered with only a line of some turns too");
+  assert.equal(foldOfferWords({ possible: true, earlier: 20_000, instant: false, whole: false, lines: null }, 20_000), "Instant fold: keeps the newest turns' words, a part of a long one left out, 20K in all, no model call");
   const none = world({ preview: { compaction: { ...PLAN, methods: { ...PLAN.methods, fold: { ...PLAN.methods.fold, possible: false, instant: false, why: "folding frees nothing" } } }, compactions: [] } });
   const b3 = none.pop();
   await settle();
@@ -215,12 +216,12 @@ test("the methods' list: one summary and the instant fold, ≈ for a stand-in, t
   rows[1].dispatch("click");
   assert.deepEqual(w.did, [], "a method that cannot run writes nothing");
   assert.equal(find(row, "inst-method-tick"), null, "no target's tick");
-  // A fold over the instant line still runs when it is chosen: the line is the card's offer.
-  const over = world({ preview: { compaction: { ...PLAN, methods: { ...PLAN.methods, fold: { ...PLAN.methods.fold, earlier: 31_000, instant: false, instantWhy: "it leaves ≈31,000 tokens of the earlier turns, over the 20,000 an instant fold may leave" } } }, compactions: [] } });
+  // A fold that holds only a line of some turns still runs when it is chosen.
+  const over = world({ preview: { compaction: { ...PLAN, methods: { ...PLAN.methods, fold: { ...PLAN.methods.fold, earlier: 20_000, instant: false, lines: { from: 1, to: 9 } } } }, compactions: [] } });
   const e2 = advanced(over.how());
   await settle();
   const r2 = opened(e2, "method");
-  assert.ok(textOf(r2).includes("Free · no model call · leaves 31K of the earlier turns, over the instant line: the card offers it, never recommends it"), textOf(r2));
+  assert.ok(textOf(r2).includes("Free · no model call · keeps the newest turns' words and a line for each of turns 1–9, 20K in all"), textOf(r2));
   findAll(r2, "inst-method-row")[1].dispatch("click");
   assert.equal(over.did.at(-1), 'write {"patch":{"context":{"compaction":{"method":"fold"}}}}');
 });
@@ -234,9 +235,9 @@ test("each method's own control, under Advanced: the instant line beside either,
   button(el, "Advanced").dispatch("click");
   let adv = find(el, "inst-how-advanced");
   assert.ok(!textOf(adv).includes("Keep whole"), textOf(adv));
-  assert.ok(textOf(adv).includes("Instant fold up to|What a fold may leave of the earlier turns, for the card to offer it · A fold now leaves 18K of them"), textOf(adv));
+  assert.ok(textOf(adv).includes("Instant fold up to|How much of the newest turns' words a fold keeps; older turns become a line each · A fold now keeps 18K"), textOf(adv));
   assert.equal(rowOf(el, "writer"), null, "a fold has no writer");
-  const instantSeg = (/** @type {any} */ a) => findAll(a, "inst-seg").find((x) => x.attrs["aria-label"] === "The most an instant fold may leave of the earlier turns");
+  const instantSeg = (/** @type {any} */ a) => findAll(a, "inst-seg").find((x) => x.attrs["aria-label"] === "How much of the newest turns an instant fold keeps");
   assert.deepEqual(buttonsOf(instantSeg(adv)).map((b) => textOf(b)), ["Off", "10K", "20K", "40K"]);
   buttonsOf(adv).find((b) => textOf(b) === "40K").dispatch("click");
   assert.equal(fold.did.at(-1), 'write {"patch":{"context":{"compaction":{"instantTokens":40000}}}}');
@@ -375,7 +376,7 @@ test("askChoices: the three kinds — warm, the same model first and recommended
   assert.deepEqual(warm.map((x) => x.label), ["Same model", "Side model", "Instant fold"]);
   // A summary's figure is a guess, said no more (the owner's word of 10-24); a fold's is the composition itself.
   assert.deepEqual(warm.map((x) => x.sub), ["≈ $0.29 · 1 call · claude-opus-5-5 · from the cache", "≈ $0.23 · 1 call · house-cheap", "96K after · Free · no model call"]);
-  assert.deepEqual(warm.map((x) => x.note), ["From its warm cache", "Reads the turns whole", "Leaves 18K of the earlier turns"]);
+  assert.deepEqual(warm.map((x) => x.note), ["From its warm cache", "Reads the turns whole", "Keeps each turn's words, 18K in all"]);
   assert.deepEqual(warm.map((x) => [x.pace, x.writes, x.folds, x.main]), [["", false, false, true], ["", true, false, true], ["instant", false, true, true]], "the side model picked on the card writes the side's");
   const cold = kindsOf(COLD_PLAN);
   assert.deepEqual(cold.map((x) => [x.id, x.recommended, x.tag]), [["side", true, "Recommended"], ["fold", false, ""], ["same", false, "Costly"]]);
@@ -398,7 +399,7 @@ test("askChoices where what the chat sends ahead changed: the instant fold recom
   assert.deepEqual(changed(PLAN, "side").filter((x) => x.recommended).map((x) => x.id), ["side"]);
   assert.deepEqual(changed(PLAN, "same").filter((x) => x.recommended).map((x) => x.id), ["fold"]);
   const over = { ...PLAN, methods: { ...PLAN.methods, fold: { ...PLAN.methods.fold, instant: false } } };
-  assert.deepEqual(changed(over).filter((x) => x.recommended).map((x) => x.id), ["side"], "a fold past the instant line is offered, never recommended");
+  assert.deepEqual(changed(over).filter((x) => x.recommended).map((x) => x.id), ["side"], "a fold that holds only a line of some turns is offered, never recommended");
 });
 
 // (fails before: yes — the owner's of 12-19: a coding agent's cold session went on as it stood; with Start fresh after a
@@ -417,18 +418,16 @@ test("askChoices after a break where a coding agent's cold session starts fresh:
 // big for its window fold first, then go in slices only as the last resort)
 // (fails before: yes — the owner's of 11-05: over the instant line the fold could not be chosen at all, "sometimes the
 // tokens are ever so slightly above 20K")
-test("askChoices: the fold offered wherever it frees room, recommended at the instant line or under alone; a kind that cannot run says why; the side model's reading — folded, in slices, or the fold in its place", () => {
-  const instantWhy = "it leaves ≈31,000 tokens of the earlier turns, over the 20,000 an instant fold may leave";
-  const over = { ...PLAN, instantTokens: 20_000, methods: { ...PLAN.methods, fold: { ...PLAN.methods.fold, earlier: 31_000, instant: false, instantWhy } } };
+test("askChoices: the fold offered wherever it frees room, recommended only where it keeps each turn's words; a kind that cannot run says why; the side model's reading — folded, in slices, or the fold in its place", () => {
+  const over = { ...PLAN, instantTokens: 20_000, methods: { ...PLAN.methods, fold: { ...PLAN.methods.fold, earlier: 20_000, instant: false, lines: { from: 1, to: 9 } } } };
   const o = kindsOf(over, "fold");
   assert.deepEqual(o.map((x) => [x.id, x.recommended, x.disabled]), [["same", true, false], ["side", false, false], ["fold", false, false]], "over the line the fold is offered, never recommended: the cache's kind is chosen first, as before");
-  assert.deepEqual([o[2].title, o[2].note, o[2].tag], [kindsOf(PLAN).find((x) => x.id === "fold")?.title, "Leaves 31K of the earlier turns, over your 20K instant line", ""], "what it does, as at the line; its note, how much it leaves");
+  assert.deepEqual([o[2].title, o[2].note, o[2].tag], [kindsOf(PLAN).find((x) => x.id === "fold")?.title, "Keeps the newest turns' words and a line for each of turns 1–9, 20K in all", ""], "what it does, as at the line; its note, how much it leaves");
   assert.match(o[2].sub, /Free · no model call$/, "its figures, as at the line");
   assert.equal(o[2].over, true, "past the line: the card never picks it for you");
   // The instant fold switched off (`instantTokens` 0) stays off the card.
-  const offWhy = "an instant fold is off (context.compaction.instantTokens 0)";
-  const off = kindsOf({ ...over, instantTokens: 0, methods: { ...over.methods, fold: { ...over.methods.fold, instantWhy: offWhy } } });
-  assert.deepEqual([off[2].id, off[2].disabled, off[2].sub], ["fold", true, offWhy]);
+  const off = kindsOf({ ...over, instantTokens: 0 });
+  assert.deepEqual([off[2].id, off[2].disabled, off[2].sub], ["fold", true, "The instant fold is off"]);
   // (fails before: yes — the review of f1784963a: with nothing else to run, the card chose the fold past the line itself)
   const src = readFileSync(new URL("../src/ui/harness/conversation/interaction.js", import.meta.url), "utf8");
   assert.match(src, /return \(open\.find\(\(o\) => o\.recommended\) \|\| open\.find\(\(o\) => !o\.over\)\)\?\.id \|\| null;/, "chosen first: the recommended, else the first that is no fold past the line");
@@ -767,7 +766,7 @@ describe("in a coding agent's session (HarnessV3-ACP AC5-8)", () => {
     const w = agentWorld({ agentName: "Claude Code" });
     const body = w.pop();
     await settle();
-    assert.equal(textOf(find(body, "inst-fold-offer")), "Instant fold: leaves 18K of the earlier turns, no model call — Claude Code starts a fresh session from it|Fold now");
+    assert.equal(textOf(find(body, "inst-fold-offer")), "Instant fold: keeps each turn's words, 18K in all, no model call — Claude Code starts a fresh session from it|Fold now");
     assert.match(String(button(body, "Fold now").attrs.title), /^Fold Filament's copy of the chat now: .*Claude Code's next turn starts a fresh session from it/);
     button(body, "Fold now").dispatch("click");
     assert.deepEqual(w.did.slice(-2), ["closed", "fold now"]);

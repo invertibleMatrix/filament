@@ -217,8 +217,8 @@ test("a fold while a retyped message runs stops before the shared turn", () => w
   await chat.send("first");
   await failOnce(chat);
   const retry = await chat.send("read again");
-  assert.doesNotMatch(JSON.stringify(chat.rounds[4].messages), /Filament folded this turn/);
-  assert.match(JSON.stringify(retry.messages), /Filament folded this turn/);
+  assert.doesNotMatch(JSON.stringify(chat.rounds[4].messages), /Filament compacted turn 1 /);
+  assert.match(JSON.stringify(retry.messages), /Filament compacted turn 1 /);
   assert.equal(JSON.stringify(retry.messages).split("read again").length - 1, 2);
   assert.ok(!chat.archive.getTurns(chat.id)[1].meta.compacted);
   const next = await chat.send("continue");
@@ -246,7 +246,7 @@ test("a size refusal before acceptance keeps the cut-off turn after " + tries + 
     chat.archive.mergeTurnMeta(row.id, { failed: undefined, running: 1 });
     const retry = await chat.send("read again");
     assert.equal(chat.rounds.length, overflow + 1);
-    assert.match(JSON.stringify(retry.messages), /Filament folded this turn/);
+    assert.match(JSON.stringify(retry.messages), /Filament compacted turn 1 /);
     assert.ok(JSON.stringify(retry.messages).includes("turn cut off before its reply"));
     assert.equal(JSON.stringify(retry.messages).split("read again").length - 1, tries + 1);
     const next = await chat.send("continue");

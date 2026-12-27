@@ -1004,7 +1004,7 @@ describe("through the app: a switch into an agent", () => {
     const long = (/** @type {string} */ w) => `${w} ${"words ".repeat(800)}`;
     for (const t of ["one", "two", "three", "four"]) await say(long(t));
     const opened = calls().filter((c) => c.method === "session/new").length;
-    const rec = await say("five", { model: { name: "ag/fake-small" } });
+    const rec = await say("five", { model: { name: "ag/fake-small" }, context: { carry: "plain" } });
     assert.equal(calls().filter((c) => c.method === "session/new").length, opened + 1, "a fresh session");
     const seed = String(prompts().at(-1));
     assert.ok(seed.startsWith(`${COMPACTED_WORDS}:\n\n### User\n[Filament compacted `), seed.slice(0, 300));
@@ -1013,6 +1013,18 @@ describe("through the app: a switch into an agent", () => {
       (rec.changes || []).includes("compose: agent: another model answered last, so this turn starts a fresh agent session from the composition — it was past the line, so Filament made room on its copy first"),
       (rec.changes || []).join("\n"),
     );
+  });
+
+  // (fails before: yes — the owner's of 12-27: Folded, the start held every turn's words and grew with the chat)
+  test("Folded it is never past it: the fresh session starts from the instant fold, a quarter of the line at most, with no model called", async () => {
+    const say = await chat();
+    const long = (/** @type {string} */ w) => `${w} ${"words ".repeat(800)}`;
+    for (const t of ["one", "two", "three", "four"]) await say(long(t));
+    const rec = await say("five", { model: { name: "ag/fake-small" }, context: { carry: "fold" } });
+    const seed = String(prompts().at(-1));
+    assert.ok(seed.includes("[Filament compacted turns 1–4 into") && seed.includes("- Turn 1: one words") && seed.includes("## Turn 4\nUser: four words") && seed.endsWith("\n---\nLatest user message:\n\nfive"), seed);
+    assert.ok(estimateTokens(seed) < 1_500, String(estimateTokens(seed)));
+    assert.ok(!(rec.changes || []).some((/** @type {string} */ c) => /made room|summarized/.test(c)), (rec.changes || []).join("\n"));
   });
 
   // (fails before: yes — the refused seed went bare: the fresh session went on without the chat, HarnessV3-FailurePoints D9)
@@ -1108,7 +1120,7 @@ describe("through the app: a switch into an agent", () => {
     for (const to of ["ag/fake-named", "ag2/fake-named"]) {
       const say = await chat();
       for (const t of ["one", "two", "three", "four"]) await say(long(t));
-      const rec = await say("five", { model: { name: to } });
+      const rec = await say("five", { model: { name: to }, context: { carry: "plain" } });
       const seed = String(prompts().at(-1));
       assert.ok(seed.startsWith(`${COMPACTED_WORDS}:\n\n### User\n[Filament compacted `), `${to}: ${seed.slice(0, 300)}`);
       assert.ok(
@@ -1127,7 +1139,7 @@ describe("through the app: a switch into an agent", () => {
     const long = (/** @type {string} */ w) => `${w} ${"words ".repeat(800)}`;
     for (const t of ["one", "two", "three", "four"]) assert.equal((await shim.api(turns, { method: "POST", body: { content: long(t), stream: false } })).status, 200);
     const opened = calls().filter((c) => c.method === "session/new").length;
-    const res = await shim.api(turns, { method: "POST", body: { content: "five", stream: false, settingsPatch: { model: { name: "ag/fake-small" } }, sendAsIs: true } });
+    const res = await shim.api(turns, { method: "POST", body: { content: "five", stream: false, settingsPatch: { model: { name: "ag/fake-small" }, context: { carry: "plain" } }, sendAsIs: true } });
     const said = await res.text();
     assert.equal(res.status, 409, said);
     assert.match(
@@ -1139,7 +1151,8 @@ describe("through the app: a switch into an agent", () => {
     const body = JSON.parse(said);
     assert.deepEqual([body.needsCompaction, body.reads.kind, body.reads.from, body.estimated, body.cache], [true, "agent", "copy", true, null]);
     // (fails before: yes — HarnessV4_Tasks A7: the switch's form was not sent back, so Compact and send lost the card's answer)
-    assert.equal(body.carry, "fold", "the switch's form goes back with the question: Folded, where no layer chose one (the lead's X12 B3)");
+    // (changed in the open, the owner's of 12-27) Folded is of one size and never past the line: another form is asked about.
+    assert.equal(body.carry, "plain", "the switch's form goes back with the question");
     assert.equal(calls().filter((c) => c.method === "session/new").length, opened, "nothing was opened or sent");
   });
 
@@ -1249,7 +1262,7 @@ describe("through the app: an agent's model weighed on the scale its turns' mode
     for (const [to, whole] of /** @type {[string, boolean][]} */ ([["cc/unnamed", false], ["cc/alias", true]])) {
       const say = await chat();
       for (const t of ["one", "two", "three", "four"]) await say(long(t));
-      const rec = await say("five", { model: { name: to } });
+      const rec = await say("five", { model: { name: to }, context: { carry: "plain" } });
       const seed = String(prompts().at(-1));
       assert.equal(seed.startsWith(`${EARLIER_WORDS}:\n\n### User\none words `), whole, `${to}: ${seed.slice(0, 200)}`);
       assert.equal(seed.startsWith(`${COMPACTED_WORDS}:\n\n### User\n[Filament compacted `), !whole, `${to}: ${seed.slice(0, 200)}`);

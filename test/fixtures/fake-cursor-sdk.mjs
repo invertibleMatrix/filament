@@ -156,6 +156,9 @@ class FakeRun {
     const fills = /~fills (\d+)/.exec(text);
     if (fills) await d({ type: "token-delta", tokens: Number(fills[1]) });
     await d({ type: "text-delta", text: `echo(${agent._turns}): ` }); await d({ type: "text-delta", text: text.slice(-60) }); await d({ type: "token-delta", tokens: 30 });
+    // `~adds <n>`: the run left n tokens more in the agent's context, as its deltas say.
+    const adds = Number(/~adds (\d+)/.exec(text)?.[1]) || 0;
+    if (adds) await d({ type: "token-delta", tokens: adds });
     await turnEnded({ inputTokens: 120, outputTokens: 30, cacheReadTokens: 100, cacheWriteTokens: 0, totalTokens: 250 });
     const usage = { ...billed }; // the run's usage: every model call summed, as the real SDK reports it
     this.usage = usage; this.result = `echo(${agent._turns}): ${text.slice(-60)}`; this.status = "finished";

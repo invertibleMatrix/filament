@@ -377,9 +377,7 @@ test("plan: fold and summary weighed by composing each; the fold folds every tur
   assert.equal(p.methods.fold.turns, 5, "turns 1–5: none kept whole");
   assert.ok(p.methods.fold.after < p.now && p.methods.fold.possible, `${p.methods.fold.after} of ${p.now}`);
   assert.equal(p.methods.fold.calls, 0);
-  const folded = await measureFor(doc, 20000)({ turns: turns.map((t) => ({ ...t, meta: { compacted: { shape: "fold", id: 0, at: 0 } } })), compactions: [] });
-  // Changed in the open (the lead's X12 C2): the turns it folds alone, each as the composer weighs it.
-  assert.equal(p.methods.fold.earlier, folded.perTurn.reduce((s, t) => s + t.tokens, 0), "what the fold leaves of the turns it folds, as the composer weighs them");
+  assert.deepEqual([p.methods.fold.kept, p.methods.fold.lines, p.methods.fold.instant], [{ from: 1, to: 5 }, null, true], "each turn's words are there");
   assert.ok(p.methods.fold.earlier < p.methods.fold.after, "the earlier turns alone: no system prompt, no new message");
   assert.equal(p.methods.summary.headTurns, 5); assert.equal(p.methods.summary.model, "m", "no writer chosen: the session's model");
   assert.deepEqual(Object.keys(p.methods), ["fold", "summary"], "no tail, no least lossy, no newest");
@@ -414,23 +412,20 @@ test("the destination's prompt and tools are counted once beside the turns: neve
 // (fails before: yes — the lead's X12 C2: the instant line counted the summary before the turns, so right after a
 // compaction a long summary over a few small turns was never folded at once: the owner's chat read 17,715 earlier tokens
 // with no turn in its window)
-test("plan: the instant line counts the turns a fold folds alone, never the summary before them", async () => {
+test("plan: what an instant fold keeps counts the turns alone, never the summary before them; with less room it keeps the newest", async () => {
   const turns = turnsOf(3, { big: 200 });
   const head = { id: 1, from_turn: 1, to_turn: 1, kind: "plain", method: "summary", text: `EARLIER: ${"the work so far. ".repeat(1500)}` };
   const plan = async (/** @type {number} */ line) => {
     const doc = settingsFor({ context: { compaction: { instantTokens: line } } });
     return { doc, p: await rig({ turns }).compactor.plan({ chain: CHAIN, doc, turns, compactions: [head], sessionModel: "m", window: 200000, measure: measureFor(doc, 200000) }) };
   };
-  const { doc, p } = await plan(2000);
-  const marks = turns.map((t) => (t.n > 1 ? { ...t, meta: { compacted: { shape: "fold", id: 0, at: 0 } } } : t));
-  const folded = await measureFor(doc, 200000)({ turns: marks, compactions: [head] });
-  assert.ok(folded.earlier > 2000, `the summary and the turns weigh ${folded.earlier}, over the line`);
-  assert.equal(p.methods.fold.earlier, folded.perTurn.filter((t) => t.n > 1).reduce((s, t) => s + t.tokens, 0), "the turns it folds, as they go folded");
+  const { p } = await plan(2000);
+  assert.ok(p.methods.fold.after > 6000, `the summary stands: ${p.methods.fold.after}`);
+  assert.deepEqual([p.methods.fold.turns, p.methods.fold.kept], [2, { from: 1, to: 3 }], "two turns since it, and room for one from before it");
   assert.ok(p.methods.fold.earlier <= 2000, String(p.methods.fold.earlier));
-  assert.equal(p.methods.fold.instant, true, "within the line: an instant fold");
-  const over = (await plan(Math.max(1, p.methods.fold.earlier - 1))).p.methods.fold;
-  assert.equal(over.instant, false, "the turns it folds over the line: not instant");
-  assert.match(String(over.instantWhy), /of the turns it folds, over the/);
+  assert.equal(p.methods.fold.instant, true, "each turn since the summary is there");
+  const less = (await plan(60)).p.methods.fold;
+  assert.deepEqual([less.instant, less.possible, less.kept, less.lines], [false, true, { from: 3, to: 3 }, { from: 2, to: 2 }]);
 });
 
 // (fails before: yes — the plan had no line, no settings, no summary size or slice budget, no writer windows, and a
@@ -495,7 +490,7 @@ test("plan: a mark that renders no smaller than the turns already go frees nothi
 // ---- the local methods ----------------------------------------------------------------------------------------------
 
 // (fails before: yes — the owner's of 12-07: the newest turn was kept whole, and a second fold found its last rounds)
-test("run fold: every turn marked fold in one row with no text, the newest too; no model; the next request composes them folded", async () => {
+test("run fold: one row whose text is the turns' words, the newest too; no model; the next request starts from it", async () => {
   const turns = turnsOf(4);
   const doc = settingsFor({});
   const r = rig({ turns });
@@ -504,17 +499,59 @@ test("run fold: every turn marked fold in one row with no text, the newest too; 
   assert.equal(out.ok, true);
   assert.deepEqual({ method: out.method, kind: out.kind, fromTurn: out.fromTurn, toTurn: out.toTurn, chars: out.chars, how: out.how }, { method: "fold", kind: "plain", fromTurn: 1, toTurn: 4, chars: 0, how: "local" });
   assert.equal(r.calls.length, 0, "a fold calls no model");
-  assert.deepEqual(r.rows.map((x) => ({ summaryText: x.summaryText, method: x.method, kind: x.kind })), [{ summaryText: null, method: "fold", kind: "plain" }]);
-  assert.deepEqual(turns.map((t) => compactedShapeOf(t)), ["fold", "fold", "fold", "fold"], "the newest turn folded too");
-  const after = (await measureFor(doc, 20000)({ turns, compactions: [] })).sent;
+  assert.deepEqual(r.rows.map((x) => ({ method: x.method, kind: x.kind })), [{ method: "fold", kind: "plain" }]);
+  const { summaryText } = r.rows[0];
+  for (const n of [1, 2, 3, 4]) assert.ok(summaryText.includes(`## Turn ${n}\nUser: turn ${n}: look at f${n}.txt`) && summaryText.includes(`⚙ read f${n}.txt`), summaryText);
+  assert.ok(!summaryText.includes("contents of file"), "no result");
+  const row = { id: 1, from_turn: 1, to_turn: 4, kind: "plain", method: "fold", text: summaryText, attached: r.rows[0].attached?.text ?? null };
+  const after = (await measureFor(doc, 20000)({ turns, compactions: [row] })).sent;
   assert.ok(after < before / 2, `${before} → ${after}`);
   assert.equal(out.after, after, "the preview's figure is the composition's own");
   assert.match(out.note, /turns 1–4 folded at the compaction line/);
   assert.equal(r.recorded[0][0], "compaction");
   // A second fold has nothing left to do.
-  const again = await runWith(r, { doc, turns, method: "fold" });
+  const again = await runWith(r, { doc, turns, compactions: [row], method: "fold" });
   assert.deepEqual({ ok: again.ok, status: again.status }, { ok: false, status: 409 });
   assert.match(again.error, /every turn is folded already/);
+});
+
+// (fails before: yes — the review of 12-27: a summary made after a fold read the fold, so a rule given in a turn the
+// fold held a line of was lost for good)
+test("a summary after a fold that left words out reads the turns themselves, every one since the summary before it, and never the warm cache; after a fold that holds them all it may", async () => {
+  const RULE = "and from now on the footer stays as the person drew it";
+  const turns = turnsOf(30, { big: 200, finalBig: 400 });
+  turns[2].user = { role: "user", content: [{ type: "text", text: `turn 3: ${"about the page they had open. ".repeat(12)}${RULE}` }] };
+  const summary = { id: 90, from_turn: 1, to_turn: 2, kind: "plain", method: "summary", text: "THE FIRST SUMMARY", attached: null };
+  /** @type {any[]} */
+  const forks = [];
+  const subagents = { cacheOf: () => ({ state: "warm", leftMs: 120_000, tokens: 3000, model: "m", thinking: null }), forkCall: async () => (forks.push(1), { ok: true, text: `FORKED ${written}` }) };
+  for (const [budget, folds, later] of /** @type {const} */ ([[800, 1, 1], [800, 2, 0], [800, 3, 1], [20_000, 1, 1]])) {
+    const doc = settingsFor({ context: { compaction: { instantTokens: budget, writer: "session" } } });
+    const r = rig({ turns, subagents, summarizer: "m" });
+    const compactions = [summary];
+    let done = 30 - folds - later;
+    for (let i = 0; i < folds; i++) {
+      const made = await r.compactor.run({ chain: CHAIN, doc, turns: turns.slice(0, ++done), compactions, sessionModel: "m", window: 200_000, measure: measureFor(doc, 200_000), trigger: "manual", method: "fold" });
+      assert.ok(made.ok, made.error);
+      const { fromTurn, toTurn, summaryText, detail } = r.rows.at(-1);
+      compactions.push({ id: made.id, from_turn: fromTurn, to_turn: toTurn, kind: "plain", method: "fold", text: summaryText, attached: null, detail });
+      if (budget < 1_000) assert.ok(!summaryText.includes(RULE) && summaryText.includes("- Turn 3: "), "the fold holds a line of it");
+    }
+    forks.length = 0;
+    const out = await r.compactor.run({ chain: CHAIN, doc, turns: turns.slice(0, done + later), compactions, sessionModel: "m", window: 200_000, measure: measureFor(doc, 200_000), held: 60_000, trigger: "manual", method: "summary", again: !later });
+    assert.ok(out.ok, out.error);
+    const at = `${folds} folds of ${budget}, ${later} turns since`;
+    assert.deepEqual([out.fromTurn, out.toTurn], [1, done + later], at);
+    if (budget > 1_000) {
+      assert.equal(forks.length, 1, `${at}: the cache holds each turn's words`);
+      continue;
+    }
+    assert.equal(forks.length, 0, `${at}: the cache holds the fold`);
+    const read = JSON.stringify(r.calls);
+    assert.ok(read.includes(RULE) && read.includes("THE FIRST SUMMARY"), at);
+    for (let n = 3; n <= done + later; n++) assert.ok(read.includes(`contents of file ${n} `), `${at}: turn ${n} whole`);
+    assert.ok(!read.includes("a line each: how the message began"), `${at}: no fold of them beside`);
+  }
 });
 
 // (fails before: yes — the figure before a compaction read as counted where it was Filament's estimate alone, as the
@@ -1206,7 +1243,7 @@ test("a turn's summary gives way to fold: one that fails, comes back empty or is
     const d = doc;
     const r = rig({ turns, answer, summarizer: "" });
     const out = /** @type {any} */ (await r.compactor.run({ chain: CHAIN, doc: d, turns, compactions: [], sessionModel: "m", window: 20000, measure: measureFor(d, 20000), trigger: "line", method: "summary", ...o }));
-    return { out, r, rows: r.rows.map((x) => [x.method, x.summaryText, x.fromTurn, x.toTurn]) };
+    return { out, r, rows: r.rows.map((x) => [x.method, x.summaryText.includes("⚙ read f2.txt"), x.fromTurn, x.toTurn]) };
   };
   const down = async () => {
     throw new Error("the model is down");
@@ -1226,7 +1263,7 @@ test("a turn's summary gives way to fold: one that fails, comes back empty or is
   const failed = await runAt(down, { fallback: true });
   assert.deepEqual([failed.out.ok, failed.out.method, failed.out.how, failed.out.model], [true, "fold", "local", null]);
   assert.match(failed.out.note, /^compaction: turns 1–3 folded at the compaction line \(the compaction model \(m\) failed: the model is down, so folding made the room; it calls no model\) — /);
-  assert.deepEqual(failed.rows, [["fold", null, 1, 3]], "the fold's row, no summary's");
+  assert.deepEqual(failed.rows, [["fold", true, 1, 3]], "the fold's row, no summary's");
   assert.equal(failed.r.calls.length, 1, "the summary was asked once, then fold asked nothing");
 
   const without = await runAt(down);
@@ -1251,7 +1288,7 @@ test("a turn's summary gives way to fold: one that fails, comes back empty or is
   skip = new AbortController();
   const ref = skip;
   const partial = await runAt(async () => (ref.abort(), "PART OF IT"), { fallback: true, skip: skip.signal });
-  assert.deepEqual(partial.rows, [["fold", null, 1, 3]], "fold, not the part");
+  assert.deepEqual(partial.rows, [["fold", true, 1, 3]], "fold, not the part");
 
   // An agent's session goes on as it is (no fallback): nothing is written.
   skip = new AbortController();
@@ -1583,17 +1620,15 @@ test("too big whole for the side model: the tool calls fold first, and folded tu
   assert.deepEqual([p.methods.summary.reads, p.methods.summary.calls, p.methods.summary.cost, p.methods.summary.after], ["instant", 0, 0, p.methods.fold.after], "the plan says the fold's figures");
   assert.deepEqual([out.ok, out.method, out.how, out.model], [true, "fold", "local", null]);
   assert.equal(r.calls.length, 0, "no model called");
-  assert.deepEqual(r.rows.map((x) => [x.method, x.summaryText, x.fromTurn, x.toTurn]), [["fold", null, 1, 4]], "the fold's row: turns 1–4, the newest too");
+  assert.deepEqual(r.rows.map((x) => [x.method, x.fromTurn, x.toTurn, x.detail.kept, x.detail.lines]), [["fold", 1, 4, { from: 1, to: 4 }, undefined]], "the fold's row: turns 1–4, the newest too");
   assert.match(out.note, /^compaction: turns 1–4 folded on request \(the side model's reading: the turns, their tool calls folded, leave ≈[\d,]+ tokens, within the 20,000 of an instant fold, so no model call\) — /);
 });
 
 // (fails before: yes — the side model read the turns whole, every result in its transcript)
-test("over the instant line, the side model summarizes the folded copy in one call where it fits", async () => {
-  // The fold leaves ≈300 tokens of these earlier turns, the newest folded too: the line stands under it.
-  const { p, out, r, read } = await sideRun({ window: 4000, instant: 200 });
-  assert.equal(p.methods.fold.instant, false);
-  assert.match(p.methods.fold.instantWhy, /^it leaves ≈[\d,]+ tokens of the turns it folds, over the 200 an instant fold may leave$/);
-  assert.equal(p.methods.fold.possible, true, "a fold still runs where it is asked for by name: the line is the offer's");
+test("where an instant fold would not hold every turn, the side model summarizes the folded copy in one call where it fits", async () => {
+  const { p, out, r, read } = await sideRun({ window: 4000, instant: 100 });
+  assert.equal(p.methods.fold.instant, false, "it holds the newest turns alone, so it stands in for no summary");
+  assert.equal(p.methods.fold.possible, true, "and is made where it is asked for");
   assert.deepEqual([p.methods.summary.reads, p.methods.summary.slices], ["folded", 1]);
   assert.ok(p.methods.summary.transcriptTokens < 1000, `the folded copy: ${p.methods.summary.transcriptTokens}`);
   assert.deepEqual([out.ok, out.how, out.model], [true, "call", "house-cheap"]);
@@ -1607,7 +1642,7 @@ test("over the instant line, the side model summarizes the folded copy in one ca
 test("still too big folded: the side model's last resort is slices, of the folded copy", async () => {
   /** @type {any[]} */
   const sliced = [];
-  const { p, out } = await sideRun({ window: 3000, instant: 200, sliceSummarize: async (/** @type {any} */ o) => (sliced.push(o), { text: "SLICED", calls: 2 }) });
+  const { p, out } = await sideRun({ window: 3000, instant: 100, sliceSummarize: async (/** @type {any} */ o) => (sliced.push(o), { text: "SLICED", calls: 2 }) });
   assert.equal(p.methods.summary.reads, "slices");
   assert.ok(p.methods.summary.slices > 1, String(p.methods.summary.slices));
   assert.deepEqual([out.ok, out.how], [true, "slices"]);
@@ -1620,7 +1655,6 @@ test("the instant line is a setting: 20,000 tokens of the earlier turns by defau
   assert.equal(KNOBS["context.compaction.instantTokens"].default, 20000);
   const off = await sideRun({ window: 4000, instant: 0 });
   assert.deepEqual([off.p.methods.fold.instant, off.p.methods.summary.reads, off.out.how], [false, "folded", "call"]);
-  assert.match(off.p.methods.fold.instantWhy, /instant fold is off/);
   // The same model, too big whole: it reads the folded copy, and writes the summary — no fold in its place.
   const same = await sideRun({ window: 4000, writer: "session" });
   assert.deepEqual([same.p.methods.fold.instant, same.p.methods.summary.model, same.p.methods.summary.reads], [true, "m", "folded"]);

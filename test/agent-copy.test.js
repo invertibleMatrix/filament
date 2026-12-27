@@ -1204,8 +1204,9 @@ describe("through the app", () => {
     assert.notEqual(sent?.sessionId, was);
     assert.ok(String(sent?.text || "").startsWith(`${COMPACTED_WORDS}:\n\n### User\n[Claude Code compacted its own context during turn 3: its summary below stands for turns 1–2 and the work of turn 3 up to then`), String(sent?.text).slice(0, 400));
     // A session that begins from the copy never compacted: its seed's head says the compaction, once, and nothing after
-    // the person's message says it again.
-    assert.match(String(sent?.text || ""), /### User\nand you[\s\S]*Latest user message:\n\nand back$/);
+    // the person's message says it again. The file its summary's block brought back is handed over beside it, once.
+    assert.match(String(sent?.text || ""), /### User\nand you[\s\S]*Latest user message:\n\nand back\n\n\[Filament handed these over as this chat moved to you from Claude Code: the files /);
+    assert.equal(String(sent?.text).split("<file path=").length, 2);
     assert.ok(!String(sent?.text || "").includes(AFTER), "the compaction in the other agent's turn, said by the seed's head alone");
     assert.ok(!/Meanwhile|Reading the readme\./.test(String(sent?.text)), "nothing handed on top of a session's own");
   });

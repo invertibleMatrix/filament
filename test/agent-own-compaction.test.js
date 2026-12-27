@@ -1090,7 +1090,8 @@ describe("through the app", () => {
     const folded = await seedOf({ carry: "fold" });
     assert.equal(said[0], "compose: agent: another model answered last, so this turn starts a fresh agent session from Filament's copy of the chat, earlier turns carried as Folded (context.carry)");
     assert.ok(said.length === 2 && handed.test(said[1]), said.join("\n"));
-    assert.match(folded, /read the readme[\s\S]*\[Filament folded this turn: 1 tool call shown one line each[\s\S]*The readme says hello\./, "chosen outright: Folded");
+    // (changed in the open, the owner's of 12-27) Within the instant line's size it is one fold of the newest turns.
+    assert.match(folded, /\[Filament compacted turn 1 [\s\S]*read the readme[\s\S]*README\.md[\s\S]*The readme says hello\./, "chosen outright: Folded");
     assert.ok(!/\[tool result:/.test(folded) && /\[tool result:/.test(whole), "the tool's result is a line of the fold, not a message of its own");
   });
 
@@ -1556,15 +1557,15 @@ ${AFTER}`]]);
     const kinds = [...head.matchAll(/<filament-context kind="([^"]+)">/g)].map((m) => m[1]);
     assert.ok(kinds.includes("work") && kinds.includes("tasks"), kinds.join(", "));
     assert.equal(new Set(kinds).size, kinds.length, kinds.join(", "));
-    // The copy: the agent's summary and the block that came back after it, the acknowledgment, turn 2 from its cut,
-    // turn 3, then the new message.
+    // The copy: the agent's summary, the acknowledgment, turn 2 from its cut, turn 3, then the new message, with what
+    // stands (changed in the open: what came back after the summary goes in the hand-over alone, as it stands now).
     assert.ok(rest.startsWith(`${COMPACTED_WORDS}:\n\n### User\n[own compacted its own context during turn 2: its summary below stands for turn 1 and the work of turn 2 up to then.`), rest.slice(0, 400));
-    assert.ok(rest.endsWith("\n---\nLatest user message:\n\nfour"), rest.slice(-300));
+    assert.ok(rest.includes("\n---\nLatest user message:\n\nfour\n\n[Filament handed these over"), rest.slice(-2000));
     const said = [...rest.matchAll(/^### (User|Assistant)$/gm)].map((m) => m[1]);
     assert.deepEqual(said, ["User", "Assistant", ...Array(4).fill(["User", "Assistant"]).flat()], rest);
-    for (const part of [CONTEXT_HEAD, COMPACTED_WORDS, "Kept: the work so far.", "[Filament brought these back after the summary", "<tasks>", PAD_HEAD, SUMMARY_ACK, "~compactthen", "### User\nthree\n", "Latest user message"])
+    for (const part of [CONTEXT_HEAD, COMPACTED_WORDS, "Kept: the work so far.", "[Filament handed these over", "<tasks>", PAD_HEAD, SUMMARY_ACK, "~compactthen", "### User\nthree\n", "Latest user message"])
       assert.equal(times(part), 1, `${part} once: ${rest}`);
     // Nothing from before the start: turn 1, and what the session alone was told after its compaction.
-    for (const part of ['"action":"add"', JUST_NOW]) assert.equal(times(part), 0, `${part}: ${rest}`);
+    for (const part of ['"action":"add"', JUST_NOW, "[Filament brought these back after the summary"]) assert.equal(times(part), 0, `${part}: ${rest}`);
   });
 });

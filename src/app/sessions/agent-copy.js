@@ -20,6 +20,7 @@ import { codexReader, CODEX_ROOT, rolloutOf, threadShows } from "../../services/
 import { readLines } from "../../services/memory/import/sink.js";
 import { ownAfter, sessionSince } from "./agent-line.js";
 import { activeCompactions, afterOwnCompaction, compactionHead, ofCopyAlone, ownStart, pointerLine, turnTranscript, windowFrom } from "./compaction.js";
+import { standsShort } from "./instant-fold.js";
 import { personBlocksOf } from "./shapes.js";
 import { modelTurnsOf } from "./shapes.js";
 
@@ -178,6 +179,7 @@ export function ownCompactionRow({ archive, chainId, during, by, upstream = null
     ...(kept ? { kept: { turn: kept.turn, cutAfter: kept.cutAfter, ...(kept.placed ? {} : { placed: false }) } } : {}),
     ...(compacted.compactionId ? { compactionId: String(compacted.compactionId) } : {}), ...(session ? { session: String(session) } : {}),
     ...(start.pointed ? { pointed: start.pointed } : {}),
+    ...(summary && standsShort(head, archive.metaOf?.(chainId, ["foldShort"])?.foldShort, upstream, session) ? { short: true } : {}),
   };
   return {
     fromTurn: start.fromTurn,

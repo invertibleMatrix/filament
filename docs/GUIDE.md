@@ -9811,6 +9811,13 @@ whichever agent compacted:
   memory: a compaction whose turn a restart of Filament cut off comes back without it.
 - **The task graph** as it stands, what is still open and the skills loaded.
 
+*What a move to another model hands over.* The same, whether a turn runs or has ended: the task graph's scratch pad with
+the newest checkpoints, what is still open, the files the work used last and the places in them, the live plan, letters
+and skills. Each is said once. A new session reads it in one block, not beside an older copy of itself. A side the chat
+comes back to holds its own turns, so it gets the turns it missed and only what changed since: a scratch pad or an open
+list that stands as it read them is not said again, and files read meanwhile take half the room left under its line at
+most. A move its provider refuses is handed over once however often it is tried.
+
 A sub-agent goes on from its own summary, which keeps its rules whole: neither the rules nor the files are handed back
 to it.
 
@@ -9912,8 +9919,8 @@ The composer holds small **instruments**, each a live figure that opens a popove
   prompt keeps the window it was written with until it is next written. While a turn runs with no window known, the
   ring shows the tokens it sends and no line.
   **Compact now…** brings up the card that asks (below), with every way, what each leaves and how long it takes: a
-  press here never compacts by itself. The instant fold's count is always there — what a fold would leave of the
-  earlier turns — with **Fold now** where that is at the instant line or under (in a coding agent's chat it folds
+  press here never compacts by itself. The instant fold's count is always there — how much of the chat's words it
+  would keep — with **Fold now** beside it (in a coding agent's chat it folds
   Filament's copy, and the agent starts a fresh session from it). **How earlier turns are kept** opens the sheet with
   the rest.
 - **Account** (first in the typing row, in a coding agent's chat) — the account the chat runs on and its plan's
@@ -10013,9 +10020,10 @@ the same page as Settings (a project holds none of these). A chat follows your d
     with Filament's own file tools (native or steering mode), a switch of Read, Write, Edit, Bash, Glob or Grep keeps
     Filament's from its list too: the agent is told it is not offered, and a call to it is refused.
 - **How it makes room**
-  - **The way** — *One summary* unless you choose *Instant fold* (every finished turn, the newest too, folds to your
-    words, the model's and one line per tool call, with no model call). Its ▾ lists each with what it would leave now —
-    a summary not yet written as an estimate, marked ≈; a fold, what it leaves of the earlier turns —, or why it
+  - **The way** — *One summary* unless you choose *Instant fold* (the newest turns keep your
+    words, the model's and one line per tool call, and older turns become a line each, with no model call). Its ▾ lists
+    each with what it would leave now — a summary not yet written as an estimate, marked ≈; a fold, which turns' words
+    it keeps and how much they weigh —, or why it
     cannot run. A way that would leave the chat no smaller than it is now says so, here and on the
     card: "no smaller than now". It is still offered. A coding agent's own prompt and tools are counted for that,
     never shown.
@@ -10036,8 +10044,12 @@ the same page as Settings (a project holds none of these). A chat follows your d
     a turn whose lines save 10K tokens or more is sent as lines: the change costs the cache one miss over that turn,
     which a smaller saving does not pay back, so a turn of small results goes as it ran. A chat that chose *Newest only*, *Pointers* or the line without an id before keeps sending as it did, said beside
     the row, until you pick one of the two; the fork dialog offers the same two, or the results as the chat sends them now.
-  - **Making room** — **Instant fold up to** (*Off*, 10K, 20K — the default —, 40K): the most a fold may leave of the earlier turns, the
-    system prompt and tools not counted, for the card to offer it.
+  - **Making room** — **Instant fold up to** (*Off*, 10K, 20K — the default —, 40K): how much of the newest turns' words
+    a fold keeps, counted back from the end of the chat, whatever the chat holds. The last summary stands before them,
+    and each older turn since it is a line, up to about 2K in all. On a chat with a low line it keeps less, a quarter of
+    the line at most, so a fold always makes room. Folding again never adds up: each fold is made anew from the last
+    summary and the newest turns. The next summary reads the turns themselves where a fold left words out, so nothing
+    is lost to it.
 
 **Filament answers these cards itself, unless you ask it to ask.** Settings › Experimental has two switches, both
 off by default: **Ask before a handoff** (the switch's card, and the card over a running turn) and **Ask before
@@ -10048,8 +10060,8 @@ Filament's answer:
 
 - **Past the line**: the agent's own way where it is the one it takes now, else the kind the chat chose, else the
   one the cache favours (the same model while it is warm, the side model once it is cold), else the instant fold where
-  it leaves the earlier turns within the instant line. Where none of those can run, any way that can, the fold past
-  its line among them.
+  it keeps the words of every turn since the last summary. Where none of those can run, any way that can, a fold with a
+  line for the older turns among them.
 - **After a break**: in a coding agent's chat with **Start fresh after a cold cache** on (the default), room made on
   Filament's copy — the instant fold within its line, else the side model's summary, else the fold — and the message
   starts a fresh session from it; a session that holds no more than the instant line, or than a fresh one would
@@ -10078,9 +10090,8 @@ Through the API a turn's `carry`, `sendAsIs` or Compact and send is followed as 
   model —, then **Side model** and **Instant fold**. In Filament's own chats, the three kinds: while the cache is
   warm, **Same model** (Recommended), **Side model** and **Instant fold**; once it has gone cold, **Side model**
   (Recommended), **Instant fold** and **Same model** (Costly). The kind the chat chose is chosen first, else the
-  recommended one. Instant fold can be chosen where it leaves the turns it folds at the instant line or under (the
-  summary before them and what came back with it are not counted); over it,
-  it is listed with its count and why. **More ways** opens the rest, one that can't run now with why, and **Just do it
+  recommended one. Instant fold says which turns' words it keeps; where it holds only a line of
+  some, it can be chosen and is never the recommended one. **More ways** opens the rest, one that can't run now with why, and **Just do it
   from now on**, which stops the question (switch it back in **How earlier turns are kept › Then**). In a coding
   agent's chat Filament's kinds work on Filament's copy of the chat, and the agent starts a fresh session from what
   they leave. Weighing the ways can take a few seconds on a long chat: until they come, a spinner stands where they

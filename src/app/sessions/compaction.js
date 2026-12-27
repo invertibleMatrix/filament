@@ -61,6 +61,9 @@ export function compactionModelOf(doc, fallback) {
   return named || fallback;
 }
 
+/** The window assumed for a writer whose window nobody states — most models' floor. */
+export const ASSUMED_WINDOW = 128_000;
+
 /**
  * Where the usable window ends — the one compaction line the harness's composer, the agent loop and the meter all
  * aim at: the percentage you set of the model's real window (`context.compaction.thresholdPercent`, 85 by default —
@@ -670,7 +673,7 @@ export function standingHead(archive, chain, rewound = archive.rewoundOf?.(chain
 /**
  * A chat's compactions in force (`activeCompactions`), as the archive keeps them, with the whole summary text (the
  * composer prepends it; a cap would cut the summary) and what came back after it — the files and plan a summary's row
- * carries (HarnessV3-AtHome AH-D9 b) — as the text the head sends. A fold compaction's row has none: it marked turns
+ * carries (HarnessV3-AtHome AH-D9 b) — as the text the head sends. A fold made before 12-27 has none: it marked turns
  * instead. A row of door `now` is a preview no window adopted: it is archived to be read, and is no compaction here
  * (HarnessV3-Launch RD-D4). Each text is opened when it is first read (core/lazy.js): a session's whole history of
  * compactions is listed, and the head's summary is the one a composition reads. A row that names a summary the archive
@@ -691,14 +694,15 @@ export function compactionsInForce(archive, id) {
   const taken = archive.metaOf?.(id, ["takenIn"])?.takenIn;
   if (!taken) return rows;
   const head = compactionHead(rows);
-  if (Number(head?.id || 0) > Number(taken.head || 0)) return rows;
+  // A fold made since holds none of what that session does: it stands behind the line as the summary before it did.
+  if (Number(compactionHead(rows.filter((c) => !isInstantFold(c)))?.id || 0) > Number(taken.head || 0)) return rows;
   const t = archive.getTurn(taken.turn);
   if (!t || t.chain_id !== id || t.meta?.rewound) return rows;
   const { by, upstream, session, during } = taken;
   return [...rows, {
     id: null, from_turn: 1, to_turn: head?.to_turn ?? 0, created_at: t.started_at, method: "own", window: "harness", kind: "taken", summary_hash: null,
     text: head ? leadOf(head) : "", attached: head?.attached ?? null,
-    detail: { by, upstream, session, during, pointer: true, takenIn: true },
+    detail: { by, upstream, session, during, pointer: true, takenIn: true, ...(isInstantFold(head) && head?.detail?.whole !== true ? { short: true } : {}) },
   }];
 }
 
@@ -747,6 +751,12 @@ export const ownWriter = (c) => (c?.method === "own" && c.text != null && !isPoi
  * @param {{ method?: string | null, detail?: any } | null | undefined} c
  */
 export const isPointer = (c) => c?.method === "own" && c?.detail?.pointer === true;
+
+/**
+ * Whether a compaction is an instant fold that holds its words (instant-fold.js): one made before 12-27 marked its turns
+ * instead, and stands for none of them. @param {{ method?: string | null, summary_hash?: any, text?: string | null } | null | undefined} c
+ */
+export const isInstantFold = (c) => c?.method === "fold" && ("summary_hash" in c ? c.summary_hash : c.text) != null;
 
 /**
  * Where the turns a head stands for begin: the first a pointer before it stood for, where it is a summary written over
@@ -1062,13 +1072,15 @@ export const earlierSummary = (fromTurn, toTurn, text) => `[The summary an earli
  * @param {{ from_turn?: any, to_turn?: any, text?: string | null, attached?: string | null, method?: string | null, detail?: any }} head
  */
 export function earlierOf(head) {
-  const who = ownWriter(head), rules = rulesInBlock(head.attached);
-  const words = isPointer(head)
-    ? leadOf(head)
-    : who
-    ? earlierOwnSummary(who, standsFor(head), pointedText(head))
-    : earlierSummary(Number(head.from_turn) || 1, Number(head.to_turn), pointedText(head));
+  const words = earlierWords(head), rules = rulesInBlock(head.attached);
   return rules.length ? `${words}\n\n${rulesPart(rules)}` : words;
+}
+
+/** The same without those rules. @param {Parameters<typeof earlierOf>[0]} head */
+export function earlierWords(head) {
+  if (isPointer(head)) return leadOf(head);
+  const who = ownWriter(head);
+  return who ? earlierOwnSummary(who, standsFor(head), pointedText(head)) : earlierSummary(Number(head.from_turn) || 1, Number(head.to_turn), pointedText(head));
 }
 
 /**
@@ -1227,6 +1239,17 @@ export function ownStill(compactions, turns) {
   const prior = compactions.filter((c) => c.method === "own").at(-1);
   const last = turns.at(-1);
   return prior && last && Number(prior.to_turn) >= last.n ? prior : null;
+}
+
+/**
+ * What a copy's turns weigh as it sends them, which the instant line (`context.compaction.instantTokens`) is held
+ * against (the lead's X12 C2): never the copy's head (a summary or a pointer), the block that came back with it, the
+ * system prompt, the tools or the new message.
+ * @param {{ n: number, tokens: number }[]} perTurn  the copy's turns (`Measure.perTurn`): the composer reports the
+ *   turns past the copy's head alone (`copyWindow`)
+ */
+export function turnsWeight(perTurn) {
+  return perTurn.reduce((sum, t) => sum + (Number(t.tokens) || 0), 0);
 }
 
 /**

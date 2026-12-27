@@ -31,7 +31,7 @@ import { agentLaunchEnv, agentOwnInstructions, agentTitle, catalogueSignIn, sign
 import { CODEX_WAKES } from "../../../core/memory-channels-probed.js";
 import { accountRecord, codexCredits, codexIdentity, codexMain, codexResetCredits, codexWindows, mergeWindows, sameIdentity } from "../../../core/agent-limits.js";
 import { LiveTurn, TurnBridge, WAKE_IMAGES, addressGiven, addressKept, describeToolCall, givenTo, isPolicy, mcpAddress, policyRefused, preToolDecision } from "../turn-bridge.js";
-import { CONTEXT_HEAD, ENVELOPES_TOOL, STEER_HEAD, askedAgain, authoredPrompt, besideAgain, besidePrompt, compacted, contextFingerprint, contextUpdate, filamentMessage, givenNote, givenRecord, givenSays, givenTools, memoryChanges, notHeldIn, openedWith, ownRead, readAgain, padHeard, padless, padsFor, promptFor, readingFor, said, standingFor, standingText, nextPrompt, stateOf, steeringAgain } from "../context.js";
+import { CONTEXT_HEAD, ENVELOPES_TOOL, STEER_HEAD, againAfter, askedAgain, authoredPrompt, besideAgain, besidePrompt, compacted, contextFingerprint, contextUpdate, filamentMessage, givenNote, givenRecord, givenSays, givenTools, memoryChanges, notHeldIn, openedWith, ownRead, readAgain, padHeard, padsFor, partsHeard, promptFor, readingFor, said, standingFor, standingText, nextPrompt, stateOf, steeringAgain } from "../context.js";
 import { fromCodexQuestion, fromElicitation, toCodexQuestion, toElicitation } from "../asks.js";
 import { determineCwd, extractAttachments, findSession } from "../acp/bridge.js";
 import { filamentsDoor } from "../acp/toolset.js";
@@ -3312,6 +3312,7 @@ export class CodexBridge extends TurnBridge {
         }
         if (update && session.given) said(session.given, standing, update);
         padHeard(session.given, beside);
+        partsHeard(session.given, kept.blocks);
         if (update?.added.includes("briefing")) {
           // A late acknowledgement can arrive after cancellation. Keep the receipt even if memory closed.
           try { context?.memory?.recordBriefing?.(true); }
@@ -3506,8 +3507,8 @@ export class CodexBridge extends TurnBridge {
       // A restored session can have a receipt without the in-memory notice. Compaction just took that item.
       if (parts?.wakeOnly && !waiting.length)
         return failedReplay(deliveryFailure(conv, "a wake whose original notice was lost to compaction", null));
-      // Nor the scratch pad: what comes back after the compaction carries it whole.
-      const text = besideAgain(contextUpdate(state, standing.filter(b => !("seated" in b && b.seated))), padless(kept.blocks));
+      // Nor what comes back by itself after the compaction, the scratch pad first.
+      const text = besideAgain(contextUpdate(state, standing.filter(b => !("seated" in b && b.seated))), againAfter(kept.blocks));
       if (!text) return;
       // An oversized item could itself force another compaction. Stop feeding the same window
       // indefinitely when Codex has made no progress between successive restorations.

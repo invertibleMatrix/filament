@@ -87,7 +87,7 @@ test("the list: the agent's own background tasks, a sub-agent that asks the pers
   // (fails before: yes — d-send's follow-up: "since your last message" was untrue of a compaction in the agent's last
   // turn, before its reply, of one said turns later, and of an agent the chat moved to, which sent none)
   assert.match(openWords(["- a"], "lost"), /^\[Filament: You compacted your context earlier, and its summary may have left out what is still open\. Go through it now: [^]*<\/open>\n\[Filament: filament_recall with no arguments/);
-  assert.equal(["lost", "folded"].map((w) => openWords(["- a"], /** @type {any} */ (w))).concat(openWords([], "lost")).filter((t) => t.includes("since your last message")).length, 0, "no line says when the agent last wrote");
+  assert.equal([openWords(["- a"], "lost"), openWords([], "lost")].filter((t) => t.includes("since your last message")).length, 0, "no line says when the agent last wrote");
   assert.match(openWords(["- a"], "changed"), /^\[Filament: A sub-agent's change you were told waits for you to apply it was applied or dropped since\. As it stands now[^]*<\/open>$/);
   assert.equal(openWords([], "changed"), CHANGED_ALONE);
 });
@@ -1352,6 +1352,8 @@ describe("through the app", () => {
     await say(id, "~work");
     await say(id, `~rawmcp ~mcpcall skill ${JSON.stringify({ name: "filament-setup" })}`);
     const run = command(id);
+    /** @type {{ id: string } | null} */
+    let later = null;
     /** A turn on another model, sent as it is past the switch's card: its record's notes. @param {string} content @param {string} model */
     const moveTo = async (content, model) => {
       const res = await shim.api(`${at(id)}/turns`, { method: "POST", body: { content, stream: false, settingsPatch: { model: { name: model } }, sendAsIs: true } });
@@ -1370,12 +1372,22 @@ describe("through the app", () => {
       assert.ok(back.some((n) => n.includes("own's own session of this chat is still up: it goes on in it")), back.join("\n"));
       const told = String(prompts().at(-1)?.prompt);
       assert.ok(told.includes(`[Filament handed these over as this chat moved to you from m-1: what is still open.`) && told.includes(run.id), told.slice(-1500));
-      // Back on the loop, whose copy holds its own turn and what it was handed with it: nothing of before that again.
+      // Back on the loop, whose copy holds its own turn and what it was handed with it: nothing of before that again, the
+      // list of what is open among it, as it stands unchanged there (core/open-told.js).
       await moveTo("four", "m-1");
       const again = JSON.stringify(sent().at(-1)?.messages?.at(-1));
-      assert.ok(again.includes("[Filament handed these over as this chat moved to you from own: what is still open.") && again.includes(run.id), again.slice(-1500));
+      assert.ok(first.includes(run.id) && !again.includes("handed these over") && !again.includes(run.id), again.slice(-1500));
+      // Another command since: each side is handed the list as it stands now, once.
+      later = command(id);
+      await moveTo("five", "own/fake-a");
+      const changed = String(prompts().at(-1)?.prompt);
+      assert.ok(changed.includes("[Filament handed these over as this chat moved to you from m-1: what is still open.") && changed.includes(run.id) && changed.includes(later.id), changed.slice(-1500));
+      await moveTo("six", "m-1");
+      const both = JSON.stringify(sent().at(-1)?.messages?.at(-1));
+      assert.ok(both.includes("[Filament handed these over as this chat moved to you from own: what is still open.") && both.includes(run.id) && both.includes(later.id), both.slice(-1500));
     } finally {
       await stopShell(run.id, { session: id, agent: null });
+      if (later) await stopShell(later.id, { session: id, agent: null });
     }
   });
 
@@ -1752,6 +1764,8 @@ describe("through the app", () => {
     const id = await open("own/fake-a");
     await say(id, "one");
     const run = command(id);
+    /** @type {{ id: string } | null} */
+    let later = null;
     const acp = /** @type {any} */ (shim.app).acp;
     const archive = /** @type {any} */ (shim.app.memory).archive;
     /** The words of the block kept with the chat's newest summary; "" where none is kept. */
@@ -1775,8 +1789,14 @@ describe("through the app", () => {
       const loopTold = JSON.stringify(sent().at(-1)?.messages?.at(-1));
       assert.ok(loopTold.includes(`- background shell bt-9 (\\"npm run dev\\") in own's session of this chat, not yours`), `the loop is told it is Claude's: ${loopTold.slice(-1500)}`);
       await moveTo("four", "own/fake-a");
+      const same = JSON.stringify(prompts().at(-1));
+      assert.ok(!same.includes("handed these over") && !same.includes("bt-9"), `it holds the list as it stands: ${same.slice(-1500)}`);
+      // Another command since the list it holds: the list as it stands now, and Claude's own task not in it.
+      await moveTo("four on m-1", "m-1");
+      later = command(id);
+      await moveTo("four again", "own/fake-a");
       const told = JSON.stringify(prompts().at(-1));
-      assert.ok(told.includes("[Filament handed these over as this chat moved to you from m-1") && told.includes(run.id), told.slice(-1500));
+      assert.ok(told.includes("[Filament handed these over as this chat moved to you from m-1") && told.includes(run.id) && told.includes(later.id), told.slice(-1500));
       assert.ok(!told.includes("bt-9"), told.slice(-1500));
       await say(id, "five ~holds 150000");
       const ours = await shim.api(`${at(id)}/compact`, { method: "POST", body: { way: "ours", method: "summary" } });
@@ -1785,6 +1805,7 @@ describe("through the app", () => {
     } finally {
       acp.onTasks({ chain: id, sessionId: "claude-own-s", upstream: "own", tasks: [] });
       await stopShell(run.id, { session: id, agent: null });
+      if (later) await stopShell(later.id, { session: id, agent: null });
     }
   });
 
@@ -1900,13 +1921,13 @@ describe("through the app", () => {
       const asked = await shim.api(`${at(id)}/turns`, { method: "POST", body: { content: "two", stream: false } });
       const body = await asked.json();
       assert.equal(asked.status, 409, JSON.stringify(body));
-      assert.deepEqual(body.switchQuestion.handed, ["files", "open", "skills"]);
-      assert.match(String(body.error), /own's tool calls in its own tools, and is handed the files the work used most recently, what is still open and the names of the skills loaded before the move\. own's thinking stays behind\./);
+      assert.deepEqual(body.switchQuestion.handed, ["files", "work", "open", "skills"]);
+      assert.match(String(body.error), /own's tool calls in its own tools, and is handed the files the work used most recently, where the work was in its files, what is still open and the names of the skills loaded before the move\. own's thinking stays behind\./);
       // Sent as it is: the handover holds what the card named, and nothing it did not.
       const res = await shim.api(`${at(id)}/turns`, { method: "POST", body: { content: "two", stream: false, sendAsIs: true } });
       assert.equal(res.status, 200, await res.clone().text());
       const told = JSON.stringify(sent().at(-1)?.messages?.at(-1));
-      assert.ok(told.includes("[Filament handed these over as this chat moved to you from own: the files the work used most recently, as they are on disk now, what is still open, and the skills loaded before the move."), told.slice(-2500));
+      assert.ok(told.includes("[Filament handed these over as this chat moved to you from own: the files the work used most recently, as they are on disk now, the places in its files where the work was, by their line numbers now, what is still open, and the skills loaded before the move."), told.slice(-2500));
     } finally {
       await stopShell(run.id, { session: id, agent: null });
     }

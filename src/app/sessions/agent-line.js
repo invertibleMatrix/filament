@@ -398,21 +398,23 @@ export const heldWords = (at, usable) =>
 
 /**
  * The way an agent's session makes room now, with why: the session's choice (`context.compaction.agent`) where the
- * agent has it; else the suggestion (HarnessV4_Tasks U3-6, decision 15) — the agent's own compaction where it has one
- * now; else Self while the agent's cache is warm (its last turn ended within the longest life a cache has,
+ * agent has it; else the suggestion (HarnessV4_Tasks U3-6, decision 15) — Filament's on its copy where the agent's session
+ * began from a fold that left words of the chat out (`short`), which that copy still has; else the agent's own compaction
+ * where it has one now; else Self while the agent's cache is warm (its last turn ended within the longest life a cache has,
  * cache-clock.js's `AGENT_CACHE_MS`: the clock the cold question asks by), or while its session alone holds turns the
  * copy lacks (`sealed`), and the agent can write the summary; else Ours, which every agent has.
  * @param {"suggested" | "own" | "self" | "ours"} chosen
- * @param {{ warm: boolean, self: boolean, own: boolean, sealed?: boolean }} can
+ * @param {{ warm: boolean, self: boolean, own: boolean, sealed?: boolean, short?: boolean }} can
  * @returns {{ way: "own" | "self" | "ours", why: string }}
  */
-export function agentWay(chosen, { warm, self, own, sealed = false }) {
+export function agentWay(chosen, { warm, self, own, sealed = false, short = false }) {
   if (chosen === "own" && own) return { way: "own", why: "the agent's own compaction (context.compaction.agent: own)" };
   if (chosen === "self" && self) return { way: "self", why: "the agent writes the summary (context.compaction.agent: self)" };
   if (chosen === "ours") return { way: "ours", why: "Filament's methods on its copy (context.compaction.agent: ours)" };
   const lacks = chosen === "own" ? "this agent has no compaction of its own on demand; " : chosen === "self" ? "this agent cannot write Filament's summary; " : "";
+  if (short && !sealed) return { way: "ours", why: `${lacks}suggested: the agent's session began from a fold that left words out, so Filament makes room on its copy` };
   if (own) return { way: "own", why: `${lacks}suggested: the agent's own compaction` };
   if (warm && self) return { way: "self", why: `${lacks}suggested: the agent's cache is warm, so it writes the summary from it` };
   if (sealed && self) return { way: "self", why: `${lacks}suggested: the agent's session alone holds turns Filament's copy lacks, so it writes the summary` };
-  return { way: "ours", why: `${lacks}suggested: ${warm ? "the agent cannot write the summary" : "the agent's cache has gone cold"}, so Filament makes room on its copy` };
+  return { way: "ours", why: `${lacks}suggested: ${!warm ? "the agent's cache has gone cold" : "the agent cannot write the summary"}, so Filament makes room on its copy` };
 }

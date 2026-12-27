@@ -13,7 +13,7 @@
  */
 export const METHODS = Object.freeze([
   Object.freeze({ id: "summary", name: "One summary", verb: "Summarizes", line: "Every finished turn since the last summary becomes one summary." }),
-  Object.freeze({ id: "fold", name: "Instant fold", verb: "Folds", line: "Every finished turn folds to your words, one line per tool call, and the reply. No model call." }),
+  Object.freeze({ id: "fold", name: "Instant fold", verb: "Folds", line: "The newest turns keep your words and the answers, one line per tool call; older turns become a line each. No model call." }),
 ]);
 /** A method's words by id; any other value reads as the default's, one summary. @param {string | null | undefined} id */
 export const methodOf = (id) => METHODS.find((x) => x.id === id) || METHODS[0];
@@ -49,7 +49,7 @@ export const ROOM_WORDS = Object.freeze({
   "way:self": Object.freeze({ name: "{agent} writes the summary", line: "It summarizes from its warm session, read-only, then starts fresh from the summary.", main: false }),
   same: Object.freeze({ name: "Same model", line: "The chat's own model writes one summary of everything, from its warm cache while it lasts.", main: true }),
   side: Object.freeze({ name: "Side model", line: "A side model writes one summary of everything; turns too big for it whole go with their tool calls folded.", main: true }),
-  fold: Object.freeze({ name: "Instant fold", line: "Your words and the answers stay; every tool call becomes one line, the newest turn's too. No summary, no model call.", main: true }),
+  fold: Object.freeze({ name: "Instant fold", line: "The newest turns keep your words and the answers, one line per tool call; older turns become a line each. No summary, no model call.", main: true }),
 });
 
 /**
@@ -91,7 +91,7 @@ export const CARRY_LABEL = "Carry earlier turns as";
 /** What a fresh coding-agent session carries of the earlier turns (`context.carry`). @type {readonly Named[]} */
 export const CARRY_WORDS = Object.freeze([
   Object.freeze({ id: "words", name: "Words", line: "your words and the agent's, each turn's tool calls counted in one line" }),
-  Object.freeze({ id: "fold", name: "Folded", line: "every turn folded to your words, one line per tool call, and the reply" }),
+  Object.freeze({ id: "fold", name: "Folded", line: "the newest turns in your words and the answers, one line per tool call; each older turn a line" }),
   Object.freeze({ id: "fold+2", name: "Folded, newest 2 whole", line: "folded, the last two turns whole" }),
   Object.freeze({ id: "plain", name: "Whole", line: "every finished turn as it was sent, tool output as text" }),
 ]);

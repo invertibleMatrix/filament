@@ -127,7 +127,10 @@ test(`Responses keeps one active history across two ${method} compactions and a 
         }
       } else {
         for (let i = 1; i <= pass; i++) assert.equal(times(all, "palette-request-" + i), 1);
-        assert.doesNotMatch(all, /checkpoint-|Filament brought these back/);
+        assert.doesNotMatch(all, /checkpoint-/);
+        // One fold stands, with what comes back after it once: the pad, never a file's text.
+        for (const part of ["Filament compacted turn", "Filament brought these back", "<tasks>"]) assert.equal(times(all, part), 1, part);
+        assert.doesNotMatch(all, /<file path=/);
         assert.equal(times(all, "⚙ read "), pass);
         assert.doesNotMatch(all, /shade shade shade/);
       }

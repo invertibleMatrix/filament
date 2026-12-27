@@ -264,7 +264,7 @@ test("a truncated or damaged record is never read as the turn's original additio
   }
 });
 
-for (const excluded of [false, true]) test("a declined summary folds turns 4 and 5 with their start lines already present" + (excluded ? " and recall only" : ""), async () => {
+for (const excluded of [false, true]) test("a declined summary folds the turns since the last one with their start lines" + (excluded ? " and recall only" : ""), async () => {
   let file = "";
   let step = 0;
   await wireChat({
@@ -306,7 +306,8 @@ for (const excluded of [false, true]) test("a declined summary folds turns 4 and
     }
     const fold = archive.getCompactions(id).at(-1);
     for (const [i, b] of rounds.entries()) assert.equal(JSON.stringify(b.messages).includes("old note outside the prefix"), false, "wrong note in request " + i);
-    assert.deepEqual([fold.from_turn, fold.to_turn, fold.method, !!fold.detail?.refusal], [4, 5, "fold", true]);
+    // It stands on the summary of turns 1 and 2, whose span its row takes in.
+    assert.deepEqual([fold.from_turn, fold.to_turn, fold.method, !!fold.detail?.refusal], [1, 5, "fold", true]);
     const before = rounds.at(-1);
     const after = rounds.length;
     file = "four";
@@ -314,9 +315,10 @@ for (const excluded of [false, true]) test("a declined summary folds turns 4 and
     const next = rounds[after];
     assert.equal(invalidAt(next), -1);
     assert.deepEqual(next.messages.slice(0, before.messages.length).map(plain), before.messages.map(plain));
-    assert.equal(plain(before.messages[4]).content.length, excluded ? 3 : 2, "the mode line rides the original opening at the fold");
+    // The fold holds the turns in its own words, their start lines with them: the mode it still runs in is said once after it.
+    assert.equal(JSON.stringify(before.messages).split("This chat runs in Read-only mode").length, 2);
     if (excluded) {
-      assert.match(JSON.stringify(before.messages[4]), /explicit recall/);
+      assert.doesNotMatch(JSON.stringify(before.messages), /explicit recall/);
       assert.doesNotMatch(JSON.stringify(rounds.map(r => r.messages)), /excluded memory/);
     }
   });

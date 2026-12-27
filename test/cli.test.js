@@ -808,7 +808,7 @@ describe("the review of 9fc83b83a, against a Filament that answers as told", () 
       "GET /memory/sessions?client=harness&outside=1&ids=c1": () => ({ sessions: [{ id: "c1" }] }),
       "GET /sessions/c1/compose?dry=1&compaction=1": () => ({ compaction: {
         writers: { chosen: { model: "side" } }, instantTokens: 20000,
-        methods: { summary: { reads, slices: reads === "slices" ? 3 : 1, sliceBudget: 100000 }, ...(folds == null ? {} : { fold: { possible: true, earlier: folds, instant: folds <= 20000 } }) },
+        methods: { summary: { reads, slices: reads === "slices" ? 3 : 1, sliceBudget: 100000 }, ...(folds == null ? {} : { fold: { possible: true, earlier: folds, instant: folds < 20000, lines: folds < 20000 ? null : { from: 1, to: 9 } } }) },
       } }),
     });
     try {
@@ -818,12 +818,12 @@ describe("the review of 9fc83b83a, against a Filament that answers as told", () 
         return r.out.join(" ");
       };
       assert.match(await context(), /side.*folded turns in one call/i);
-      assert.doesNotMatch(await context(), /A fold leaves/, "no fold weighed: no figure");
+      assert.doesNotMatch(await context(), /A fold keeps/, "no fold weighed: no figure");
       // (fails before: yes — the lead's X12 C2: the figure the instant line is held against was said nowhere)
-      folds = 31000;
-      assert.match(await context(), /A fold leaves 31,000 tokens of the turns it folds, over the 20,000-token instant line\./);
+      folds = 20000;
+      assert.match(await context(), /A fold keeps 20,000 tokens: the newest turns' words, and a line for each older turn\./);
       folds = 1200;
-      assert.match(await context(), /A fold leaves 1,200 tokens of the turns it folds, within the 20,000-token instant line\./);
+      assert.match(await context(), /A fold keeps 1,200 tokens: each turn's words\./);
       folds = null;
       reads = "slices";
       assert.match(await context(), /about 3 calls.*100,000 tokens per slice/i);

@@ -868,8 +868,10 @@ describe("through the app, on Codex", () => {
     ]);
     // What it left out, for every pane that says it (X12 A's M10): turns 1–7 and turn 8's work up to the cut.
     assert.deepEqual(pv.current.head, { fromTurn: 1, toTurn: 7, kind: "plain", during: 8, pointer: true, by: "Codex", pointed: { by: "Codex", from: 1, to: 7, during: 8 } });
-    for (const form of ["words", "fold", "plain"]) assert.deepEqual(held(pv.forms[form]), [8, 9, 10, 11, 12], form);
-    assert.deepEqual([pv.compaction.fromTurn, pv.compaction.turns, pv.compaction.methods.fold.turns], [8, 5, 5], "the plan weighs the copy from the cut");
+    for (const form of ["words", "plain"]) assert.deepEqual(held(pv.forms[form]), [8, 9, 10, 11, 12], form);
+    // (changed in the open, the owner's of 12-27) Folded is one fold of the chat's newest turns, counted back past the cut.
+    assert.deepEqual([held(pv.forms.fold), pv.forms.fold.head.fromTurn, pv.forms.fold.head.toTurn], [[], 1, 12]);
+    assert.deepEqual([pv.compaction.fromTurn, pv.compaction.turns, pv.compaction.methods.fold.turns], [8, 5, 12], "the plan weighs the copy from the cut; a fold of it reaches past the cut");
     // A model change weighed before any send: the switch question's forms are of the same copy.
     const asked = await shim.api(`${at(id)}/turns`, { method: "POST", body: { content: "thirteen", stream: true, settingsPatch: { model: { name: "cc/haiku" } } } });
     const card = JSON.parse(await asked.text());
@@ -999,7 +1001,8 @@ describe("through the app, on Codex", () => {
         return now?.running && now.question?.compacted ? now : null;
       }, "the weights of the running turn, after its compaction");
       // The loop would read the copy from the running turn's cut: the pointer, then that turn alone.
-      assert.deepEqual([w.question.compacted, w.question.pointer, w.question.fold?.turns], [true, true, 1], JSON.stringify(w.question));
+      assert.deepEqual([w.question.compacted, w.question.pointer], [true, true], JSON.stringify(w.question));
+      assert.match(w.question.range, /^turn 2, since Codex compacted its own context during turn 2;/);
       assert.deepEqual(rows(id), [], "nothing written while it runs");
       // (fails before: yes — X12 A's L12b: the agent's window holds none of the finished turns after its own compaction,
       // a summary handed over or none, and the window's view still counted one)
@@ -1072,14 +1075,12 @@ describe("through the app, on Codex", () => {
     await say(claude, `delta ${PAD}`);
     await say(claude, "~midcompact echo");
     assert.equal(rows(claude).length, 1);
-    assert.deepEqual((await opened(claude, () => readers(claude, "m-1"))).filter((n) => n < 2), [], "Claude Code's");
+    // (changed in the open, the owner's of 12-27) The instant fold its card weighs counts its newest tokens back into the
+    // turns a summary stands for, and opens those it takes.
+    assert.deepEqual((await opened(claude, () => readers(claude, "m-1"))).filter((n) => n < 2), [1], "Claude Code's, for the fold alone");
 
-    // (changed in the open: a fresh session of a coding agent takes a short fold of what the pointer leaves out, which
-    // opens the turns it folds; with none set, nothing before the copy's start is opened)
     const { id: pointed } = await twelve();
-    const unfolded = await shim.api(`${at(pointed)}/settings`, { method: "PATCH", body: { patch: { context: { compaction: { instantTokens: 0 } } } } });
-    assert.equal(unfolded.status, 200, await unfolded.clone().text());
-    assert.deepEqual((await opened(pointed, () => readers(pointed, "cc/haiku"))).filter((n) => n < 8), [], "Codex's pointer");
+    assert.deepEqual((await opened(pointed, () => readers(pointed, "cc/haiku"))).filter((n) => n < 8), [1, 2, 3, 4, 5, 6, 7], "Codex's pointer, for the fold alone");
 
     const handed = await open("cx/gpt-6-astra");
     for (const w of ["foxtrot", "golf", `hotel ~holds 50000`]) await say(handed, `${w} ${PAD}`);
@@ -1619,7 +1620,8 @@ describe("through the app, on Codex", () => {
     }
     const choice = "The chosen colour is cyan.";
     await say(id, choice + " " + PAD);
-    await say(id, "Decision recorded ~holds 40000");
+    // More than the agent's own prompt and tools weigh, as its starts in the other tests of this folder have it.
+    await say(id, "Decision recorded ~holds 90000");
     const session = () => codex ? threads().at(-1) : claudeCalls().at(-1).sessionId;
     const was = session();
     const question = "Does this tile use that colour?";
@@ -1639,15 +1641,16 @@ describe("through the app, on Codex", () => {
         assert.equal(input.filter(i => i.type === "image").length, 1);
         assert.ok(JSON.stringify(items).includes(choice));
         assert.ok(!JSON.stringify(items).includes(question));
-        const user = items.filter(i => i.role === "user").flatMap(i => i.content.map(part => part.text));
-        assert.deepEqual(user, [choice + " " + PAD, "Decision recorded ~holds 40000"]);
-        assert.equal(items.filter(i => i.role === "assistant").length, 2);
+        // (changed in the open, the owner's of 12-27) The chat Folded is one item of Filament's, and its acknowledgment.
+        assert.ok(JSON.stringify(items).includes("Decision recorded ~holds 90000"));
+        assert.deepEqual(["user", "developer", "assistant"].map(role => items.filter(i => i.role === role && JSON.stringify(i).includes("[Filament compacted ")).length), [0, 1, 0]);
+        assert.equal(items.filter(i => i.role === "assistant").length, 1);
       } else {
         const delivered = claudeCalls().filter(c => c.sessionId === fresh);
         assert.equal(delivered.reduce((n, c) => n + c.images, 0), 1);
         const prompt = delivered.map(c => c.text).join("\n");
         assert.ok(prompt.includes(choice));
-        assert.ok(prompt.includes("Decision recorded ~holds 40000"));
+        assert.ok(prompt.includes("Decision recorded ~holds 90000"));
         assert.equal(prompt.split(question).length, 2);
         assert.equal(prompt.split("Kept: the readme says hello agent.").length, 2);
         assert.ok(!prompt.includes("superseded choice"));

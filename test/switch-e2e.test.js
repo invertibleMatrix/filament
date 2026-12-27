@@ -276,7 +276,8 @@ describe("one chat switched while its turns run, through every engine", () => {
       assert.equal(handed.length, 1);
       assert.equal(handed[0].text.split("and read it on gpt-model").length - 1, 1, "only the continuing message carries the question");
       assert.ok(handed[0].text.includes(movedOnLine("gpt-model-low", "cc")), "Claude Code's fresh session is handed the turn that moved");
-      assert.match(handed[0].text, /\[Filament folded this turn: 2 tool calls shown one line each/, "folded, as the person chose");
+      // (changed in the open, the owner's of 12-27) The chat Folded is the instant fold of its newest turns.
+    assert.match(handed[0].text, /\[The newest turns, as they were said, each tool call in a line without its result\.\]\n[^]*\n(?:Assistant: )?⚙ read small\.txt → /, "folded, as the person chose");
       assert.ok(handed[0].text.includes(switchedLine("the model from brain-model to brain-other")), "where a turn switched stays where it was told");
       assert.deepEqual([handed[0].model, handed[0].effort], ["sonnet", "low"], "on the model and level the chat names");
 

@@ -264,18 +264,22 @@ export function readsWords(est) {
 
 /**
  * The instant fold's offer in a line, from the plan (the owner's rules of 10-31: "the tokens left are shown in advance;
- * an offer with its count is visible any time"): what a fold leaves of the earlier turns, offered at the instant line
- * or under; over it, the count beside the line; "" where a fold frees nothing.
+ * an offer with its count is visible any time"): how much of the chat's words it keeps, and whether each turn's are
+ * among them; "" where a fold frees nothing.
  * @param {any} fold  the plan's `methods.fold` @param {number | null | undefined} line  the plan's `instantTokens`
  */
 export function foldOfferWords(fold, line) {
   if (!fold?.possible || fold.earlier == null) return "";
   const left = tok(Number(fold.earlier));
-  if (fold.instant) return `Instant fold: leaves ${left} of the earlier turns, no model call`;
-  return Number(line) > 0
-    ? `A fold leaves ${left} of the earlier turns, over your ${tok(Number(line))} instant line — no model call`
-    : `Instant fold is off; a fold would leave ${left} of the earlier turns`;
+  if (!fold.instant && !(Number(line) > 0)) return `Instant fold is off; a fold would leave ${left} of the earlier turns`;
+  return `Instant fold: keeps ${foldKeeps(fold)}, ${left} in all, no model call`;
 }
+/** Which turns' words a fold keeps, and which it holds a line of. @param {any} fold  the plan's `methods.fold` */
+const foldKeeps = (fold) => {
+  if (!fold.lines) return fold.whole === false ? "the newest turns' words, a part of a long one left out" : "each turn's words";
+  const { from, to } = fold.lines, out = fold.unlisted;
+  return `the newest turns' words and a line for ${from === to ? `turn ${from}` : `each of turns ${from}–${to}`}${out ? `, not ${out.from === out.to ? `turn ${out.from}` : `turns ${out.from}–${out.to}`}` : ""}`;
+};
 
 /**
  * The compaction a card's choice asks of the server (`POST /sessions/:id/compact`): a coding agent's own way
@@ -336,12 +340,11 @@ function agentWays(plan, a, agentName, now) {
  * The choices of the card that asks before a message is sent (HarnessV4_Tasks C26, U3-6; the owner's rules of 10-31): a
  * coding agent's own ways first, where it has them, then the three kinds — one summary by the same model (in an
  * agent's session, the agent writing it is its own way), by the side model, and the fold, offered wherever it frees room:
- * past the instant line (`plan.methods.fold.instant`) it says so, with its count, and is never the one recommended (the
- * owner's of 11-05: "sometimes the tokens are ever so slightly above 20K so if i want i can just go and select that
- * strategy myself") — each with what it leaves, costs and takes, from the plan's own writers (`plan.writers`).
+ * where it holds only a line of some turns (`plan.methods.fold.instant` false) it says which, and is never the one
+ * recommended (the owner's of 11-05: "if i want i can just go and select that strategy myself") — each with what it leaves, costs and takes, from the plan's own writers (`plan.writers`).
  * Recommended and chosen first: an agent's own way where it takes one now (`wayNow`), else the kind the session chose
- * (`chosen`: `same`, `side` or `fold` at the line or under), else by the cache (`plan.recommended`): the same model while
- * its cache is warm, else the side model, else the fold at the line or under. Ordered so: warm, the same
+ * (`chosen`: `same`, `side`, or a `fold` that holds each turn's words), else by the cache (`plan.recommended`): the same model while
+ * its cache is warm, else the side model, else such a fold. Ordered so: warm, the same
  * model, the side model, the instant fold; else the side model, the instant fold, then the same model, costly on a cold
  * cache — the recommended kind first. Empty without a plan of Filament's (a client's session). Where what the chat sends
  * ahead of its history changed (`changed`, the owner's of 11-06): the instant fold, else the side model's summary, is
@@ -373,18 +376,18 @@ export function askChoices({ plan, agent, agentName, now, chosen = null, changed
   /** A kind as the card offers it: its estimate, or why it cannot run now. @param {"same" | "side" | "fold"} id @returns {WayChoice} */
   const kind = (id) => {
     const est = id === "same" ? w.session : id === "side" ? w.side : fold;
-    // The instant fold switched off (`instantTokens` 0) stays off; past a line, it folds all the same.
+    // The instant fold switched off (`instantTokens` 0) stays off.
     const why = !est
       ? id === "same" ? "The chat's model is not known yet" : SIDE_NONE
       : !est.possible ? String(est.why || "Nothing to do this way")
-        : id === "fold" && fold.instant !== true && !(Number(plan.instantTokens) > 0) ? String(fold.instantWhy || "The instant fold is off") : "";
+        : id === "fold" && fold.instant !== true && !(Number(plan.instantTokens) > 0) ? "The instant fold is off" : "";
     const off = !!why;
-    // Past the instant line: it leaves more of the earlier turns than an instant fold may — offered, never chosen for you.
+    // It holds only a line of some turns: offered, never chosen for you.
     const over = id === "fold" && !off && fold.instant !== true;
     const words = roomWords(id, { agent: who });
     const folds = id === "fold" || est?.reads === "instant";
     const figures = off ? { after: "", cost: "", pace: "" } : { after: afterWords(est, a, plan.now), cost: costWords(id, est, { model: true }), pace: paceWords(est) || (folds ? "instant" : "") };
-    const note = off ? "" : id === "fold" ? `Leaves ${tok(Number(fold.earlier) || 0)} of the earlier turns${over ? `, over your ${tok(Number(plan.instantTokens))} instant line` : ""}` : readsWords(est);
+    const note = off ? "" : id === "fold" ? `Keeps ${foldKeeps(fold)}, ${tok(Number(fold.earlier) || 0)} in all` : readsWords(est);
     return {
       id, label: words?.name || id, sub: off ? why : [figures.after, figures.cost, paceWords(est)].filter(Boolean).join(" · "),
       recommended: false, disabled: off, title: off ? why.replace(/^./, (c) => c.toUpperCase()) : words?.line || "",
@@ -396,7 +399,7 @@ export function askChoices({ plan, agent, agentName, now, chosen = null, changed
   /** @type {("same" | "side" | "fold")[]} */
   const order = a ? ["side", "fold"] : warm ? ["same", "side", "fold"] : ["side", "fold", "same"];
   const kinds = order.map(kind);
-  // The one rule the server answers by where no card asks (lib/card-picks.js): a fold past the instant line is offered,
+  // The one rule the server answers by where no card asks (lib/card-picks.js): a fold that holds only a line of some turns is offered,
   // never recommended, and an agent's own way comes before the kind chosen, which is its copy's (Ours).
   const pick = model ? modelPick({ plan, now, allowed }) : fresh ? coldPick({ plan, fresh, small, allowed }) : roomPick({ plan, agent, now, chosen, changed, allowed });
   // A kind the session chose stays first on a cold cache, and still says what it costs.
@@ -457,7 +460,7 @@ export function compactionParts(ctx, io = {}) {
     const v = knob("writer", null);
     return v === "session" || v === "model" ? v : null;
   };
-  /** The instant line (`context.compaction.instantTokens`): what an instant fold may leave of the earlier turns; 0, never. */
+  /** The instant line (`context.compaction.instantTokens`): how much of the newest turns an instant fold keeps; 0, off. */
   const instantTokens = () => {
     const v = Math.round(Number(knob("instantTokens", 20_000)));
     return Number.isFinite(v) && v >= 0 ? v : 20_000;
@@ -482,8 +485,8 @@ export function compactionParts(ctx, io = {}) {
 
   /**
    * Every method weighed, one radio row each (the How page's list; the Context tab's Makes room by): thumbnail · name
-   * and one line, or why it can't run now · what the next request would weigh. An instant fold says what it leaves of
-   * the earlier turns, and where that is over the instant line, that the card offers it only under it. The choice is
+   * and one line, or why it can't run now · what the next request would weigh. An instant fold says what it keeps, and
+   * where it is switched off, that the card does not offer it. The choice is
    * written as `context.compaction.method`.
    * @param {typeof h} m @param {any} plan @param {any} pv
    */
@@ -498,9 +501,8 @@ export function compactionParts(ctx, io = {}) {
       const plain = roomWords(id);
       const line = plain?.line || methodOf(id).line;
       const name = plain?.name || methodName(id);
-      // What a fold leaves of the earlier turns, the figure the instant line counts.
       const earlier = id === "fold" && est?.earlier != null
-        ? ` · leaves ${tok(Number(est.earlier))} of the earlier turns${est.instant === false && est.instantWhy ? Number(plan?.instantTokens) > 0 ? ", over the instant line: the card offers it, never recommends it" : ", the instant fold off: the card does not offer it" : ""}`
+        ? ` · keeps ${foldKeeps(est)}, ${tok(Number(est.earlier))} in all${est.instant === false && !(Number(plan?.instantTokens) > 0) ? "; the instant fold is off: the card does not offer it" : ""}`
         : "";
       return m("button", {
         class: `inst-row inst-view-row inst-method-row is-button${on ? " is-on" : ""}${off ? " is-off" : ""}`,
@@ -526,23 +528,23 @@ export function compactionParts(ctx, io = {}) {
   /** The instant line's choices, in tokens: off, then the steps a person reaches for; the session's own where it is none of them. */
   const INSTANT_STEPS = [0, 10_000, 20_000, 40_000];
   /**
-   * The instant line (`context.compaction.instantTokens`, the owner's rules of 10-31): the most an instant fold may
-   * leave of the earlier turns — the system prompt and the tools not counted — for the card to offer it, and for a side
-   * model to fold in place of a summary of turns too big for it whole. Off, never.
+   * The instant line (`context.compaction.instantTokens`, the owner's of 12-27): how much of the newest turns' words an
+   * instant fold keeps, each older turn a line. Off, the card offers no fold, and a side model never folds in place of
+   * a summary of turns too big for it whole.
    * @param {typeof h} m @param {any} plan
    */
   const instantRow = (m, plan) => {
     const v = instantTokens();
     const steps = INSTANT_STEPS.includes(v) ? INSTANT_STEPS : [...INSTANT_STEPS, v].sort((x, y) => x - y);
     const fold = plan?.methods?.fold;
-    const now = fold?.possible && fold.earlier != null ? `A fold now leaves ${tok(Number(fold.earlier))} of them` : "";
+    const now = fold?.possible && fold.earlier != null ? `A fold now keeps ${tok(Number(fold.earlier))}` : "";
     return row(m, {
       label: "Instant fold up to",
-      sub: [v ? "What a fold may leave of the earlier turns, for the card to offer it" : "Off: the card never offers an instant fold", now].filter(Boolean).join(" · "),
+      sub: [v ? "How much of the newest turns' words a fold keeps; older turns become a line each" : "Off: the card never offers an instant fold", now].filter(Boolean).join(" · "),
       trailing: segmented(m, {
         options: steps.map((n) => ({ id: String(n), label: n ? tok(n) : "Off" })),
         value: () => String(instantTokens()),
-        ariaLabel: "The most an instant fold may leave of the earlier turns",
+        ariaLabel: "How much of the newest turns an instant fold keeps",
         onChange: (id) => { if (Number(id) !== instantTokens()) ctx.write({ patch: { context: { compaction: { instantTokens: Number(id) } } } }); },
       }).el,
     });
@@ -633,9 +635,11 @@ export function compactionParts(ctx, io = {}) {
           ? "Same model · its replies wrote no cache"
           : cache.state === "cold"
             ? "Same model · cache gone cold"
-            : cache.forkRoom == null
-              ? `Same model · cache too full for a summary`
-              : `Same model · warm cache, ${clock(cache.leftMs)} left`;
+            : cache.short
+              ? `Same model · its cache begins with a fold that left words out`
+              : cache.forkRoom == null
+                ? `Same model · cache too full for a summary`
+                : `Same model · warm cache, ${clock(cache.leftMs)} left`;
     const picker = agent || shownChoice === "model"
       ? (() => {
           const sel = modelSelect({ onChange: (name) => { if (name && name !== namedModel()) ctx.write({ patch: { context: { compaction: { model: name } } } }); } });

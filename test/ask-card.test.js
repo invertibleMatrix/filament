@@ -776,7 +776,7 @@ describe("the card a switch asks with", () => {
     assert.deepEqual(rowsOf(switchChoices(SWEEP, SWITCH)), [
       ["plain", "Whole", "≈161,000 tokens · every finished turn as it was sent, tool output as text", true],
       ["fold+2", "Folded, newest 2 whole", "≈81,000 tokens · folded, the last two turns whole", false],
-      ["fold", "Folded", "≈61,000 tokens · every turn folded to your words, one line per tool call, and the reply", false],
+      ["fold", "Folded", "≈61,000 tokens · the newest turns in your words and the answers, one line per tool call; each older turn a line", false],
       ["words", "Words", "≈56,000 tokens · your words and the agent's, each turn's tool calls counted in one line", false],
     ]);
     const tight = switchChoices(SWEEP, { ...SWITCH, usable: 100_000 });

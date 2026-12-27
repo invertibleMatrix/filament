@@ -27,7 +27,8 @@ import { metaGone, metaHeardIn, metaSaidIn, metaToSay } from "../../core/meta-wo
 import { dateToSay } from "../../core/date-words.js";
 import { createQuiet } from "../../core/quiet.js";
 import { switchWords } from "../../core/switch-kind.js";
-import { hasPad, padHeardIn, padOver, padSince } from "../../core/task-pad.js";
+import { hasPad, padHeardIn, padOver, padSince, padStands } from "../../core/task-pad.js";
+import { openHeardIn, openIn } from "../../core/open-told.js";
 import { markNewest, topOf } from "../../core/effort-marks.js";
 import { cardOf } from "../../core/tool-vocab.js";
 import { editsSaid } from "../../core/call-place.js";
@@ -369,6 +370,7 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  *   since, with nothing open, said with recall's list of the turns (the review of 11-08)
  * @property {boolean} [switched]  the chat moved to the loop for this turn: what `openNews` says is the handover, which
  *   carries where the agent stands on its task graph (sw-loop)
+ * @property {((kinds: string[]) => string) | null} [openLess]  with `switched`: the handover without the parts named, which the request holds as they stand
  * @property {((where: "head" | "tail", text: string) => void) | null} [saidAt]  each block the turn's start puts on the
  *   model's copy of the person's message — ahead of it, or after it —, in the order put: the turn keeps them, and every
  *   later turn puts them back on that message, so what the provider cached stays what is sent (agent/turn-said.js)
@@ -3910,8 +3912,11 @@ async function loopTurn(a, ctl) {
   // Where nothing of the graph is open any more, the one it holds is taken back (`padOver`).
   const padHeld = opening ? padHeardIn(convo.slice(0, -1)) : null;
   const padGoes = opening && a.graph?.begin && !hasPad(whereNow) ? padOver(padHeld) : "";
-  const withOver = (/** @type {string} */ text) => [padGoes, padSince(text, padHeld)].filter(Boolean).join("\n\n");
-  const wherePad = withOver(whereNow || ""), openPad = withOver(openSince);
+  const withOver = (/** @type {string} */ text) => [padGoes, text].filter(Boolean).join("\n\n");
+  const openNow = padSince(openSince, padHeld);
+  /** What of the handover the request holds as it stands: the scratch pad, and the list of what is open (open-told.js). */
+  const openHolds = [...(padStands(openNow) ? ["tasks"] : []), ...(a.openLess && openIn(openNow) && openIn(openNow) === openHeardIn(convo.slice(0, -1)) ? ["open"] : [])];
+  const wherePad = withOver(padSince(whereNow || "", padHeld)), openPad = withOver(a.openLess && openHolds.length ? padSince(a.openLess(openHolds), padHeld) : openNow);
   // The head may hold the pad as it stands now and a turn since one that changed: then it is said again.
   const whereHeld = !a.switched && !!whereNow && convo.length > 1 && opensWithSummary(convo) && holdsWhere(convo[0]) && !hasPad(wherePad);
   // What of it asks something of the turn — a task gone quiet, one left idle, a graph left open with all done — goes

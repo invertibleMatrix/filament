@@ -2381,7 +2381,7 @@ export class Archive {
       // A compaction with no end turn (an import's whole-chain summary) stands for everything, so it comes along
       // only when the fork IS everything — a cut at the last turn.
       const wholeChain = at >= (this.#q("SELECT MAX(n) AS n FROM turns WHERE chain_id = ?").get(src.id)?.n || 0);
-      // A fold compaction the cut runs through comes along clamped to the cut: its marks are on the turns
+      // A fold that marked its turns (one with no text) comes along clamped where the cut runs through it: its marks are on the turns
       // the fork copies, and the row is what lets the fork's history say so — and undo it. (A summary cut through
       // stays behind, as always: its text stands for turns the fork does not have.) So does the summary a coding
       // agent wrote in the middle of a turn past the cut (`detail.during`): it stands for the start of that turn too.
@@ -5501,7 +5501,7 @@ export class Archive {
    * A summary standing in for turns fromTurn..toTurn (turn numbers); the text is stored like any message (encrypted).
    * `window` says who compacted (D4): `harness`, or the compacting window's conversation key; null when unknown.
    * `method` says how (summary, fold, or own: a coding agent's own compaction): every row names one. A row with
-   * `summaryText: null` carries no summary at all (a fold compaction): it lists in the history but never stands for its
+   * `summaryText: null` carries no text at all (a fork's folded turns, a fold made before 12-27): it lists in the history but never stands for its
    * turns — the composer takes a head only from rows with text.
    * `detail` is what the compaction did, in figures (before → after, who wrote it), for the words that report it.
    * `attached` is what came back after a summary (HarnessV3-AtHome AH-D9 b: files read again, the plan, the task
@@ -5540,7 +5540,7 @@ export class Archive {
     return id;
   }
   /**
-   * A compaction that reshapes turns instead of summarizing them (fold): its row — no summary text — and each
+   * A compaction that marks turns instead of writing a text of them (a fork's folded turns): its row — no text — and each
    * turn's mark (`meta.compacted`, the shape the turn renders at from now on), in one transaction. `turnIds` all take
    * `shape`; `marks` give each turn its own, and a turn the fold keeps the call it is cut after (`cutAfter`,
    * app/sessions/shapes.js `rounds`). A turn marked already keeps that mark under the new one (`under`), which an undo

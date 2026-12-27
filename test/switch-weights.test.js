@@ -310,8 +310,8 @@ test("switchWords into the loop: the instant fold said as the one way first wher
   /** @type {any} */
   const q = { from: { name: "Codex" }, to: { name: "brain", upstream: "agent-loop" }, account: false, sameModel: false, resumes: false, compacted: false, suggested: "send", session: "words", window: null, usable: null, own: null, loop: true, fromAgent: false, answeredBefore: true, handoff: null, side: null, fold: { after: 1200, turns: 3 } };
   const alone = switchWords(q);
-  assert.match(alone, / Filament can fold its copy first, every tool call to one line, with no model call, for brain to start from\.$/);
+  assert.match(alone, / Filament can fold its copy first, to the newest turns' words and a line for each older one, with no model call, for brain to start from\.$/);
   assert.doesNotMatch(alone, /Or Filament/);
   const after = switchWords({ ...q, side: { way: "side", by: "brain-side", cache: null } });
-  assert.match(after, /brain-side, the side model, can write a summary of it first from Filament's copy, for brain to start from\. Or Filament can fold its copy first, every tool call to one line, with no model call\.$/);
+  assert.match(after, /brain-side, the side model, can write a summary of it first from Filament's copy, for brain to start from\. Or Filament can fold its copy first, to the newest turns' words and a line for each older one, with no model call\.$/);
 });

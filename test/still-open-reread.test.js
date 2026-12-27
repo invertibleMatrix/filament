@@ -365,15 +365,3 @@ test("a chat's folder not read yet says it is being read until its first read la
   await failing.refresh("c1");
   assert.equal(failing.reading("c1"), false, "it failed: nothing is on its way");
 });
-
-// (fails before: yes — the re-read of 11-11: the card said the agent compacted its context where Filament had)
-test("the card is told which compaction left the list unsaid: the agent's own, or Filament's", () => {
-  const archive = archiveOf();
-  const so = createStillOpen({ archive: () => archive, changes: () => [FAILED], now: () => NOW });
-  so.folded("c1");
-  assert.deepEqual([so.shown("c1").told, so.shown("c1").folded], [false, true], "Filament's");
-  so.ended("c1", true);
-  assert.deepEqual([so.shown("c1").told, so.shown("c1").folded], [true, undefined]);
-  so.lost("c1");
-  assert.deepEqual([so.shown("c1").told, so.shown("c1").folded], [false, undefined], "the agent's own");
-});

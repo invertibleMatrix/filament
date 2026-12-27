@@ -872,14 +872,13 @@ export const OPEN_BLOCK = "open";
 
 /**
  * Why the list is said again: the agent compacted its context just now (`compacted`), or earlier with nothing said
- * after it (`lost`); Filament folded the chat's turns earlier (`folded`, a fold-method compaction, which
- * brings nothing back after it); a sub-agent's change it was told waits for it was applied or dropped since
+ * after it (`lost`); a sub-agent's change it was told waits for it was applied or dropped since
  * (`changed`); or one still waits, and WAITS_AGAIN turns went by without a word of it (`waits`); or an answer of the
  * agent's last turn named a part of what else is open and counted the rest, which it says the turn's start names (`more`);
  * or a change waited WAITS_LONG_MS in the running turn with nothing said of it, said at the agent's next call (`long`);
  * or its last turn failed while sub-agents of its worked (`failed`, `FailedTurn`), so it knows where each stands — the
  * failure a line of the list (`openList`).
- * @typedef {"compacted" | "lost" | "folded" | "changed" | "waits" | "more" | "long" | "failed"} OpenWhy
+ * @typedef {"compacted" | "lost" | "changed" | "waits" | "more" | "long" | "failed"} OpenWhy
  */
 /**
  * How every block Filament writes with the list opens — the list said again (`openWords`), what comes back after a
@@ -960,9 +959,7 @@ export function openWords(lines, why, recall = true, dismiss = recall) {
       ? "You compacted your context just now, and its summary may have left out what is still open."
       : why === "lost"
         ? "You compacted your context earlier, and its summary may have left out what is still open."
-        : why === "folded"
-          ? "This chat's context was compacted earlier, and what is still open may have gone with it."
-          : why === "waits"
+        : why === "waits"
             ? `A sub-agent's change still waits for you to apply it, and nothing said so for ${WAITS_AGAIN} turns.`
             : why === "long"
               ? `A sub-agent's change still waits for you to apply it, and nothing said so for ${tookWords(WAITS_LONG_MS)}.`
@@ -977,12 +974,11 @@ export function openWords(lines, why, recall = true, dismiss = recall) {
 
 /**
  * What the chat keeps of what its main agent heard of the list (`openHeard` in its meta): the keys as they stood when it
- * was told, and since, at each end of a turn it took in — or `lost`, its own compaction nothing was said after, or a
- * fold of Filament's (`fold`), which brings nothing back after it. None where it was never told, or nothing it was told
- * is open any more. Its keys leave out its agent's own tasks, which its agent tells it
+ * was told, and since, at each end of a turn it took in — or `lost`, its own compaction nothing was said after. None
+ * where it was never told, or nothing it was told is open any more. Its keys leave out its agent's own tasks, which its agent tells it
  * of. `whose`: the sub-agent of each key a task of the graph names (`leftByGraph`),
  * which the key does not say — asked, once the key went, whether its change did.
- * @typedef {{ keys: string[], whose?: Record<string, string> } | { lost: true, fold?: true }} OpenHeard
+ * @typedef {{ keys: string[], whose?: Record<string, string> } | { lost: true }} OpenHeard
  */
 
 /**
@@ -1104,7 +1100,7 @@ export function createStillOpen({ registry = null, archive = () => null, tasks =
   /** @param {string} chain @returns {OpenHeard | null} */
   const heardOf = (chain) => {
     const h = archive()?.metaOf(chain, ["openHeard"])?.openHeard;
-    if (h?.lost === true) return h.fold === true ? { lost: true, fold: true } : { lost: true };
+    if (h?.lost === true) return { lost: true };
     if (!Array.isArray(h?.keys)) return null;
     const whose = h.whose && typeof h.whose === "object" ? Object.fromEntries(Object.entries(h.whose).map(([k, v]) => [k, String(v)])) : null;
     return { keys: h.keys.map(String), ...(whose ? { whose } : {}) };
@@ -1385,24 +1381,22 @@ export function createStillOpen({ registry = null, archive = () => null, tasks =
   };
   /**
    * At a turn's start: the list to say with its first message — where its agent compacted with nothing said after (with
-   * nothing open, the compaction and recall's list of the turns), where Filament folded its turns since with something
-   * open, where its last turn failed while sub-agents of its worked and one of them is open still (`failed`, the list's
+   * nothing open, the compaction and recall's list of the turns), where its last turn failed while sub-agents of its worked and one of them is open still (`failed`, the list's
    * `failed:<at>` line, unheard), where a change it was told waits for it went since (`unheardOnItsOwn`), or where one still waits, unsaid for
    * WAITS_AGAIN turns, or where an answer of its last turn counted what it never named (`openMore`, "more") — with its
    * keys. Null where nothing is to say. The list leaves out the agent's own tasks. `recall`: whether the session has Filament's tools, recall's among them (`openWords`); where it has none
    * and nothing is open, nothing is to say, and the compaction stays unheard. `dismiss`: whether it has Filament's
    * envelope tool (`openWords`), as `recall` unless told.
    * @param {string} chain @param {{ recall?: boolean, dismiss?: boolean }} [o]
-   * @returns {{ text: string, keys: string[], why: "lost" | "folded" | "failed" | "changed" | "waits" | "more" } | null}
+   * @returns {{ text: string, keys: string[], why: "lost" | "failed" | "changed" | "waits" | "more" } | null}
    */
   const due = (chain, { recall = true, dismiss = recall } = {}) => {
     if (!chain) return null;
     const h = heardOf(chain);
     const n = followed(chain);
     if (h && "lost" in h) {
-      const why = h.fold ? "folded" : "lost";
-      const text = h.fold && !n.lines.length ? "" : openWords(n.lines, why, recall, dismiss);
-      return text ? { text, keys: n.keys, why } : null;
+      const text = openWords(n.lines, "lost", recall, dismiss);
+      return text ? { text, keys: n.keys, why: "lost" } : null;
     }
     // Its last turn failed while sub-agents worked, and one of them is open still: the list says so in a line of its own.
     const f = failedOf(chain);
@@ -1460,19 +1454,17 @@ export function createStillOpen({ registry = null, archive = () => null, tasks =
      * — false where it compacted and nothing said the list after, which its next message says. `items`: every thing open,
      * a dismissed one too, marked, with its key — its line in the card's words, "who: what", no id —, for the card to
      * draw a dismissed one dimmed with an Undo (the owner's of 11-09), each with its `view`, which the card draws (the
-     * owner's of 11-10). Asks for the folder's reads where they are old, for the card's next look. `folded`: where
-     * the list is untold, it was Filament's fold that left it so, not a compaction of the agent's own. The coding
+     * owner's of 11-10). Asks for the folder's reads where they are old, for the card's next look. The coding
      * agent's own background tasks are among them, as a reader that runs none of them hears them — whose session they
      * run in (the re-read of 11-11: the card showed none).
-     * @param {string} chain @returns {{ lines: string[], told: boolean, folded?: true, items: { key: string, line: string, dismissed: boolean, view: OpenView }[] }}
+     * @param {string} chain @returns {{ lines: string[], told: boolean, items: { key: string, line: string, dismissed: boolean, view: OpenView }[] }}
      */
     shown: (chain) => {
       const h = chain ? heardOf(chain) : null;
       void refresh(chain);
       const o = of(chain, null, { others: true });
       const lost = !!h && "lost" in h;
-      const folded = !!h && "lost" in h && h.fold === true;
-      return { lines: o.plain, told: !lost, ...(folded ? { folded: /** @type {const} */ (true) } : {}), items: o.rows.map((r) => ({ key: r.key, line: r.text, dismissed: !!r.dismissed, view: r.view })) };
+      return { lines: o.plain, told: !lost, items: o.rows.map((r) => ({ key: r.key, line: r.text, dismissed: !!r.dismissed, view: r.view })) };
     },
     /** The keys the chat keeps of what its main agent heard (`OpenHeard`). @param {string} chain */
     keys: (chain) => followed(chain).keys,
@@ -1550,16 +1542,6 @@ export function createStillOpen({ registry = null, archive = () => null, tasks =
      * (the owner's of 11-08). @param {string} chain
      */
     untold: (chain) => keep(chain, { lost: true }),
-    /**
-     * Filament folded the chat's turns (a fold-method compaction), which brings no block back after it: the next turn's
-     * first message says the list where something is open — every compaction reminds (the owner's of 11-09). One that
-     * comes while the agent's own compaction waits to be said leaves that one. @param {string} chain
-     */
-    folded: (chain) => {
-      const h = heardOf(chain);
-      if (h && "lost" in h) return;
-      keep(chain, { lost: true, fold: true });
-    },
     /**
      * The agent's own compaction was undone before its next message (sessions/service.js `undoCompaction`): its session
      * from before stands, so no word of a compaction waits for that message — the chat keeps the list as it stands, as
@@ -1712,8 +1694,7 @@ export function createStillOpen({ registry = null, archive = () => null, tasks =
     /**
      * A turn the main agent took in ended — its prompt reached it, with the list where one was due (`told`): what it was
      * told it followed through its turn, so the chat keeps the list as it stands. A compaction nothing was said after
-     * stays for its next turn's start, open or not: that says recall's list of the turns at least — but Filament's fold
-     * with nothing open, which says nothing. A turn that never reached the agent, or reached it without a list that was
+     * stays for its next turn's start, open or not: that says recall's list of the turns at least. A turn that never reached the agent, or reached it without a list that was
      * due, moves nothing: the caller does not call. Each sub-agent's change that waits counts the turn, unsaid or said.
      * What its answers counted and never named waits for the next start (`openMore`); what was owed from before it, the
      * list said at its start let go — and what is no longer open goes either way.
@@ -1738,10 +1719,7 @@ export function createStillOpen({ registry = null, archive = () => null, tasks =
         if (told && k.length) keep(chain, { keys: k });
         return;
       }
-      if ("lost" in h && !told) {
-        if (h.fold && !n.lines.length) keep(chain, null);
-        return;
-      }
+      if ("lost" in h && !told) return;
       // The same key may name another sub-agent's change since: a task tried again, which failed again.
       const whose = new Map(n.rows.map((r) => [r.key, r.view.agent]));
       const moved = "lost" in h || k.length !== h.keys.length || k.some((x, i) => x !== h.keys[i]) || k.some((x) => leftByGraph(x) && h.whose?.[x] !== whose.get(x));

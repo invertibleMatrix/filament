@@ -2101,16 +2101,17 @@ export function createTimeline(host, cb) {
         ? h("button", { class: "boundary-toggle is-undo", type: "button", "data-writes": "", title: undoWords(b), onclick: () => cb.onUndoCompaction?.(owner, b) }, "Undo")
         : null;
       if (!b.text) return h("div", { class: "boundary-row is-compaction" }, label, ...(undo ? [undo] : []));
-      // The summary's text opens under the rule, full width — the row itself stays one line.
+      // The summary's text, or the fold's, opens under the rule, full width — the row itself stays one line.
       const text = h("div", { class: "boundary-text" }, b.text);
+      const what = b.method === "fold" ? "fold" : "summary";
       text.hidden = true;
       const toggle = h("button", {
         class: "boundary-toggle", type: "button",
         onclick: () => {
           text.hidden = !text.hidden;
-          toggle.textContent = text.hidden ? "Show summary" : "Hide summary";
+          toggle.textContent = `${text.hidden ? "Show" : "Hide"} ${what}`;
         },
-      }, "Show summary");
+      }, `Show ${what}`);
       return h("div", { class: "boundary is-compaction" }, h("div", { class: "boundary-row is-compaction" }, label, toggle, ...(undo ? [undo] : [])), text);
     }
     if (b.type === "moved") {

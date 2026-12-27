@@ -285,6 +285,7 @@ export const dispatch = (agentTurn) => async (ctx, deps) => {
         agentDelivery: ctx.pre?.api === "session" ? ctx.pre.agentDelivery : undefined,
         // What the agent the session moved to is handed with its first prompt (sessions/reattach.js `handoverFor`).
         handover: transfer ? transfer.handover : ctx.pre?.api === "session" ? ctx.pre.handover ?? null : null,
+        foldShort: !transfer && ctx.pre?.api === "session" && ctx.pre.foldShort === true,
         session: ctx.pre?.api === "session",
         commandText: ctx.pre?.api === "session" ? ctx.pre.commandText : undefined,
         ownCycle,

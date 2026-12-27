@@ -80,8 +80,9 @@ test("a fold of the earlier turns in the middle of a turn leaves the tools as th
   const third = bodies.slice(from);
   assert.equal(third.length, 2, `the third turn's two rounds: ${third.length}`);
   const said = (/** @type {any} */ b) => JSON.stringify(b.messages);
-  assert.ok(!said(third[0]).includes("Filament folded this turn"), "the turn began with every earlier turn whole");
-  assert.ok(said(third[1]).includes("Filament folded this turn"), `its second round carries the earlier turns folded: ${said(third[1]).slice(0, 400)}`);
+  // (changed in the open, the owner's of 12-27) A fold is one row with its words, no mark on each turn.
+  assert.ok(!said(third[0]).includes("Filament compacted turns"), "the turn began with every earlier turn whole");
+  assert.ok(said(third[1]).includes("[Filament compacted turns 1–2 into") && said(third[1]).includes("⚙ read one.txt → ") && !said(third[1]).includes('"r-one"'), `its second round carries the earlier turns folded: ${said(third[1]).slice(0, 400)}`);
   assert.ok(toolNames(first).includes("filament_recall"), `the session's first round offers the tool that brings results back: ${toolNames(first).join(", ")}`);
   assert.deepEqual([JSON.stringify(third[0].tools), JSON.stringify(third[1].tools)], [JSON.stringify(first.tools), JSON.stringify(first.tools)], "every round offers the same tools, the fold's round among them");
 });
