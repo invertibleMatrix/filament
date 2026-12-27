@@ -6,7 +6,7 @@
 // is, and is theirs to go on with in the app. And, at each start, what the person set Codex up with. Never a login:
 // Codex's tokens change as they are used, so a copy would sign one of the two out.
 import { createHash, randomBytes } from "node:crypto";
-import { copyFileSync, createReadStream, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { createReadStream, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { copyFile, mkdir, open, readdir, rm, stat, utimes } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
@@ -70,7 +70,7 @@ async function forkedFrom(file) {
   }
 }
 
-/** A copied rollout cut after its last whole line: the app may be writing the next one. @param {string} file */
+/** A copied rollout cut after its last whole line, as the app may be writing the next one, and on the disk. @param {string} file */
 async function wholeLines(file) {
   const f = await open(file, "r+");
   try {
@@ -82,10 +82,12 @@ async function wholeLines(file) {
       const at = buf.subarray(0, bytesRead).lastIndexOf(10);
       if (at >= 0) {
         if (from + at + 1 < size) await f.truncate(from + at + 1);
-        return;
+        break;
       }
       end = from;
     }
+    // Before it is put in place: one there is never copied again, so a crash must not leave it empty.
+    await f.sync();
   } finally {
     await f.close();
   }
@@ -250,8 +252,7 @@ export function carryCodexHome({ from, home }) {
       const hash = hashOf(theirs);
       if (had[name] !== hash || !existsSync(ours)) {
         const tmp = `${ours}.${randomBytes(4).toString("hex")}.tmp`;
-        if (name === "config.toml") writeFileSync(tmp, configFor(theirs.toString("utf8"), from, home), { mode: 0o600 });
-        else copyFileSync(join(from, name), tmp);
+        writeFileSync(tmp, name === "config.toml" ? configFor(theirs.toString("utf8"), from, home) : theirs, { mode: 0o600, flush: true });
         replaceFileSync(tmp, ours);
       }
       has[name] = hash;
@@ -279,7 +280,7 @@ export function carryCodexHome({ from, home }) {
   }
   if (JSON.stringify(has) !== JSON.stringify(had)) trying(RECORD, () => {
     const tmp = `${record}.${randomBytes(4).toString("hex")}.tmp`;
-    writeFileSync(tmp, JSON.stringify({ version: 1, files: has }, null, 1));
+    writeFileSync(tmp, JSON.stringify({ version: 1, files: has }, null, 1), { flush: true });
     replaceFileSync(tmp, record);
   });
   return { problems };

@@ -14,7 +14,7 @@
 //   deleted.
 // - Any other install moves as the person signs in to Codex in Filament (app/agent-logins.js `takesFolder`): that
 //   signs Codex in in Filament's folder and leaves the one of its app and command line alone. Until then Codex works
-//   from theirs, as before: a login cannot be copied, as Codex's tokens change with use.
+//   from theirs: a login cannot be copied, as Codex's tokens change with use.
 // Its threads from before are brought over as each is next opened, and what the person set Codex up with goes along at
 // each start (files/codex-home.js), told where by `ranBeforeOf`. A record of the move is kept (`codex-moved.json`).
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -221,7 +221,7 @@ export function moveCodexConfig({ dataDir, config, log = () => {} }) {
   }
   const said = r
     ? [
-        ...(r.took.length ? ["Codex runs in the folder of its private workers now, signed in as before: none of Filament's threads show in the Codex app from here on. Chats go on in their threads"] : []),
+        ...(r.took.length ? ["Codex runs in the folder of its private workers now, its sign-in kept: none of Filament's threads show in the Codex app from here on. Chats go on in their threads"] : []),
         ...(r.went.length ? [`One Codex account in place of these: ${r.went.join(", ")} went from the list, their folders kept`] : []),
         ...(r.apart.length ? [`Signed in as someone else, so an account of its own now: ${r.apart.join(", ")}`] : []),
       ]
