@@ -6195,7 +6195,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * active orchestrator per-card override (`meta.workers.byCard`) -> active orchestrator default workers
    * (`meta.workers.models`) -> card's own models (`card.models`). Project/global `subagents.pool` -> live backing model
    * follows when this returns `from: "list"`; with `stays`, the backing model alone: an orchestrator that keeps its
-   * workers with the chat's provider.
+   * workers with the chat's provider. An agent someone made with models of its own passes the lists for all workers, and
+   * runs on its card's where the chat's provider serves none of them: on another model it would not be that agent.
    * @param {string} chainId @param {any} card @param {string | null | undefined} main
    */
   const workerListFor = (chainId, card, main) => {
@@ -6208,6 +6209,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const metaWorkers = metaModels.length ? { models: metaModels, efforts: /** @type {Record<string, string>} */ ({ ...(meta?.workers?.efforts || {}) }) } : null;
     const cardModels = card ? modelsOfCard(card) : [];
     const cardOwn = cardModels.length ? { models: cardModels, efforts: /** @type {Record<string, string>} */ ({ ...(card?.efforts || {}) }) } : null;
+    const own = !!cardOwn && card.shipped !== true;
     const hasLower = !!(metaCard || metaWorkers || cardOwn);
     const chatPool = poolFrom === "session" && (!isBarePool(sub.pool) || hasLower) ? chatRowsOf(sub.pool, main) : null;
     const lead = chatCard || chatPool ? null : ctx?.leadLists?.(chainId) ?? null;
@@ -6221,13 +6223,14 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       metaCard: metaCard?.models,
       metaWorkers: metaWorkers?.models,
       card: cardOwn?.models,
+      own,
     });
     if (picked.from === "chat-card") return { from: picked.from, list: chatCard, meta };
     if (picked.from === "chat-pool") return { from: picked.from, list: chatPool, meta };
     if (picked.from === "lead-card") return { from: picked.from, list: leadCard, meta };
     if (picked.from === "lead-pool") return { from: picked.from, list: leadPool, meta };
     const named = picked.from === "meta-card" ? metaCard : picked.from === "meta-workers" ? metaWorkers : picked.from === "card" ? cardOwn : null;
-    const stays = meta?.workers?.sameProvider === true, list = named && stays ? withProvider(named, main || ctx?.session(chainId)?.model) : named;
+    const stays = meta?.workers?.sameProvider === true, list = named && stays ? withProvider(named, main || ctx?.session(chainId)?.model) ?? (own ? named : null) : named;
     return { from: list ? picked.from : /** @type {const} */ ("list"), list, meta, stays: stays && !list };
   };
   /**
@@ -7266,6 +7269,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     // Worker model precedence (core/worker-model.js): explicit launch model/among -> chat per-card (`subagents.byCard`) ->
     // chat-own worker list (`subagents.pool` at session layer) -> active orchestrator per-card (`meta.workers.byCard`) ->
     // active orchestrator default workers (`meta.workers.models`) -> card's own models -> project/global pool -> backing model.
+    // A saved agent with models of its own takes none of the lists for all workers.
     const amongList = among.length ? { models: among.map((r) => r.model), speeds: Object.fromEntries(among.flatMap((r) => r.codexSpeed ? [[r.model, r.codexSpeed]] : [])), efforts: Object.fromEntries(among.flatMap((r) => (r.effort ? [[r.model, r.effort]] : []))) } : null;
     /** @type {{ models: string[], efforts: Record<string, string>, speeds?: Record<string, string> } | null} */
     const cardList = forkModel || ownRows ? null : amongList || resolvedWorker?.list || { models: resolvedWorker?.stays ? [poolName(liveMain)].filter(Boolean) : [], efforts: {} };

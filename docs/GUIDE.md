@@ -8289,6 +8289,10 @@ is never held to it.
 7. the worker card's own models;
 8. the backing model the orchestrator runs on now.
 
+An agent you saved with models of its own (Library, a pack or a plugin) is that agent on those models: the lists for all
+workers (3, the list in 4, and 6) pass it by, and only a row set for that very agent (2, the row in 4, and 5) changes
+what it runs on. So @neon, saved on Gemini, runs on Gemini in a chat whose list puts its workers on Opus.
+
 The Agents tab's gear says each worker's model and where it comes from, and a chat changes its own rows at any time:
 a running turn takes them at its next launch. So "plan on a strong model, build on cheap ones" is an orchestrator
 whose backing model is the strong one and whose default worker models are the cheap ones, or, in one chat, its

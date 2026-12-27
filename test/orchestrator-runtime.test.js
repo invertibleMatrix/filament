@@ -255,6 +255,15 @@ describe("core/meta-words and 6-step worker-model precedence", () => {
     assert.equal(metaToSay(rev, metaHeardIn(gone)), rev, "back on it: said again");
   });
 
+  test("workerModel: an agent someone made with models of its own passes the lists for all workers; one with none takes them", () => {
+    const all = { chatPool: ["m-cp"], leadPool: ["m-lp"], metaWorkers: ["m-mw"] };
+    assert.deepEqual(workerModel({ ...all, card: ["m-c"], own: true }), { from: "card", models: ["m-c"] });
+    assert.deepEqual(workerModel({ ...all, metaCard: ["m-mc"], card: ["m-c"], own: true }), { from: "meta-card", models: ["m-mc"] });
+    assert.deepEqual(workerModel({ ...all, leadCard: ["m-lc"], metaCard: ["m-mc"], card: ["m-c"], own: true }), { from: "lead-card", models: ["m-lc"] });
+    assert.deepEqual(workerModel({ ...all, chatCard: ["m-cc"], leadCard: ["m-lc"], card: ["m-c"], own: true }), { from: "chat-card", models: ["m-cc"] });
+    assert.deepEqual(workerModel({ ...all, card: [], own: true }), { from: "chat-pool", models: ["m-cp"] });
+  });
+
   test("workerModel follows 6-step precedence: chatCard > chatPool > metaCard > metaWorkers > card > list", () => {
     assert.deepEqual(workerModel({ chatCard: ["m-cc"], chatPool: ["m-cp"], metaCard: ["m-mc"], metaWorkers: ["m-mw"], card: ["m-c"] }), { from: "chat-card", models: ["m-cc"] });
     assert.deepEqual(workerModel({ chatPool: ["m-cp"], metaCard: ["m-mc"], metaWorkers: ["m-mw"], card: ["m-c"] }), { from: "chat-pool", models: ["m-cp"] });
@@ -757,8 +766,8 @@ describe("Orchestrator runtime end-to-end on Filament's native loop", () => {
   });
 
   test("live 6-step worker-model precedence and workers.ask: meta.byCard (including live backing ''), meta.workers, chat session pool override, chat byCard override", async () => {
-    // Create a custom read-only worker (`auditor`) with its own card model so we verify meta.workers beats card.models
-    // and workers.ask allows asking it without touching chat-level subagents.ask.
+    // Create a custom read-only worker (`auditor`) with its own card model so we verify the lists for all workers pass it
+    // by, and workers.ask allows asking it without touching chat-level subagents.ask.
     const mkAuditor = await shim.api("/api/agents", {
       method: "POST",
       body: { tag: "auditor", name: "Auditor", goodFor: "Audits code", thinks: "Read and report.", may: "read", models: ["brain-cardown"] },
@@ -826,16 +835,19 @@ describe("Orchestrator runtime end-to-end on Filament's native loop", () => {
     // 3. Switch backing model mid-chat -> reviewer ("") follows live backing model brain-main2!
     await patchSession(id, { model: { name: "agent/brain-main2" } });
     assert.equal(await runOneLaunch({ subagent_type: "reviewer", description: "r2", prompt: "go" }), "brain-main2");
-    // 4. meta.workers.models beats card.models (auditor is in workers.ask via saved_agent, card has brain-cardown, orchestrator default has brain-mdef)
-    assert.equal(await runOneLaunch({ saved_agent: "auditor", description: "a", prompt: "go" }), "brain-mdef");
+    // 4. A saved agent with a model of its own runs on it (the owner's of 12-27: @neon ran on Opus, the chat's list for
+    // all workers), whatever the orchestrator's default for its workers is (brain-mdef).
+    // (fails before: yes — it ran on brain-mdef, and in step 5 on brain-chatpool)
+    assert.equal(await runOneLaunch({ saved_agent: "auditor", description: "a", prompt: "go" }), "brain-cardown");
     // 5. Chat-level all-workers override (`subagents.pool` at session layer) beats meta.workers.byCard and meta.workers.models!
     await patchSession(id, { subagents: { pool: [{ model: "brain-chatpool" }] } });
     assert.equal(await runOneLaunch({ subagent_type: "builder", description: "b2", prompt: "go" }), "brain-chatpool");
-    assert.equal(await runOneLaunch({ saved_agent: "auditor", description: "a2", prompt: "go" }), "brain-chatpool");
+    assert.equal(await runOneLaunch({ saved_agent: "auditor", description: "a2", prompt: "go" }), "brain-cardown");
+    assert.equal(shim.app.subagents.selfModel(id, "auditor")?.model, "brain-cardown", "and is said so before it starts");
     // 6. Chat-level per-card override (`subagents.byCard`) beats chat-level `subagents.pool`!
-    await patchSession(id, { subagents: { byCard: { builder: [{ model: "brain-chatcard" }] } } });
+    await patchSession(id, { subagents: { byCard: { builder: [{ model: "brain-chatcard" }], auditor: [{ model: "brain-chataudit" }] } } });
     assert.equal(await runOneLaunch({ subagent_type: "builder", description: "b3", prompt: "go" }), "brain-chatcard");
-    assert.equal(await runOneLaunch({ saved_agent: "auditor", description: "a3", prompt: "go" }), "brain-chatpool");
+    assert.equal(await runOneLaunch({ saved_agent: "auditor", description: "a3", prompt: "go" }), "brain-chataudit", "a row for that very agent is the person's word on it");
   });
 });
 

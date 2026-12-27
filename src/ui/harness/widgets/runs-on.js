@@ -2,7 +2,8 @@
 // Who runs on what (the owner's plan of 11-05: three places at most — a card in Library, this chat's Agents tab, a
 // launch's pick): each agent, with the models it runs on in this chat — this chat's own rows for it, else this chat's
 // all-workers list, else, for a thread, those two of the chat above it (app/lead-lists.js), else the active orchestrator's rows for it or for its workers, else its card's in Library, else this
-// chat's list (everyone else's). Each is a list's chip (pool.js), each row at its effort, whose editor sets this chat's
+// chat's list (everyone else's). An agent of yours with models on its card takes none of the lists for all workers: its
+// card's, or the rows set for it. Each is a list's chip (pool.js), each row at its effort, whose editor sets this chat's
 // own rows (`subagents.byCard`); its Use the default drops them, and what comes after holds again. Under one row:
 // unfolded in the Agents tab's gear, above the chat's list (views/side.js), and folded on the Start board. Each line
 // says what the server runs (app/agent/subagents.js `workerListFor`). A coding agent's chat reads them alike: its
@@ -14,7 +15,7 @@ import { createPoolChip } from "./pool.js";
 import { group, row } from "./kit.js";
 
 /** @typedef {{ model: string, effort?: string, codexSpeed?: string }} Row */
-/** @typedef {{ tag: string, name: string, model?: string | null, models?: readonly string[], efforts?: Record<string, string>, always?: boolean, from?: string | null, partOf?: string | null, meta?: boolean }} RunsOnCard */
+/** @typedef {{ tag: string, name: string, model?: string | null, models?: readonly string[], efforts?: Record<string, string>, always?: boolean, shipped?: boolean, from?: string | null, partOf?: string | null, meta?: boolean }} RunsOnCard */
 /** @typedef {{ tag: string, name: string, workers?: { models?: readonly string[], efforts?: Record<string, string>, byCard?: Record<string, readonly Row[]> } | null }} RunsOnMeta */
 /**
  * @typedef {object} RunsOnIO
@@ -45,7 +46,7 @@ import { group, row } from "./kit.js";
 /** Where a line's list comes from, in the chip's tag and the editor's note. */
 export const WHOSE = Object.freeze({
   chat: { tag: "This chat", note: "this chat's own" },
-  chatPool: { tag: "All workers (this chat)", note: "this chat's all-workers override (ahead of orchestrator and Library defaults)" },
+  chatPool: { tag: "All workers (this chat)", note: "this chat's all-workers override, for agents with no model of their own" },
   leadCard: { tag: "From its lead", note: "as the lead chat sets it for this agent" },
   leadPool: { tag: "From its lead", note: "the lead chat's list for all workers" },
   metaCard: { tag: "Orchestrator", note: "as the active orchestrator sets it for this agent" },
@@ -102,15 +103,17 @@ export function runsOnLines(io) {
     const cardOwnRows = cardRows(c);
     const hasLower = !!(metaCardRows?.length || metaWorkersRows?.length || cardOwnRows.length);
     // Match server precedence (app/agent/subagents.js `workerListFor`): session-layer `subagents.pool` overrides
-    // orchestrator and Library defaults for all workers without a per-card override.
-    const chatPoolRows = chatPoolOwn && (!barePool || hasLower) ? list : null;
+    // orchestrator and Library defaults for all workers without a per-card override, but for an agent someone made with
+    // models of its own, which is that agent on those.
+    const own = !c.shipped && !c.always && cardOwnRows.length > 0;
+    const chatPoolRows = !own && chatPoolOwn && (!barePool || hasLower) ? list : null;
     const picked = first(
       ["chat", rowsIn(byCard[c.tag])],
       ["chatPool", chatPoolRows],
       ["leadCard", rowsIn(lead?.byCard?.[c.tag]?.rows)],
-      ["leadPool", !bareLead || hasLower ? leadPoolRows : null],
+      ["leadPool", !own && (!bareLead || hasLower) ? leadPoolRows : null],
       ["metaCard", metaCardRows],
-      ["metaWorkers", metaWorkersRows],
+      ["metaWorkers", own ? null : metaWorkersRows],
       ["library", cardOwnRows],
       ["everyone", list],
     );
