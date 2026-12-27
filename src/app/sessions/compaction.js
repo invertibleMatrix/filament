@@ -1140,15 +1140,28 @@ export function afterOwnCompaction(t, head) {
   // The person's words taken before any call are a message of their own: they ride with the mark, so the messages alternate.
   const first = rest[0];
   const words = first?.role === "user" && Array.isArray(first.content) && first.content.every((/** @type {any} */ b) => b?.type === "text") ? first.content : null;
-  return /** @type {T} */ (
-    lazyOver(t, {
-      work: [
-        { role: "assistant", content: [{ type: "text", text: ROUNDS_LINE }] },
-        { role: "user", content: [{ type: "text", text: ownCompactionMark(head.detail?.by, isPointer(head)) }, ...said, ...(words || [])] },
-        ...(words ? rest.slice(1) : rest),
-      ],
-    })
-  );
+  const cut = [
+    { role: "assistant", content: [{ type: "text", text: ROUNDS_LINE }] },
+    { role: "user", content: [{ type: "text", text: ownCompactionMark(head.detail?.by, isPointer(head)) }, ...said, ...(words || [])] },
+    ...(words ? rest.slice(1) : rest),
+  ];
+  // How much of its work, as archived, stands before the first of these: whose each part is (`workBy`), and what a
+  // session was told of it, go by that count (agent-line.js `handsIn`).
+  const works = listed.workCount ?? work.length, workAt = works - cut.length;
+  return /** @type {any} */ (lazyOver(t, { work: cut, workCount: cut.length, workAt, ...triesFrom(listed, workAt) }));
+}
+
+/**
+ * A turn's tries (`meta.retyped`) as they stand in its work from `at` on: one that began before it stands under the
+ * summary with what it did, and its message opens what is left. @param {any} t @param {number} at
+ */
+function triesFrom(t, at) {
+  const tries = t.meta?.retyped;
+  if (!Array.isArray(tries) || !tries.length) return {};
+  // The lines a cut turn opens with stand for the two messages before what it keeps.
+  const past = tries.filter((r) => r.after < at + 2).at(-1);
+  const retyped = tries.filter((r) => r.after >= at + 2).map((r) => ({ ...r, message: r.message, after: r.after - at }));
+  return { meta: { ...t.meta, ...(past ? { opening: past.opening, said: past.said } : {}), retyped }, ...(past ? { user: past.message ?? t.user } : {}) };
 }
 
 // A retry after the summary goes on in its original row. Only the part after the summary is still in the window.
@@ -1164,7 +1177,7 @@ function afterSummaryRetry(t, id) {
   }));
   const compacted = first.folded === t.meta.compacted?.id ? undefined : t.meta.compacted;
   const meta = { ...t.meta, opening: first.opening, said: first.said, retyped, compacted, afterSummary: id };
-  return lazyOver(t, { meta, user: first.message ?? t.user, work, workCount: work.length });
+  return lazyOver(t, { meta, user: first.message ?? t.user, work, workCount: work.length, workAt: first.after });
 }
 
 /**

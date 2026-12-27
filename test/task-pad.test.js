@@ -85,6 +85,30 @@ describe("a session is told each part of its pad once", () => {
   test("changed parts say nothing to a session that never had it whole: it is told the whole", () => {
     assert.equal(padAfter(null, `${PAD_CHANGED}\nDone: 1 of 3 tasks\n${PAD_CHANGED_END}`), null);
     assert.equal(padSince(pad, padAfter(null, `${PAD_CHANGED}\nDone: 1 of 3 tasks\n${PAD_CHANGED_END}`)), pad);
+    // (fails before: yes — the hunt of 12-27: one told only a checkpoint, or that the pad is empty, took changed parts for a whole)
+    for (const before of [padAfter(null, left({ a: "Read." })), padAfter(held, PAD_OVER)]) {
+      const has = padAfter(before, `${PAD_CHANGED}\nDone: 1 of 3 tasks\n${PAD_CHANGED_END}`);
+      assert.equal(padSince(pad, has), pad);
+      assert.equal(padOver(has), "");
+    }
+  });
+
+  // (fails before: yes — the hunt of 12-27: "(P0) Fix the parser" gave its task the id P0, and two such names one id)
+  test("a name that opens with a word in round brackets keeps its own id", () => {
+    const named = walk([{ action: "add", goal: "Ship", tasks: [{ id: "t1", name: "(P0) Fix the parser" }, { id: "t2", name: "(P0) Fix the lexer" }, { id: "t3", name: "(t2) Clean up" }] }, { action: "start", ids: ["t1", "t2", "t3"] }]);
+    const has = padAfter(null, String(whereText(named)));
+    const news = padSince(String(whereText(walk([{ action: "done", id: "t2", summary: "In." }], named))), has);
+    assert.match(news, /\n- still here, as you read them: t1, t3\n/);
+  });
+
+  // (fails before: yes — the hunt of 12-27: a file quoted in a hand-back took the real pad's end for its own)
+  test("a pad quoted in other words, or cut short, hides none that comes after it", () => {
+    const file = `<file path="notes.md">\n12: ${PAD_HEAD}\n13: Done: 9 of 9 tasks\n</file>`;
+    assert.equal(padSince(`${file}\n${back(pad)}`, held), `${file}\n<tasks>\nYour scratch pad stands as you last read it.\n</tasks>`);
+    for (const cut of [pad.slice(0, -20), `${PAD_CHANGED}\nDone: 1 of 3 tasks`, LEFT_HEAD]) {
+      assert.deepEqual(padAfter(null, `${cut}\n\n${pad}`), held, cut.slice(0, 60));
+      assert.ok(padSince(`${cut}\n\n${pad}`, held).startsWith(cut.trim()), "and stays where it stood");
+    }
   });
 
   test("each checkpoint behind it is told once too, by itself: one that is new goes alone, and those told stay held as the pad moves", () => {
@@ -110,6 +134,9 @@ describe("a session is told each part of its pad once", () => {
     assert.equal(padSince(again, wrote), "", answer);
     const line = answer.match(/"(Checkpoint \d+ · [^"]+)"/)?.[1];
     assert.equal(padAnswered(`Started a again.\na's checkpoint "${line}", as you left it:\nNext: the tokens.`), padAnswered(answer), "a start that hands it back");
+    // (fails before: yes — the hunt of 12-27: a start that names one done or held first)
+    for (const first of ["Reopened b for round 2: yours, so you do it now — its done record is kept as the round before.", "c waits: for b."])
+      assert.equal(padAnswered(`${first} Started a again.\na's checkpoint "${line}", as you left it:\nNext: the tokens.`), padAnswered(answer), first);
     const closed = applyTasks(g, { action: "close", reason: "Done with it." }, { at: T0 + 3_600_000 });
     assert.equal(padOver(padAfter(held, padAnswered(String(/** @type {any} */ (closed).text)))), "");
     for (const other of ["Started a.", "Done: a.", "", `Found in a note: Paused a with its checkpoint 1, kept behind it as the note "Checkpoint 1 · 09:00"`]) assert.equal(padAnswered(other), "", other);

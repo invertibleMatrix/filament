@@ -56,7 +56,7 @@ import { CODEX_HOOK_MOST, FILAMENT_SERVER, codexHookAnswer, codexHookFlags, hook
 /**
  * A chat's thread, as the session map keeps it.
  * @typedef {{ sessionId: string, upstreamId: string, cwd: string, turns: number, lastUsed: number, idleMs: number,
- *   modelId: string | null, mode: string, title: string | null, seenUserTurns: number | null, through?: number | null, heardTurns?: number[], heardTo?: number, countedOn?: number, policy: string | null,
+ *   modelId: string | null, mode: string, title: string | null, seenUserTurns: number | null, through?: number | null, heardTurns?: number[], heardTo?: number, heard?: number[], countedOn?: number, policy: string | null,
  *   effort?: string | null, context?: { used: number, size?: number } | null, placed?: { at: number, hash: string, items?: string[], blocks?: string[] },
  *   unconfirmed?: string, wakeDue?: boolean, lostThread?: string,
  *   toolsChain?: string, toolsBy?: any, toolsNoSpace?: boolean, toolsLeftOut?: boolean,
@@ -3139,7 +3139,7 @@ export class CodexBridge extends TurnBridge {
         } else notes.push(`codex: the new thread starts from Filament's copy, which begins where ${pointed.by} compacted its own context and handed no summary over: the turns before it are not in the new thread (the archive keeps them whole)`);
       }
     } else if (acp.catchUp !== false && behind) {
-      const missed = missedTurns(base != null ? flattenMessages(format, body, { whole: true, authors: true }).slice(0, history.length) : history, seen, [], byTurns ? conv : null).filter((/** @type {any} */ m) => m.role !== "system");
+      const missed = missedTurns(base != null ? flattenMessages(format, body, { whole: true, authors: true }).slice(0, history.length) : history, seen, conv.heard, byTurns ? conv : null).filter((/** @type {any} */ m) => m.role !== "system");
       // Stop can land between the developer item and turn/start. Only the marked part at that turn went out.
       const first = missed.find(isUserTurn);
       if (first?.authored?.filament.length && conv.placed?.at === seen + 1) {
@@ -3176,9 +3176,9 @@ export class CodexBridge extends TurnBridge {
       ...(changes?.blocks || []), ...promptFor(context, has, seeded, changes?.turn),
       ...(mcpNote ? [{ id: MCP_CHANGE_BLOCK, text: mcpNote.text }] : []), ...(job ? [job] : []),
     ], historyText);
-    for (const id of kept.held) notes.push(`codex: what the ${id} block says came with the thread's ${seeded ? "seed" : "catch-up"} — not said again with its prompt`);
     // And the scratch pad once, whichever of its history or an earlier prompt told it (`padsFor`).
     const pads = padsFor(kept.blocks, conv.given, historyText, context?.padOver);
+    for (const id of [...kept.held, ...pads.came]) notes.push(`codex: what the ${id} block says came with the thread's ${seeded ? "seed" : "catch-up"} — not said again with its prompt`);
     kept = { blocks: pads.said, held: [...kept.held, ...pads.gone] };
 
     // The current input is always independent of history. A rejected turn/start can leave a developer item in the

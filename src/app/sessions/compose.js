@@ -54,8 +54,9 @@ function renderAttempts(t, kind, view) {
  *   overLine: boolean, needsCompaction: boolean, thinking: number | null,
  *   window: number, usable: number, notes: string[] }} ComposeReport
  * @typedef {{ at: number, turnId: number, n: number, opening?: any, said?: any, joined?: boolean, retyped?: boolean }} Opening
- * @typedef {{ body: any, report: ComposeReport, places: number[], summary?: { id: number, through: number, checkFiles?: string }, openings: Opening[], shownResults?: Set<any>, hiddenThinking?: Map<number, { count: number, first: number }> }} Composition
- *   `places`: the turn each of the body's messages ahead of the new one is from, in their order.
+ * @typedef {{ body: any, report: ComposeReport, places: number[], ahead: number, summary?: { id: number, through: number, checkFiles?: string }, openings: Opening[], shownResults?: Set<any>, hiddenThinking?: Map<number, { count: number, first: number }> }} Composition
+ *   `places`: the turn each of the body's messages ahead of the new one is from, in their order. `ahead`: how many
+ *   messages stand before the first of them, the head's.
  */
 
 /**
@@ -499,5 +500,5 @@ export async function compose(args) {
   // A refusal or a crash before the first reply left no file notice in the active history.
   const checkFiles = head?.attached && inWindow.every(t => t.meta?.refused || (t.meta?.cutOff && !t.meta.said && !t.work?.length)) ? head.attached : null;
   const summary = head?.id && { id: head.id, through: fromN - 1, ...(checkFiles && { checkFiles }) };
-  return { body, report, places, ...(summary && { summary }), openings, ...(shownResults.size && { shownResults }), ...(hiddenThinking.size && { hiddenThinking }) };
+  return { body, report, places, ahead: headMsgs.length, ...(summary && { summary }), openings, ...(shownResults.size && { shownResults }), ...(hiddenThinking.size && { hiddenThinking }) };
 }

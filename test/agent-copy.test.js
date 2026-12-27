@@ -388,6 +388,20 @@ describe("the copy's head: an agent's own summary, and the turn it compacted in 
     assert.equal(windowFrom(turns, null), 1);
     assert.equal(windowFrom(turns, { id: 6, to_turn: 4, detail: { kept: { turn: 4, cutAfter: null } } }), 4, "the turn whose end the agent kept");
   });
+
+  // (fails before: yes — the hunt of 12-27: a turn a coding agent compacted in the middle of, then sent again on Filament's
+  // loop, laid the tries out by their places in the whole turn, so the message sent again stood after the answer to it)
+  test("a turn cut in the middle and sent again since keeps its tries in their places; a try under the summary leaves its message", () => {
+    const call = (/** @type {string} */ id) => ({ role: "assistant", content: [{ type: "tool_use", id, name: "read", input: {} }] });
+    const answer = (/** @type {string} */ id) => ({ role: "user", content: [{ type: "tool_result", tool_use_id: id, content: `read ${id}` }] });
+    const work = [call("r1"), answer("r1"), model("m2"), call("r3"), answer("r3"), model("m5")];
+    const of = (/** @type {number} */ after) => ({ n: 6, user: user("go"), final: model("done"), work, workCount: 6, meta: { opening: "first", retyped: [{ after, message: user("again"), opening: "second", failure: "it failed" }] } });
+    const cut = (/** @type {any} */ t, /** @type {string} */ cutAfter) => /** @type {any} */ (copyTurns([t], /** @type {any} */ ([{ id: 6, method: "own", to_turn: 5, text: "S", detail: { by: "Claude Code", during: 6, cutAfter } }]))[0]);
+    const before = cut(of(5), "r1"), after = cut(of(2), "r3");
+    assert.deepEqual([before.work.length, before.workAt, said(before.user), before.meta.opening, before.meta.retyped.map((/** @type {any} */ r) => [r.after, said(r.message)])], [6, 0, "user:go", "first", [[5, "user:again"]]]);
+    assert.deepEqual([after.work.length, after.workAt, said(after.user), after.meta.opening, after.meta.retyped], [3, 3, "user:again", "second", []]);
+    assert.equal(cut(of(2), "r1").meta.retyped[0].after, 2, "one that began right after what the summary holds");
+  });
 });
 
 describe("the row the turn's end writes, with no model call", () => {
@@ -794,6 +808,42 @@ describe("the session that goes on is told its place in the copy", () => {
           assert.equal(handed({ upstreamId: "own", seenUserTurns: 1, through: 5, heardTurns: [6], turns: 2 }, history), "### Assistant\nc1\n\n### Assistant\nanswered");
           assert.match(handed({ upstreamId: "cx", seenUserTurns: 0, through: 5, turns: 1 }, history), /^### User\nsaid in 6\n\n### Assistant\na1[^]*own failed\n\n### User\nsaid in 6\n\n### Assistant\nc1/);
         }
+      });
+
+      // (fails before: yes — the hunt of 12-27: its work counted from the cut, whose each part is from its start, so the
+      // others' part was the session's own; and the summary's two messages made of the turn's a jumble no session had)
+      test("a turn its agent compacted in the middle of, gone on with by another: the other's part alone is handed back, and the summary to one that never had it", () => {
+        const call = (/** @type {string} */ id) => ({ role: "assistant", content: [{ type: "tool_use", id, name: "read", input: {} }] });
+        const answer = (/** @type {string} */ id) => ({ role: "user", content: [{ type: "tool_result", tool_use_id: id, content: `read ${id}` }] });
+        const work = [model("a1"), call("r1"), answer("r1"), model("a2"), model("b1"), model("b2")];
+        const turn = { n: 6, finished: true, user: user("said in 6"), work, workCount: 6, final: model("answered by cx"), meta: { facts: { upstream: "cx" }, workBy: [{ upstream: "own", to: 4 }] } };
+        const head = { id: 3, method: "own", from_turn: 1, to_turn: 5, text: "all of it so far", detail: { upstream: "own", by: "Own", during: 6, cutAfter: "r1" } };
+        const [cut] = /** @type {any[]} */ (copyTurns([turn], [head]));
+        assert.deepEqual([cut.work.length, cut.workCount, cut.workAt], [5, 5, 1]);
+        const messages = [user("the summary"), model("I have it"), cut.user, ...cut.work, cut.final];
+        const history = flattenMessages("anthropic", inTurns({ messages }, messages.map(() => 6), [cut], { shapes: [{ n: 6, shape: "raw" }], ahead: 2, head }));
+        assert.equal(handed({ upstreamId: "own", seenUserTurns: 1, through: 5, heardTurns: [6], turns: 2 }, history), "### Assistant\nb1\n\n### Assistant\nb2\n\n### Assistant\nanswered by cx");
+        assert.match(handed({ upstreamId: "third", seenUserTurns: 0, through: 4, turns: 1 }, history), /^### User\nthe summary[^]*### Assistant\na2\n\n### Assistant\nb1/);
+        // One that took in the summary and the first's part before its own is handed neither again.
+        const conv = (/** @type {string} */ upstreamId) => ({ upstreamId, seenUserTurns: 1, through: 5, heardTurns: [6], heardTo: 4, turns: 2 });
+        assert.equal(handed(conv("cx"), history), "", "and did the rest itself");
+        assert.equal(handed(conv("m-1"), history), "### Assistant\nb1\n\n### Assistant\nb2\n\n### Assistant\nanswered by cx");
+      });
+
+      test("a summary of whole turns is a session's that did all of them, and handed to one that did a part", () => {
+        const of = (/** @type {any} */ meta) => ({ n: 6, finished: true, workCount: 2, meta: { facts: { upstream: "own" }, ...meta } });
+        const head = { id: 3, from_turn: 1, to_turn: 6, text: "all of it" };
+        const history = (/** @type {any} */ t) => flattenMessages("anthropic", inTurns({ messages: [user("the summary"), model("I have it")] }, [6, 6], [t], { ahead: 2, head }));
+        const conv = () => ({ upstreamId: "own", seenUserTurns: 0, through: 5, heardTurns: [6], turns: 1 });
+        assert.equal(handed(conv(), history(of({}))), "");
+        assert.equal(handed(conv(), history(of({ facts: { upstream: "cx" }, workBy: [{ upstream: "own", to: 1 }] }))), "### User\nthe summary\n\n### Assistant\nI have it");
+      });
+
+      test("the first try folded, the ones after it whole: each says whose it is", () => {
+        const turn = { n: 6, finished: true, workCount: 4, meta: { facts: { upstream: "agent-loop" }, workBy: [{ upstream: "own", to: 2 }, { upstream: "cx", to: 3 }], retyped: [{ after: 2, failure: "own failed" }] } };
+        const messages = [user("said in 6"), model("a1 / a2 / own failed"), user("said in 6"), model("b1"), model("c1"), model("answered")];
+        const flat = flattenMessages("anthropic", inTurns({ messages }, messages.map(() => 6), [turn], { shapes: [{ n: 6, shape: "fold" }], openings: [{ at: 2, n: 6, retyped: true }] }));
+        assert.deepEqual(flat.map((/** @type {any} */ m) => m.turnBy), ["own", "own", "cx", "cx", "agent-loop", "agent-loop"]);
       });
 
       test("a turn whose rows say nothing of whose its work is goes by who answered it, as before", () => {

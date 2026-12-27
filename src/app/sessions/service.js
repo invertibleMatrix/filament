@@ -1672,7 +1672,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         sealed = pointedFold({ head, turns, instant: Math.min(compactionSettingsOf(eff).instantTokens, Math.floor(room / 2)), used: 0, recall: args.recall !== false });
         if (sealed) c = await composeBlock();
       }
-      return { ...c, body: inTurns(c.body, c.places, turns, { shapes: c.report.turns, openings: c.openings }), handover: block };
+      return { ...c, body: inTurns(c.body, c.places, turns, { shapes: c.report.turns, openings: c.openings, ahead: c.ahead, head: compactionHead(compactions) }), handover: block };
     };
     /** @param {any[]} turns @param {any[]} compactions @param {Formed | null} [carry] @param {import("./reattach.js").BroughtBack | null} [read] @param {number | null} [measured] */
     const run = async (turns, compactions, carry = null, read = null, measured = null) => {

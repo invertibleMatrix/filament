@@ -1136,7 +1136,8 @@ export function createAcpTurn(deps) {
     // already, and the bridge leaves the block out (context.js `notHeldIn`), as the loop's turn start does (`whereHeld`).
     const whereBack = whereAtStart && memChain && graphs?.open ? graphs.open(memChain) : null;
     // The task graph a move hands over may stand word for word in the seed or the catch-up the prompt goes with (the
-    // owner's of 12-17): said there, the handover says the rest of what stands (`kept`), or nothing (reattach.js `held`).
+    // owner's of 12-17): said there, the handover says the rest of what stands (`kept`; `rest` for a scratch pad), or
+    // nothing (reattach.js `held`).
     const handedHeld = switched && handedOver?.held?.part ? handedOver.held : null;
     const handedRest = handedHeld ? [withDismiss(String(handedHeld.rest || ""), dismissOk), owedRecall ? RECALL_AFTER : ""].filter(Boolean).join("\n\n") : "";
     // Each composed block as the agent's context carries it, by its id: its words, and the tool it is said for.
@@ -1144,10 +1145,11 @@ export function createAcpTurn(deps) {
     const blocksOf = (blocks, open) =>
       startBlocks(blocks, {
         open: () => ({ id: OPEN_BLOCK, text: openSaid(open) }),
-        handover: () => ({ id: OPEN_BLOCK, text: openSaid(open), ...(handedHeld ? { sameAs: [openSaid(handedHeld.part)], ...(handedRest ? { kept: { id: OPEN_BLOCK, text: openSaid(handedRest) } } : {}) } : {}) }),
+        handover: () => ({ id: OPEN_BLOCK, text: openSaid(open), ...(!handedHeld ? {} : hasPad(handedHeld.part) ? { rest: handedRest && openSaid(handedRest) } : { sameAs: [openSaid(handedHeld.part)], ...(handedRest ? { kept: { id: OPEN_BLOCK, text: openSaid(handedRest) } } : {}) }) }),
         sealed: () => envelopesBlock(sealedAtStart),
-        // What of it asks something of this turn goes all the same where the history holds it (`kept`).
-        where: () => ({ ...whereBlock(String(whereAtStart)), sameAs: [String(whereAtStart), ...(whereBack ? [whereBack] : [])], ...(whereOpening?.nudges ? { kept: nudgesBlock(whereOpening.nudges) } : {}) }),
+        // What of it asks something of this turn goes all the same where the history holds it (`kept`). A scratch pad goes
+        // by what the session was told last of it (`padsFor`): the same words may stand in the history before a later change.
+        where: () => ({ ...whereBlock(String(whereAtStart)), ...(hasPad(whereAtStart) ? {} : { sameAs: [String(whereAtStart), ...(whereBack ? [whereBack] : [])], ...(whereOpening?.nudges ? { kept: nudgesBlock(whereOpening.nudges) } : {}) }) }),
       });
     const firstBlocks = blocksOf(start.blocks, opening);
     // The prompt that says a compaction nothing was said after — the block it owes, or with nothing to bring back that

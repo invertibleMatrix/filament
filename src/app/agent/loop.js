@@ -2273,10 +2273,12 @@ async function loopTurn(a, ctl) {
     // The scratch pad the request still holds after the fold: what changed of it comes back alone. While a summary of the
     // earlier turns is written too, theirs may go: it comes back whole.
     const padStays = earlier ? null : padHeardIn([...convo.slice(0, workFrom), ...kept]);
+    // Closed in the rounds folded, the call that said so goes with them: the pad still held is taken back.
+    const graphBack = (/** @type {string} */ open) => (open ? padSince(open, padStays) : padOver(padStays)) || null;
     // The checkpoint of a compaction (checkpoint.js `compose`): what comes back, then the sealed envelopes.
     const backNow = compose("after-compact", checkpointReader, {
       back: compactArg.reattach
-        ? { files: whole ? unshown([...touchedFiles(folded), ...carried], kept) : [], worked: whole ? (compactArg.workedIn?.(folded) ?? null) : null, plan: whole && !planIn(kept) ? livePlan(plan) : null, graph: whole && a.graph ? padSince(a.graph.open() || "", padStays) || null : null, open: null, letters, ended: null, skills: skills.length ? skills : null }
+        ? { files: whole ? unshown([...touchedFiles(folded), ...carried], kept) : [], worked: whole ? (compactArg.workedIn?.(folded) ?? null) : null, plan: whole && !planIn(kept) ? livePlan(plan) : null, graph: whole && a.graph ? graphBack(a.graph.open() || "") : null, open: null, letters, ended: null, skills: skills.length ? skills : null }
         : null,
       sealed: sealedNow.length ? sealedListText(sealedNow) : "",
     });

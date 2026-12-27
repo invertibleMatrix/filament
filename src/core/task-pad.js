@@ -93,13 +93,23 @@ const BLOCKS = /** @type {const} */ ([
 function padsIn(text) {
   /** @type {ReturnType<typeof padsIn>} */
   const out = [];
+  /** Where a block's first line stands by itself from `at` on: words that quote it in a line of their own open none. @param {string} head @param {number} at */
+  const opens = (head, at) => {
+    let from = text.indexOf(`${head}\n`, at);
+    while (from > 0 && text[from - 1] !== "\n") from = text.indexOf(`${head}\n`, from + 1);
+    return from;
+  };
   for (let at = 0; ; ) {
-    const next = BLOCKS.map((b) => ({ b, from: text.indexOf(`${b.head}\n`, at) })).filter((x) => x.from >= 0).sort((x, y) => x.from - y.from)[0];
+    const next = BLOCKS.map((b) => ({ b, from: opens(b.head, at) })).filter((x) => x.from >= 0).sort((x, y) => x.from - y.from)[0];
     if (!next) return out;
     const { b, from } = next;
-    // Its last line begins at the left: the words of a checkpoint stand further in.
-    const body = from + b.head.length, end = text.indexOf(`\n${b.end}`, body);
-    if (end < 0) return out;
+    // Its last line begins at the left: the words of a checkpoint stand further in. One cut short, another begun before
+    // its end, says nothing, and those after it are read.
+    const body = from + b.head.length, end = text.indexOf(`\n${b.end}`, body), again = opens(b.head, body);
+    if (end < 0 || (again >= 0 && again < end)) {
+      at = body;
+      continue;
+    }
     const to = end + 1 + b.end.length;
     out.push({ from, to, kind: b.kind, parts: partsOf(text.slice(body + 1, end), b.opens) });
     at = to;
@@ -117,7 +127,7 @@ const SAME = "- still here, as you read them: ";
 /** A word in round brackets after a space, as the pad writes a task's id. */
 const ID = / \(([a-z][\w-]*)\)/i;
 /** A task's name as the pad says it: a word of its own in round brackets goes in square ones, so the first in round ones is its id. @param {string} name */
-export const padName = (name) => name.replace(new RegExp(ID, "gi"), " [$1]");
+export const padName = (name) => ` ${name}`.replace(new RegExp(ID, "gi"), " [$1]").slice(1);
 /** The task an item of a part's list is of, by its id; null for a line that says none, which goes whole each time. @param {string} line */
 const itemOf = (line) => (names(line) ? (ID.exec(line)?.[1] ?? null) : null);
 /** Each item's print by its task's id, in what a session holds of a part: "<print of its other lines> <id>:<print> …". @param {string | undefined} print */
@@ -165,7 +175,7 @@ const printed = (parts, held) => Object.fromEntries(Object.entries(parts).map(([
 export function padAfter(held, text) {
   let now = held || null;
   // A pad told whole, or empty, stands for the one before it; the checkpoints the session read, it holds beside each.
-  if (hasPad(text)) for (const p of padsIn(String(text))) now = p.kind === "whole" || (p.kind === "over" && now) ? { ...kept(now), ...printed(p.parts) } : p.kind === "left" || now ? { ...now, ...printed(p.parts, now) } : now;
+  if (hasPad(text)) for (const p of padsIn(String(text))) now = p.kind === "whole" || (p.kind === "over" && now) ? { ...kept(now), ...printed(p.parts) } : p.kind === "left" || padded(now) ? { ...now, ...printed(p.parts, now) } : now;
   return now;
 }
 
@@ -179,6 +189,8 @@ export const checkpointLine = (id, n, at) => `- ${id}, checkpoint ${n} (${at}):`
 /** How the tasks tool answers a pause, with the checkpoint its caller just wrote, and a start, with the one it handed back. */
 const PAUSED = /^Paused (\S+) with its checkpoint \d+, kept behind it as the note "Checkpoint (\d+) · ([^"\n]+)"/;
 const RESUMED = /^(\S+)'s checkpoint "Checkpoint (\d+) · ([^"\n]+)", as you left it:$/gm;
+/** How the answer to a start begins, whatever came of the first task it names. */
+const START = /^(?:Started |Reopened |\S+ waits: )/;
 /**
  * What an answer of the tasks tool leaves its caller holding of all this, as Filament would say it: the checkpoint it
  * wrote itself, or was handed back; that nothing is open, once it closed the graph. "" for any other answer.
@@ -186,7 +198,7 @@ const RESUMED = /^(\S+)'s checkpoint "Checkpoint (\d+) · ([^"\n]+)", as you lef
  */
 export function padAnswered(answer) {
   if (answer.startsWith("Closed the graph: ")) return PAD_OVER;
-  const paused = PAUSED.exec(answer), found = paused ? [paused] : answer.startsWith("Started ") ? [...answer.matchAll(RESUMED)] : [];
+  const paused = PAUSED.exec(answer), found = paused ? [paused] : START.test(answer) ? [...answer.matchAll(RESUMED)] : [];
   return found.length ? [LEFT_HEAD, ...found.map(([, id, n, at]) => checkpointLine(id, n, at)), LEFT_END].join("\n") : "";
 }
 
@@ -227,6 +239,8 @@ const emptied = (label) => `${label} nothing now`;
 
 /** What stands in a hand-back's place for a pad the session holds as it stands: its first line names it. */
 const STANDS = "Your scratch pad stands as you last read it.";
+/** Whether a hand-back says of the scratch pad only that it stands (`padSince`). @param {string} text */
+export const padStands = (text) => text.includes(`<tasks>\n${STANDS}\n</tasks>`);
 
 /**
  * A text for a session that holds a pad already (`held`): each whole pad in it gone where the session has it as it

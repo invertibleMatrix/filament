@@ -367,7 +367,7 @@ export function composePrompt({ acp, flat, history, last, conv, reused, resumed,
   const tries = askedAgain(conv.given, words + files, pads.said);
   const said = tries.blocks;
   if (tries.words || tries.gone.length) notes.push(`${who}: the session holds ${[tries.words ? "this message" : "", ...tries.gone].filter(Boolean).join(", ")} from a try that failed: not said again`);
-  for (const id of kept.held) notes.push(`${who}: what the ${id} block says came with the session's ${seed ? "seed" : "catch-up"} — not said again with its prompt`);
+  for (const id of [...kept.held, ...pads.came]) notes.push(`${who}: what the ${id} block says came with the session's ${seed ? "seed" : "catch-up"} — not said again with its prompt`);
   let promptText = withPromptBlocks(tries.words ?? words, said);
   if (missed.length) {
     promptText = `Meanwhile, this conversation continued with another assistant (you did not see these turns; continue from them, do not repeat them):\n\n${caught}\n\n---\nLatest user message:\n\n${promptText}`;

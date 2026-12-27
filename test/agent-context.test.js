@@ -783,12 +783,12 @@ describe("Filament's own tools for a coding agent (AC4-2, AC4-5)", () => {
     const told = async (more) => {
       /** @type {any[]} */
       const events = [];
+      // Told by the time the answer is: the turn may end with it.
       await tools.call("tasks", { action: "pause", id: "a", checkpoint: "x" }, { ...at, emit: (/** @type {any} */ ev) => events.push(ev), ...more });
-      await new Promise((r) => setImmediate(r));
       return events.map((e) => e.type);
     };
     assert.deepEqual(await told({}), ["graph", "pad"]);
-    assert.deepEqual(await told({ callIsOwn: async () => true }), ["graph", "pad"]);
+    assert.deepEqual(await told({ callIsOwn: () => new Promise((r) => setTimeout(r, 5, true)) }), ["graph", "pad"]);
     assert.deepEqual(await told({ callIsOwn: async () => null }), ["graph", "pad"], "whose it is cannot be told");
     assert.deepEqual(await told({ callIsOwn: async () => false }), ["graph"]);
   });

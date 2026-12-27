@@ -751,7 +751,8 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
       // What the answer leaves the agent holding — the checkpoint it wrote — is said to its session no second time; a
       // sub-agent of its own, which calls over the same session, holds its answer alone (`callIsOwn`).
       const told = padAnswered(r.text);
-      if (told) void Promise.resolve(ctx.callIsOwn ? ctx.callIsOwn(name) : null).then((own) => own === false || ctx.emit?.({ type: "pad", text: told }), () => {});
+      // Known before the answer goes, as whose words ride it is (`tail`): the turn may end with it.
+      if (told && (await ctx.callIsOwn?.(name)) !== false) ctx.emit?.({ type: "pad", text: told });
       const changed = r.more ? await r.more : "";
       const words = changed ? `${r.text}\n${changed}` : r.text;
       // An image kept behind a task, read (E33), as the browser's look goes.

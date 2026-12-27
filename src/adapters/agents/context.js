@@ -10,7 +10,7 @@ import { createHash } from "node:crypto";
 import { estimateTokens } from "../../core/tokens.js";
 import { authoredParts, flattenMessages } from "../../core/wire/flatten.js";
 import { isList } from "../../core/lists.js";
-import { hasPad, padAfter, padGone, padOver, padSince } from "../../core/task-pad.js";
+import { hasPad, padAfter, padGone, padOver, padSince, padStands } from "../../core/task-pad.js";
 /** @typedef {import("../../core/catalogues.js").BriefingCursor} BriefingCursor */
 
 /**
@@ -29,6 +29,8 @@ import { hasPad, padAfter, padGone, padOver, padSince } from "../../core/task-pa
  * @property {ContextBlock} [kept]  a prompt block's: what of it goes all the same where the history says it already, in
  *   its place — where the agent stands goes once, and what of it asks something of the turn starting now (task-graph.js
  *   `whereNudges`) goes with every turn's start, as the loop's does after a summary's head (loop.js `whereHeld`)
+ * @property {string} [rest]  a prompt block's that hands the scratch pad over: what it says beside it, which goes alone
+ *   to a session that has the pad as it stands (`padsFor`)
  * @property {boolean} [steers]  a standing block's: it says who the agent runs as or what the chat lets it do (its role,
  *   the chat's mode), so it comes back right after the agent's own compaction took it, in the turn that compacted, not
  *   only with its next prompt (`steeringAgain`)
@@ -339,24 +341,26 @@ const PAD_OVER_BLOCK = "pad-over";
  * goes with the prompt: whole where neither has it, else what changed of it alone, and nothing of it where nothing did
  * (task-pad.js `padSince`) — a pad said again unchanged at each turn's start was most of what stood twice in real
  * windows (12-27).
- * `gone`: the blocks with nothing left to say, by id: the session holds what they say. `over`: nothing of the graph is
- * open now, so a pad the session holds is taken back (`padOver`).
+ * `gone`: the blocks with nothing left to say, by id: the session holds what they say. `came`: those the history said a
+ * pad for, in full or in part. `over`: nothing of the graph is open now, so a pad the session holds is taken back
+ * (`padOver`).
  * @param {ContextBlock[]} blocks @param {ContextState | null | undefined} state @param {string} [history] @param {boolean} [over]
- * @returns {{ said: ContextBlock[], gone: string[] }}
+ * @returns {{ said: ContextBlock[], gone: string[], came: string[] }}
  */
 export function padsFor(blocks, state, history = "", over = false) {
   let held = padAfter(state?.pad, history);
   /** @type {string[]} */
-  const gone = [];
+  const gone = [], /** @type {string[]} */ came = [];
   const said = blocks.flatMap((b) => {
     if (!hasPad(b.text)) return [b];
-    const text = padSince(b.text, held);
+    const since = padSince(b.text, held), text = b.rest != null && padStands(since) ? b.rest : since;
     held = padAfter(held, text);
     if (!text) gone.push(b.id);
+    if (text !== b.text && hasPad(history)) came.push(b.id);
     return text === b.text ? [b] : text ? [{ ...b, text }] : [];
   });
   const empty = over ? padOver(held) : "";
-  return { said: empty ? [...said, { id: PAD_OVER_BLOCK, text: empty }] : said, gone };
+  return { said: empty ? [...said, { id: PAD_OVER_BLOCK, text: empty }] : said, gone, came };
 }
 /** The blocks with no scratch pad in them: one that says it alone goes out. @param {ContextBlock[]} blocks @returns {ContextBlock[]} */
 export const padless = (blocks) => blocks.flatMap((b) => (!hasPad(b.text) ? [b] : padGone(b.text) ? [{ ...b, text: padGone(b.text) }] : []));

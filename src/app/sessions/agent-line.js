@@ -272,26 +272,46 @@ export function seenBy({ messages, places, turns, upstream, head = null }) {
 /** Whose a message is that holds the work of more than one: no session's own. */
 const SEVERAL = "several";
 
+/** Whose a turn's work is, message by message as archived, and who closed it. @param {any} t */
+function workOwners(t) {
+  const hands = /** @type {{ upstream: string | null, to: number }[]} */ (t.meta?.workBy || []);
+  const closed = t.finished ? (t.meta?.facts?.upstream ?? null) : (t.meta?.failed?.upstream ?? hands.at(-1)?.upstream ?? saidBy(t).upstream);
+  return { closed, by: (/** @type {number} */ i) => (hands.find((h) => i < h.to) ?? { upstream: closed }).upstream };
+}
+
+/**
+ * Whose the copy's summary is where another may have gone on with the turn it reaches into (`t`), and how much of that
+ * turn's work it stands for: the agent's that wrote it, else whoever did all it stands for of it.
+ * @param {any} t @param {any} head @returns {{ by: string | null, to: number }}
+ */
+function headHand(t, head) {
+  const { by, closed } = workOwners(t), cut = t.workAt != null;
+  // The two lines a turn cut in the middle opens with stand in the place of its last two messages gone.
+  const to = cut ? Number(t.workAt) + (t.meta?.afterSummary ? 0 : 2) : (Number(t.workCount) || 0) + (t.finished ? 1 : 0);
+  const own = head?.detail?.upstream ?? null, did = new Set(Array.from({ length: Math.max(0, to) }, (_, i) => by(i)));
+  if (!cut) did.add(closed);
+  return { by: own ?? (did.size > 1 ? SEVERAL : ([...did][0] ?? by(0))), to };
+}
+
 /**
  * Whose each of a turn's messages is in its history, and how much of its work stands up to it (flatten.js `TURN`). Most
  * turns one upstream did. One that failed or was cut off may be gone on with by another (`meta.workBy`, by whom each
  * stretch of its work is), which Filament's loop lays out try by try (compose.js `renderAttempts`; `starts`, where each
- * begins): a try that goes whole says it message by message, one that is folded as a whole. The person's message is at
- * nothing of the work: who did a part of the turn has it.
+ * begins): a try that goes whole says it message by message, one that is folded as a whole; the first alone may be
+ * folded. The person's message is at nothing of the work: who did a part of the turn has it. A turn the copy holds from
+ * a cut on counts its work as archived (`workAt`, compaction.js), as what a session was told of it is counted.
  * @param {any} t @param {number} count  how many messages it is @param {boolean} raw @param {readonly number[]} starts
  * @returns {{ by: string | null, to: number }[]}
  */
 function handsIn(t, count, raw, starts) {
-  const works = Number(t.workCount) || 0, hands = /** @type {{ upstream: string | null, to: number }[]} */ (t.meta?.workBy || []);
-  const closed = t.finished ? (t.meta?.facts?.upstream ?? null) : (t.meta?.failed?.upstream ?? hands.at(-1)?.upstream ?? saidBy(t).upstream);
-  const by = (/** @type {number} */ i) => (hands.find((h) => i < h.to) ?? { upstream: closed }).upstream;
+  const { by, closed } = workOwners(t), gone = Number(t.workAt) || 0, works = gone + (Number(t.workCount) || 0);
   const again = /** @type {any[]} */ (t.meta?.retyped || []).filter((r) => r.folded === t.meta.compacted?.id);
   const tries = again.length === starts.length ? again : [];
   return [0, ...tries.map((_, k) => starts[k])].flatMap((at, k) => {
-    const from = Number(tries[k - 1]?.after) || 0, to = tries[k] ? Number(tries[k].after) || 0 : works, n = (tries.length > k ? starts[k] : count) - at;
+    const from = gone + (Number(tries[k - 1]?.after) || 0), to = tries[k] ? gone + (Number(tries[k].after) || 0) : works, n = (tries.length > k ? starts[k] : count) - at;
     const end = tries[k] ? { by: to > from ? by(to - 1) : by(to), to } : { by: closed, to: to + (t.finished ? 1 : 0) };
     const its = Array.from({ length: Math.max(0, to - from) }, (_, i) => ({ by: by(from + i), to: from + i + 1 }));
-    const rest = raw && n === its.length + 2 ? [...its, end] : Array.from({ length: Math.max(0, n - 1) }, () => (its.every((x) => x.by === end.by) ? end : { ...end, by: SEVERAL }));
+    const rest = (raw || k > 0) && n === its.length + 2 ? [...its, end] : Array.from({ length: Math.max(0, n - 1) }, () => (its.every((x) => x.by === end.by) ? end : { ...end, by: SEVERAL }));
     return [{ by: (its[0] ?? end).by, to: 0 }, ...rest];
   });
 }
@@ -302,15 +322,21 @@ function handsIn(t, count, raw, starts) {
  * Filament's words in a turn's work, the person's said while it ran —, so a session's place in the chat is read by its
  * turns, never by a count.
  * @template {{ messages: any[] }} B @param {B} body @param {readonly number[]} places @param {readonly any[]} turns
- * @param {{ shapes?: readonly { n: number, shape: string }[], openings?: readonly { at: number, n: number, retyped?: boolean }[] }} [laid]
- *   how the composition laid them out: each turn's shape, and where each try of a message sent again begins
+ * @param {{ shapes?: readonly { n: number, shape: string }[], openings?: readonly { at: number, n: number, retyped?: boolean }[], ahead?: number, head?: any }} [laid]
+ *   how the composition laid them out: each turn's shape, where each try of a message sent again begins, and how many
+ *   messages at its start are the summary's (`ahead`), which is `head`'s
  * @returns {B}
  */
-export function inTurns(body, places, turns, { shapes = [], openings = [] } = {}) {
+export function inTurns(body, places, turns, { shapes = [], openings = [], ahead = 0, head = null } = {}) {
   const byN = new Map(turns.map((t) => [Number(t.n), t])), raw = new Set(shapes.flatMap((s) => (s.shape === "raw" ? [s.n] : [])));
   /** @type {Map<number, number[]>} */
   const of = new Map();
   for (const [i, n] of places.entries()) {
+    if (i < ahead) {
+      const t = byN.get(n);
+      if (body.messages[i]) body.messages[i] = { ...body.messages[i], [TURN]: { n, ...(t ? headHand(t, head) : {}) } };
+      continue;
+    }
     if (!of.has(n)) of.set(n, []);
     of.get(n)?.push(i);
   }

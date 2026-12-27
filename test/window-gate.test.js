@@ -459,6 +459,33 @@ describe("a change of the chat's model", () => {
     }
   });
 
+  // The pad as it stands again is word for word one the session was told before the change: left out as said, the model
+  // would go on with a change that no longer holds.
+  for (const model of ["own/fake-a", "cx/gpt-6-astra", "cur/composer-9"])
+    test(`${model}: a change on the graph that is taken back is told both times`, async () => {
+      const day = await dayOn(model);
+      try {
+        const { partsOf } = rig(day);
+        const who = model.split("/")[0];
+        const name = "Write part 23 of the lexer with all of its cases and tests";
+        /** What the agent is handed with a message. @param {string} words */
+        const handed = async (words) => {
+          const n = partsOf(who).length;
+          await day.say(words);
+          return partsOf(who).slice(n).map((p) => bare(p.text)).join("\n").trim();
+        };
+        await day.say("one");
+        for (const [words, now] of [["two", "Write part 23 another way"], ["three", name]]) {
+          day.plan({ action: "change", tasks: [{ id: "t23", name: now }] });
+          const said = await handed(words);
+          assert.ok(times(said, PAD_CHANGED) === 1 && said.includes(`- ${now} (t23)`), said);
+        }
+        assert.equal(await handed("four"), "four");
+      } finally {
+        await day.end();
+      }
+    });
+
   // (fails before: yes — the same review: the prompt's own words were marked read after the calls its turn made)
   test("a graph its agent closes in a turn whose prompt said what changed on it: nothing is said of it again", async () => {
     const day = await dayOn("own/fake-a");

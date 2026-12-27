@@ -11,6 +11,7 @@ import { sessionFile } from "../src/app/agent-window/files.js";
 import { createAgentWindows } from "../src/app/agent-window/index.js";
 import { tailLogged, turnLog } from "../src/app/agent-window/log.js";
 import { filamentSpans, kindLabel, textPieces } from "../src/app/agent-window/pieces.js";
+import { PAD_CHANGED, PAD_CHANGED_END, padText } from "../src/core/task-pad.js";
 import { CONTEXT_HEAD, UPDATE_HEAD, contextUpdate, givenBlocks, givenRecord, stateOf } from "../src/adapters/agents/context.js";
 import { TAIL_HEAD } from "../src/app/agent/tool-tail.js";
 import { Archive } from "../src/services/memory/archive.js";
@@ -182,6 +183,7 @@ describe("Filament's words among another's", () => {
     assert.deepEqual(partsIn(textPieces("Done. Mind the tide.", { part: "person", label: "Your messages", ref: "r", mine })), ["person", "filament"]);
     // A hook's answer the log does not hold, since it is kept, is the person's own hook's.
     assert.deepEqual(partsIn(textPieces("Lint passed.", { part: "person", label: "Said by your own hooks", ref: "r", all: true, mine, at: T0 + 5 })), ["person"]);
+    assert.deepEqual([padText(["Working on now: nothing now"]), `${PAD_CHANGED}\nWorking on now: nothing now\n${PAD_CHANGED_END}`].map((t) => textPieces(t, { part: "filament", label: "x", ref: "r" })[0].label), ["Its scratch pad", "Its scratch pad"]);
     assert.equal(kindLabel("rules-of-play"), "Rules of play", "a kind with no name of its own here is said by its own");
   });
 });
