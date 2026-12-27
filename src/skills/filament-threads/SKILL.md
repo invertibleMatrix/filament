@@ -143,7 +143,8 @@ that lets this one's agents run chats there (skill **filament-remote-agents**):
 ## On the page
 
 - **The left bar**: a thread stands a step under its lead, folded into the lead's row until its chevron opens it; a
-  thread of a thread a second step in, never deeper. Those finished and seen fold into one line, *12 finished*.
+  thread of a thread a second step in, never deeper. Those finished fold into one line, *12 finished*, once seen or a
+  minute after; one that failed stays.
 - **Inside it** the header says *Thread*; its model and account are under its box, as in any chat. The brief's card
   says when it came, how it asks (*Edit, same as its lead*), its branch and *Writes to the lead by letter*; its box says
   the person's words count before the brief. The header's chip (*Thread of …*) opens the linked chats; the lead's

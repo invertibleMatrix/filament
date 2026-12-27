@@ -3857,9 +3857,10 @@ threads that work or wait for your answer, its row stays under Working and says 
 *4 threads · waits on 2*, then anything else it waits for, *· waiting for 1 command* —, the same number as the line
 after its last turn, its age counted from the turn that began its work. At each step the threads that need you come
 first, then those at work, then the rest, newest first, each with its own threads: a thread whose own thread waits for
-you comes first with it. Threads that finished and that you have seen fold into one line after the rest, *12
-finished*: press it, or its chevron, to see them under it, and again to fold them; it stays as you leave it, here and
-under Projects alike, across reloads. One at work, waiting for you, failed or finished since you looked keeps a line of
+you comes first with it. Threads that finished fold into one line after the rest, *12
+finished*, as you see each or by themselves a minute after: press it, or its chevron, to see them under it, and again to
+fold them; it stays as you leave it, here and
+under Projects alike, across reloads. One at work, waiting for you, failed or marked unread by you keeps a line of
 its own, and so does a thread above it: a thread folds only with all of its own. The group stands under the highest of
 them — Needs you, then Working, then Done —, a
 thread that needs you has its words in orange, and the group comes into Now and goes home as one; Now's count counts it
@@ -3887,10 +3888,11 @@ threads is one row, here as under Pinned or by time: its threads' marks — a ba
 failed, a ring round one at work — and how many. Its chevron opens it, as → does on its row and ← folds it (it stays open across reloads): each thread a
 step under it, joined by a thin line, a thread's threads a second step in and never deeper — one further down says
 *Thread of …* under its name, and so does one whose starter you archived on its own, which stands under the nearest
-chat above it that is not archived, its lead at worst. Those that finished and that you have seen, a thread's threads
-among them, fold into one line after the rest, *12 finished*, as in Now: press it, or its chevron (→ and ← too), to see
+chat above it that is not archived, its lead at worst. Those that finished, a thread's threads
+among them, fold into one line after the rest, *12 finished*, as in Now, a minute after or as you see each: press it, or
+its chevron (→ and ← too), to see
 them under it, and again to fold them; it stays as you leave it across reloads. A thread at work, waiting for you,
-failed or finished since you looked stands as its own line — under its lead, saying *Thread of …*, where the thread
+failed or marked unread by you stands as its own line — under its lead, saying *Thread of …*, where the thread
 that started it went into that line.
 
 **The Library** sits at the foot of the bar: **Agents**, **Skills**, **Memory**, **Plugins & Connectors**

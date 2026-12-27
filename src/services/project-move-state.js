@@ -17,9 +17,10 @@ export const stamp = (value) => createHash("sha256").update(JSON.stringify(value
 export function moveStamp(a, cfg, chain, here, there, undo = false) {
   // Opening the chat marks it read. The page logs the move's own toast. Both survive without expiring Undo. What a
   // queued move waits for is no change of the chat.
-  const { pageSaid, unread, pendingProjectMove, projectMoveOff, ...meta } = chain.meta;
+  const { pageSaid, unread, unreadStays, pendingProjectMove, projectMoveOff, ...meta } = chain.meta;
   const settings = flatten(chain.settings);
   delete settings["display.unread"];
+  delete settings["display.unreadStays"];
   if (undo) {
     delete meta.learnedThrough;
     delete meta.learnedAt;

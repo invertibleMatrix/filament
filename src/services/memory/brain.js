@@ -331,7 +331,7 @@ const queuedMove = (meta) => {
 };
 // The keys of a chat's meta its row in the session list reads (`sessions`), each taken out alone: a list reads fifty
 // chats, and each one's meta grows with it.
-const LISTED_META = Object.freeze(["native", "projectChange", "lastLearn", "namedApart", "cwd", "places", "import", "pinned", "archived", "unread", "fork", "agentDevice", "agentFrom", "agentLead", "craft", "beside", "ranOn", "remoteThread", "pendingProjectMove", "projectMoveOff"]);
+const LISTED_META = Object.freeze(["native", "projectChange", "lastLearn", "namedApart", "cwd", "places", "import", "pinned", "archived", "unread", "unreadStays", "fork", "agentDevice", "agentFrom", "agentLead", "craft", "beside", "ranOn", "remoteThread", "pendingProjectMove", "projectMoveOff"]);
 /**
  * What a row of the person's list shows of the chat on another machine whose agents started this one as its thread
  * (`agentLead`, http/admin/sessions.js): that chat's id there and its title (`lead`), and their Filament's id where they
@@ -6391,6 +6391,7 @@ export class MemoryBrain {
         pinned: !!ch.meta?.pinned,
         archived: !!ch.meta?.archived,
         unread: !!ch.meta?.unread,
+        ...(ch.meta?.unread && ch.meta?.unreadStays ? { unreadStays: true } : {}),
         // The model its newest turn ran on, whose maker's mark leads its row (ui-marks).
         ranOn: ranOnRow(ch.meta?.ranOn, ch.model),
         fork: ch.meta?.fork ? { from: ch.meta.fork.from, atTurn: ch.meta.fork.atTurn } : null,
