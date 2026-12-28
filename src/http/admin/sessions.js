@@ -1786,7 +1786,10 @@ export function sessionRoutes(a) {
         const limit = q.has("limit") ? Number(q.get("limit")) : null;
         const work = q.get("work") === "held" ? "held" : q.get("work") !== "0";
         // `written`: the version of the turns the page holds — it is sent the turns written since (`transcript`).
-        const t = native().transcript(r.params.id, { since, limit, work, written: q.get("written") || null });
+        // `page`: a phone's read, that many turns at a time — the newest, those `before` a turn, or what changed `from` one on.
+        const number = (/** @type {string} */ k) => (q.has(k) && Number.isInteger(Number(q.get(k))) ? Number(q.get(k)) : null);
+        const page = q.has("page") ? { size: Number(q.get("page")), before: number("before"), from: number("from") } : null;
+        const t = native().transcript(r.params.id, { since, limit, work, written: q.get("written") || null, page });
         // The artifacts its agent published, by call (HarnessV4_Artifacts_Plan AF-D38): each card after its words; and
         // its helpers', by helper and exchange, for the cards that launched or asked them (AFC-100). The store's list
         // reads every artifact's record off the disk: both read it once.
@@ -1870,6 +1873,17 @@ export function sessionRoutes(a) {
     ["GET", "/sessions/:id/turns/:n/calls/:call/result", guard((r) => sendJson(r.res, 200, native().callResult(r.params.id, Number(r.params.n), idOf(r, "call"))))],
     // One visual the agent drew in a turn, whole (HarnessV4_Visuals_Plan E16, VS-D9); one a helper no turn launched
     // drew, kept on its session (VS-D48).
+    // A picture or a document of a turn's message or answer, by the address a page of the transcript gave it. One of a type
+    // that could run a script in this origin comes as bytes alone.
+    [
+      "GET",
+      "/sessions/:id/turns/:n/files/:name",
+      guard((r) => {
+        const { type, bytes } = native().turnFile(r.params.id, Number(r.params.n), idOf(r, "name"));
+        r.res.writeHead(200, { "content-type": /^(image\/(png|jpeg|gif|webp)|application\/pdf)$/.test(type) ? type : "application/octet-stream", "content-length": bytes.length, "cache-control": "private, max-age=604800, immutable", "x-content-type-options": "nosniff" });
+        r.res.end(bytes);
+      }),
+    ],
     ["GET", "/sessions/:id/turns/:n/visuals/:vid", guard((r) => sendJson(r.res, 200, native().turnVisual(r.params.id, Number(r.params.n), idOf(r, "vid"))))],
     ["GET", "/sessions/:id/visuals/:vid", guard((r) => sendJson(r.res, 200, native().sessionVisual(r.params.id, idOf(r, "vid"))))],
     [
