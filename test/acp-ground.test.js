@@ -19,6 +19,7 @@ import { stubDocument } from "./helpers/dom-stub.js";
 import { until, removeDirs } from "./helpers/wait.js";
 import { NODE } from "./helpers/runtime.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";
+import { underWork } from "../src/ui/harness/lib/turn-order.js";
 import { harnessCss } from "./helpers/page-source.js";
 
 const FAKE = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "fake-acp-agent.mjs");
@@ -145,7 +146,10 @@ test("the page draws each notice once, on a line of its own under the answer and
   }
   const src = (/** @type {string} */ f) => readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", f), "utf8");
   const tl = src("src/ui/harness/conversation/timeline.js");
-  assert.match(tl, /lastText \? lastText\.el : null, \.\.\.workLaid\(turn, v, v\.laid\.at\(-1\)\), v\.notices, v\.orders,/, "under the answer's words, outside the fold: live and settled alike");
+  for (const live of [true, false]) {
+    const order = underWork(live);
+    assert.deepEqual(order.slice(order.indexOf("answer"), order.indexOf("answer") + 4), ["answer", "after", "notices", "orders"], "under the answer's words, outside the fold: live and settled alike");
+  }
   assert.match(tl, /if \(noticesKey !== v\.noticesKey\) \{/, "rebuilt only when what they say changes");
   const css = harnessCss();
   assert.match(css, /\.agent-notice\.is-warn \{[^}]*var\(--color-warning\)/);

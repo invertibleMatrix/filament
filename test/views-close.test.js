@@ -16,6 +16,7 @@ import { redactSecrets } from "../src/core/redact.js";
 import { ALWAYS_ONLY, permissionBlock } from "../src/ui/harness/conversation/interaction.js";
 import { answerControls, questionOf, workerLine } from "../src/ui/harness/conversation/decisions.js";
 import { foldSplit, settingsRowWords } from "../src/ui/harness/lib/labels.js";
+import { underWork } from "../src/ui/harness/lib/turn-order.js";
 
 const settingsFor = (session) => resolveSettings({ session }).effective;
 const NEW = { role: "user", content: [{ type: "text", text: "what now" }] };
@@ -561,8 +562,9 @@ test("V6-14: settled, Filament's closing note is the turn's last word — under 
   assert.deepEqual(foldSplit([words, cards, asked], { note }), { lastText: null, earlier: [], lead: [], fold: [words, cards], after: [], closing: asked }, "a note after the work closes the turn too");
   assert.deepEqual(foldSplit([cards, words, asked, files], { live: true, note }), { lastText: words, earlier: [], lead: [], fold: [cards], after: [asked, files], closing: null }, "live, the order it happened in");
   const tl = readFileSync("src/ui/harness/conversation/timeline.js", "utf8");
-  assert.match(tl, /const \{ apart, rest \} = cardsApart\(segmentsShown\(turn\)\);\s+const \{ lastText, earlier, lead, fold, after, closing \} = foldSplit\(rest, \{ live, note: turn\.note \}\);/);
-  assert.match(tl, /\.\.\.workLaid\(turn, v, v\.laid\.at\(-1\)\), v\.notices, v\.orders, .*, v\.tree, v\.shim, v\.unused \|\| null, v\.offer \|\| null, closing \? closing\.el : null, v\.foot\]/, "the page draws it after the order rows, the tree card and Run as a flow (OA6), before the footer");
+  const order = underWork(false);
+  assert.deepEqual([order.slice(-2), ...["orders", "tree", "offer"].map((k) => order.indexOf(/** @type {any} */ (k)) < order.indexOf("closing"))], [["closing", "foot"], true, true, true], "the page draws it after the order rows, the tree card and Run as a flow (OA6), before the footer");
+  assert.match(tl, /closing: closing\?\.el, foot: v\.foot,/);
 });
 
 // (fails before: no — a guard the mutation pass asked for: nothing checked that, live, a note that follows work with no

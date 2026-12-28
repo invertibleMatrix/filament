@@ -17,6 +17,7 @@ import { runAgentTurn } from "../src/app/agent/loop.js";
 import { RUN_EVENT_TYPE_LIST } from "../src/services/runs.js";
 import { askOf, askText, toolSetFor } from "../src/app/agent/tools.js";
 import { alignEvents, noteSaidElsewhere, splitNote, segmentsShown, foldHeader, foldSplit, drawingStartsOver, roundCardAnchor, pauseOf } from "../src/ui/harness/lib/labels.js";
+import { underWork } from "../src/ui/harness/lib/turn-order.js";
 import { pageTurns } from "./helpers/held-transcript.js";
 import { appSource } from "./helpers/page-source.js";
 
@@ -515,8 +516,10 @@ describe("the page draws each note once", () => {
 
   test("the timeline lays the turn out by these rules (pinned in the page's source: the timeline builds real DOM)", () => {
     const tl = read("src/ui/harness/conversation/timeline.js");
-    assert.match(tl, /cardsApart\(segmentsShown\(turn\)\);\s+const \{ lastText, earlier, lead, fold, after, closing \} = foldSplit\(rest, \{ live, note: turn\.note \}\)/, "the layout leaves the note out, and a note under the reply's last words keeps them standing");
-    assert.match(tl, /\.\.\.lead\.map\(\(s\) => s\.el\), \.\.\.pictures\.map\(\(s\) => s\.el\), \.\.\.apart\.map\(\(\/\*\* @type \{any\} \*\/ s\) => s\.el\), \.\.\.earlier\.map\(\(s\) => s\.el\), lastText \? lastText\.el : null,/, "words alone stand above the last text, the cards that stand apart between them, the answer's earlier words right over its last");
+    // (the note left out, and the words that stand once it is: test/turn-order.test.js, "the turn laid out")
+    assert.match(tl, /= laidOut\(turn, \{ live, folds: !!v\.fold \}\);/);
+    assert.deepEqual(underWork(false).slice(2, 7), ["lead", "pictures", "apart", "earlier", "answer"], "words alone stand above the last text, the cards that stand apart between them, the answer's earlier words right over its last");
+    assert.match(tl, /placeChildren\(v\.final, underWork\(live\)\.flatMap\(\(k\) => stands\[k\] \|\| \[\]\)\);/);
     // (the fold's work counted without the pictures that stand in it: test/picture-in-place.test.js)
     assert.match(tl, /const head = foldHeader\(turn, parts\.head\.filter\(\(s\) => !isPicture\(s\)\)\.length\);\n\s+v\.fold\.el\.classList\.toggle\("hidden", head\.hidden\);\n\s+v\.fold\.el\.classList\.toggle\("bare", head\.bare\);/);
     assert.match(tl, /for \(const b of splitNote\(turn\.blocks, turn\.note\)\)/, "a reload's merged final is split");
