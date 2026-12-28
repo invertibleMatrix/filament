@@ -12,7 +12,7 @@ import { onCodeClick } from "../lib/markdown-actions.js";
 import { tailOpen } from "../lib/stream.js";
 import { paintFences } from "../lib/highlighter.js";
 import { renderDiagrams } from "../lib/diagrams.js";
-import { AT_END_PX, tookStop, chatTagWords, toldWords, switchedWords, alignLate, alignOnto, letGoOfLog, leaveCallsApart, shellExitWords, shouldFollow, websiteCardsFrom, SELECTION_LIMITS, shimLineOf, liveWords, picturesApart, isPicture, replyTextOf, compactionWords, compactionFacts, undoWords, endedStatus, turnRecord, steerWords, boxSteers, canTakeBack, rewriteWords, roundCompactionWords, roundCompactingWords, turnPhaseWords, splitNote, foldHeader, drawingStartsOver, pauseOf, settingsRowWords, askWaitWords, openTurnWords, lookWords, placeName, movedWords, copiedWords, machineRowWords, steerFromWords, guideNoteWords, outsideGitWords, agentNoticeWords, ownCompacted, partSpans, partWords, foldSaysStopped, envelopeWords, envelopeOpenedWords, envelopeNoteWords, sentOnce, canResumeLimit } from "../lib/labels.js";
+import { AT_END_PX, tookStop, chatTagWords, toldWords, switchedWords, alignLate, alignOnto, letGoOfLog, leaveCallsApart, shellExitWords, shouldFollow, websiteCardsFrom, SELECTION_LIMITS, shimLineOf, liveWords, picturesApart, isPicture, replyTextOf, compactionWords, compactionFacts, undoWords, endedStatus, turnRecord, steerWords, boxSteers, canTakeBack, rewriteWords, roundCompactionWords, roundCompactingWords, turnPhaseWords, splitNote, foldHeader, drawingStartsOver, pauseOf, settingsRowWords, askWaitWords, openTurnWords, lookWords, placeName, movedWords, copiedWords, machineRowWords, steerFromWords, guideNoteWords, outsideGitWords, agentNoticeWords, ownCompacted, envelopeWords, envelopeOpenedWords, envelopeNoteWords, sentOnce, canResumeLimit } from "../lib/labels.js";
 import { roundRows, apartRows, planCard, archivedRows, turnPictures, pictureStrip, keptRow, outputToEnd } from "./tools/render.js";
 import { forgetWaiting } from "../lib/diff-render.js";
 import { pictureThumb, pictureUrl } from "../lib/picture-view.js";
@@ -32,9 +32,11 @@ import { nextFrame } from "../lib/weak-frame.js";
 import { createStreamPace } from "../lib/stream-pace.js";
 import { ICONS } from "../lib/icons.js";
 import { copyText } from "../lib/clipboard.js";
-import { userRow, ownRow, resumedRow, goneOnRow, unansweredRow, movedOnRow, wentOnRow, goalRoundRow, wokeRow, syncRow, teamResultRow, watchedRow, guidedRow, guideCard, reviewedChip, flowSaidRow, briefRow, deliveredEl, unusedEl, flowOfferEl, planOfferEl, planReadyEl, useEl, flowEl, parallelEl, planEl, markNamed, workFold, afterFold, tallyBetween, footerEl, foldActLook, treeCard, TREE_ROWS, uncertainFiles, uncertainWords, outsideLine, shimNote, commandAnswer } from "./turn.js";
+import { userRow, capsuleRow, wentOnRow, guideCard, reviewedChip, briefRow, unusedEl, flowOfferEl, planOfferEl, planReadyEl, markEl, markNamed, workFold, afterFold, footerEl, foldActLook, treeCard, uncertainFiles, outsideLine, shimNote, commandAnswer } from "./turn.js";
+import { TREE_ROWS, uncertainSaid, uncertainWords } from "../lib/turn-foot.js";
+import { foldsSaid, HEAD_MARKS, messageMarks } from "../lib/turn-words.js";
 import { takeWork, takeAccountReceipt, heldWords, endedCompactions, composedCompactions, isOwnDuring, ownRowOf, unsent, newestOnRecord, turnNumbered, cardStands } from "./history.js";
-import { overruleMark } from "../composer/overrule-line.js";
+import { overruleMark } from "../lib/overrules.js";
 import { compactingRow } from "./compacting.js";
 import { waitingOnRow } from "./waiting-on.js";
 import { letterCard, startCard, threadsWaitRow } from "./thread-cards.js";
@@ -814,7 +816,7 @@ export function fileChangeCard(files, { onUndo, onChanges, runId, onOutputs, onO
     st.rows = rows;
     st.more = Math.max(0, count - rows.length);
     st.folder = folder;
-    st.tail = [...(during ? [uncertainFiles(during, uncertain, folder, "file-during")] : []),
+    st.tail = [...(during ? [uncertainFiles(uncertainSaid(during, uncertain, folder), "file-during")] : []),
       ...(outside ? [outsideLine(outside, !rows.length, onOutputs)] : [])];
     // Its rows stand only where they stood: open, or held for Find (`fileRowsOf`).
     if (st.painted) paintFileRows(st);
@@ -1865,7 +1867,7 @@ export function createTimeline(host, cb) {
     if (!v.fold || !v.group) return { folds: [], out: [] };
     /** @type {(ReturnType<typeof afterFold> | undefined)[]} */
     const made = (v.parts ||= []);
-    const rounds = parts.after.map((p) => Number(p.round ?? p.line?.round) || 0);
+    const { head, after: saidAfter, rounds } = foldsSaid(turn, parts, replies);
     /** Each split's messages, in a box of their own kept by its round. @type {Map<number, HTMLElement>} */
     const heardBoxes = (v.heardBoxes ||= new Map());
     const lineOf = (/** @type {{ line: any, round?: number, heard?: number }} */ p) => {
@@ -1876,22 +1878,16 @@ export function createTimeline(host, cb) {
       placeChildren(box, (v.steerEls || []).filter((/** @type {any} */ el) => Number(el.dataset?.round ?? NaN) === r));
       return box;
     };
-    const above = parts.before.map((s) => replies?.get(s)).filter((r) => r != null).at(-1) ?? null;
-    const spans = above != null || parts.after.some((p) => p.round != null) ? partSpans(turn, parts.after, turn.aligned?.byRound, above) : null;
-    // A part with work in it folds; one of pictures alone has nothing to fold, and they stand in view after its line.
-    const works = (/** @type {{ segs: any[] }} */ p) => p.segs.some((s) => !isPicture(s));
-    // The stop's word goes to the last fold, which the stop ended.
-    const last = spans && foldSaysStopped(turn) ? parts.after.findLastIndex(works) : -2;
-    const tally = (/** @type {number} */ from, /** @type {number} */ to) => (turn.aligned ? tallyBetween(turn.aligned, from, to) : null);
-    v.fold.part?.(spans ? { words: partWords(spans[0], last === -1), tally: tally(above ?? 0, rounds[0] ?? Infinity), stopped: last === -1 } : null);
+    v.fold.part?.(head);
     /** @type {{ a: HTMLElement, inside: any[] }[]} */
     const laid = [];
     /** @type {any[]} */
     const out = [];
     const folds = parts.after.map((p, i) => {
-      if (!works(p)) return null;
+      const said = saidAfter[i];
+      if (!said) return null;
       const f = (made[i] ||= afterFold(turn, !!v.fold.el.open));
-      f.count(tally(rounds[i], rounds[i + 1] ?? Infinity), spans ? partWords(spans[i + 1] ?? null, i === last) : null, p.heard != null ? "message" : p.round != null ? "reply" : null);
+      f.says(said);
       const apart = picturesApart(p.segs, f.el.open);
       laid.push({ a: f.a, inside: apart.inside });
       out.push(...apart.out);
@@ -2189,10 +2185,10 @@ export function createTimeline(host, cb) {
   function userElOf(turn) {
     // An earlier turn of a session (turn.history) is a real turn, read-only; a bare past card is not.
     if (turn.past && !turn.history) return h("div");
-    if (turn.goesOn && turn.goesOn.went !== false) return turn.goesOn.went ? goneOnRow() : h("div", { class: "u-awaits" });
-    return turn.own ? ownRow(turn) : turn.resumed ? resumedRow() : turn.by === "unanswered" ? unansweredRow(turn) : turn.by === "switch" ? movedOnRow(turn) : turn.goalRound ? goalRoundRow(turn) : turn.woke ? wokeRow(turn) : turn.synced ? syncRow(turn) : turn.teamResult ? teamResultRow(turn) : turn.flowSaid ? flowSaidRow(turn) : turn.brief ? briefRow(turn, { onCopy: (e) => void copyText(turn.brief?.text || "", { what: "the brief", el: /** @type {Element} */ (e.currentTarget) }), foot: cb.briefFoot?.() ?? null }) : turn.watched ? watchedRow(turn) : turn.guided ? guidedRow(turn) : userRow(turn, {
+    if (turn.goesOn && turn.goesOn.went == null) return h("div", { class: "u-awaits" });
+    return capsuleRow(turn) || (turn.brief ? briefRow(turn, { onCopy: (e) => void copyText(turn.brief?.text || "", { what: "the brief", el: /** @type {Element} */ (e.currentTarget) }), foot: cb.briefFoot?.() ?? null }) : userRow(turn, {
       onCopy: (e) => void copyText(turn.userText || "", { what: "your message", el: /** @type {Element} */ (e.currentTarget) }),
-    });
+    }));
   }
 
   /**
@@ -3346,12 +3342,8 @@ export function createTimeline(host, cb) {
     drawDelivered(turn) {
       const meta = view.get(turn)?.userEl.querySelector?.(".u-meta");
       if (!meta) return;
-      meta.querySelector(".u-delivered")?.remove();
-      meta.querySelector(".u-use")?.remove();
-      meta.querySelector(".u-flow")?.remove();
-      meta.querySelector(".u-parallel")?.remove();
-      meta.querySelector(".u-plan")?.remove();
-      const marks = [useEl(turn), flowEl(turn), parallelEl(turn), planEl(turn), deliveredEl(turn)].filter(Boolean);
+      for (const key of HEAD_MARKS) meta.querySelector(`.u-${key}`)?.remove();
+      const marks = messageMarks(turn, HEAD_MARKS).map(markEl);
       const after = meta.querySelector(".u-overrules") || meta.querySelector(".u-actions");
       if (marks.length) after?.after(...marks);
       markNamed(view.get(turn)?.userEl, turn);

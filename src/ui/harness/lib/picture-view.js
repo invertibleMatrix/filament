@@ -7,10 +7,6 @@ import { h } from "../../lib/dom.js";
 /** The address a kept picture is served at: Filament's own, so it loads at once (V4-D138's chip guards other sites). @param {string} ref */
 export const pictureUrl = (ref) => `/api/runs/images/${encodeURIComponent(String(ref || ""))}`;
 
-/** The types a picture you send is drawn in from the page's own bytes (V4-D301, V4-D303), as a call's are kept (U9):
- *  the four raster ones, never an SVG. */
-export const SENT_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
-
 /** The pictures this page loaded, and the ones it found gone, by address (`pictureThumb`): the latest few hundred. */
 const loaded = /** @type {Set<string>} */ (new Set());
 const lost = /** @type {Set<string>} */ (new Set());

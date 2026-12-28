@@ -24,7 +24,7 @@ import { wireOwnTurns } from "../src/app/own-turns.js";
 import { SessionTurns } from "../src/services/session-turns.js";
 import { houseAuth, houseKey } from "../src/services/house.js";
 import { stubDocument } from "./helpers/dom-stub.js";
-import { ownRow, footerEl } from "../src/ui/harness/conversation/turn.js";
+import { capsuleRow, footerEl } from "../src/ui/harness/conversation/turn.js";
 import { transcriptTurns } from "../src/ui/harness/conversation/history.js";
 import { workingWords, wordsAgain, againOf, agentQueuesWords } from "../src/ui/harness/lib/labels.js";
 import { queueText, waitingToast } from "../src/ui/harness/waiting.js";
@@ -1505,7 +1505,7 @@ describe("the page's side of a turn of the agent's own (HarnessV3-ACP AC3-9)", (
     const doc = stubDocument();
     try {
       /** @param {any} own */
-      const row = (own) => /** @type {any} */ (ownRow({ own }));
+      const row = (own) => /** @type {any} */ (capsuleRow({ own }));
       const one = row(claude);
       assert.equal(one.querySelector(".boundary-label").textContent, "Claude Code · a background task ended");
       assert.deepEqual(one.querySelectorAll(".own-task").map((/** @type {any} */ t) => [t.className, t.textContent, t.getAttribute("title")]), [["own-task tone-ok", "✓The tests pass.", "The task completed"]]);
@@ -1555,7 +1555,8 @@ describe("the page's side of a turn of the agent's own (HarnessV3-ACP AC3-9)", (
     // Beside it, the row of the turn Filament sent after a restart (HarnessV3-TaskGraph-v2 TG2-D83, resume-cut.test.js),
     // and of the one it started where the chat moved while the turn above ran (switch-marker.test.js). Its head is drawn by
     // `userElOf` (changed with the owner's of 12-09: a Retry that goes on in its failed row is headed by that row's work).
-    assert.match(src("conversation/timeline.js"), /return turn\.own \? ownRow\(turn\) : turn\.resumed \? resumedRow\(\) : turn\.by === "unanswered" \? unansweredRow\(turn\) : turn\.by === "switch" \? movedOnRow\(turn\) : turn\.goalRound \? goalRoundRow\(turn\) : turn\.woke \? wokeRow\(turn\) : turn\.synced \? syncRow\(turn\) : turn\.teamResult \? teamResultRow\(turn\) : turn\.flowSaid \? flowSaidRow\(turn\) : turn\.brief \? briefRow\(turn, [^]*?\) : userRow\(turn, \{/);
+    // (which row heads each kind of turn: test/turn-words.test.js)
+    assert.match(src("conversation/timeline.js"), /return capsuleRow\(turn\) \|\| \(turn\.brief \? briefRow\(turn, [^]*?\) : userRow\(turn, \{/);
     assert.match(app, /live\.own = run\.meta\?\.own\?\.agent \|\| null;/);
     assert.match(app, /toast\(agentQueuesWords\(chat\.live\.own\)\);\s+return "queue";/);
     assert.match(app, /requeueHeld\(chat, live, live\.held\.release\(\), agentQueuesWords\(live\.own\)\)/);

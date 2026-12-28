@@ -7,10 +7,11 @@ import { tmpdir } from "node:os";
 import { runAgentTurn } from "../src/app/agent/loop.js";
 import { toolSetFor } from "../src/app/agent/tools.js";
 import { alignEvents, foldWords } from "../src/ui/harness/lib/labels.js";
-import { tallyOf } from "../src/ui/harness/conversation/turn.js";
+import { tallyOf } from "../src/ui/harness/lib/turn-words.js";
 import { turnsRead, cardsOf } from "./helpers/held-transcript.js";
 import { archivedStubs } from "../src/ui/harness/conversation/tools/render.js";
 import { factsOf, statusOf } from "../src/ui/harness/conversation/tools/layout.js";
+import { footSaid } from "../src/ui/harness/lib/turn-foot.js";
 import { appSource, harnessCss } from "./helpers/page-source.js";
 
 describe("a stopped turn's header (item 11)", () => {
@@ -184,7 +185,8 @@ describe("the fold header and footer read the one wording (item 11; source contr
     assert.match(src, /const w = foldWords\(turn\);\s*\n\s*whole = w\.text;\s*\n\s*label = h\("span", \{ class: "work-words" \}, whole\);\s*\n\s*labelTitle = w\.title;/);
     assert.match(src, /h\("span", \{ class: "work-label", \.\.\.\(labelTitle \? \{ title: labelTitle \} : \{\}\) \}/);
     assert.doesNotMatch(src, /h\("span", \{ class: "a-flag[^"]*" \}, "Stopped/, "no \"Stopped by you\" / \"Stopped from the harness\" flag");
-    assert.match(src, /const stop = turn\.status === "stopped" \|\| turn\.stopped \? "" : stopReasonText/, "a stopped turn's stop reason is no flag either");
+    const reply = { stopReason: "max_tokens" };
+    assert.deepEqual([footSaid({ status: "stopped", reply }).status, footSaid({ status: "done", stopped: true, reply }).status, footSaid({ status: "done", reply }).status.length], [[], [], 1], "a stopped turn's stop reason is no flag either");
   });
 });
 

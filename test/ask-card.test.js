@@ -18,6 +18,7 @@ import { spanWords } from "../src/ui/harness/widgets/kit.js";
 import { stubDocument, stubFocus } from "./helpers/dom-stub.js";
 import { lift } from "./helpers/app-lift.js";
 import { choiceCompaction } from "../src/ui/harness/widgets/compaction.js";
+import { footSaid } from "../src/ui/harness/lib/turn-foot.js";
 import { appSource, harnessCss } from "./helpers/page-source.js";
 
 const QUESTION = "This session has been idle 2 h 10 m, and Claude Code holds ≈180,000 tokens of its 200,000-token window: a coding agent's cache lasts 1 h at the most, so going on pays for all of it again at the full price. Send it as it is, or make room first?";
@@ -649,8 +650,8 @@ describe("the card that asks before a message is sent", () => {
     const timeline = readFileSync("src/ui/harness/conversation/timeline.js", "utf8");
     assert.equal(timeline.split("asked = flagOf(turn, ask);").length - 1, 2, "a history turn and a turn just ended");
     assert.match(timeline, /const flagOf = \(turn, ask\) => \(ask && ask\.kind !== "refused" \? \(turn\.cardKept\?\.ask\?\.work \? "waits for room" : askFlag\(ask\)\) : false\);/);
-    const turn = readFileSync("src/ui/harness/conversation/turn.js", "utf8");
-    assert.match(turn, /failed \? h\("span", \{ class: `a-flag \$\{asked \? "ask" : "err"\}`/);
+    const flags = (/** @type {string | false} */ asked) => footSaid({ status: "error" }, { asked }).status.map((f) => [f.tone, f.words]);
+    assert.deepEqual([flags("waits for room"), flags(false)], [[["ask", "waits for room"]], [["err", "failed"]]]);
     assert.match(harnessCss(), /\.a-flag\.ask \{ color: var\(--color-sys-teal-text\); \}/);
   });
 

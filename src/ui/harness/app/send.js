@@ -20,14 +20,14 @@ import { watchLive, LIVE_QUIET_MS } from "../lib/live-watch.js";
 import { pageSaid } from "../lib/page-said.js";
 import { createRunDraw } from "../lib/run-draw.js";
 import { createHeldSteers } from "../lib/held-steers.js";
-import { SENT_TYPES } from "../lib/picture-view.js";
+import { SENT_TYPES } from "../lib/turn-words.js";
 import { routeFor } from "../lib/router.js";
 import { takeAccountReceipt, placeBoundary, holdsRow, newerCompaction, runningOn, endedOn, unsent, stoppedToAsk, nextNumber, renumbered, turnNumbered, newestOnRecord } from "../conversation/history.js";
 import { FLOW_USAGE, flowWordsOf } from "../lib/flow.js";
 import { planWordsOf } from "../lib/plan-ask.js";
 import { holdWhileShown } from "../../lib/put-away.js";
 import { usesIn } from "../lib/agent-cards.js";
-import { overrulesSent } from "../composer/overrule-line.js";
+import { overrulesSent } from "../lib/overrules.js";
 
 /** @param {import("../app.js").Page} page */
 export function createSend(page) {

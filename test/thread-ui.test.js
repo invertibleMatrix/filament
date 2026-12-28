@@ -21,6 +21,7 @@ import { personTextAt } from "../src/services/memory/brain.js";
 import { briefRow } from "../src/ui/harness/conversation/turn.js";
 import { threadRow, threadWhere } from "../src/ui/harness/conversation/tools/render.js";
 import { startedWords } from "../src/app/agent/thread-tool.js";
+import { footSaid } from "../src/ui/harness/lib/turn-foot.js";
 import { appSource, harnessCss } from "./helpers/page-source.js";
 
 const ids = (/** @type {any[]} */ rows) => rows.map((r) => r.id);
@@ -211,7 +212,8 @@ describe("a thread's brief in its chat", () => {
     assert.match(app, /else if \(holder && !brief\) \{/, "nor left waiting on a row, which sends words");
     assert.match(readFileSync(new URL("../src/ui/harness/lib/api.js", import.meta.url), "utf8"), /\.\.\.\(thread \? \{ by: "thread" \} : \{\}\),/);
     // A brief that was answered has no Retry: the reply's row offers none.
-    assert.match(readFileSync(new URL("../src/ui/harness/conversation/turn.js", import.meta.url), "utf8"), /turn\.own \|\| turn\.brief \|\| waiting \? null : act\("retry", "Retry /);
+    const acts = (/** @type {any} */ turn) => footSaid(turn).acts.map((a) => a.key);
+    assert.deepEqual([acts({ status: "done", brief: {} }), acts({ status: "done" })], [["copy", "fork"], ["copy", "fork", "retry"]]);
   });
 
   // (fails before: yes — a title's brackets stood in the head as written; they are written as others, so the head's

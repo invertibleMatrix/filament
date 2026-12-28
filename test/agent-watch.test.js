@@ -194,7 +194,7 @@ test("a watch's lines a failed turn gives back go ahead of those caught since, a
 
 // (fails before: yes — every item that rode with a message was said to be a shell's exit)
 test("the next message's words tell a watch's lines and a come-back's note apart from a command's end", async () => {
-  const { deliveredWords } = await import("../src/ui/harness/conversation/turn.js");
+  const { deliveredWords } = await import("../src/ui/harness/lib/turn-words.js");
   assert.equal(deliveredWords({ deliveries: 1, shellExits: 1, shellWatch: 1 }), "with the lines a watch caught");
   assert.equal(deliveredWords({ deliveries: 3, shellExits: 3, shellWatch: 2 }), "with 1 background shell exit and the lines 2 watches caught");
   assert.equal(deliveredWords({ deliveries: 2, shellExits: 2, shellWake: 1 }), "with 1 background shell exit and the agent's come-back note");

@@ -36,7 +36,7 @@ import { boardPanel } from "../src/ui/harness/space/board.js";
 import { logbookPanel } from "../src/ui/harness/space/logbook.js";
 import { syncCard } from "../src/ui/harness/space/sync-card.js";
 import { ownersPanel } from "../src/ui/harness/space/owners.js";
-import { syncRow } from "../src/ui/harness/conversation/turn.js";
+import { capsuleRow } from "../src/ui/harness/conversation/turn.js";
 import { SYNCED_WORDS } from "../src/ui/harness/lib/labels.js";
 
 const g = /** @type {any} */ (globalThis);
@@ -1593,10 +1593,10 @@ describe("the panels", () => {
   });
 
   test("a sync in the chat: Filament's capsule, what the agent read folded under it", () => {
-    const row = syncRow({ syncText: "[Filament: a sync from this project's Space, which the person ran at 2026-10-14 10:00.\n\nThe board …]" });
+    const row = /** @type {any} */ (capsuleRow({ synced: true, syncText: "[Filament: a sync from this project's Space, which the person ran at 2026-10-14 10:00.\n\nThe board …]" }));
     assert.equal(row.querySelector(".boundary-label").textContent, SYNCED_WORDS);
     assert.equal(row.querySelector("summary").textContent, "What the agent read");
     assert.equal(row.querySelector(".sync-text").textContent, "a sync from this project's Space, which the person ran at 2026-10-14 10:00.\n\nThe board …");
-    assert.equal(syncRow({}).querySelector("details"), null);
+    assert.equal(/** @type {any} */ (capsuleRow({ synced: true })).querySelector("details"), null);
   });
 });

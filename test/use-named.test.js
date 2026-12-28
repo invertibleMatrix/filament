@@ -17,7 +17,8 @@ import { askDraft, unknownTagsPast, usesIn } from "../src/ui/harness/lib/agent-c
 import { createAskLine, useLineWords } from "../src/ui/harness/composer/ask-line.js";
 import { createComposer } from "../src/ui/harness/composer/composer.js";
 import { createSlashPanel } from "../src/ui/harness/composer/slash.js";
-import { deliveredWords, markNamed, unusedEl, useEl, userRow } from "../src/ui/harness/conversation/turn.js";
+import { markNamed, unusedEl, userRow } from "../src/ui/harness/conversation/turn.js";
+import { deliveredWords, messageMarks } from "../src/ui/harness/lib/turn-words.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { fakeUpstream, anthropicReply, startApp } from "./helpers/app.js";
 import { until, removeDirs } from "./helpers/wait.js";
@@ -166,8 +167,8 @@ describe("the page", () => {
   test("the message's row says whom, for your agent; the turn says whom it did not use; the line that named them is no agent's message", () => {
     assert.equal(deliveredWords({ deliveries: 2, asking: 1, use: [SKEPTIC] }), "");
     assert.equal(deliveredWords({ deliveries: 3, use: [SKEPTIC] }), "with 2 messages from agents");
-    assert.equal(useEl({ use: [SKEPTIC, HUNTER] })?.textContent, "Your agent will use Skeptic and the BugHunters team");
-    assert.equal(useEl({}), null);
+    assert.equal(messageMarks({ use: [SKEPTIC, HUNTER] })[0]?.words, "Your agent will use Skeptic and the BugHunters team");
+    assert.deepEqual(messageMarks({}), []);
     assert.equal(unusedEl({ unused: [SKEPTIC] })?.textContent, "FilamentYou named @skeptic; it was not used");
     assert.equal(unusedEl({ unused: [SKEPTIC, { tag: "pm", name: "PM" }, HUNTER] })?.textContent, "FilamentYou named @skeptic, @pm and @bughunters; they were not used");
     assert.equal(unusedEl({ unused: [] }), null);

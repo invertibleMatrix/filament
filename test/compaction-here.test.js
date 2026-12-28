@@ -11,7 +11,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { compactionWords, foldParts, ownCompacted } from "../src/ui/harness/lib/labels.js";
 import { isOwnDuring, ownRowOf, placeBoundary } from "../src/ui/harness/conversation/history.js";
-import { afterFold, tallyBetween } from "../src/ui/harness/conversation/turn.js";
+import { afterFold } from "../src/ui/harness/conversation/turn.js";
+import { tallyBetween } from "../src/ui/harness/lib/turn-words.js";
 import { boxCell, compactedSegment } from "../src/ui/harness/lib/turn-order.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 
@@ -81,15 +82,16 @@ describe("the fold under the line", () => {
     /** @type {any} */
     const turn = {};
     const f = /** @type {any} */ (afterFold(turn, false));
-    f.count({ legs: 2, calls: 3 });
+    const part = (/** @type {any} */ tally) => ({ words: null, tally, stopped: false, of: null });
+    f.says(part({ legs: 2, calls: 3 }));
     // The calls on the line, the steps they came in on hover (the Designer's review of 10-24: "tool leg" is a builder's word).
     assert.equal(f.el.querySelector(".work-label").textContent, "The work after it · 3 tool calls");
     assert.equal(f.el.querySelector(".work-counts").title, "After the compaction: 3 tool calls in 2 steps: a step is one go of the agent's — it calls one or more tools, then reads what they answer");
     assert.equal(f.el.open, false);
     assert.ok(f.el.classList.contains("work-fold") && f.el.classList.contains("is-after"));
-    f.count({ legs: 1, calls: 1 });
+    f.says(part({ legs: 1, calls: 1 }));
     assert.equal(f.el.querySelector(".work-label").textContent, "The work after it · 1 tool call");
-    f.count(null);
+    f.says(part(null));
     assert.equal(f.el.querySelector(".work-label").textContent, "The work after it");
     f.el.querySelector("summary").dispatch("click");
     assert.equal(turn.foldHeld, true);

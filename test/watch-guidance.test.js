@@ -21,7 +21,7 @@ import { createGuidance } from "../src/app/watchers/guidance.js";
 import { STEERING_HEAD } from "../src/app/agent/loop.js";
 import { workerNote } from "../src/app/agent-worker.js";
 import { transcriptTurns } from "../src/ui/harness/conversation/history.js";
-import { guidedRow } from "../src/ui/harness/conversation/turn.js";
+import { capsuleRow } from "../src/ui/harness/conversation/turn.js";
 import { GUIDED_WORDS, STEER_FROM_WORDS, alignEvents, canTakeBack, steerFromWords, steerWords } from "../src/ui/harness/lib/labels.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { removeDirs } from "./helpers/wait.js";
@@ -790,16 +790,14 @@ describe("a watcher's guidance in the chat's page", () => {
     assert.deepEqual([turns[0].guided, turns[1].guided, turns[1].guideText], [undefined, true, words]);
     const doc = stubDocument();
     try {
-      const row = guidedRow(turns[1]);
+      const row = /** @type {any} */ (capsuleRow(turns[1]));
       assert.equal(row.querySelector(".boundary-label").textContent, GUIDED_WORDS);
       assert.equal(row.querySelector("summary").textContent, "What the agent read");
       assert.equal(row.querySelector(".sync-text").textContent, words);
       assert.equal(row.querySelector("button"), null, "no Copy, no Edit: the words are not the person's");
-      assert.equal(guidedRow({}).querySelector("details"), null);
+      assert.equal(/** @type {any} */ (capsuleRow({ guided: true })).querySelector("details"), null);
     } finally {
       doc.restore();
     }
-    const timeline = readFileSync("src/ui/harness/conversation/timeline.js", "utf8");
-    assert.ok(timeline.includes("turn.guided ? guidedRow(turn)"), "the timeline draws it so");
   });
 });

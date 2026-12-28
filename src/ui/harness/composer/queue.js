@@ -13,7 +13,7 @@ import { goOnWords, nextWords, rowNames } from "../lib/fallback-words.js";
 import { ICONS } from "../lib/icons.js";
 import { messageChips } from "../lib/message-chips.js";
 import { button } from "../lib/ui.js";
-import { overruleMark } from "./overrule-line.js";
+import { overruleMark } from "../lib/overrules.js";
 
 /**
  * A message typed with files while a turn ran (the worktree plan's Phase 3 item 3): it waits whole, since a steer

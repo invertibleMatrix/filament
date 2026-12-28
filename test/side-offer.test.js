@@ -19,7 +19,7 @@ import { createSubagentRegistry } from "../src/app/agent/subagents.js";
 import { CHECKOUT_FILE, lastCheckout, taskWorktreePath, takeTaskWorktree } from "../src/adapters/git/worktree.js";
 import * as offerWords from "../src/ui/harness/lib/side-offer.js";
 import * as offerCard from "../src/ui/harness/conversation/side-offer.js";
-import { deliveredWords, parallelEl } from "../src/ui/harness/conversation/turn.js";
+import { deliveredWords, messageMarks } from "../src/ui/harness/lib/turn-words.js";
 import { placeBoundary } from "../src/ui/harness/conversation/history.js";
 import { prettyModel } from "../src/ui/harness/lib/families.js";
 import { stubDocument } from "./helpers/dom-stub.js";
@@ -560,8 +560,8 @@ describe("the page", () => {
   test("a /parallel message of before 11-10's row still says so, and its line is no message from agents", () => {
     const doc = stubDocument();
     try {
-      assert.equal(/** @type {any} */ (parallelEl({ parallel: true }))?.textContent, "/parallel · for your agent to re-plan");
-      assert.equal(parallelEl({}), null);
+      assert.equal(messageMarks({ parallel: true })[0]?.words, "/parallel · for your agent to re-plan");
+      assert.deepEqual(messageMarks({}), []);
       assert.equal(deliveredWords({ deliveries: 1, parallel: true }), "");
       assert.equal(deliveredWords({ deliveries: 2, parallel: true }), "with 1 message from agents");
     } finally {

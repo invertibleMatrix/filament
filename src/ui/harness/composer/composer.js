@@ -31,7 +31,8 @@ import { createQueue, queuedText, queuedFiles, queuedOverrules, queuedAnswer, qu
 import { createSlashPanel } from "./slash.js";
 import { createRichBox } from "./rich-box.js";
 import { createAskLine } from "./ask-line.js";
-import { createOverruleLine, withOverruled } from "./overrule-line.js";
+import { createOverruleLine } from "./overrule-line.js";
+import { withOverruled } from "../lib/overrules.js";
 import { addressed, askDraft, leadingTags, unknownTagsPast } from "../lib/agent-cards.js";
 import { BTW_USAGE, btwOf } from "../lib/side.js";
 import { CRAFT_USAGE, craftOf } from "../lib/craft.js";

@@ -24,7 +24,7 @@ import { createWatchEvents } from "../src/app/watchers/events.js";
 import { createPacket, KEPT_TO_ITSELF, PACKET_CHARS } from "../src/app/watchers/packet.js";
 import { commitsShown } from "../src/adapters/git/watch.js";
 import { transcriptTurns } from "../src/ui/harness/conversation/history.js";
-import { watchedRow } from "../src/ui/harness/conversation/turn.js";
+import { capsuleRow } from "../src/ui/harness/conversation/turn.js";
 import { WATCHED_WORDS, againOf } from "../src/ui/harness/lib/labels.js";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { stubDocument } from "./helpers/dom-stub.js";
@@ -1240,12 +1240,12 @@ describe("a watcher's turn in the chat's page", () => {
     assert.deepEqual([turns[0].watched, turns[1].watched, turns[1].watchText], [undefined, true, wake]);
     const doc = stubDocument();
     try {
-      const row = watchedRow(turns[1]);
+      const row = /** @type {any} */ (capsuleRow(turns[1]));
       assert.equal(row.querySelector(".boundary-label").textContent, WATCHED_WORDS);
       assert.equal(row.querySelector("summary").textContent, "What the agent read");
       assert.equal(row.querySelector(".sync-text").textContent, wake);
       assert.equal(row.querySelector("button"), null, "no Copy, no Edit: the words are Filament's");
-      assert.equal(watchedRow({}).querySelector("details"), null);
+      assert.equal(/** @type {any} */ (capsuleRow({ watched: true })).querySelector("details"), null);
     } finally {
       doc.restore();
     }

@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as tg from "../src/core/task-graph.js";
 import { createGraphRunner } from "../src/app/agent/graph-runner.js";
-import { parallelEl } from "../src/ui/harness/conversation/turn.js";
+import { messageMarks } from "../src/ui/harness/lib/turn-words.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
@@ -141,12 +141,12 @@ describe("the /parallel row's hover, on rows from before 11-10", () => {
   test("the switch the turn ran under: on, the agent starts them itself; off, the card as before", () => {
     const doc = stubDocument();
     try {
-      const off = /** @type {any} */ (parallelEl({ parallel: true }));
-      const on = /** @type {any} */ (parallelEl({ parallel: true, parallelOn: true }));
-      assert.equal(off.getAttribute("title"), "You typed /parallel: Filament asked your agent to re-plan the work so its independent tasks can run in parallel. Where two or more can, a card after its reply offers them; nothing starts until you press Accept");
-      assert.equal(on.getAttribute("title"), "You typed /parallel with Parallelize tasks on: Filament asked your agent to re-plan the work so its independent tasks can run in parallel, and to start those on sub-agents itself — your consent. No card asks you first");
-      assert.equal(on.textContent, off.textContent, "the row's words the same");
-      assert.equal(parallelEl({ parallelOn: true }), null);
+      const [off] = messageMarks({ parallel: true });
+      const [on] = messageMarks({ parallel: true, parallelOn: true });
+      assert.equal(off.title, "You typed /parallel: Filament asked your agent to re-plan the work so its independent tasks can run in parallel. Where two or more can, a card after its reply offers them; nothing starts until you press Accept");
+      assert.equal(on.title, "You typed /parallel with Parallelize tasks on: Filament asked your agent to re-plan the work so its independent tasks can run in parallel, and to start those on sub-agents itself — your consent. No card asks you first");
+      assert.equal(on.words, off.words, "the row's words the same");
+      assert.deepEqual(messageMarks({ parallelOn: true }), []);
     } finally {
       doc.restore();
     }

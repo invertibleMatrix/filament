@@ -20,7 +20,7 @@ import * as wakes from "../src/app/sessions/wake.js";
 import { createSubagentRegistry } from "../src/app/agent/subagents.js";
 import { sealedReminder } from "../src/app/agent/envelopes.js";
 import { transcriptTurns } from "../src/ui/harness/conversation/history.js";
-import { wokeRow } from "../src/ui/harness/conversation/turn.js";
+import { capsuleRow } from "../src/ui/harness/conversation/turn.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { NODE } from "./helpers/runtime.js";
 
@@ -928,7 +928,7 @@ describe("a chat on Filament's loop: no letter left unread", () => {
   const wokeLabel = (turn) => {
     const dom = stubDocument();
     try {
-      return wokeRow(/** @type {any} */ (transcriptTurns({ turns: [turn] })[0])).querySelector(".boundary-label").textContent;
+      return /** @type {any} */ (capsuleRow(transcriptTurns({ turns: [turn] })[0])).querySelector(".boundary-label").textContent;
     } finally {
       dom.restore();
     }
