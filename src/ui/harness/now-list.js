@@ -29,8 +29,10 @@ import { groupAt, leadOf, threadsLed } from "../rules/now.js";
 import { awayWords, deskRowsIn } from "./lib/desk.js";
 import { rowMachine } from "./lib/row-machine.js";
 import { finishedWords } from "./lib/labels.js";
+import { chipTone } from "./lib/bar-rows.js";
 import { makerMark, makerNamed, makerOf, makerTile } from "./lib/makers.js";
-import { DONE_SHOWN, FOLD_TAIL, QUIET_MS, ageOf, behindItsRun, blankFold, chainsThatNeed, chainsWithThreads, foldEvents, nowKey, nowRows, placeChats, quietWords, readInTurns, runsToFold, stayRow, withThreads } from "./lib/now.js";
+import { DONE_SHOWN, FOLD_TAIL, ageOf, behindItsRun, blankFold, chainsThatNeed, chainsWithThreads, foldEvents, nowKey, nowRows, quietWords, readInTurns, runsToFold, stayRow, withThreads } from "./lib/now.js";
+import { clearedPlaces, drawnIn, placedRows, settlePlaces, wantedIn } from "./lib/now-place.js";
 import { failureSeen } from "./lib/failures-seen.js";
 import { comeBackInShort } from "./lib/come-back.js";
 import { readAgents } from "./lib/agents-since.js";
@@ -43,15 +45,6 @@ const THREADS_QUIET_MS = 30_000;
 const THREAD_READS = 2;
 /** How long a read the feed asks for waits for what moves with it (`readSoon`). */
 const SOON_MS = 250;
-
-/** The project chip's colours: one per project, the same on every row and in every window (Your Space's too). */
-const CHIP_TONES = ["blue", "orange", "green", "purple", "teal", "pink", "indigo", "yellow"];
-/** @param {string} name */
-export const chipTone = (name) => {
-  let n = 0;
-  for (const c of name) n = (n * 31 + c.charCodeAt(0)) >>> 0;
-  return CHIP_TONES[n % CHIP_TONES.length];
-};
 
 /** No other machine's rows. @type {import("./lib/desk.js").DeskGroups} */
 const NONE_MORE = { needs: [], works: [], done: [] };
@@ -383,59 +376,28 @@ export function createNow(o) {
    */
   function shownNow() {
     if (!open || !theirs) return NONE_SHOWN;
-    const groups = deskRowsIn([...more.needs, ...more.works, ...(earlier ? more.done : more.done.slice(0, DONE_SHOWN))]);
-    return new Set([...groups.map((r) => (r.thread ? r.key : r.chain)), ...[...placed.keys(), ...placedWith.keys()].filter(isTheirs)]);
+    return new Set([...drawnIn(more, earlier), ...[...placed.keys(), ...placedWith.keys()].filter(isTheirs)]);
   }
 
   /**
-   * The chats Now has a row of their own for: every one that needs you or works, and Done's newest three (all once
-   * Earlier is pressed) — a lead's group by its lead, once.
-   */
-  function wantedOf() {
-    const own = (/** @type {NowRow[]} */ rows) => rows.filter((r) => !r.thread && !r.space).map((r) => r.chain);
-    const done = own(grouped.done);
-    return new Set([...own(grouped.needs), ...own(grouped.works), ...(earlier ? done : done.slice(0, DONE_SHOWN))]);
-  }
-
-  /**
-   * Where the bar's chats stand now (`placeChats`); true when one came or went. A lead and its threads stand as one, by
-   * their lead (`leadOf`): its threads stand where it does, and the chat open keeps its whole group. The next look is set
+   * Where the bar's chats stand now (lib/now-place.js `settlePlaces`); true when one came or went. The next look is set
    * for the first quiet minute that runs out, and for the end of a hold that keeps a move waiting.
    * @param {boolean} force
    */
   function settle(force) {
     const t = Date.now();
-    const until = force ? 0 : Number(o.held?.()) || 0;
-    const opened = o.current?.() || null;
-    const lead = opened && leadOf(opened, factsOf);
-    const current = lead && holdsOurs(lead) ? lead : null;
-    const wanted = wantedOf();
-    const home = sentHome && leadOf(sentHome, factsOf);
+    const s = settlePlaces({ placed, withLead: placedWith }, {
+      wanted: wantedIn(grouped, earlier), chats: factsOf, holds: holdsOurs,
+      // A chat gone from the bar (deleted, archived) stays nowhere; one that went to another machine stands by its row there.
+      gone: (c) => !factsOf(c) || !!o.left?.(c),
+      opened: o.current?.() || null, home: sentHome, open, until: force ? 0 : Number(o.held?.()) || 0, now: t,
+    });
     sentHome = null;
-    // A chat placed before it was known as a thread stands by its lead now, as long as the longest of them.
-    /** @type {Map<string, number>} */
-    const from = new Map();
-    for (const [c, went] of placed) {
-      const l = leadOf(c, factsOf);
-      if (l === home || !holdsOurs(l)) continue;
-      const had = from.get(l);
-      from.set(l, had === undefined ? went : had === 0 || went === 0 ? 0 : Math.max(had, went));
-    }
-    const next = placeChats(from, wanted, { now: t, current, open, held: until > t });
-    // A chat gone from the bar (deleted, archived) stays nowhere; one that went to another machine stands by its row there.
-    for (const [c, went] of next) if (went && (!factsOf(c) || o.left?.(c))) next.delete(c);
-    /** @type {Map<string, string>} */
-    const withLead = new Map();
-    for (const l of next.keys()) for (const c of threadsLed(l, factsOf)) withLead.set(c, l);
-    const moved = next.size !== placed.size || [...next.keys()].some((c) => !placed.has(c)) || withLead.size !== placedWith.size || [...withLead.keys()].some((c) => !placedWith.has(c));
-    placed = next;
-    placedWith = withLead;
+    placed = s.placed;
+    placedWith = s.withLead;
     clearTimeout(settleTimer);
-    const quiet = [...placed].filter(([c, went]) => went > 0 && c !== current).map(([, went]) => went + QUIET_MS);
-    const waits = until > t && ([...wanted].some((c) => !placed.has(c)) || quiet.some((at) => at <= t));
-    const due = [...(waits ? [until] : []), ...quiet].filter((at) => at > t);
-    if (due.length) settleTimer = setTimeout(() => refresh(), Math.min(...due) - t + 50);
-    return moved;
+    if (s.again != null) settleTimer = setTimeout(() => refresh(), s.again - t + 50);
+    return s.moved;
   }
 
   /** The row of a chat that stays a while (`stayRow`), one of theirs by what its machine says of it. @param {string} chain @param {number} since @returns {NowRow} */
@@ -443,32 +405,18 @@ export function createNow(o) {
     const made = isTheirs(chain) ? theirs?.made(chain) : null;
     return made ? { ...made, ...(since > 0 ? { at: since } : {}) } : stayRow(chain, since, { runs, chats: factsOf });
   };
-  /**
-   * What this Now draws: every group whole, or — the bar's own — a chat's row only where it stands here, with those that
-   * stay a while (`stayRow`) under Done, newest first — or, at work, under Working. A lead that stays a while stays with
-   * its threads, as one group.
-   */
+  /** What this Now draws: every group whole, or — the bar's own — what stands here (lib/now-place.js `placedRows`). */
   function viewOf() {
     if (!o.place) return grouped;
     // A Space's button running is no chat's: it stands here alone.
     const here = (/** @type {NowRow} */ r) => !!r.thread || !!r.space || placed.has(r.chain);
-    const rows = [...grouped.needs, ...grouped.works, ...grouped.done].filter((r) => !r.thread && !r.space);
-    const rowed = new Set(rows.flatMap((r) => [r.chain, ...(r.threads || []).map((t) => t.chain)]));
-    const stays = [...placed].filter(([c]) => !rowed.has(c)).map(([c, since]) => stayOf(c, since));
-    const stay = withThreads({ needs: [], works: stays.filter((r) => r.group === "works"), done: stays.filter((r) => r.group === "done") }, { chats: factsOf, made: madeRow });
-    const newest = (/** @type {NowRow} */ a, /** @type {NowRow} */ b) => groupAt(b) - groupAt(a);
-    return {
-      needs: grouped.needs.filter(here),
-      works: [...grouped.works.filter(here), ...stay.works].sort(newest),
-      done: [...grouped.done.filter(here), ...stay.done].sort(newest),
-    };
+    return placedRows(grouped, { placed, here, stayOf, chats: factsOf, made: madeRow });
   }
 
   /** Done's Clear: each marked seen — a lead's threads with it — and, the person's own press, home at once — but the chat open, which stays until it is left. */
   function clearDone() {
     if (o.place) {
-      for (const r of grouped.done) if (placed.has(r.chain)) placed.set(r.chain, -Infinity);
-      for (const [c, went] of placed) if (went) placed.set(c, -Infinity);
+      placed = clearedPlaces(placed, grouped.done);
       forced = true;
     }
     const done = deskRowsIn(/** @type {any} */ ([...grouped.done, ...more.done]));

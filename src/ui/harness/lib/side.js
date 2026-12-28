@@ -16,10 +16,12 @@ import { SUBAGENT_VIEW_WORDS } from "../../lib/context-words.js";
 import { ICONS } from "./icons.js";
 import { levelWords, prettyModel } from "./families.js";
 import { formatWorkedFor, sessionAge, toolLabel } from "./labels.js";
-import { contextGauge, effortAt, machineWords } from "./subagents.js";
-import { cardIcon, handedWords, MAY_WORDS } from "./agent-cards.js";
-import { askWords, teamWords, waitLine, whoOf, yourAsk } from "./agent-words.js";
+import { contextGauge, effortAt } from "./subagents.js";
+import { handedWords, MAY_WORDS } from "./agent-cards.js";
+import { askWords, teamWords, waitLine, yourAsk } from "./agent-words.js";
 import { makerOf } from "./makers.js";
+import { isGuest, needsYou, rowFigures, sideRow } from "./side-row.js";
+export { callWords, isGuest, needsYou, rowIcon, sideRow, taskOf } from "./side-row.js";
 
 /** What an agent may do, lowest first (services/agent-cards.js CARD_MAY). */
 const MAY_ORDER = Object.freeze(["read", "copy", "edit"]);
@@ -385,15 +387,6 @@ export const rowAt = (r) => Number(r.exchanges?.at(-1)?.startedAt ?? r.startedAt
  */
 const ordered = (rows) => [...rows].sort((a, b) => Number(b.status === "running") - Number(a.status === "running") || rowAt(b) - rowAt(a));
 
-/** Whether a row is one of a coding agent's own agents (AG-157). @param {SubagentRow | GuestRow} r @returns {r is GuestRow} */
-export const isGuest = (r) => /** @type {any} */ (r).guest === true;
-
-/**
- * Whether a thread waits for you (U12-D3): its agent asks you, or its changes wait for Apply. A coding agent's own never does: it is its agent's.
- * @param {SubagentRow | GuestRow} r
- */
-export const needsYou = (r) => !isGuest(r) && (r.status === "running" ? !!yourAsk(r.progress) : (Number(r.work?.pending) || 0) > 0);
-
 /**
  * The session's agents by what they need of you (HarnessV4_Tasks U12-D3): Needs you, Working, Done — newest first in
  * each. Every agent of the session stands in one: yours, the main agent's, a team's workers and the graph's (U12-D2),
@@ -425,22 +418,6 @@ export function whoTag(r) {
   if (r.task) return `task ${r.task}`;
   // (§10: "your agent", never "the main agent"; U13 revised: one your agent sent on a card you named says so)
   return r.origin === "self" ? "by itself" : r.origin === "agent" ? (/** @type {any} */ (r).heard ? "your agent — you named it" : "your agent") : "yours";
-}
-
-/**
- * A row's glyph (U12-D4): a team's worker its member's, any other agent of Filament's its card's, a coding agent's own
- * the bot.
- * @param {SubagentRow | GuestRow} r
- */
-export const rowIcon = (r) => (isGuest(r) ? "bot" : r.team?.role ? whoOf(r).icon : cardIcon(r.card));
-
-/**
- * A call in its one line, as a row and the strip say what an agent does now: "Read src/core/pool.js", cut at 60.
- * @param {{ name: string, args: string } | null | undefined} tool
- */
-export function callWords(tool) {
-  const call = tool ? `${tool.name} ${String(tool.args || "").split("\n")[0]}`.trim() : "";
-  return call.length > 60 ? `${call.slice(0, 59)}…` : call;
 }
 
 /**
@@ -614,56 +591,6 @@ export function tileWords(r, now) {
 }
 
 /**
- * What an agent that asks you wants, in its row's few words: "wants to run npm test", cut at 60.
- * @param {NonNullable<ReturnType<typeof yourAsk>>} asking
- */
-const askLine = (asking) => {
-  const w = askWords(asking);
-  const line = `${w.verb}${w.what ? ` ${String(w.what).split("\n")[0]}` : ""}`;
-  return line.length > 60 ? `${line.slice(0, 59)}…` : line;
-};
-
-/**
- * What an agent's newest work spent and how long it has run or took, as its row says them: "$0.004", "2m 41s".
- * @param {SubagentRow} r @param {number} now
- */
-const rowFigures = (r, now) => {
-  const last = r.exchanges.at(-1) || null;
-  const running = r.status === "running";
-  const end = last ? (last.endedAt ?? (running ? now : null)) : null;
-  const ms = last && end != null ? Math.max(0, end - Number(last.startedAt)) : null;
-  const spent = running ? r.progress?.spent : last?.spentUsd;
-  return { usd: typeof spent === "number" && spent > 0 ? `$${spent.toFixed(spent < 0.1 ? 3 : 2)}` : "", took: ms != null ? formatWorkedFor(ms) : "" };
-};
-
-/**
- * A row of the list: the card's name, the first words of what it was asked, the one fact that matters most now — while
- * it works, the call it is in (U12-D3) — and on the right what it cost and how long it has run or took; `where`, the
- * machine one launched on another works on ("on Workstation"), for such a one alone.
- * @param {SubagentRow} r @param {number} now
- * @returns {{ name: string, task: string, fact: string, tone: "works" | "asks" | "ok" | "apply" | "warn" | "error", where?: string, right: string }}
- */
-export function sideRow(r, now) {
-  const last = r.exchanges.at(-1) || null;
-  const running = r.status === "running";
-  const pending = Number(r.work?.pending) || 0;
-  const asking = running ? yourAsk(r.progress) : null;
-  /** @type {[string, "works" | "asks" | "ok" | "apply" | "warn" | "error"]} */
-  const [fact, tone] = running
-    ? asking ? [askLine(asking), "asks"] : [waitLine(r) || callWords(r.progress?.tool) || "working", "works"]
-    : r.status === "failed" ? ["failed", "error"]
-    : r.status === "aborted" ? ["cut off", "error"]
-    : pending ? [`${pending} file${pending === 1 ? "" : "s"} to apply`, "apply"]
-    : r.status === "stopped" || r.status === "budget-stopped" ? ["stopped", "warn"]
-    : last?.delivery === "sent" || last?.delivery === "auto" ? ["sent", "ok"]
-    : ["answered", "ok"];
-  const { usd, took } = rowFigures(r, now);
-  // One on another machine says where, beside its state (the remote-agents plan's s-ui).
-  const where = machineWords(r);
-  return { name: r.card?.name || r.description, task: taskOf(r), fact, tone, ...(where ? { where } : {}), right: [usd, took].filter(Boolean).join(" · ") };
-}
-
-/**
  * The figures on the line under a thread's head, each only where its data is (the owner's of 12-04, design artifact
  * agents-tab-redrawn-bryh): the round its newest work is at, or the rounds it ended on; the files its work holds, with
  * the lines they add and take; what its newest work spent, as its row says it (`sofar` while it runs); and once it
@@ -686,12 +613,6 @@ export function headFigures(r, now) {
     ended: ended > 0 ? sessionAge(new Date(ended).toISOString(), now) : "",
   };
 }
-
-/**
- * What an agent works on, as its row and its thread's head lead with it: its newest exchange's words, else the task it
- * was launched with. @param {Pick<SubagentRow, "exchanges" | "description">} r
- */
-export const taskOf = (r) => String(r.exchanges.at(-1)?.description || r.description || "");
 
 /**
  * A row of the list for one of a coding agent's own agents (AG-157): the kind its agent gives it, what it was told,

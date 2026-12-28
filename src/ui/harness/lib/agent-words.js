@@ -265,3 +265,10 @@ export function tokWords(n) {
   if (v >= 1e3) return `≈${Math.round(v / 1e3)}k`;
   return `≈${Math.round(v)}`;
 }
+
+/**
+ * Where one launched on another machine works, as its rows and its head say it (the remote-agents plan's s-ui): "on
+ * Workstation"; nothing for one of this machine's.
+ * @param {{ machine?: { name?: string } | null } | null | undefined} sa
+ */
+export const machineWords = (sa) => (sa?.machine?.name ? `on ${sa.machine.name}` : "");

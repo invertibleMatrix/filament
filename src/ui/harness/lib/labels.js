@@ -424,6 +424,18 @@ export function timelineBucket(when) {
   return "Older";
 }
 
+/** The timeline's sections, newest first. */
+const TIME_SECTIONS = ["Today", "Yesterday", "This week", "Last week", "This month", "Last month", "Older"];
+/**
+ * A list's rows under the timeline's sections (`timelineBucket`), each in the list's order; one with none left out.
+ * @template T @param {readonly T[]} rows @param {(row: T) => string | null | undefined} when @returns {{ name: string, rows: T[] }[]}
+ */
+export function byTimeSections(rows, when) {
+  const by = new Map(TIME_SECTIONS.map((name) => [name, /** @type {T[]} */ ([])]));
+  for (const r of rows) by.get(timelineBucket(when(r)))?.push(r);
+  return [...by].map(([name, rows]) => ({ name, rows })).filter((s) => s.rows.length);
+}
+
 /** The hour boundaries the greeting changes at. */
 export const GREETING_BOUNDARIES = [5, 9, 12, 14, 18, 23];
 

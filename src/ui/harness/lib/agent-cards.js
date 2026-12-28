@@ -10,6 +10,7 @@ import { api } from "./api.js";
 import { onBus } from "./bus.js";
 import { CHAT_LINK } from "./labels.js";
 import { listOf } from "../../lib/lists.js";
+export { cardIcon, cardTone } from "./card-look.js";
 
 /**
  * @typedef {{ models: string[], efforts?: Record<string, string>, byCard?: Record<string, { model: string, effort?: string, codexSpeed?: string }[]>,
@@ -35,18 +36,6 @@ export function agentsCount(agents) {
   return n(agents.shipped) + n(agents.saved) + n(agents.plugins);
 }
 
-/** Each shipped agent's glyph (lib/icons.js), by its tag (HarnessV4_Tasks U12-D4). @type {Readonly<Record<string, string>>} */
-const CARD_ICONS = Object.freeze({
-  builder: "hammer", reviewer: "eye",
-  product: "goal", enduser: "user",
-  orchestrator: "crown", bughunter: "bug",
-  buildlead: "wrench",
-});
-/**
- * A saved agent's glyph: a shipped one's own, a copy's its source's, else a crown for an orchestrator or an agent's.
- * @param {{ tag?: string, from?: string | null, meta?: boolean } | null | undefined} c
- */
-export const cardIcon = (c) => CARD_ICONS[String(c?.tag || "")] || CARD_ICONS[String(c?.from || "")] || (c?.meta ? "crown" : "bot");
 /**
  * How a card's file-editing workers start with no card to accept: side by side (true), one at a time ("one"), or each on
  * the chat's card (false). The page's copy of core/meta-words.js `cardWriters`, which test/orchestrator-runtime.test.js
@@ -55,18 +44,6 @@ export const cardIcon = (c) => CARD_ICONS[String(c?.tag || "")] || CARD_ICONS[St
  * @returns {boolean | "one"}
  */
 export const cardWriters = (card) => (card?.meta !== true ? false : card.workers?.oneWriter === true ? "one" : card.workers?.parallelize === true);
-/** Each shipped agent's tile tone in the Library, a system colour's name (proposal_ux mock-library). @type {Readonly<Record<string, string>>} */
-const CARD_TONES = Object.freeze({
-  builder: "orange", reviewer: "indigo",
-  product: "pink", enduser: "green",
-  orchestrator: "purple", bughunter: "teal",
-  buildlead: "orange",
-});
-/**
- * A saved agent's tile tone: a shipped one's own, a copy's its source's, else purple for an orchestrator or blue.
- * @param {{ tag?: string, from?: string | null, meta?: boolean } | null | undefined} c
- */
-export const cardTone = (c) => CARD_TONES[String(c?.tag || "")] || CARD_TONES[String(c?.from || "")] || (c?.meta ? "purple" : "blue");
 /**
  * The cards with the two the main agent always has marked so (`always`: their tags, as the server's list says).
  * @param {readonly AgentCard[]} cards @param {readonly string[] | null | undefined} always @returns {AgentCard[]}
