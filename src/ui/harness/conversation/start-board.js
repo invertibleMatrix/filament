@@ -19,7 +19,7 @@ import { createPoolChip } from "../widgets/pool.js";
 import { createRunsOn } from "../widgets/runs-on.js";
 import { isDefaultPool, poolPatch, poolRows } from "../lib/pool.js";
 import { WAYS, methodOf, methodName, roomWords, wayName } from "../../lib/context-words.js";
-import { METHODS, LINE_MIN, LINE_MAX, percentUnder } from "../widgets/compaction.js";
+import { METHODS, LINE_MIN, LINE_MAX, percentUnder } from "../lib/room-ways.js";
 import { cap } from "../../lib/accounts.js";
 import { connectLink } from "../lib/catalogue.js";
 import { prettyModel } from "../lib/families.js";

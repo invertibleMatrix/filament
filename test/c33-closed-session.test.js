@@ -16,7 +16,7 @@ import { keptConversations } from "../src/adapters/agents/acp/sessions.js";
 import { CodexBridge } from "../src/adapters/agents/codex/bridge.js";
 import { COMPACTION_HEADER } from "../src/adapters/agents/compactions.js";
 import { CODEX_SCHEMA_BYTES } from "../src/adapters/agents/chat-servers.js";
-import { askChoices, NOT_OFFERED } from "../src/ui/harness/widgets/compaction.js";
+import { askChoices, NOT_OFFERED } from "../src/ui/harness/lib/room-ways.js";
 import { NODE } from "./helpers/runtime.js";
 
 const quiet = () => {};

@@ -88,10 +88,10 @@ export function createSwitches(page) {
   }
 
   /**
-   * A chat's switch as the page keeps it (interaction.js `SwitchState`), with what its card keeps for the change it asks
+   * A chat's switch as the page keeps it (lib/switch-ask.js `SwitchState`), with what its card keeps for the change it asks
    * about (`kept`, for `keptFor`), how many words of it the page heard (`heard`), which a read that left before one of them
    * lets go of, and its card as last drawn (`card`, for `cardFor`: the words heard and the move's phase it was drawn at).
-   * @typedef {import("../conversation/interaction.js").SwitchState & { kept?: import("../conversation/interaction.js").SwitchNowKept,
+   * @typedef {import("../lib/switch-ask.js").SwitchState & { kept?: import("../lib/switch-ask.js").SwitchNowKept,
    *   keptFor?: number | null, heard?: number, card?: HTMLElement | null, cardFor?: string }} ChatSwitch
    */
 
@@ -247,7 +247,7 @@ export function createSwitches(page) {
    * What a chat's change waiting for an answer weighs (GET /sessions/:id/switch/weights), as the turn stands now: none
    * where the server weighed another change, newer than the card's.
    * @param {any} chat @param {number | null} id
-   * @returns {Promise<import("../conversation/interaction.js").SwitchWeightsView | null>}
+   * @returns {Promise<import("../lib/switch-ask.js").SwitchWeightsView | null>}
    */
   function switchWeightsOf(chat, id) {
     if (id == null || !chat?.chainId) return Promise.resolve(null);
@@ -257,7 +257,7 @@ export function createSwitches(page) {
   /**
    * What the chat's running turn does now, for when its next step comes: it waits for the person's answer, a call of its
    * runs, or it thinks. Null where no turn of the page's runs in it. @param {any} chat
-   * @returns {import("../conversation/interaction.js").SwitchWaits | null}
+   * @returns {import("../lib/switch-ask.js").SwitchWaits | null}
    */
   function switchWaitsOf(chat) {
     const turn = chat?.live?.turn;

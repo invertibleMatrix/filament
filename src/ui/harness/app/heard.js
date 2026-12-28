@@ -4,7 +4,7 @@
 import { api } from "../lib/api.js";
 import { MOVE_WINDOW } from "../waiting.js";
 import { state, chatOf, applySessionView } from "../state.js";
-import { isClientView } from "../widgets/compaction.js";
+import { isClientView } from "../lib/room-ways.js";
 import { NAMED_MS } from "../sidebar.js";
 import { noteUnseenTurn } from "../lib/release.js";
 import { pageShown } from "../lib/page-shown.js";

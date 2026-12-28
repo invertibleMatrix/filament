@@ -1648,7 +1648,7 @@ export function createComposer(host, cb) {
       setFigures({ runWindow: w || null });
     },
     /** What the model and effort pickers say of a change picked while a turn runs in the shown chat: whether it reaches
-     *  the turn at its next step or from its next turn (interaction.js `switchRunsLine`); none with null. @param {string | null} line */
+     *  the turn at its next step or from its next turn (lib/switch-ask.js `switchRunsLine`); none with null. @param {string | null} line */
     setRunsLine(line) {
       model.setRunning(line);
       effort.setRunning(line);

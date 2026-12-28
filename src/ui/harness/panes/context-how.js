@@ -19,7 +19,8 @@ import { h } from "../../lib/dom.js";
 import { nameIn, CARRY_WORDS } from "../../lib/context-words.js";
 import { settingChangeWords, sourceOfKnob } from "../lib/labels.js";
 import { group, section, note, segmented, icon, tok, usd, ago, kids } from "../widgets/kit.js";
-import { compactionParts, noSmaller, onPlan, shareLine, shortModel, standing, wayNow } from "../widgets/compaction.js";
+import { compactionParts } from "../widgets/compaction.js";
+import { noSmaller, onPlan, shareLine, shortModel, standing, wayNow } from "../lib/room-ways.js";
 import { TAKES_LATER, agentPointOf, lineControl } from "../widgets/context.js";
 import { carryControl } from "../widgets/carry.js";
 

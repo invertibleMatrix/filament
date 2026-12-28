@@ -17,7 +17,8 @@ import { roundRows, apartRows, planCard, archivedRows, turnPictures, pictureStri
 import { forgetWaiting } from "../lib/diff-render.js";
 import { pictureThumb, pictureUrl } from "../lib/picture-view.js";
 import { chipActions } from "./tools/layout.js";
-import { askCard, askFlag, askOf, errorBanner, limitCard, switchCard } from "./interaction.js";
+import { askCard, errorBanner, limitCard, switchCard } from "./interaction.js";
+import { askFlag, askOf } from "../lib/room-ask.js";
 import { signedOutBanner } from "../../lib/accounts.js";
 import { loopWaitWords, taskNote, waitWords, workerCalled } from "../lib/agent-words.js";
 import { listEndsKey } from "../lib/subagents.js";
@@ -1030,21 +1031,21 @@ function pausePointer(turn, words, onGo) {
  * @param {HTMLElement} host
  * @param {{ onFork: (chat: any, turn: any, opts?: { prefill?: string }) => void, onRetry: (chat: any, turn: any) => unknown, onChanges?: (turn: any, f: { path: string, place: string | null, agent: string }) => void, onCompact?: (chat: any, turn: any, choice: string | null, once: { model?: string } | null, carry: string | null) => unknown,
  *   onOutputs?: () => void, onOutsideSeen?: () => void,
- *   askOptions?: (chat: any, ask: import("./interaction.js").Ask, once: { model?: string } | null) => Promise<import("./interaction.js").AskOptions | null>,
- *   switchOptions?: (chat: any, ask: import("./interaction.js").Ask) => Promise<import("./interaction.js").SwitchOptions | null>,
- *   carryOptions?: (chat: any, ask: import("./interaction.js").Ask) => Promise<{ ways: import("./interaction.js").CarryChoice[] } | null>,
+ *   askOptions?: (chat: any, ask: import("../lib/room-ask.js").Ask, once: { model?: string } | null) => Promise<import("../lib/room-ask.js").AskOptions | null>,
+ *   switchOptions?: (chat: any, ask: import("../lib/room-ask.js").Ask) => Promise<import("../lib/switch-ask.js").SwitchOptions | null>,
+ *   carryOptions?: (chat: any, ask: import("../lib/room-ask.js").Ask) => Promise<{ ways: import("../lib/room-ask.js").CarryChoice[] } | null>,
  *   writerPicker?: (onPick: (name: string) => void) => { el: HTMLElement, set: (name: string) => void } | null,
  *   accountRows?: () => import("../../lib/accounts.js").AgentRow[], onReviewAccounts?: (chat: any, agent: string) => void, namesOf?: (rows: any[]) => any,
  *   onContinue?: (chat: any, turn: any, upstream: string) => unknown, onContinueCancel?: (chat: any) => void, resumeAt?: (chat: any) => number | null,
  *   onResume?: (chat: any, at: number | null, turn: any) => void, onResetCredit?: (upstream: string) => Promise<string | null>,
  *   onSignIn?: (upstream: string, resend: () => void) => void,
  *   onConnector?: (chat: any, target: {server: string, plugin?: string}) => void,
- *   onSendAsIs?: (chat: any, turn: any, carry?: string) => unknown, onNeverAsk?: (chat: any, turn: any, kind: import("./interaction.js").Ask["kind"], carry?: string) => unknown, onSkipWait?: (chat: any, turn: any) => void,
+ *   onSendAsIs?: (chat: any, turn: any, carry?: string) => unknown, onNeverAsk?: (chat: any, turn: any, kind: import("../lib/room-ask.js").Ask["kind"], carry?: string) => unknown, onSkipWait?: (chat: any, turn: any) => void,
  *   onSummonedCompact?: (chat: any, choice: string | null, once: { model?: string } | null) => unknown,
  *   onSummonedSend?: (chat: any) => unknown, onSummonedDismiss?: (chat: any) => void, onTakeBack?: (chat: any, turn: any) => boolean,
  *   switchNow?: (chat: any) => HTMLElement | null,
  *   onSteerBack?: (turn: any, steer: any, edit: boolean | "copy") => void,
- *   onSwitch?: (chat: any, turn: any, form: string, ask: import("./interaction.js").Ask, o: { sideModel: string | null }) => unknown,
+ *   onSwitch?: (chat: any, turn: any, form: string, ask: import("../lib/room-ask.js").Ask, o: { sideModel: string | null }) => unknown,
  *   onUndoCompaction?: (chat: any, b: any) => void,
  *   onUndoFiles?: (chat: any, turn: any) => void, onRedoFiles?: (chat: any) => void,
  *   onShowRewound?: (chat: any, line: string) => void, onRewindFiles?: (chat: any) => void,
@@ -1247,7 +1248,7 @@ export function createTimeline(host, cb) {
    * switch's is its own card (A7): the forms the new session can carry, and Switch and send. Not now — the ×, a
    * switch's Dismiss — gives the message back to the box with its files, its row gone (`onTakeBack`, the owner's of
    * 11-01); a turn on record (a seed its agent refused) keeps its row, the card closed.
-   * @param {any} c @param {any} turn @param {import("./interaction.js").Ask} ask @param {string} failed @param {() => void} dismiss
+   * @param {any} c @param {any} turn @param {import("../lib/room-ask.js").Ask} ask @param {string} failed @param {() => void} dismiss
    */
   const askShim = (c, turn, ask, failed, dismiss) => {
     const notNow = () => { if (!cb.onTakeBack?.(c, turn)) dismiss(); };
@@ -1292,10 +1293,10 @@ export function createTimeline(host, cb) {
   const keptOf = (turn) => (turn.cardKept ??= {});
   /** The flag under a turn stopped to ask: what its message waits for — room, once its card's Compact and send runs.
    *  False where the turn asked nothing, or failed on record (a seed its agent refused). @param {any} turn
-   *  @param {import("./interaction.js").Ask | null} ask */
+   *  @param {import("../lib/room-ask.js").Ask | null} ask */
   const flagOf = (turn, ask) => (ask && ask.kind !== "refused" ? (turn.cardKept?.ask?.work ? "waits for room" : askFlag(ask)) : false);
   /** The painter of the card whose Compact and send runs now: it shows the compaction in place of the Compacting row.
-   *  @type {((p: import("./compacting.js").CompactionProgress | null, o?: { onStop?: (() => any) | null, stopTitle?: string }) => void) | null} */
+   *  @type {((p: import("../lib/compacting-words.js").CompactionProgress | null, o?: { onStop?: (() => any) | null, stopTitle?: string }) => void) | null} */
   let cardWork = null;
   /** Find is open (`readWork` to `foldWork`): a file card made meanwhile — Find's reads place turns again — reads every
    *  row at once, as Find searches them (`fileChangeCard` `whole`). */
@@ -1303,11 +1304,11 @@ export function createTimeline(host, cb) {
   /** The reads of a turn's run that have landed (`historyCards`): one Find opens on brings nothing new. @type {WeakSet<Promise<boolean>>} */
   const runsLanded = new WeakSet();
   /** What the server last said of the compaction under way, for a card that starts watching it.
-   *  @type {{ p: import("./compacting.js").CompactionProgress, o: { onStop?: (() => any) | null, stopTitle?: string } } | null} */
+   *  @type {{ p: import("../lib/compacting-words.js").CompactionProgress, o: { onStop?: (() => any) | null, stopTitle?: string } } | null} */
   let compactingSaid = null;
   /** A card's Compact and send watches the compaction under way: what the server last said of it, then each word
    *  after; the Compacting row gives way to the card, and is back once the card stops watching while it still runs.
-   *  @param {(p: import("./compacting.js").CompactionProgress | null, o?: { onStop?: (() => any) | null, stopTitle?: string }) => void} paint */
+   *  @param {(p: import("../lib/compacting-words.js").CompactionProgress | null, o?: { onStop?: (() => any) | null, stopTitle?: string }) => void} paint */
   const watchCompacting = (paint) => {
     cardWork = paint;
     const said = compactingSaid;
@@ -3785,7 +3786,7 @@ export function createTimeline(host, cb) {
 
     /** A compaction under way for the chat shown (HarnessV4_Tasks U3-5, UX-8): its row after the last turn, drawn
      *  from what the server last said of it and ticking between its words, with its stop where it has one; null takes
-     *  the row away. @param {import("./compacting.js").CompactionProgress | null} progress
+     *  the row away. @param {import("../lib/compacting-words.js").CompactionProgress | null} progress
      *  @param {{ onStop?: (() => any) | null, stopTitle?: string }} [o] */
     compacting(progress, o = {}) {
       compactingSaid = progress ? { p: progress, o } : null;

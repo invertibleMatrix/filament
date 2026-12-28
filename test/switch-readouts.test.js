@@ -8,7 +8,7 @@
 import { describe, test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { windowFace, windowFacts } from "../src/ui/harness/widgets/context.js";
-import { switchRunsLine } from "../src/ui/harness/conversation/interaction.js";
+import { switchRunsLine } from "../src/ui/harness/lib/switch-ask.js";
 import { createModelSelect } from "../src/ui/harness/composer/model.js";
 import { createEffortControl } from "../src/ui/harness/composer/effort.js";
 import { createComposer } from "../src/ui/harness/composer/composer.js";

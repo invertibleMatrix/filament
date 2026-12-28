@@ -15,7 +15,8 @@ import { turnStateWords, windowSourceWords, verdictWords } from "../src/ui/harne
 import { WIDGETS, DEFAULT_LAYOUT, TILES, widgetsFor } from "../src/ui/harness/widgets/registry.js";
 import { mountWidgets } from "../src/ui/harness/widgets/host.js";
 import { windowFacts, compactionLine, windowParts } from "../src/ui/harness/widgets/context.js";
-import { LINE_MIN, LINE_MAX, standing, isClientView } from "../src/ui/harness/widgets/compaction.js";
+import { askOf } from "../src/ui/harness/lib/room-ask.js";
+import { LINE_MIN, LINE_MAX, standing, isClientView } from "../src/ui/harness/lib/room-ways.js";
 import { howSection } from "../src/ui/harness/panes/context-how.js";
 import { fakeH, fakeDrawIn, textOf, buttonsOf, recordingPopover } from "./helpers/fake-dom.js";
 import { lift } from "./helpers/app-lift.js";
@@ -148,9 +149,9 @@ describe("Step 4: the run card's, the live turn's and the window's words", () =>
 
   // (fails before: yes — the banner read the refusal's wording)
   test("the card that asks is chosen from the refusal's fields, never its words (D5, C26)", () => {
-    const card = read("src/ui/harness/conversation/interaction.js");
-    for (const field of [/errorBody\?\.resumeQuestion/, /errorBody\?\.needsCompaction/, /facts\?\.needsRoom/]) assert.match(card, field);
-    assert.equal(/compaction\\?\.mode is ask\//.test(card), false, "no regex over the message");
+    const words = { message: "This message needs room, and compaction.mode is ask" };
+    assert.deepEqual([askOf({ needsCompaction: true }, null), askOf({ resumeQuestion: { why: "cold" } }, null), askOf(null, { needsRoom: true })].map((a) => a?.kind), ["size", "cold", "refused"]);
+    assert.equal(askOf(words, words), null, "the message's words alone ask nothing");
     const timeline = read("src/ui/harness/conversation/timeline.js");
     assert.equal((timeline.match(/const ask = askOf\(/g) || []).length, 2, "a history turn and a turn just ended ask the same way");
   });

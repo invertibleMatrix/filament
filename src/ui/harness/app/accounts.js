@@ -3,7 +3,7 @@
 // line that says which account answers, one kept or picked, and an agent looked at before it is used.
 import { api, VIEW_ONLY_REFUSED } from "../lib/api.js";
 import { state, chatOf, rememberModel, startPickNow } from "../state.js";
-import { switchRunsLine } from "../conversation/interaction.js";
+import { switchRunsLine } from "../lib/switch-ask.js";
 import { firstModel } from "../composer/model.js";
 import { locate } from "../lib/families.js";
 import { onBus } from "../lib/bus.js";
@@ -107,7 +107,7 @@ export function createAccounts(page) {
     sayToSite();
   }
   /**
-   * The pickers' line while the shown chat's turn runs (interaction.js `switchRunsLine`): when a change picked reaches
+   * The pickers' line while the shown chat's turn runs (lib/switch-ask.js `switchRunsLine`): when a change picked reaches
    * it; none with no change made, no turn running, its run not known yet, or on a view-only device's page, which changes
    * nothing. @param {any} chat
    */

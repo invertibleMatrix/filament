@@ -79,7 +79,7 @@ export function createAnswers(page) {
   /**
    * A permission's answer as the words that go with it: Deny's own, else "yes" or "no" for the transcript. The press
    * (`allow`) decides; nothing reads these for a yes.
-   * @param {import("../conversation/interaction.js").PermissionAnswer} a
+   * @param {import("../lib/turn-ask.js").PermissionAnswer} a
    */
   function answerWords(a) {
     return a.words || (a.allow ? "yes" : "no");

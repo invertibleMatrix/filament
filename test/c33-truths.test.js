@@ -13,7 +13,7 @@ import { FAKE_ACP_AGENT, startApp } from "./helpers/app.js";
 import { removeDirs } from "./helpers/wait.js";
 import { foldTurnFacts } from "../src/core/turn-facts.js";
 import { ownShare } from "../src/app/sessions/agent-line.js";
-import { afterWords, askChoices, shareLine } from "../src/ui/harness/widgets/compaction.js";
+import { afterWords, askChoices, shareLine } from "../src/ui/harness/lib/room-ways.js";
 import { stoppedToAsk } from "../src/ui/harness/conversation/history.js";
 import { draftFor, saveDraft, startKept } from "../src/ui/harness/state.js";
 import { UsageStore } from "../src/services/records.js";

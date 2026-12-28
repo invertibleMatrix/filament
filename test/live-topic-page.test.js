@@ -20,14 +20,14 @@ import { transcriptWhole, writtenSince } from "../src/ui/rules/transcript-since.
 import * as waiting from "../src/ui/harness/waiting.js";
 import { flowWordsOf } from "../src/ui/harness/lib/flow.js";
 import { stopReached, forceOutcome } from "../src/ui/harness/lib/stops.js";
-import { withoutAsked } from "../src/ui/harness/conversation/interaction.js";
+import { withoutAsked } from "../src/ui/harness/lib/room-ask.js";
 import { mergedTurns, placeBoundary, runningOn, endedOn } from "../src/ui/harness/conversation/history.js";
 import { ownLast } from "../src/ui/harness/lib/agent-words.js";
 import * as history from "../src/ui/harness/conversation/history.js";
 import { attachmentBlock, messageContent } from "../src/ui/harness/composer/attachments.js";
 import { awayBack, awayNext, queueAdd, queueState, queuedAnswer, queuedFiles, queuedOverrules, queuedText, queuedVia } from "../src/ui/harness/composer/queue.js";
 import { againOf, sentOnce, canResumeLimit, steerForkOf, steerForkRefusal, STEER_FORK_USAGE } from "../src/ui/harness/lib/labels.js";
-import { isClientView } from "../src/ui/harness/widgets/compaction.js";
+import { isClientView } from "../src/ui/harness/lib/room-ways.js";
 import { switchWay } from "../src/ui/lib/card-picks.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { footerEl } from "../src/ui/harness/conversation/turn.js";

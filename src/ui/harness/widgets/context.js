@@ -26,7 +26,8 @@ import { menu } from "../lib/ui.js";
 import { head, ringSvg, legend, link, note, slider, icon, tok, pct, ago, kids, stackBar, barStrip } from "./kit.js";
 import { drawnParts } from "../lib/agent-window.js";
 import { foldColumns } from "../lib/overview.js";
-import { LINE_MIN, LINE_MAX, WAYS, compactionParts, foldOfferWords, isClientView, percentUnder } from "./compaction.js";
+import { LINE_MIN, LINE_MAX, WAYS, foldOfferWords, isClientView, percentUnder } from "../lib/room-ways.js";
+import { compactionParts } from "./compaction.js";
 
 /** The line's own stops in its menu (proposal_ux §4.12 step 2): a percent of the window. */
 export const LINE_STOPS = Object.freeze([50, 70, 85, 95]);

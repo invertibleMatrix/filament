@@ -7,7 +7,7 @@ import { state, chatOf, applySessionView, draftFor, saveDraft } from "../state.j
 import { picturesSent } from "../lib/site-talk.js";
 import { GUEST } from "../lib/visit.js";
 import { LIVE_LOST_WORDS } from "../conversation/timeline.js";
-import { withoutAsked } from "../conversation/interaction.js";
+import { withoutAsked } from "../lib/room-ask.js";
 import { VIEW_ONLY_WORDS } from "../composer/composer.js";
 import { messageContent } from "../composer/attachments.js";
 import { queueState, queueAdd, turnEnded, turnSettled, queueRestored, awayNext, awayBack, queuedText, queuedFiles, queuedOverrules, queuedAnswer, queuedVia } from "../composer/queue.js";

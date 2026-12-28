@@ -9,7 +9,8 @@ import { ICONS } from "../lib/icons.js";
 import { offerWords } from "../lib/labels.js";
 import { askKey, askWords, cardState, loopWaitWords, whoOf } from "../lib/agent-words.js";
 import { inlineMarks, kids } from "../widgets/kit.js";
-import { ALWAYS_ONLY, inputBlock, permissionBlock } from "./interaction.js";
+import { ALWAYS_ONLY } from "../lib/turn-ask.js";
+import { inputBlock, permissionBlock } from "./interaction.js";
 import { agentAskBlock } from "./agent-ask.js";
 import { newestOnRecord } from "./history.js";
 
@@ -19,7 +20,7 @@ import { newestOnRecord } from "./history.js";
  * A worker's waiting call answered by a press: Allow or Deny, Deny's why, and `ask`, the number of the ask its card
  * drew (TG2-D42) — the answer settles that ask alone, never one that came after. A question another machine's chat asks
  * (`questionChoices`) is answered by a choice — `choice`, its number from 1, `words` its own — or the person's words.
- * @typedef {import("./interaction.js").PermissionAnswer & { ask?: number | null, choice?: string }} WorkerAnswer
+ * @typedef {import("../lib/turn-ask.js").PermissionAnswer & { ask?: number | null, choice?: string }} WorkerAnswer
  */
 
 /**
@@ -213,7 +214,7 @@ export function workerLine(mk, row, o) {
 /**
  * @typedef {{
  *   answer: (chat: any, text: string) => void,
- *   permit: (chat: any, a: import("./interaction.js").PermissionAnswer & { card?: string }) => void,
+ *   permit: (chat: any, a: import("../lib/turn-ask.js").PermissionAnswer & { card?: string }) => void,
  *   always: (chat: any, offer: import("../lib/labels.js").Offer) => void,
  *   alwaysInChat?: (chat: any, keeps: import("../lib/labels.js").Keeps) => void,
  *   workerAnswer: (id: string, a: WorkerAnswer) => Promise<boolean>,

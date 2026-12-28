@@ -10,7 +10,7 @@ import { fakeH, fakeDrawIn, textOf } from "./helpers/fake-dom.js";
 import { lift } from "./helpers/app-lift.js";
 import { holdersWhileSent, nowRows } from "../src/ui/harness/lib/now.js";
 import { createNow } from "../src/ui/harness/now-list.js";
-import { askOf, askQuestion, withoutAsked } from "../src/ui/harness/conversation/interaction.js";
+import { askOf, askQuestion, withoutAsked } from "../src/ui/harness/lib/room-ask.js";
 import { stoppedToAsk } from "../src/ui/harness/conversation/history.js";
 import { againOf } from "../src/ui/harness/lib/labels.js";
 import { appSource } from "./helpers/page-source.js";

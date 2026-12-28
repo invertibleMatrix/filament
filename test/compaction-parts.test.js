@@ -9,14 +9,14 @@
 // the ways over Filament's methods.
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { afterWords, askChoices, choiceCompaction, costWords, foldOfferWords, paceWords, isCold, methodThumb, METHODS, NOT_OFFERED, readsWords, sessionKind, sessionMethod, SIDE_NONE, wayNow, wayReason } from "../src/ui/harness/widgets/compaction.js";
+import { afterWords, askChoices, choiceCompaction, costWords, foldOfferWords, paceWords, isCold, methodThumb, METHODS, NOT_OFFERED, readsWords, sessionKind, sessionMethod, SIDE_NONE, wayNow, wayReason } from "../src/ui/harness/lib/room-ways.js";
+import { roomCard, SEND } from "../src/ui/harness/lib/room-ask.js";
 import { contextWidget } from "../src/ui/harness/widgets/context.js";
 import { howSection } from "../src/ui/harness/panes/context-how.js";
 import { compactionFacts } from "../src/ui/harness/lib/labels.js";
 import { pages } from "../src/ui/harness/widgets/kit.js";
 import { fakeH, fakeDrawIn, textOf, buttonsOf } from "./helpers/fake-dom.js";
 import { afterCompactionUndo } from "../src/ui/harness/conversation/history.js";
-import { readFileSync } from "node:fs";
 import { appSource } from "./helpers/page-source.js";
 
 /** The compactor's plan as the preview carries it (`compaction`): a 200K window, 120K now, the same model's cache warm
@@ -429,11 +429,19 @@ test("askChoices: the fold offered wherever it frees room, recommended only wher
   const off = kindsOf({ ...over, instantTokens: 0 });
   assert.deepEqual([off[2].id, off[2].disabled, off[2].sub], ["fold", true, "The instant fold is off"]);
   // (fails before: yes — the review of f1784963a: with nothing else to run, the card chose the fold past the line itself)
-  const src = readFileSync(new URL("../src/ui/harness/conversation/interaction.js", import.meta.url), "utf8");
-  assert.match(src, /return \(open\.find\(\(o\) => o\.recommended\) \|\| open\.find\(\(o\) => !o\.over\)\)\?\.id \|\| null;/, "chosen first: the recommended, else the first that is no fold past the line");
+  /** The way the card chooses by itself among these. @param {any} ask @param {any[]} ways */
+  const chooses = (ask, ways) => {
+    const card = roomCard("", ask, { options: true, sendAsIs: true });
+    card.took({ ways });
+    return card.compacts().way;
+  };
+  const past = o.map((x) => ({ ...x, recommended: false, disabled: x.id !== "fold" }));
+  assert.equal(chooses({ kind: "size" }, o), "same", "chosen first: the recommended");
+  assert.equal(chooses({ kind: "size" }, past), null, "a fold past the line never is, with nothing else to run");
+  assert.equal(chooses({ kind: "size" }, past.map((x) => ({ ...x, disabled: x.id === "same" }))), "side", "else the first that is no fold past the line");
   // (the owner's of 12-07: after a break and for a lost session Send it as it is comes first, `sendsFirst`; after an
   // update with no way recommended, it is the card's Recommended, `sendsBest`)
-  assert.match(src, /choose\(sendsFirst \|\| sendsBest\(\) \? SEND : compactWay\(\) \|\| \(canSend \? SEND : null\)\);/, "and Send only where no way can run, or where it comes first");
+  assert.deepEqual([chooses({ kind: "cold" }, o), chooses({ kind: "changed" }, past), chooses({ kind: "summoned", sends: true }, past), chooses({ kind: "changed" }, o)], [SEND, SEND, SEND, "same"], "and Send only where no way can run, or where it comes first");
   assert.deepEqual(kindsOf(over).map((x) => [x.id, x.recommended]), kindsOf({ ...over, methods: { ...over.methods, fold: { ...over.methods.fold, possible: false, why: "x" } } }).map((x) => [x.id, x.recommended]), "the recommendation is the one it was when the fold could not be chosen");
   // The side model, its turns too big whole: the fold in its place where that is under the line — free, instant.
   const inst = kindsOf({ ...PLAN, writers: { ...PLAN.writers, side: { ...PLAN.writers.side, reads: "instant", after: 96_000, exact: true, cost: 0, listCost: 0, slices: 0 } } }).find((x) => x.id === "side");
