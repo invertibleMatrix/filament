@@ -385,6 +385,8 @@ export function reachLine(row, now = Date.now()) {
   const r = row.reach;
   if (!r) return null;
   const ago = agoWords(r.at, now);
+  // An app's own server, the app closed: no fault, its connection's own words on hover.
+  if (r.problem && r.closed) return { text: `${r.agent} ${r.stale ? "has the tools it last listed, which work while" : "gets its tools once"} the app it belongs to is open · ${ago}`, title: String(r.problem) };
   if (r.problem && !r.stale) return { text: `${r.agent} could not reach it · ${ago}: ${r.problem}`, bad: true };
   if (r.stale) return { text: `${r.agent} has the tools it last listed: it did not answer · ${ago}: ${r.problem}`, bad: true };
   const n = Number(r.tools);
@@ -484,6 +486,7 @@ export function statusOf(row, at, now, place) {
   // The newer of its test and the chat's agent's reach of it.
   if (r && (!t || r.at > t.at)) {
     const line = /** @type {{ text: string, bad?: boolean, title?: string }} */ (reachLine(row, now));
+    if (r.problem && r.closed) return { cls: "idle", lead: "Closed", rest: `· ${line.text}`, title: line.title };
     if (r.problem) return { cls: "bad", lead: r.stale ? "Not answering" : "Failed", rest: `· ${line.text}` };
     return { cls: "ok", lead: "Working", rest: `· ${line.text}`, ...(line.title ? { title: line.title } : {}) };
   }
@@ -509,13 +512,13 @@ export function kindLine(row) {
 /**
  * The list's count line (Product's redesign of 12-10): at All chats how many, how many need you and how many do not
  * work; at a place how many of them are on there. A row removed beneath is not counted. `place`: the place shown by its
- * name, null for All chats.
- * @param {any[]} rows @param {string | null} place @param {number} now
+ * name, null for All chats; `apart`: how many more only some Spaces and projects hold, listed apart at All chats.
+ * @param {any[]} rows @param {string | null} place @param {number} now @param {number} [apart]
  * @returns {{ text: string, cls?: "warn" | "bad" }[]}
  */
-export function countWords(rows, place, now) {
+export function countWords(rows, place, now, apart = 0) {
   const live = rows.filter((r) => !r.orphan);
-  const n = live.length;
+  const n = live.length + apart;
   if (!n) return [];
   if (place) return [{ text: `${live.filter(selectedHere).length} of ${n} on in ${place}` }];
   const word = `${n} connector${n === 1 ? "" : "s"}`;
@@ -864,9 +867,9 @@ export function createMcpBrowser(o, io = {}) {
 /**
  * One place's list.
  * @param {{ scope: string, at?: string, onToast?: (msg: string, kind?: string) => void, title?: string | null, now?: () => number, imports?: boolean,
- *   more?: (row: any) => { text: string, bad?: boolean, title?: string }[], onRows?: (rows: any[]) => void, openPlugin?: (id: string) => void,
+ *   more?: (row: any) => { text: string, bad?: boolean, title?: string }[], onRows?: (rows: any[], held: any[]) => void, openPlugin?: (id: string) => void,
  *   focus?: { server: string, plugin?: string }, finish?: { plugin: string, title: string }, foot?: string | null, none?: string, add?: string, pluginsPage?: boolean, addAbove?: boolean,
- *   whereButtons?: boolean, welcome?: boolean, adding?: { q: string }, movePlace?: (scope: string, q: string) => void,
+ *   whereButtons?: boolean, welcome?: boolean, adding?: { q: string }, movePlace?: (scope: string, q: string) => void, showPlace?: (scope: string) => void,
  *   setUp?: (place: string, plugin: string, title: string) => void }} o
  *   `scope`: `all`, `project:<id>` or `chat:<id>`; `title`: a heading over the rows (a chat's own settings have one);
  *   `imports`: Import from other apps beside Add (Library › Plugins & Connectors, HS-6); `addAbove`: the page draws Add,
@@ -880,7 +883,9 @@ export function createMcpBrowser(o, io = {}) {
  *   list is drawn; `foot`, `none`, `add`: the words under the list, with no rows, and on Add, where the caller says its
  *   own (a Space's sheet, in its person's words: no foot, the Designer's walk of 10-29); `whereButtons`: each row's
  *   Where button in place of its switch (Library › Plugins & Connectors, Product's redesign of 12-10), every place's
- *   state read with the list at All chats; `welcome`: the first visit's block where All chats has no connector yet;
+ *   state read with the list at All chats, which then lists apart the connectors only some Spaces and projects hold
+ *   (`onRows`' second); `showPlace`: the page's list for one of those; `welcome`: the first visit's block where no place
+ *   has a connector yet;
  *   `adding`: Add connector's catalogue opens once the list is drawn, on that search; `movePlace`, `setUp`: the page's
  *   ways for its catalogue (lib/connector-pick.js) — For ▾ moves the page to another place, and a plugin's Add… goes on
  *   to its setup on the page
@@ -923,6 +928,8 @@ export function createMcpList(o, io = {}) {
   /** Every place's state of each connector and plugin, for the Where buttons at All chats (`/mcp-servers/where`). @type {any} */
   let where = null;
   const wantsWhere = () => o.whereButtons === true && o.scope === "all";
+  /** At All chats, the connectors only some Spaces and projects hold (app/sessions/mcp-servers.js `heldApart`). @returns {any[]} */
+  const heldApart = () => (wantsWhere() && where?.held) || [];
   /** The first visit's block, once made (`welcome`). @type {any} */
   let welcomeEl = null;
 
@@ -1369,6 +1376,28 @@ export function createMcpList(o, io = {}) {
       m("span", { class: "mcps-ctl", "data-key": "ctl" }, ...signBtns, why, on, more));
   }
 
+  /**
+   * A connector only some Spaces and projects hold, at All chats (the owner's of 12-29): what it is, who holds it — a
+   * press on one shows its list, where the connector's own row has the rest —, and its Where button, which switches it
+   * at each.
+   * @param {any} held
+   */
+  function heldEl(held) {
+    const row = { name: held.name, spec: held.spec, on: false };
+    const kind = kindLine(row);
+    const labels = held.places.map((/** @type {string} */ p) => String((where?.places || []).find((/** @type {any} */ x) => x.place === p)?.label || p));
+    const names = held.places.flatMap((/** @type {string} */ p, /** @type {number} */ i) => [
+      ...(i ? [i === labels.length - 1 ? " and " : ", "] : []),
+      m("button", { class: "mcps-link", type: "button", "data-key": `at:${p}`, title: `Show ${labels[i]}'s connectors`, onclick: () => o.showPlace?.(p) }, labels[i])]);
+    return m("div", { class: "mcps-row", "data-name": held.name, "data-key": `held:${held.name}` },
+      m("span", { class: "mcps-letter", "aria-hidden": "true" }, connectorTile(row)),
+      m("div", { class: "mcps-text" },
+        m("div", { class: "mcps-label" }, m("span", { class: "mcps-name" }, held.name)),
+        m("div", { class: "mcps-meta", title: kind.text }, m("span", { class: "mcps-meta-ic", "aria-hidden": "true", html: ICONS[kind.icon] }), kind.text),
+        m("div", { class: "mcps-meta is-note" }, m("span", {}, "Kept by ", ...names))),
+      m("span", { class: "mcps-ctl", "data-key": "ctl" }, whereEl(row)));
+  }
+
   /** What the agents' own accounts bring: its switch and what it does, nothing to test, edit or remove. @param {any} row */
   function accountsEl(row) {
     const set = row.switchedHere ? row.on : null;
@@ -1397,12 +1426,13 @@ export function createMcpList(o, io = {}) {
       return;
     }
     const rows = data.servers || [];
-    o.onRows?.(rows);
+    const held = heldApart();
+    o.onRows?.(rows, held);
     for (const fn of watchers) fn(rows);
     const resetBtn = at() !== "global" && data.held ? btn(m, `Back to what ${label()} inherits`, "ghost", () => reset(), { key: "reset", writes: true }) : null;
-    // The first visit's block where All chats has no connector yet, made once and kept through each draw.
+    // The first visit's block where no place has a connector yet, made once and kept through each draw.
     const live = rows.filter((/** @type {any} */ r) => !r.orphan);
-    const firstVisit = !live.length && o.welcome && at() === "global"
+    const firstVisit = !live.length && !held.length && o.welcome && at() === "global"
       ? (welcomeEl ||= (io.welcome || connectorWelcome)({ scope: o.scope, onToast: toast, onAdd: (row) => addConnector(null, row), onBrowse: () => addConnector(), onImport: () => void openImport(), onManual: () => openSheet(null) }, { h: m, api: call, later }))
       : null;
     const none = o.none || (at() === "global" ? EMPTY_WORDS : `No connectors reach ${label()}.`);
@@ -1413,8 +1443,13 @@ export function createMcpList(o, io = {}) {
           m("p", {}, `The list for ${layerWords(u.at, { spaceName: data.space?.name })} is not read, so chats run without it: ${u.errors.join("; ")}`),
           u.scope ? btn(m, "Take out what it cannot read…", "outline", () => void tidy(u), { key: "tidy", writes: true }) : null)),
       // A switch left for a server removed beneath stands apart, under the rows.
-      live.length ? m("div", { class: "mcps-rows", "data-key": "rows" }, ...live.map(rowEl)) : firstVisit || m("p", { class: "mcps-empty", "data-key": "empty" }, none),
+      live.length ? m("div", { class: "mcps-rows", "data-key": "rows" }, ...live.map(rowEl)) : firstVisit || (held.length ? null : m("p", { class: "mcps-empty", "data-key": "empty" }, none)),
       ...rows.filter((/** @type {any} */ r) => r.orphan).map(rowEl),
+      held.length
+        ? m("section", { class: "mcps-held", "data-key": "held" },
+          m("h4", { class: "mcps-h" }, held.some((h) => h.places.some((/** @type {string} */ p) => (where?.places || []).find((/** @type {any} */ x) => x.place === p)?.kind === "space")) ? "Only in some Spaces and projects" : "Only in some projects"),
+          m("div", { class: "mcps-rows" }, ...held.map(heldEl)))
+        : null,
       data.accounts && !o.more ? m("div", { class: "mcps-rows", "data-key": "accounts" }, accountsEl(data.accounts)) : null,
       ...(o.addAbove
         ? []

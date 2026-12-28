@@ -104,7 +104,7 @@ function readinessOf(s) {
   if (!selectedHere(s) && s.switchedAt === "plugin") return "off by default in its plugin";
   if (s.needsSetup) return "needs setup";
   if (selectedHere(s) && s.reach && (!s.test || s.reach.at > s.test.at))
-    return s.reach.problem ? s.reach.problem : "reached";
+    return s.reach.closed ? "closed: its tools work while the app it belongs to is open" : s.reach.problem ? s.reach.problem : "reached";
   return !s.test && s.readiness?.kind === "unknown" ? s.readiness.words : "";
 }
 
@@ -275,13 +275,19 @@ export async function runConnectors(client, r) {
       `  ${u.at}'s list is not read: ${(u.errors || []).join("; ")}`,
       ...(u.scope ? [`    filament library connectors tidy${flagOf(u.scope)} takes out what its chats cannot read`] : []),
     ]);
+    // Those only some Spaces and projects hold reach not every chat, and are named all the same, as the page names them.
+    /** @type {any} */
+    const every = place.scope === "all" ? await client.get("/mcp-servers/where") : null;
+    const held = every?.held || [];
+    const labelOf = (/** @type {string} */ p) => (every?.places || []).find((/** @type {any} */ x) => x.place === p)?.label || p;
     return {
       lines: [
         ...(servers.length ? [`Connectors of ${list.label || place.words}:`, table([["NAME", "KIND", "ON", "FROM", "STATE"], ...rows])] : [`No connector reaches ${place.words}. filament library connectors add <name> --command <program> or --url <address> adds one.`]),
         ...(list.accounts ? [`${list.accounts.name} is what your claude.ai and ChatGPT accounts add to Claude Code and Codex by themselves: ${list.accounts.on ? "on" : "off"} here.`] : []),
         ...(unread.length ? ["Not read:", ...unread] : []),
+        ...(held.length ? ["Only in some projects (filament library connectors where <name> says where each is on):", ...held.map((/** @type {any} */ h) => `  ${h.name}: ${h.places.map(labelOf).join(", ")}`)] : []),
       ],
-      json: connectorJson(list),
+      json: { ...connectorJson(list), ...(every ? { held: held.map(withoutValues) } : {}) },
     };
   }
   if (sub === "tidy") {

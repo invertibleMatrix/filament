@@ -2748,7 +2748,8 @@ Disk; `verifyPlugin` runs JetBrains' Plugin Verifier, and the **JetBrains plugin
   may use its tools; **Allow** makes its server a steady connector of the project (named for the IDE), its file,
   search, terminal and git tools off since every agent has its own (Library › Plugins & Connectors). The tool window's
   ⋮ › **Let Filament's Agents Use the IDE's Tools** changes the answer, with **Draw Pages Off-Screen** and **Show the
-  Development Filament** (a checkout's, on its Filament-dev data folder).
+  Development Filament** (a checkout's, on its Filament-dev data folder). With the IDE closed its chats show no warning:
+  the connector reads *Closed*, and a call of its tools says to open the app.
 
 ---
 
@@ -6171,7 +6172,9 @@ place changed ("2 connectors added for it and 1 switched off"), with **Undo <pla
 connector is on, in words (*On*, *On · not in Lumen*); pressed, it lists every place, All chats, each Space of yours
 and each project, with its switch, whether it follows the place beneath (*as Work*) or says its own word (*Off · set
 here*) with **Reset**, and what a chat may say for itself. A switch there writes at the place it names, whatever Show
-for shows.
+for shows. Under the list for All chats, *Only in some projects* holds the connectors that a project or a Space of yours
+keeps and all chats do not, such as an IDE's: what each is, who keeps it, a press showing that place's list, and its
+Where button (*On in 2 projects*), which switches it at each.
 A chat's own list is on its Overview, under What it may do. The lists add up by
 name: a project's or a chat's server joins yours, one of the same name replaces yours there, and a switch turns an
 inherited server off, or back on, for that place alone. Each row says where its server comes from, what it runs and
@@ -6187,7 +6190,9 @@ and later turns — every chat's and agent's — do not wait for it again while 
 after 30 seconds, then twice as long each time it still does not answer, up to 5 minutes. A server that answered
 before keeps its tools in the turn as it last listed them, so the request the provider caches does not change, and a
 call to one of them says the server did not answer; one that never answered, or that asks you to sign in again, is
-left out until it answers. Editing the server asks it at once. A plugin's servers are rows too, after yours, marked
+left out until it answers. The chat's page says once that a server is down, until it answers again. An app's own server
+(`"steady": true`, an IDE's) at whose address nothing listens is one whose app is closed: no line on the page, and
+*Closed* on its row. Editing the server asks it at once. A plugin's servers are rows too, after yours, marked
 *from <plugin>* (see Plugins below). With no connector yet, a list opens on the services most people start with,
 from the same marketplaces as Add a connector, each a press, then the other ways in.
 

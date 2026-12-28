@@ -27,6 +27,9 @@ skills: the skill **filament-tools**. A project's connectors in its Space: **fil
 - A row's **Where** button says where it is on ("On · not in Lumen"). Pressed, it lists every place with its switch:
   one that follows the place beneath says so ("as Work"), one that says its own word has **Reset**. A switch writes at
   the place the popover names, never where Show for stands.
+- Under All chats' connectors, **Only in some projects** lists those that a project or a Space holds and all chats do
+  not (an IDE's, below): who keeps each, a press showing that place's list, and its **Where**, which switches it at each.
+  One switched off at every place stays there, to switch on again. `filament library connectors` names them too.
 
 ## Connectors
 
@@ -65,6 +68,8 @@ skills: the skill **filament-tools**. A project's connectors in its Space: **fil
 - **Steady** (`"steady": true`): an app's own server, often closed (an IDE's). Once it has answered, a chat that begins
   while it is down still names its tools as it last listed them (kept in `mcp-listings.json`); calls say it does not
   answer, and the chat's prompt never moves when it comes back. Any other server down as a chat begins is left out.
+  With nothing listening at its address its app is closed, which is no fault: the chat shows no warning, its connectors
+  say **Closed**, and a call says to open the app. Any other failure of it still warns.
 - **A tool that only waits** (a server of your own: a build's result, a job's end): it says so in its listing,
   `"_meta": {"filament/waits": true}`. A message you send Filament's own agent ends such a wait at once (the server hears
   `notifications/cancelled`); the agent answers you and asks for the result again. Any other call runs to its end first.
@@ -72,7 +77,8 @@ skills: the skill **filament-tools**. A project's connectors in its Space: **fil
   opens its MCP Server settings where it is off and makes it a steady connector of the project (named for the IDE,
   `rider`), its file, search, terminal and git tools off since every agent has its own. What you change of it in
   Filament, or its removal, stands: the IDE writes it again only when its own address changes. The Filament tool
-  window's ⋮ › **Let Filament's Agents Use the IDE's Tools** turns it off for every folder, and on again. While the
+  window's ⋮ › **Let Filament's Agents Use the IDE's Tools** turns it off for every folder, and on again. In Filament,
+  its **Where** button (Connectors, **Only in some projects**) switches it for each project it is kept by. While the
   desktop app runs, the IDE adds it with its page's sign-in, which presses for you where the IDE was paired with a code
   from the app's Settings › Machines; one paired without the app is told *Filament didn't add Rider's tools*.
 

@@ -1,7 +1,8 @@
 // @ts-check
 // The lines on a chat's page that say a connector could not be reached, each an event of its turn's run (`agent-notice`).
-// The turn has mostly ended by the time the connector answers again, so where each was said is kept on the chat until
-// then, and its run is told (`agent-notice-over`): the line changes at once, after a reload and a restart alike.
+// The turn has mostly ended by the time the connector answers again, or is found to be an app's that is closed, so where
+// each was said is kept on the chat until then, and its run is told (`agent-notice-over`): the line changes at once,
+// after a reload and a restart alike.
 
 /** The chat's meta key: by connector, the runs whose line stands. */
 const KEY = "connectorLines";
@@ -47,6 +48,16 @@ export function createConnectorLines({ archive, events, hasRun, log = () => {} }
       log("warn", `connector lines of chat ${chat} could not be kept: ${e?.message || e}`);
     }
   }
+  /** Every line of this connector's in the chat is over: each run that said it is told why. @param {string} chat @param {string} server @param {string} title */
+  function settle(chat, server, title) {
+    const { [server]: runs, ...rest } = linesOf(chat);
+    if (!runs) return;
+    keep(chat, rest);
+    const event = { type: "agent-notice-over", server, title };
+    const told = runs.filter((id) => hasRun(id));
+    for (const id of told) events.publish(`run:${id}`, event);
+    if (told.length) events.publish("turns", { type: "connector-answered", chainId: chat, runs: told, event });
+  }
   return {
     /** The run's page shows the line for this connector. @param {string} chat @param {string} server @param {string} run */
     said(chat, server, run) {
@@ -54,15 +65,9 @@ export function createConnectorLines({ archive, events, hasRun, log = () => {} }
       const runs = (lines[server] || []).filter((id) => id !== run);
       keep(chat, { ...lines, [server]: [...runs, run].slice(-RUNS_MOST) });
     },
-    /** The connector answers this chat again: every line that said otherwise is told. @param {string} chat @param {string} server */
-    answered(chat, server) {
-      const { [server]: runs, ...rest } = linesOf(chat);
-      if (!runs) return;
-      keep(chat, rest);
-      const event = { type: "agent-notice-over", server, title: `MCP server ${server} answers again` };
-      const told = runs.filter((id) => hasRun(id));
-      for (const id of told) events.publish(`run:${id}`, event);
-      if (told.length) events.publish("turns", { type: "connector-answered", chainId: chat, runs: told, event });
-    },
+    /** The connector answers this chat again. @param {string} chat @param {string} server */
+    answered: (chat, server) => settle(chat, server, `MCP server ${server} answers again`),
+    /** The connector is an app's own, and the app is closed: no fault. @param {string} chat @param {string} server */
+    closed: (chat, server) => settle(chat, server, `MCP server ${server} was closed: its tools work while the app it belongs to is open`),
   };
 }

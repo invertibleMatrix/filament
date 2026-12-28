@@ -75,6 +75,22 @@ test("the CLI explains when the plugin itself keeps a connector off", async () =
   await assert.rejects(runConnectors(client, { words: ["on", "issues"], flags: { chat: "one" } }), /plugin dev@m is off.*library plugins on dev@m --chat one/);
 });
 
+// (fails before: yes — the owner's of 12-29: a connector only a project held was on no list but that project's, and a
+// closed IDE read as its connection error)
+test("the CLI's list at all chats names the connectors only some projects hold, their credentials left out; a chat's says one whose app is closed", async () => {
+  const held = [{ name: "clion", spec: { url: "http://127.0.0.1:64362/stream", headers: { Authorization: "__SECRET__" } }, places: ["project:a", "project:b"] }];
+  const places = [{ place: "all", kind: "all" }, { place: "project:a", kind: "project", label: "Engine" }, { place: "project:b", kind: "project", label: "Shaders" }];
+  const server = { name: "clion", from: "project", on: true, kind: "http", reach: { problem: "could not be reached (ECONNREFUSED)", closed: true, at: 2 } };
+  const client = { get: async (/** @type {string} */ url) => (url === "/mcp-servers/where" ? { places, held } : { servers: url.includes("chat") ? [server] : [] }) };
+  const all = await runConnectors(client, { words: ["list"], flags: {} });
+  assert.match(all.lines.join("\n"), /Only in some projects[^\n]*library connectors where <name>[^\n]*\n +clion: Engine, Shaders$/);
+  assert.deepEqual(all.json.held.map((/** @type {any} */ h) => [h.name, h.places]), [["clion", ["project:a", "project:b"]]]);
+  assert.doesNotMatch(JSON.stringify(all.json), /__SECRET__/);
+  const one = await runConnectors(client, { words: ["list"], flags: { chat: "one" } });
+  assert.match(one.lines.join("\n"), /clion .*closed: its tools work while the app it belongs to is open/);
+  assert.doesNotMatch(one.lines.join("\n"), /Only in some projects|ECONNREFUSED/);
+});
+
 // Before, chat list and show preferred an old green test and included pending browser details in JSON.
 test("connector recovery in the CLI names the account and keeps browser actions in the chat", async () => {
   const signIn = { state: "waiting", id: "pending-id", page: "browser-page", account: "work", host: "example.test" };

@@ -1132,6 +1132,8 @@ button.mch-r { border: 0; }
 .mcps { display: flex; flex-direction: column; gap: 10px; }
 .mcps-h { margin: 0; font-size: var(--text-ui-base); font-weight: 650; color: var(--aq-label); }
 .mcps-rows { display: flex; flex-direction: column; border: 1px solid var(--aq-hairline); border-radius: 12px; background: var(--aq-card); overflow: hidden; }
+/* Under All chats' list, the connectors only some Spaces and projects hold. */
+.mcps-held { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; }
 .mcps-row { display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 10px 14px; }
 .mcps-row + .mcps-row { border-top: 1px solid var(--aq-hairline); }
 .mcps-row.is-off .mcps-text { opacity: 0.55; }

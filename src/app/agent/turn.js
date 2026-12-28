@@ -1361,7 +1361,7 @@ export function createAgentLoopTurn(deps) {
       noteReach({
         server: s.name, ...(s.conn ? { tools: all, direct, door: all - direct, left: 0 } : {}),
         problem: s.problem ? s.cause || s.problem : null, stale: !!s.conn && !!s.problem,
-        ...(spec ? { identity: reachKey(spec, deps.mcpSignIns?.auth), signIn: s.signIn } : {}),
+        ...(spec ? { identity: reachKey(spec, deps.mcpSignIns?.auth), signIn: s.signIn } : {}), ...(s.closed ? { closed: true } : {}),
       });
     }
     /** Tools by their own names, the first of them named and the rest counted: a server may list thousands. @param {readonly string[]} names */

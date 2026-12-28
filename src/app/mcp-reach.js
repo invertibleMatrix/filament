@@ -11,7 +11,7 @@ import { redactSecrets } from "../core/redact.js";
 /**
  * A server as the chat's agent was last given it (`McpReach`): `agent`, whose; `tools`, null where it was never
  * listed to it; `at`, when it was heard of.
- * @typedef {{ agent: string, tools: number | null, direct: number, door: number, left: number, problem: string | null, stale: boolean, at: number }} Reached
+ * @typedef {{ agent: string, tools: number | null, direct: number, door: number, left: number, problem: string | null, stale: boolean, closed?: boolean, at: number }} Reached
  */
 
 /** The most chats kept, the one heard of longest ago let go first. */
@@ -48,7 +48,7 @@ export function noteBlocked(plugins, servers, note) {
   return blocked;
 }
 
-/** `lines`: where the chat's pages said a server down, told as it answers again (app/connector-lines.js).
+/** `lines`: where the chat's pages said a server down, told as it answers again or its app is found closed (app/connector-lines.js).
  * @param {{ now?: () => number, lines?: ReturnType<typeof import("./connector-lines.js").createConnectorLines> | null }} [o] */
 export function createMcpReach({ now = Date.now, lines = null } = {}) {
   /**
@@ -60,7 +60,9 @@ export function createMcpReach({ now = Date.now, lines = null } = {}) {
     /**
      * What a turn of the chat met of one of its servers, kept: the counts as they were where it names none, and the
      * same agent's. → whether it is down and the chat's page has not said so to this agent since it last answered —
-     * whatever its words, which a server's own output may change at each try —, which the turn then says (`said`).
+     * whatever its words, which a server's own output may change at each try —, which the turn then says (`said`). One
+     * whose app is closed (`closed`) is as it often is: the chat's list says so, its page nothing, and the line a fault
+     * of it left is settled.
      * @param {string} chat @param {string} agent @param {McpReach} r @returns {{ down: boolean }}
      */
     note(chat, agent, r) {
@@ -89,23 +91,25 @@ export function createMcpReach({ now = Date.now, lines = null } = {}) {
         left: r.tools != null ? (r.left ?? 0) : (kept?.left ?? 0),
         problem,
         stale: !!problem && !!r.stale,
+        ...(problem && r.closed ? { closed: true } : {}),
         at: now(),
       });
-      if (!problem) {
+      if (!problem || r.closed) {
         c.said.delete(r.server);
-        lines?.answered(chat, r.server);
+        if (problem) lines?.closed(chat, r.server);
+        else lines?.answered(chat, r.server);
       }
-      return { down: !!problem && c.said.get(r.server) !== agent };
+      return { down: !!problem && !r.closed && c.said.get(r.server) !== agent };
     },
     /**
      * A server the chat's page owes this agent a line for (`note`'s `down`), as it stands now — asked as the line is
-     * shown, which may be well after it was met: null where it answered since, or the line was said.
+     * shown, which may be well after it was met: null where it answered or its app was closed since, or the line was said.
      * @param {string} chat @param {string} server @param {string} agent @returns {McpReach | null}
      */
     owed(chat, server, agent) {
       const c = chats.get(chat);
       const r = c?.servers.get(server);
-      return c && r?.problem && c.said.get(server) !== agent ? { server, problem: r.problem, stale: r.stale, ...(c.identities.get(server)?.challenge ? { signIn: true } : {}) } : null;
+      return c && r?.problem && !r.closed && c.said.get(server) !== agent ? { server, problem: r.problem, stale: r.stale, ...(c.identities.get(server)?.challenge ? { signIn: true } : {}) } : null;
     },
     /**
      * The chat's page said the server down to this agent, where it showed the line (`unreachedNotice`): not again until
@@ -126,7 +130,10 @@ export function createMcpReach({ now = Date.now, lines = null } = {}) {
       if (!c || !prior) return;
       if (prior.key !== key && prior.restored !== key && !(plugin && prior.key === `blocked:${plugin}`)) return;
       const r = c.servers.get(name);
-      if (r?.problem) c.servers.set(name, { ...r, problem: null, stale: false, at: now() });
+      if (r?.problem) {
+        const { closed: _was, ...rest } = r;
+        c.servers.set(name, { ...rest, problem: null, stale: false, at: now() });
+      }
       c.said.delete(name);
       c.identities.set(name, { key });
     },

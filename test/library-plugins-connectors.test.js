@@ -750,8 +750,10 @@ describe("the left bar", () => {
     const plugins = { plugins: [{ id: "linear@m" }, { id: "guard@m" }] };
     // linear's server comes with its plugin; a switch left for a server that is gone is no connector.
     const servers = { servers: [{ name: "github" }, { name: "linear", plugin: "linear@m" }, { name: "fs" }, { name: "old", orphan: true }] };
-    assert.equal(pluginsCount(plugins, servers), 4);
-    assert.deepEqual([pluginsCount(null, servers), pluginsCount(plugins, null), pluginsCount({}, {})], [null, null, 0], "a list not read leaves it blank");
+    assert.equal(pluginsCount(plugins, servers, {}), 4);
+    // (fails before: yes — the owner's of 12-29: an IDE's connector, kept by its projects, counted nowhere)
+    assert.equal(pluginsCount(plugins, servers, { held: [{ name: "clion", places: ["project:a", "project:b"] }] }), 5, "one only some projects hold, as its page lists it");
+    assert.deepEqual([pluginsCount(null, servers, {}), pluginsCount(plugins, null, {}), pluginsCount(plugins, servers, null), pluginsCount({}, {}, {})], [null, null, null, 0], "a list not read leaves it blank");
   });
 
   test("one row, Plugins & Connectors, its count drawn with the bar and again when the feed says a connector or a plugin moved; it opens the page `plugins`", async () => {

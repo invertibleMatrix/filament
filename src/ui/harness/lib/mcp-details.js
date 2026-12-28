@@ -49,6 +49,8 @@ export function problemOf(row, now = Date.now()) {
   if (row.selected && row.readiness?.blocked) return { kind: "reach", words: row.readiness.words };
   const t = row.test;
   const r = row.reach;
+  // Its app closed, it is as it often is: its state says so (`statusOf`), and nothing is to mend.
+  if (r?.problem && r.closed && (!t || r.at > t.at)) return null;
   if (r?.problem && (!t || r.at > t.at)) return { kind: "reach", words: String(/** @type {any} */ (reachLine(row, now))?.text || r.problem) };
   if (t && !t.ok && !t.signIn) return { kind: "test", words: String(t.words || "Its test failed"), ...(t.output ? { output: String(t.output) } : {}) };
   return null;

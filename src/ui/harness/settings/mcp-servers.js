@@ -42,7 +42,7 @@ export function changesWords(rows, at) {
 /**
  * @param {HTMLElement} body
  * @param {{ onToast?: (msg: string, kind?: string) => void, start?: string | null, finish?: { plugin: string, title: string } | null,
- *   openPlugin?: (id: string) => void, onRows?: (rows: any[]) => void, onList?: () => void, setUp?: (place: string, plugin: string, title: string) => void }} [cb]
+ *   openPlugin?: (id: string) => void, onRows?: (rows: any[], held: any[]) => void, onList?: () => void, setUp?: (place: string, plugin: string, title: string) => void }} [cb]
  *   `start`: "project:<id>" opens the page on that project (a Space's Connectors and Project settings), else on All
  *   chats; `finish`: a plugin just installed or turned on there, whose setup — a sign-in, a test — opens over its list;
  *   `openPlugin`, `onRows`: the list's (lib/mcp-list.js) — a plugin's sheet from its server's row, the rows as drawn;
@@ -80,11 +80,12 @@ export function renderMcpServers(body, cb = {}, io = {}) {
         scope, at: scope === "all" ? "global" : "project", onToast: cb.onToast, imports: true, pluginsPage: true, addAbove: true, whereButtons: true, welcome: true,
         ...(mine ? { finish: mine } : {}), ...(again ? { adding: { q: again.q } } : {}), ...(cb.openPlugin ? { openPlugin: cb.openPlugin } : {}),
         movePlace, ...(cb.setUp ? { setUp: cb.setUp } : {}),
-        onRows: (rows) => {
+        showPlace: (at) => void lens.start(at.slice("project:".length)),
+        onRows: (rows, held) => {
           if (list !== made) return;
-          paintCount(rows, place?.name || null);
+          paintCount(rows, place?.name || null, held.length);
           if (place) paintStrip(rows, place.name);
-          cb.onRows?.(rows);
+          cb.onRows?.(rows, held);
         },
       }, io.list);
       list = made;
@@ -93,9 +94,9 @@ export function renderMcpServers(body, cb = {}, io = {}) {
     },
   }, io);
 
-  /** The count line beside Show for. @param {any[]} rows @param {string | null} place */
-  function paintCount(rows, place) {
-    const parts = countWords(rows, place, Date.now());
+  /** The count line beside Show for. @param {any[]} rows @param {string | null} place @param {number} apart */
+  function paintCount(rows, place, apart) {
+    const parts = countWords(rows, place, Date.now(), apart);
     count.replaceChildren(...parts.flatMap((p, i) => [...(i ? [" · "] : []), p.cls ? m("span", { class: `is-${p.cls}` }, p.text) : p.text]));
   }
   /**

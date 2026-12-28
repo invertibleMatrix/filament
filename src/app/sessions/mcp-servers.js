@@ -10,7 +10,7 @@
 import { homedir } from "node:os";
 import { readFile } from "node:fs/promises";
 import { launcherName } from "../../adapters/tools/plugin-launch.js";
-import { connectMcp, reachKey, specKey, stdioProblem } from "../../adapters/tools/mcp-client.js";
+import { connectMcp, isClosed, reachKey, specKey, stdioProblem } from "../../adapters/tools/mcp-client.js";
 import { ACCOUNT_RE, MAIN_ACCOUNT, accountOf, accountWords, addressOf } from "../../core/oauth.js";
 import { flatten, mergePluginsOn, PLUGINS_ON, mcpEntryProblem, mcpServerProblem, validateLayer, MCP_CLOCKS_MOST } from "../../services/session-settings.js";
 import { ACCOUNTS, ACCOUNTS_KNOB, LOADS, MCP_KNOB, NOTE_MAX, accountsRow, isPick, isSwitch, loadOf, maskEntry, mergeServers, noteOf, restoreList, serversOn, specOf, withAccount, withNote } from "../../services/mcp-servers.js";
@@ -60,6 +60,7 @@ export function testWords(e, spec) {
   if (http) return { words: `The server answered HTTP ${http[1]}${msg.includes(" — ") ? `: ${msg.slice(msg.indexOf(" — ") + 3)}` : ""}.` };
   const late = /did not answer within (\d+) s/.exec(msg);
   if (late) return { words: `No answer in ${late[1]} s.` };
+  if (isClosed(/** @type {any} */ (spec), e)) return { words: `Nothing answers at ${new URL(spec.url).host}: open the app it belongs to, then test again.` };
   const unreached = /(\S+ could not be reached.*)$/s.exec(msg);
   if (unreached) return { words: `${unreached[1]}.` };
   const named = typeof spec?.name === "string" ? spec.name : "";
@@ -1036,7 +1037,8 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
 
   /**
    * Where every server of yours stands at every place, each place read once (the Library list's Where buttons, which
-   * say the places whose own word differs: "On · not in Lumen"): by name, at each place, `on`, `set` and `from` as
+   * say the places whose own word differs: "On · not in Lumen"), and the ones the list for all chats has no row for
+   * (`heldApart`): by name, at each place, `on`, `set` and `from` as
    * `where` says them. Keep a plugin’s switches apart from an unrelated server of the same name.
    */
   function whereAll() {
@@ -1060,7 +1062,29 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
         states[name][r.place.place] = { on, set, from };
       }
     }
-    return { places: read.map((r) => r.place), states, pluginStates };
+    return { places: read.map((r) => r.place), states, pluginStates, held: heldApart(read) };
+  }
+
+  /**
+   * The connectors only some Spaces and projects hold (the owner's of 12-29: an IDE's, kept by each project it was
+   * allowed in): none your defaults hold, whose row says every place; each once, with the places that hold it, switched
+   * on there or not, and its spec as the first of them writes it. A project put away names none.
+   * @param {ReturnType<typeof placesRead>} read  every place, all chats first
+   */
+  function heldApart([all, ...places]) {
+    const everywhere = new Set(all.merged.filter((s) => !s.orphan).map((s) => s.name));
+    /** @type {Map<string, { name: string, spec: Record<string, any>, places: string[] }>} */
+    const held = new Map();
+    for (const { place, layers, merged } of places) {
+      if (place.archived) continue;
+      for (const s of merged) {
+        if (!s.spec || s.orphan || s.from !== layers.at(-1)?.at || everywhere.has(s.name)) continue;
+        const h = held.get(s.name);
+        if (h) h.places.push(place.place);
+        else held.set(s.name, { name: s.name, spec: /** @type {Record<string, any>} */ (maskEntry(s.spec)), places: [place.place] });
+      }
+    }
+    return [...held.values()];
   }
 
   /**

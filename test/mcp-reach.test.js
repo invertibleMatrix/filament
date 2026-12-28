@@ -87,6 +87,25 @@ describe("a chat's MCP reach", () => {
     assert.deepEqual(reach.note("c1", "Antigravity", down), { down: true }, "down again after it answered, a mark made while it answered aside");
   });
 
+  // (fails before: yes — the owner's of 12-29: each chat said a closed IDE as a warning, with no way to put it away)
+  test("a server whose app is closed is owed no line, and settles the one a fault of it left; a fault after it is said", () => {
+    /** @type {string[][]} */
+    const lines = [];
+    const heard = (/** @type {string} */ what) => (/** @type {string[]} */ ...a) => void lines.push([what, ...a]);
+    const reach = createMcpReach({ now: () => 5, lines: /** @type {any} */ ({ said: heard("said"), answered: heard("answered"), closed: heard("closed") }) });
+    const fault = { server: "ide", problem: "ide: initialize: HTTP 500", stale: true };
+    const closed = { server: "ide", problem: "ide: initialize: 127.0.0.1:1 could not be reached (ECONNREFUSED)", stale: true, closed: true };
+    assert.deepEqual(reach.note("c", "Codex", closed), { down: false });
+    assert.equal(reach.owed("c", "ide", "Codex"), null);
+    assert.deepEqual(reach.of("c").get("ide"), { agent: "Codex", tools: null, direct: 0, door: 0, left: 0, problem: closed.problem, stale: true, closed: true, at: 5 }, "kept for the chat's list");
+    assert.deepEqual(reach.note("c", "Codex", fault), { down: true });
+    reach.said("c", "ide", "Codex", "r1");
+    lines.length = 0;
+    assert.deepEqual(reach.note("c", "Codex", closed), { down: false });
+    assert.deepEqual(lines, [["closed", "c", "ide"]]);
+    assert.deepEqual(reach.note("c", "Codex", fault), { down: true });
+  });
+
   test("a problem's secrets are not kept, nor said", () => {
     const reach = createMcpReach();
     const problem = "MCP server gh: HTTP 401 — Bearer abcdefghijklmnopqrstuvwxyz0123 refused";
