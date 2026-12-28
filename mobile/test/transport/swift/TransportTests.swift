@@ -1,0 +1,288 @@
+// The connection's iPhone core, against the test machine beside (../host.mjs): what jvm/TransportTest.kt asks of
+// Android's, asked again, as the system's own connections behave otherwise. swift.mjs runs it on a Mac.
+import CryptoKit
+import XCTest
+
+@testable import FilamentTransport
+
+private let env = ProcessInfo.processInfo.environment
+private let at = env["FILAMENT_HOST"]!
+private func tell(_ what: String) -> String { try! String(contentsOf: URL(string: env["FILAMENT_TOLD"]! + what)!, encoding: .utf8) }
+private func count(_ what: String) -> Int { (try! JSONSerialization.jsonObject(with: Data(tell("/counts").utf8)) as! [String: Int])[what] ?? 0 }
+private func print() -> String { tell("/print").replacingOccurrences(of: "\"", with: "") }
+
+/// A phone: its key, which it can lose, and its shelf, which can be full.
+private final class Phone: Shelf, Seal {
+  var key = SymmetricKey(size: .bits256)
+  var kept: Data?
+  var full = false
+  let files = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  private let lock = NSCondition()
+  private var said: [[String: Any]] = []
+  private(set) lazy var transport = start()
+
+  func read() -> Data? { kept }
+  func write(_ bytes: Data) throws { if full { throw Fault("full", "No room") } else { kept = bytes } }
+  func close(_ words: Data, about: Data) throws -> Data { try AES.GCM.seal(words, using: key, authenticating: about).combined! }
+  func open(_ sealed: Data, about: Data) throws -> Data { try AES.GCM.open(AES.GCM.SealedBox(combined: sealed), using: key, authenticating: about) }
+
+  private func start() -> Transport {
+    Transport(book: Book(self, self), files: files) { said in
+      self.lock.lock()
+      self.said.append(said)
+      self.lock.signal()
+      self.lock.unlock()
+    }
+  }
+  func restart() {
+    transport.close()
+    transport = start()
+  }
+
+  func next() -> [String: Any] {
+    lock.lock()
+    defer { lock.unlock() }
+    let by = Date(timeIntervalSinceNow: 20)
+    while said.isEmpty { if !lock.wait(until: by) { return ["end": "nothing was heard"] } }
+    return said.removeFirst()
+  }
+
+  func wait<T>(_ ask: (String, @escaping (Result<T, Fault>) -> Void) -> Void) throws -> T {
+    let done = DispatchSemaphore(value: 0)
+    var end: Result<T, Fault>?
+    ask(UUID().uuidString) {
+      XCTAssertNil(end.flatMap { try? $0.get() }, "A call ended twice")
+      end = $0
+      done.signal()
+    }
+    XCTAssertEqual(done.wait(timeout: .now() + 30), .success)
+    return try end!.get()
+  }
+  func pair(_ target: Target, code: String = "TESTAPP2") throws -> Paired { try wait { transport.pair($0, target, code: code, name: "Test phone", $1) } }
+  func paired(_ target: Target) throws -> Machine {
+    guard case .machine(let machine) = try pair(target) else { throw Fault("refused", "") }
+    return machine
+  }
+  func ask(_ machine: Machine, _ ask: Ask) throws -> Reply { try wait { transport.request($0, machine.id, ask, $1) } }
+  func get(_ machine: Machine, _ path: String, file: Bool = false) throws -> Reply { try ask(machine, Ask(origin: at, path: path, file: file)) }
+  func post(_ machine: Machine, _ path: String, headers: [String: String] = [:]) throws -> Reply { try ask(machine, Ask(origin: at, method: "POST", path: path, headers: headers, body: "{}")) }
+  func machines() throws -> [(Machine, Bool)] { try wait { transport.machines($1) } }
+  func keep(_ machine: Machine, _ origins: [String], _ print: String?) throws -> Machine { try wait { (_, done: @escaping (Result<(Machine, Bool), Fault>) -> Void) in transport.keep(machine.id, origins: origins, print: print, done) }.0 }
+}
+
+private func why(_ what: () throws -> Void) -> String {
+  do { try what() } catch { return (error as? Fault)?.reason ?? "\(error)" }
+  return "nothing"
+}
+
+final class TransportTests: XCTestCase {
+  private var phone: Phone!
+  private var machine: Machine!
+  private var target: Target { Target(origin: at, print: print()) }
+
+  override func setUpWithError() throws {
+    _ = tell("/revoke")
+    phone = Phone()
+    machine = try phone.paired(target)
+    _ = tell("/fresh")
+  }
+  override func tearDown() { phone.transport.close() }
+
+  func testCallsGoOverOneKeptConnection() throws {
+    for _ in 0..<10 { XCTAssertEqual(try phone.get(machine, "/api/echo").status, 200) }
+    XCTAssertEqual(count("connections"), 1)
+  }
+
+  func testAMachineIsReachedByItsNetworkAddressesItsTailnetOneAndItsTailnetName() throws {
+    let all = [at, "https://100.101.102.103:4141", "https://[fd7a:115c::1]:4141", "https://pc.tail1234.ts.net"]
+    XCTAssertEqual(try phone.keep(machine, all, nil).origins, all)
+    for wrong in [["http://192.168.1.5:4141"], ["https://me:pass@192.168.1.5"], ["https://192.168.1.5/path"], []] { XCTAssertEqual(why { _ = try phone.keep(machine, wrong, nil) }, "invalid") }
+  }
+
+  func testNoAnswerTakesAPairingAway() throws {
+    for path in ["/api/say?status=200&body=garbage", "/api/say?status=200&body=%FF%FE", "/api/say?status=401", "/api/say?status=403", "/api/say?status=500"] { _ = try phone.get(machine, path) }
+    XCTAssertEqual(why { _ = try phone.get(machine, "/api/half") }, "cut")
+    _ = tell("/revoke")
+    let refused = try phone.get(machine, "/api/echo")
+    XCTAssertEqual(refused.status, 403)
+    XCTAssertEqual(refused.headers["x-filament-stranger"], "1")
+    XCTAssertEqual(try phone.machines().map(\.1), [true])
+  }
+
+  func testAPhoneThatLostItsKeyNamesItsMachinesAndPairsAgain() throws {
+    phone.key = SymmetricKey(size: .bits256)
+    phone.restart()
+    XCTAssertEqual(try phone.machines().map { "\($0.name) \($1)" }, ["Sample host false"])
+    XCTAssertEqual(why { _ = try phone.get(machine, "/api/echo") }, "locked")
+    machine = try phone.paired(target)
+    XCTAssertEqual(try phone.get(machine, "/api/echo").status, 200)
+    XCTAssertEqual(try phone.machines().map(\.1), [true])
+  }
+
+  func testAPictureComesAsItsBytesAndALongAnswerWhole() throws {
+    let picture = try phone.get(machine, "/api/picture", file: true)
+    XCTAssertEqual(picture.headers["content-type"], "image/png")
+    XCTAssertEqual(try Data(contentsOf: picture.file!), Data((0..<70_000).map { UInt8($0 % 256) }))
+    XCTAssertEqual(try phone.get(machine, "/api/picture", file: true).file, picture.file)
+    XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: picture.file!.deletingLastPathComponent().path).count, 1)
+    XCTAssertEqual(try phone.get(machine, "/api/large?bytes=12000000").body.count, 6_000_000)
+    XCTAssertEqual(why { _ = try phone.get(machine, "/api/large?bytes=40000000") }, "large")
+    XCTAssertEqual(why { _ = try phone.ask(machine, Ask(origin: at, path: "/api/slow?ms=3000", limit: 300)) }, "late")
+  }
+
+  private func say(_ id: String, _ text: String) {
+    XCTAssertEqual(why { let _: Void = try phone.wait { phone.transport.send(id, text, $1) } }, "nothing")
+  }
+
+  private func open(_ id: String) {
+    phone.transport.connect(id, machine.id, origin: at, path: "/api/runs/socket")
+    XCTAssertEqual(phone.next()["open"] as? Bool, true)
+  }
+
+  func testASocketCarriesWordsBothWaysAndSaysHowItEnded() throws {
+    open("one")
+    for n in 1...200 { say("one", "word \(n) é") }
+    for n in 1...200 { XCTAssertEqual(phone.next()["text"] as? String, "word \(n) é") }
+    say("one", "large 6000000")
+    XCTAssertEqual((phone.next()["text"] as? String)?.count, 3_000_000)
+    say("one", "close")
+    XCTAssertEqual(phone.next()["end"] as? String, "closed")
+    open("two")
+    say("two", "drop")
+    XCTAssertEqual(phone.next()["end"] as? String, "cut")
+    open("three")
+    phone.transport.cancel("three")
+    XCTAssertEqual(phone.next()["end"] as? String, "cancelled")
+    _ = tell("/revoke")
+    phone.transport.connect("four", machine.id, origin: at, path: "/api/runs/socket")
+    let refused = phone.next()
+    XCTAssertEqual(refused["end"] as? String, "refused")
+    XCTAssertEqual(refused["status"] as? Int, 403)
+    phone.transport.connect("five", "nobody", origin: at, path: "/api/runs/socket")
+    XCTAssertEqual(phone.next()["end"] as? String, "unknown")
+  }
+
+  func testTheTokenGoesNowhereButToTheMachineAndNeverToTheApp() throws {
+    for path in ["//192.0.2.7/api/echo", "https://192.0.2.7/", "api/echo", ""] { XCTAssertEqual(why { _ = try phone.get(machine, path) }, "invalid", path) }
+    XCTAssertEqual(why { _ = try phone.ask(machine, Ask(origin: "https://192.0.2.7:4141", path: "/api/echo")) }, "invalid")
+    XCTAssertEqual(try phone.get(machine, "/api/redirect").status, 307)
+    XCTAssertEqual(count("/api/trap"), 0)
+    XCTAssertFalse(String(decoding: phone.kept!, as: UTF8.self).contains("fdt_"))
+    XCTAssertNil(try phone.get(machine, "/api/say?status=200").headers["set-cookie"])
+    XCTAssertEqual(try phone.post(machine, "/api/echo", headers: ["Authorization": "Bearer other"]).status, 200)
+  }
+
+  func testARenewedCertificateIsTheSameMachineAfterARestartToo() throws {
+    _ = tell("/renew")
+    XCTAssertEqual(try phone.get(machine, "/api/echo").status, 200)
+    phone.restart()
+    _ = tell("/renew")
+    XCTAssertEqual(try phone.get(machine, "/api/echo").status, 200)
+  }
+
+  func testAnotherMachineAtTheAddressHearsNothing() throws {
+    XCTAssertEqual(try phone.get(machine, "/api/echo").status, 200)
+    _ = tell("/new-key")
+    _ = tell("/fresh")
+    XCTAssertEqual(why { _ = try phone.get(machine, "/api/echo") }, "trust")
+    XCTAssertEqual(why { _ = try phone.post(machine, "/api/echo") }, "trust")
+    phone.transport.connect("one", machine.id, origin: at, path: "/api/runs/socket")
+    XCTAssertEqual(phone.next()["end"] as? String, "trust")
+    XCTAssertEqual(count("/api/echo"), 0)
+    _ = try phone.keep(machine, [at], print())
+    XCTAssertEqual(try phone.get(machine, "/api/echo").status, 200)
+    XCTAssertEqual(why { _ = try phone.wait { (id, done: @escaping (Result<Reply, Fault>) -> Void) in phone.transport.look(id, Target(origin: at, print: String(repeating: "00", count: 32)), done) } }, "trust")
+  }
+
+  func testWhatMayHaveBeenHeardIsSentOnce() throws {
+    XCTAssertEqual(why { _ = try phone.post(machine, "/api/hang-up") }, "cut")
+    XCTAssertEqual(why { _ = try phone.ask(machine, Ask(origin: at, method: "DELETE", path: "/api/hang-up")) }, "cut")
+    XCTAssertEqual(count("/api/hang-up"), 2)
+  }
+
+  func testAConnectionTheMachineClosedIsMadeAnew() throws {
+    XCTAssertEqual(try phone.get(machine, "/api/echo").status, 200)
+    _ = tell("/cut")
+    XCTAssertEqual(try phone.post(machine, "/api/echo").status, 200)
+    phone.transport.refresh()
+    XCTAssertEqual(try phone.post(machine, "/api/echo").status, 200)
+    XCTAssertEqual(count("connections"), 3)
+  }
+
+  func testAMachineThatIsOffIsToldFromOneThatWentQuiet() throws {
+    _ = tell("/down")
+    XCTAssertEqual(why { _ = try phone.post(machine, "/api/echo") }, "unreachable")
+    phone.transport.connect("one", machine.id, origin: at, path: "/api/runs/socket")
+    XCTAssertEqual(phone.next()["end"] as? String, "unreachable")
+    _ = tell("/up")
+    XCTAssertEqual(try phone.get(machine, "/api/echo").status, 200)
+  }
+
+  func testACallThatIsStoppedEndsAtOnce() throws {
+    let began = Date()
+    XCTAssertEqual(
+      why {
+        let _: Reply = try phone.wait { id, done in
+          phone.transport.request(id, machine.id, Ask(origin: at, path: "/api/slow?ms=9000"), done)
+          phone.transport.cancel(id)
+        }
+      }, "cancelled")
+    XCTAssertLessThan(Date().timeIntervalSince(began), 5)
+  }
+
+  func testPairingAgainTakesTheFirstPairingsPlaceThereToo() throws {
+    guard case .refused(let refused) = try phone.pair(target, code: "WRONGONE") else { return XCTFail("It was let in") }
+    XCTAssertEqual(refused.status, 403)
+    let again = try phone.paired(target)
+    XCTAssertEqual(try phone.machines().count, 1)
+    XCTAssertEqual(try phone.get(again, "/api/echo").status, 200)
+    let by = Date(timeIntervalSinceNow: 5)
+    while tell("/tokens") != "1", Date() < by { usleep(20_000) }
+    XCTAssertEqual(tell("/tokens"), "1")
+  }
+
+  func testAMachineWithANewKeyIsKnownByTheDeviceThePhoneHadThere() throws {
+    _ = tell("/new-key")
+    let again = try phone.paired(target)
+    XCTAssertEqual(try phone.get(again, "/api/echo").status, 200)
+    // Another that says its id, and knows nothing of the phone.
+    _ = tell("/new-key")
+    _ = tell("/revoke")
+    XCTAssertEqual(why { _ = try phone.pair(target) }, "taken")
+    XCTAssertEqual(try phone.machines().count, 1)
+  }
+
+  func testAClaimAnsweredWithWhatCannotBeReadEndsTheCallAlone() throws {
+    for (what, end) in [("deep", "cut"), ("large", "large")] {
+      _ = tell("/claims-\(what)")
+      XCTAssertEqual(why { _ = try phone.pair(target) }, end)
+    }
+    _ = tell("/claims-true")
+    XCTAssertEqual(try phone.get(machine, "/api/echo").status, 200)
+  }
+
+  func testAPairingThatCannotBeWrittenDownIsGivenBack() throws {
+    let new = Phone()
+    new.full = true
+    _ = tell("/revoke")
+    XCTAssertEqual(why { _ = try new.pair(target) }, "unsaved")
+    let by = Date(timeIntervalSinceNow: 5)
+    while tell("/tokens") != "0", Date() < by { usleep(20_000) }
+    XCTAssertEqual(tell("/tokens"), "0")
+  }
+
+  func testAMachineLetGoLeavesNothingBehind() throws {
+    let file = try phone.get(machine, "/api/picture", file: true).file!
+    open("one")
+    let _: Void = try phone.wait { phone.transport.forget(machine.id, $1) }
+    XCTAssertEqual(phone.next()["end"] as? String, "cancelled")
+    XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+    XCTAssertEqual(why { _ = try phone.get(machine, "/api/echo") }, "unknown")
+  }
+
+  func testATokenMovedToAnotherMachinesRowOpensNothing() throws {
+    phone.kept = Data(String(decoding: phone.kept!, as: UTF8.self).replacingOccurrences(of: "test-machine", with: "other-machine").utf8)
+    phone.restart()
+    XCTAssertEqual(try phone.machines().map { "\($0.id) \($1)" }, ["other-machine false"])
+  }
+}

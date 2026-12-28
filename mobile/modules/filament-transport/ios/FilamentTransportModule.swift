@@ -1,92 +1,86 @@
 import ExpoModulesCore
 import Foundation
 
-private extension Device {
-  var descriptor: [String: String] {
-    ["handle": handle, "machineId": machineId, "deviceId": deviceId]
+struct TargetRecord: Record {
+  @Field var origin = ""
+  @Field var print: String?
+  var target: Target { Target(origin: origin, print: print) }
+}
+
+struct AskRecord: Record {
+  @Field var origin = ""
+  @Field var method = "GET"
+  @Field var path = ""
+  @Field var headers: [String: String] = [:]
+  @Field var body: String?
+  @Field var limit = 30_000
+  @Field var file = false
+  var ask: Ask { Ask(origin: origin, method: method, path: path, headers: headers, body: body, limit: limit, file: file) }
+}
+
+extension Machine {
+  fileprivate func said(open: Bool) -> [String: Any] {
+    ["id": id, "device": device, "scope": scope, "name": name, "origins": origins, "locked": !open]
   }
 }
 
-public final class FilamentTransportModule: Module {
-  private let transport = Transport()
+extension Reply {
+  fileprivate var said: [String: Any?] { ["status": status, "headers": headers, "body": body, "file": file?.absoluteString] }
+}
 
-  private func decode<T: Decodable>(_ type: T.Type, _ values: [String: Any]) throws -> T {
-    try JSONDecoder().decode(type, from: JSONSerialization.data(withJSONObject: values))
-  }
-
-  // Expo must never stringify an underlying URL, response, credential or decoder error.
-  private func run(_ promise: Promise, _ operation: @escaping () async throws -> Any?) {
-    Task {
-      do {
-        promise.resolve(try await operation())
-      } catch {
-        let reason = (error as? TransportFailure ?? .denied).rawValue
-        promise.reject(reason, "Filament connection failed")
+extension Promise {
+  fileprivate func settle<T>(_ said: @escaping (T) -> Any?) -> (Result<T, Fault>) -> Void {
+    { result in
+      switch result {
+      case .success(let value): self.resolve(said(value))
+      case .failure(let fault): self.reject(fault.reason, fault.message)
       }
     }
   }
+}
+
+/// The connection, as index.ts names it. Its functions run one after another, so a stop never comes before what it stops.
+public final class FilamentTransportModule: Module {
+  private lazy var transport = Transport(
+    book: Book(PrivateFile(), KeychainKey()),
+    files: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("machines", isDirectory: true)
+  ) { [weak self] in self?.sendEvent("socket", $0) }
 
   public func definition() -> ModuleDefinition {
     Name("FilamentTransport")
-    Events("stream")
-    OnDestroy { self.transport.shutdown() }
+    Events("socket")
+    OnDestroy { self.transport.close() }
 
-    AsyncFunction("pair") { (target: [String: Any], promise: Promise) in
-      self.run(promise) {
-        try await self.transport.pair(self.decode(PairTarget.self, target)).descriptor
-      }
+    AsyncFunction("look") { (id: String, target: TargetRecord, promise: Promise) in
+      self.transport.look(id, target.target, promise.settle { $0.said })
     }
-
-    AsyncFunction("devices") { (promise: Promise) in
-      self.run(promise) { try await self.transport.devices().map(\.descriptor) }
-    }
-
-    AsyncFunction("forget") { (handle: String, promise: Promise) in
-      self.run(promise) {
-        try await self.transport.forget(handle)
-        return nil
-      }
-    }
-
-    AsyncFunction("request") { (handle: String, id: String, values: [String: Any], promise: Promise) in
-      self.run(promise) {
-        let request = try self.decode(APIRequest.self, values)
-        let reply = try await self.transport.request(handle, id: id, request: request)
-        guard let body = String(data: reply.data, encoding: .utf8) else { throw TransportFailure.denied }
-        return ["status": reply.status, "body": body] as [String: Any]
-      }
-    }
-
-    AsyncFunction("open") { (handle: String, id: String, values: [String: Any], promise: Promise) in
-      self.run(promise) {
-        let stream = try self.decode(StreamSpec.self, values)
-        try await self.transport.open(handle, id: id, stream: stream) { [weak module = self] event in
-          var payload = ["id": id]
-          switch event {
-          case .open:
-            payload["type"] = "open"
-          case .message(let body):
-            payload["type"] = "message"
-            payload["body"] = body
-          case .closed(let reason):
-            payload["type"] = "closed"
-            payload["reason"] = reason.rawValue
-          }
-          module?.sendEvent("stream", payload)
+    AsyncFunction("pair") { (id: String, target: TargetRecord, code: String, name: String, promise: Promise) in
+      self.transport.pair(id, target.target, code: code, name: name, promise.settle { end -> [String: Any?] in
+        switch end {
+        case .machine(let machine): return ["machine": machine.said(open: true), "refused": nil]
+        case .refused(let reply): return ["machine": nil, "refused": reply.said]
         }
-        return nil
-      }
+      })
     }
-
-    AsyncFunction("send") { (id: String, values: [String: Any], promise: Promise) in
-      self.run(promise) {
-        try await self.transport.send(id, frame: self.decode(Follow.self, values))
-        return nil
-      }
+    AsyncFunction("machines") { (promise: Promise) in
+      self.transport.machines(promise.settle { $0.map { machine, open in machine.said(open: open) } })
     }
-
-    Function("cancel") { (id: String) in
-      self.transport.cancel(id)
+    AsyncFunction("keep") { (machine: String, origins: [String], print: String?, promise: Promise) in
+      self.transport.keep(machine, origins: origins, print: print, promise.settle { machine, open in machine.said(open: open) })
     }
+    AsyncFunction("forget") { (machine: String, promise: Promise) in
+      self.transport.forget(machine, promise.settle { _ in nil })
+    }
+    AsyncFunction("request") { (id: String, machine: String, ask: AskRecord, promise: Promise) in
+      self.transport.request(id, machine, ask.ask, promise.settle { $0.said })
+    }
+    AsyncFunction("connect") { (id: String, machine: String, origin: String, path: String) in
+      self.transport.connect(id, machine, origin: origin, path: path)
+    }
+    AsyncFunction("send") { (id: String, text: String, promise: Promise) in
+      self.transport.send(id, text, promise.settle { _ in nil })
+    }
+    AsyncFunction("cancel") { (id: String) in self.transport.cancel(id) }
+    AsyncFunction("refresh") { self.transport.refresh() }
   }
 }

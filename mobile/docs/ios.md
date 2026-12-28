@@ -87,42 +87,11 @@ CI=1 EXPO_NO_TELEMETRY=1 EXPO_OFFLINE=1 ./node_modules/.bin/expo start \
   --dev-client --localhost --port 8081 --max-workers 2
 ```
 
-## Test native transport
+## Test the connection
 
-Use a full checkout with Node, Ruby, the `xcodeproj` gem and Xcode as above. From `mobile/`, choose a
-shut-down simulator. The runner creates a separate test app with its own Keychain and starts a fresh
-loopback host from `test/host/transport.mjs`. It needs no Metro server, account or real pairing code.
+The connection's core is plain Swift and needs no phone or simulator. With Xcode and the packages of the
+repository root, from `mobile/`:
 
 ```bash
-sim='YOUR_SIMULATOR_UDID'
-out=$(mktemp -d)
-xcrun simctl boot "$sim"
-xcrun simctl bootstatus "$sim"
-ruby test/ios/transport.rb "$sim" "$out/transport"
-xcrun simctl shutdown "$sim"
+node test/transport/swift.mjs
 ```
-
-The fixture uses P-256 certificates like the desktop LAN listener. Pairing pins the leaf fingerprint
-through discovery and claim. Later connections require the same SHA-256 digest of the DER public key
-info and a certificate valid for that host. The app stores the device credential in the unlocked,
-device-only Keychain. Forget removes the local pairing. Successful sign-out also removes it.
-The install marker in Application Support is excluded from backup.
-
-On iPhone 17 with iOS 27.2, all five hosted tests passed. The host counted three claims, two WebSocket
-upgrades, zero redirects followed and zero requests after key replacement. The checks included a wrong
-initial fingerprint, same-key renewal, a change to view-only access, removal of the install marker,
-takeover header validation, split UTF-8 events, ordered run frames, cancellation and sign-out.
-The limits are 64 KiB for identity responses, 1 MiB per event and 4 MiB per WebSocket message.
-
-## Expo bridge smoke check
-
-The hosted tests exercise Swift directly. The full app linked the local `FilamentTransport` pod and its
-locally signed binary contained `__entitlements` and `__ents_der`. A temporary JavaScript entry point used
-`requireNativeModule("FilamentTransport")` on a fresh iPhone SE (3rd generation) simulator running iOS 27.2.
-Both the manual check and one XCUITest passed against the loopback host.
-
-The check reviewed a synthetic pairing link, paired, read back the stored handle and verified
-`/api/remote/me`. It received `café` split across SSE writes and the ordered WebSocket sequence
-`hello`, `words`, `round-start`, `ended`, `end`. It cancelled both streams, signed out and verified that
-no device remained. Physical-device LAN access, device locking
-and a full uninstall and reinstall remain untested.

@@ -12,19 +12,10 @@ version = '0.1.0'
 
 android {
   namespace "com.filamentdev.transport"
-  defaultConfig {
-    testInstrumentationRunner "com.filamentdev.transport.TransportChecks"
-  }
-
-  sourceSets {
-    if (rootProject.ext.targetSdkVersion.toString().toInteger() >= 37) {
-      main.manifest.srcFile 'src/lan/AndroidManifest.xml'
-    }
-    androidTest.java.srcDir '../../../test/android/transport'
-  }
+  // Apart, as it is plain Kotlin: test/transport/jvm runs it with no phone.
+  sourceSets.main.java.srcDir 'src/core/java'
 }
 
 dependencies {
   implementation 'com.squareup.okhttp3:okhttp:4.9.2'
-  implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2'
 }

@@ -11,8 +11,7 @@
     "ios": "expo run:ios",
     "typecheck": "tsc --noEmit",
     "test": "jest",
-    "check": "node scripts/check.mjs",
-    "test:host": "node ../scripts/test.mjs mobile/test/host/pairing.mjs"
+    "check": "node scripts/check.mjs"
   },
   "enriched-markdown": {
     "enableMath": false,

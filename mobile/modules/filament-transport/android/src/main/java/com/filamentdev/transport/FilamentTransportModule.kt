@@ -1,76 +1,70 @@
 package com.filamentdev.transport
 
+import android.net.Uri
 import expo.modules.kotlin.Promise
+import expo.modules.kotlin.exception.Exceptions
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
-import kotlin.coroutines.resume
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
+import expo.modules.kotlin.records.Field
+import expo.modules.kotlin.records.Record
+import java.io.File
 
+class TargetRecord : Record {
+  @Field val origin: String = ""
+  @Field val print: String? = null
+  internal fun target() = Target(origin, print)
+}
+
+class AskRecord : Record {
+  @Field val origin: String = ""
+  @Field val method: String = "GET"
+  @Field val path: String = ""
+  @Field val headers: Map<String, String> = emptyMap()
+  @Field val body: String? = null
+  @Field val limit: Long = 30_000
+  @Field val file: Boolean = false
+  internal fun ask() = Ask(origin, method, path, headers, body, limit, file)
+}
+
+private fun Machine.said(open: Boolean) =
+  mapOf("id" to id, "device" to device, "scope" to scope, "name" to name, "origins" to origins, "locked" to !open)
+private fun Reply.said() = mapOf("status" to status, "headers" to headers, "body" to body, "file" to file?.let { Uri.fromFile(it).toString() })
+
+private fun Promise.fail(e: Throwable) = reject((e as? Fault)?.reason ?: "invalid", e.message, e)
+private fun <T> Promise.answer(said: (T) -> Any?) = { result: Result<T> -> result.fold({ resolve(said(it)) }, ::fail) }
+private inline fun Promise.settle(what: () -> Any?) = try { resolve(what()) } catch (e: Exception) { fail(e) }
+
+/** The connection, as index.ts names it. Its functions run one after another, so a stop never comes before what it stops. */
 class FilamentTransportModule : Module() {
-  private val calls = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private lateinit var transport: Transport
-
-  private suspend fun askPermission() = withContext(Dispatchers.Main) {
-    val permissions = appContext.permissions ?: throw Failure()
-    val finished = withTimeoutOrNull(60000) {
-      suspendCancellableCoroutine<Unit> { continuation ->
-        permissions.askForPermissions({ continuation.resume(Unit) }, LOCAL_NETWORK)
-      }
-    }
-    ensure(finished != null)
-  }
-
-  private fun run(promise: Promise, action: suspend () -> Any?) {
-    calls.launch(start = CoroutineStart.UNDISPATCHED) {
-      try {
-        promise.resolve(action())
-      } catch (error: Exception) {
-        promise.reject(error.failure().reason, "Filament connection failed", null)
-      }
-    }
-  }
 
   override fun definition() = ModuleDefinition {
     Name("FilamentTransport")
-    Events("stream")
-    OnCreate {
-      val context = appContext.reactContext?.applicationContext ?: throw Failure()
-      transport = Transport(context, { sendEvent("stream", it) }, ::askPermission)
-    }
-    OnDestroy {
-      if (::transport.isInitialized) transport.shutdown()
-      calls.cancel()
-    }
+    Events("socket")
 
-    AsyncFunction("pair") { target: Fields, promise: Promise ->
-      run(promise) { transport.pair(target) }
+    OnCreate {
+      val context = appContext.reactContext?.applicationContext ?: throw Exceptions.ReactContextLost()
+      transport = Transport(Book(PrivateFile(context), HardwareKey()), File(context.cacheDir, "machines")) { sendEvent("socket", it) }
     }
-    AsyncFunction("devices") { promise: Promise ->
-      run(promise) { transport.devices() }
+    OnDestroy { if (::transport.isInitialized) transport.close() }
+
+    AsyncFunction("look") { id: String, target: TargetRecord, promise: Promise ->
+      transport.look(id, target.target(), promise.answer { it.said() })
     }
-    AsyncFunction("forget") { handle: String, promise: Promise ->
-      run(promise) { transport.forget(handle); null }
+    AsyncFunction("pair") { id: String, target: TargetRecord, code: String, name: String, promise: Promise ->
+      transport.pair(id, target.target(), code, name, promise.answer { mapOf("machine" to it.machine?.said(true), "refused" to it.refused?.said()) })
     }
-    AsyncFunction("request") { handle: String, id: String, fields: Fields, promise: Promise ->
-      run(promise) { transport.request(handle, id, fields) }
+    AsyncFunction("machines") { promise: Promise -> promise.settle { transport.machines().map { (machine, open) -> machine.said(open) } } }
+    AsyncFunction("keep") { machine: String, origins: List<String>, print: String?, promise: Promise ->
+      promise.settle { transport.keep(machine, origins, print).let { it.said(transport.opens(it)) } }
     }
-    AsyncFunction("open") { handle: String, id: String, fields: Fields, promise: Promise ->
-      run(promise) { transport.open(handle, id, fields); null }
+    AsyncFunction("forget") { machine: String, promise: Promise -> promise.settle { transport.forget(machine); null } }
+    AsyncFunction("request") { id: String, machine: String, ask: AskRecord, promise: Promise ->
+      transport.request(id, machine, ask.ask(), promise.answer { it.said() })
     }
-    AsyncFunction("send") { id: String, fields: Fields, promise: Promise ->
-      run(promise) { transport.send(id, fields); null }
-    }
-    Function("cancel") { id: String ->
-      transport.cancel(id)
-      Unit
-    }
+    AsyncFunction("connect") { id: String, machine: String, origin: String, path: String -> transport.connect(id, machine, origin, path) }
+    AsyncFunction("send") { id: String, text: String, promise: Promise -> promise.settle { transport.send(id, text); null } }
+    AsyncFunction("cancel") { id: String -> transport.cancel(id) }
+    AsyncFunction("refresh") { -> transport.refresh() }
   }
 }

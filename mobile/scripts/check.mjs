@@ -1,5 +1,6 @@
 // One command for "is the phone app sound": `npm run check` for all of it, `npm run check -- chats` for the tests in
 // test/chats. It installs what is missing, then checks the types and runs the tests as Android and as iOS, side by side.
+// The connection (`transport`) is native: its Android core runs as plain Java, which takes a JDK 17 or newer and no phone.
 // With no area named it also bundles the app for both and compiles it for Hermes, which reads less JavaScript than Node.
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
@@ -36,12 +37,15 @@ const installed = join(here, "node_modules", ".package-lock.json");
 if (!existsSync(installed) || statSync(installed).mtimeMs < statSync(join(here, "package-lock.json")).mtimeMs)
   if (!(await run("Install", "npm ci --no-audit --no-fund"))) process.exit(1);
 
-const paths = areas.map((area) => `test/${area}/`).join(" ");
+const native = "transport";
+const paths = areas.filter((area) => area !== native).map((area) => `test/${area}/`);
+const gradle = join("node_modules", "@react-native", "gradle-plugin", process.platform === "win32" ? "gradlew.bat" : "gradlew");
 const out = areas.length ? null : mkdtempSync(join(tmpdir(), "filament-phone-"));
 const parts = [
   run("Types", "npx tsc --noEmit"),
-  ...["android", "ios"].map((system) =>
-    run(`Tests on ${system}`, `npx jest --no-watchman --maxWorkers=25% --preset=jest-expo/${system} ${paths}`)),
+  ...(areas.length && !paths.length ? [] : ["android", "ios"]).map((system) =>
+    run(`Tests on ${system}`, `npx jest --no-watchman --maxWorkers=25% --preset=jest-expo/${system} ${paths.join(" ")}`)),
+  ...(!areas.length || areas.includes(native) ? [run("Connection on Java", `${gradle} -p test/${native}/jvm --project-cache-dir node_modules/.cache/transport-gradle --console=plain test`)] : []),
   ...(out ? [run("Bundles for Hermes", `npx expo export --platform android --platform ios --output-dir "${out}"`)] : []),
 ];
 const good = (await Promise.all(parts)).every(Boolean);

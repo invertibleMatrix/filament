@@ -1,47 +1,76 @@
-// Pairing and authorization stay native. JS receives a local handle, never a device token.
-export type Device = { handle: string; machineId: string; deviceId: string };
-export type PairTarget = { origin: string; fingerprint: string; code: string; name: string };
-export type Reply = { status: number; body: string };
-type WriteMethod = "POST" | "PUT" | "PATCH" | "DELETE";
-export type Request = {
-  path: `/api/${string}`;
-  body?: string;
-} & (
-  | { method: "GET" | WriteMethod; tab?: string; take?: never }
-  // Older native modules reject this operation instead of posting without the two guards.
-  | { method: "guardedTurn" | "cardTurn"; path: `/api/sessions/${string}/turns`; tab: string; body: string; take?: never }
-  | { method: "writerPatch"; path: `/api/sessions/${string}/settings`; tab: string; body: string; take?: never }
-  | { method: "recallSteer"; path: `/api/runs/${string}/steer/${string}`; tab: string; body: "{}"; take?: never }
-  | { method: "writerPost"; path: `/api/runs/${string}/steer` | `/api/sessions/${string}/asks/${string}/answer`
-      | `/api/sessions/${string}/${"archive" | "detach" | "child" | "fork" | "switch" | "compact" | "btw" | "rewind" | "rewind/undo" | "move" | "move/back"}`
-      | `/api/sessions/${string}/subagents/${string}/${"message" | "stop" | "follow-up" | "send" | "apply" | "detach"}`
-      | `/api/sessions/${string}/compactions/${number}/undo`;
-      tab: string; body: string; take?: never }
-  // A confirmed takeover names the chain shown in this tab (x-filament-take).
-  | { method: WriteMethod; tab: string; take: string }
-);
-export type BrowserInput =
-  | { kind: "text"; text: string }
-  | { kind: "key"; type: "keyDown" | "keyUp"; key: string; code: string; windowsVirtualKeyCode: number; text?: string }
-  | { kind: "mouse"; type: "mousePressed" | "mouseReleased" | "mouseWheel"; x: number; y: number;
-      button: "left" | "none"; buttons: number; clickCount: number; deltaX?: number; deltaY?: number };
-export type Follow =
-  | { op: "cast"; key: string; chain: string }
-  | { op: "input"; key: string; input: BrowserInput }
-  | { op: "follow"; key: string; run: string; since: number; words: boolean } | { op: "stop"; key: string };
-export type Stream = { kind: "events"; tab: string; only?: string[] } | { kind: "runs" } | { kind: "terminal"; terminal: string };
-export type StreamEvent =
-  | { id: string; type: "open" }
-  | { id: string; type: "message"; body: string }
-  | { id: string; type: "closed"; reason: "cancel" | "offline" | "trust" | "denied" | "overflow" };
+// The phone's connections to its machines. Native code holds each machine's token, which nothing here can read, and
+// sends it to that machine alone. What is asked and what an answer means is decided on this side.
+import { requireOptionalNativeModule } from "expo";
 
-export interface FilamentTransport {
-  pair(target: PairTarget): Promise<Device>;
-  devices(): Promise<Device[]>;
-  forget(handle: string): Promise<void>;
-  request(handle: string, id: string, request: Request): Promise<Reply>;
-  open(handle: string, id: string, stream: Stream): Promise<void>;
-  send(id: string, frame: Follow): Promise<void>;
-  cancel(id: string): void;
-  addListener(name: "stream", listener: (event: StreamEvent) => void): { remove(): void };
-}
+/** `print`: the certificate's fingerprint, as the pairing link says it. An address on the tailnet has none. */
+export type Target = { origin: string; print?: string };
+/** `locked`: the phone lost the key its token was kept under. It is paired again. */
+export type Machine = { id: string; device: string; scope: "full" | "view"; name: string; origins: string[]; locked: boolean };
+/** `headers` by their names in lower case. `file`: where the answer was kept, for one asked for as a file. */
+export type Reply = { status: number; headers: Record<string, string>; body: string; file: string | null };
+export type Ask = {
+  /** Which of the machine's origins to go by. */
+  origin: string;
+  method?: string;
+  path: string;
+  headers?: Record<string, string>;
+  body?: string;
+  /** The most it may take, in milliseconds: 30 s unless said, 0 for no limit. */
+  limit?: number;
+  /** Keep a good answer's bytes in a file, unread. */
+  file?: boolean;
+};
+export type Paired = { machine: Machine; refused: null } | { machine: null; refused: Reply };
+
+/** Why a call came to nothing, as its error's `code`. Of the first four nothing was sent, or nothing was said on the socket. */
+export type Fault =
+  /** Nobody answered there. */
+  | "unreachable"
+  /** Another machine answered. */
+  | "trust"
+  /** The phone cannot open the machine's token, or is not paired with it. */
+  | "locked"
+  | "unknown"
+  /** The connection ended before the answer did, or no answer came in time. The machine may have done what was asked. */
+  | "cut"
+  | "late"
+  | "cancelled"
+  /** The answer is too large for text: ask for it as a file. */
+  | "large"
+  /** The phone could not write the pairing down, or keep the file. */
+  | "unsaved"
+  | "full"
+  /** A machine just paired with says it is one the phone has, and nothing shows it: to be let go first, then paired with. */
+  | "taken"
+  /** Asked wrongly. */
+  | "invalid";
+
+export type SocketEvent = { id: string } & (
+  | { open: true }
+  | { text: string }
+  /** `refused`: the machine answered with `status` and opened none. `closed`: it closed it. */
+  | { end: Fault | "refused" | "closed"; status: number }
+);
+
+/** Each call and socket goes by an id of the caller's, used by one at a time. */
+export type Transport = {
+  /** What a machine says of itself to anyone (its /.well-known/filament). */
+  look(id: string, target: Target): Promise<Reply>;
+  pair(id: string, target: Target, code: string, name: string): Promise<Paired>;
+  machines(): Promise<Machine[]>;
+  /** Where the machine answers now, and its certificate's fingerprint, by its own word. */
+  keep(machine: string, origins: string[], print: string | null): Promise<Machine>;
+  forget(machine: string): Promise<void>;
+  request(id: string, machine: string, ask: Ask): Promise<Reply>;
+  /** Its end is told as an event, however it comes. */
+  connect(id: string, machine: string, origin: string, path: string): Promise<void>;
+  /** Kept in order. A message past some 16 MB is not taken, and ends the socket: `request` carries it. */
+  send(id: string, text: string): Promise<void>;
+  cancel(id: string): Promise<void>;
+  /** To be called as the phone wakes or changes network: the connections it kept may lead nowhere. */
+  refresh(): Promise<void>;
+  addListener(name: "socket", listener: (event: SocketEvent) => void): { remove(): void };
+};
+
+/** Null in a browser, which has no such connection. */
+export const transport = requireOptionalNativeModule<Transport>("FilamentTransport");

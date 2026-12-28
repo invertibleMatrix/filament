@@ -122,10 +122,9 @@ manifest for the development application ID, disabled backup, no
 in the activity configuration. Check the bundled JS and native libraries
 before handing a build to a tester.
 
-## Build both debug APKs
+## Build the debug APK
 
-In terminal 1, build the transport test APK and the app together before
-starting the emulator. Run from `mobile/` and stop on any error. The subshell
+In terminal 1, build the app before starting the emulator. Run from `mobile/` and stop on any error. The subshell
 runs Gradle in `android/` and leaves you in `mobile/`.
 
 ```sh
@@ -134,7 +133,7 @@ npm ci &&
 (
   cd android || exit 1
   export CMAKE_BUILD_PARALLEL_LEVEL=1
-  NODE_ENV=development ./gradlew :filament-transport:assembleDebugAndroidTest :app:assembleDebug \
+  NODE_ENV=development ./gradlew :app:assembleDebug \
     --max-workers=1 --no-parallel --no-daemon --console=plain \
     -PreactNativeArchitectures=arm64-v8a -Pandroid.builder.sdkDownload=false
 )
@@ -180,8 +179,6 @@ emulator -avd FilamentDev37 -port 5576 -no-window -no-audio -no-snapshot \
   -camera-back none -camera-front none
 ```
 
-## Run transport instrumentation
-
 Return to terminal 1 in `mobile/`. Keep these functions in that shell for
 the install and cleanup.
 
@@ -197,21 +194,8 @@ filament_avd_ready() {
 }
 ```
 
-The install requires the exact AVD name, ARM64 ABI and completed boot.
-If the emulator is still booting, wait and retry. The library test runs
-in its own package, `com.filamentdev.transport.test`, without Metro or the app.
-
-```sh
-filament_avd_ready &&
-  filament_adb install -r -t \
-    modules/filament-transport/android/build/outputs/apk/androidTest/debug/filament-transport-debug-androidTest.apk &&
-  python3 -B test/android/transport.py
-```
-
-The runner starts a fresh Node host on loopback, runs the instrumentation
-and removes its temporary ADB reverse mapping. A pass requires three claims,
-two WebSocket upgrades, no redirects followed and no requests after key
-replacement.
+An install requires the exact AVD name, ARM64 ABI and completed boot.
+If the emulator is still booting, wait and retry.
 
 ## Clean up
 
