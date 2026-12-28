@@ -220,9 +220,10 @@ const NEXT_LOOKED = 20;
  *  line. */
 const PAGE_KINDS = Object.freeze(["note", "error", "status"]);
 /** A send's own name, as the page makes it (`sendId`): letters, digits, `-` and `_`. */
-const SEND_ID = /^[A-Za-z0-9_-]{8,64}$/;
+export const SEND_ID = /^[A-Za-z0-9_-]{8,64}$/;
+export const SEND_ID_WORDS = "sendId is your own name for what you send, 8 to 64 letters, digits, - and _: asked again by it, it goes once";
 /** The name of a send that carries on a message its run never read: every window that followed the run sends it by the
- *  same one (ui/harness/lib/api.js `noteSendId`), and a chat takes it once. */
+ *  same one (ui/harness/lib/api.js `noteSendId`). */
 const NOTE_SEND = /^note-/;
 /** The row of the send menu a turn's message went by, as the page's `x-filament-via` head says it (api.js `viaHeader`). */
 const VIA = /^row=([a-z][a-z-]{0,39}); by=(key|click|auto)$/;
@@ -892,11 +893,11 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   /**
    * The request id is minted inside the pipeline and travels out only as a response header; the second tab that
    * follows a harness turn's run needs it while the turn is live, so the head write is watched for it — and the
-   * holder's snapshot renews with it, so a waiting window sees whose request runs.
+   * holder's snapshot renews with it, so a waiting window sees whose request runs. `named` is called once it is known.
    * @param {import("node:http").ServerResponse} res @param {string} chainKey @param {LiveTurn} live
-   * @param {string | null | undefined} lock
+   * @param {string | null | undefined} lock @param {(() => void) | null} [named]
    */
-  const watchHead = (res, chainKey, live, lock) => {
+  const watchHead = (res, chainKey, live, lock, named = null) => {
     /** @type {any} */
     const writeHead = res.writeHead.bind(res);
     /** @type {any} */ (res).writeHead = (/** @type {any[]} */ ...args) => {
@@ -904,6 +905,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       if (h && h["x-filament-request-id"]) {
         live.requestId = String(h["x-filament-request-id"]);
         if (sessionTurns && lock) sessionTurns.renew(chainKey, lock, { requestId: live.requestId });
+        named?.();
       }
       return writeHead(...args);
     };
@@ -4519,6 +4521,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     /** @type {Send} */
     const send = { id: "", since: now() };
     send.ahead = new Promise((r) => (send.arrived = () => r()));
+    send.known = new Promise((r) => (send.tell = () => r()));
+    if (typeof input?.sendId === "string" && SEND_ID.test(input.sendId)) send.name = input.sendId;
     let message = input;
     /** The message is Filament's answer to a question the send asked. */
     let answered = false;
@@ -4531,6 +4535,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const pending = pendingSends.get(id) || new Set();
     pendingSends.set(id, pending.add(send));
     try {
+      await sentOnce(id, send, pending);
       for (;;) {
         try {
           return await turnOnce(id, message, req, res, arrival, { ...o, chose, send, answered });
@@ -4597,10 +4602,37 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       if (sending.get(send.id) === send) sending.delete(send.id);
       pending.delete(send);
       send.arrived?.();
+      send.tell?.();
       if (!pending.size) {
         pendingSends.delete(id);
         if (moveProject.pending(id)) await moveProject.finish(id);
       }
+    }
+  }
+
+  /**
+   * Refuses a message the chat took already, by its sender's own name for it (`sendId`): one asked again as its answer
+   * was never heard, or one another window sent (`NOTE_SEND`). It hears what the first became (`sent`), however late.
+   * While the first is still on its way this one waits until it has a turn, or ended with none, where this one goes.
+   * @param {string} id @param {Send} send @param {Set<Send>} pending  the chat's sends on their way, in the order they came
+   */
+  async function sentOnce(id, send, pending) {
+    const name = send.name;
+    if (!name) return;
+    const chainId = chainOf(id).id;
+    const became = () => {
+      const kept = archive().sentAs(chainId, name);
+      if (kept || !NOTE_SEND.test(name)) return kept;
+      // A note a turn took before the archive kept names apart is on that turn alone.
+      const took = archive().getTurns(chainId, { last: NEXT_LOOKED }).find((t) => t.meta?.sends?.includes(name));
+      return took ? { turn: took.n, requestId: took.requestIds?.at(-1) ?? null } : null;
+    };
+    for (;;) {
+      const was = became();
+      if (was) throw refusal(409, "this message went already", { sent: true, ...was });
+      const first = [...pending].find((s) => s === send || s.name === name);
+      if (!first || first === send) return;
+      await first.known;
     }
   }
 
@@ -4827,8 +4859,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * `send.carried`: what it carries into a switch nobody attends (`carryUnattended`), kept where it starts over.
    * `send.stopped`: the person's Stop came before it held the chat, `send.stop` ends the wait it is in.
    * `send.ahead`: done once it holds the chat or is over (`send.arrived`), for what waits behind it.
+   * `send.name`: its sender's own name for it (`sendId`); `send.known`: done once its turn is kept and its reply's head
+   * goes, or it is over (`send.tell`), for the same message asked again (`sentOnce`).
    * `since`: when it came.
-   * @typedef {{ id: string, since?: number, stopped?: boolean, stop?: () => void, ahead?: Promise<void>, arrived?: () => void, account?: string, transfer?: Transfer, carriedBy?: CarriedBy, roomMade?: boolean, round?: boolean, carried?: { input: any, made: boolean, attempted: boolean } }} Send
+   * @typedef {{ id: string, since?: number, stopped?: boolean, stop?: () => void, ahead?: Promise<void>, arrived?: () => void, name?: string, known?: Promise<void>, tell?: () => void, account?: string, transfer?: Transfer, carriedBy?: CarriedBy, roomMade?: boolean, round?: boolean, carried?: { input: any, made: boolean, attempted: boolean } }} Send
    * @param {{ commands?: boolean, lent?: boolean, unpressed?: string | null, unheld?: (() => import("../../services/session-writers.js").Refused | null) | null, chose?: string[], send?: Send, answered?: boolean }} [o]
    */
   async function turnOnce(id, input, req, res, arrival = null, { commands = true, lent = false, unpressed = null, unheld = null, chose = [], send = { id: "" }, answered = false } = {}) {
@@ -4868,16 +4902,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const moveFirst = by !== "switch" ? movesOwed.get(chain.id) : null;
     if (moveFirst) await moveFirst.claimed;
     send.id = chain.id;
-    /** Whether a turn of the chat has taken this very send. */
-    const tookIt = () => typeof input?.sendId === "string" && archive().getTurns(chain.id, { last: NEXT_LOOKED }).some((t) => t.meta?.sends?.includes(input.sendId));
-    if (NOTE_SEND.test(String(input?.sendId ?? "")) && tookIt()) throw refusal(409, "another window of this chat sent this message already", { sent: true });
-    /**
-     * Refuses a send whose own word on the chat does not hold (`unheld`): asked here, and again as it takes the chat.
-     * One sent again that a turn has taken is told so: what moved since, its own question say, is no reason it did not go.
-     */
+    /** Refuses a send whose own word on the chat does not hold (`unheld`): asked here, and again as it takes the chat. */
     const checkHeld = () => {
       const no = unheld?.();
-      if (no) throw tookIt() ? refusal(409, "this message went already", { sent: true }) : refusal(409, no.error, no);
+      if (no) throw refusal(409, no.error, no);
     };
     checkHeld();
     const held = sessionTurns?.holder(chain.key) || null;
@@ -5243,13 +5271,14 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const { live, gaveBack } = liveTurnFor(res);
     liveTurns.set(chain.id, live);
     send.arrived?.();
+    const kept = () => void (send.name && archive().sentAs(chain.id, send.name) && send.tell?.());
     // The move's turn holds the chat: what waited for it goes on, and meets this turn.
     if (owedMove && movesOwed.get(chain.id) === owedMove) {
       forgetMove(chain.id, owedMove);
       live.receivesFrom = owedMove.sourceTurn;
       owedMove.settle();
     }
-    watchHead(res, chain.key, live, lock);
+    watchHead(res, chain.key, live, lock, kept);
     /** Its copy held again while the turn runs, however long. @type {ReturnType<typeof setInterval> | null} */
     let renew = null;
     /** The move to another engine the turn ended for, with its reply (`SwitchHook.moving`). @type {PendingSwitch | null} */

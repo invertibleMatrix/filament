@@ -55,6 +55,7 @@ import { THREAD_LIMITS, leadNotice } from "../../core/threads.js";
 import { folderKeyOf, inFolder } from "../../services/copies.js";
 import { AGENTS_PAGE } from "../../core/folded-cards.js";
 import { holdsToReading } from "../../core/meta-words.js";
+import { SEND_ID, SEND_ID_WORDS } from "../../app/sessions/service.js";
 import { heldRuns, stopRuns } from "../../app/sessions/turn-stop.js";
 
 /** The area's one way to answer: the body with every MCP server's credentials masked. @type {typeof send} */
@@ -631,6 +632,33 @@ export function sessionRoutes(a) {
     const stopped = chain?.native && sessionTurns ? stopChat(chain, { from: "filament" }).stopped : null;
     return archiving.archive(id).then(() => stopped);
   };
+  /** The new chats being made by their senders' names for them (`startsOnce`): done once the start answered. @type {Map<string, Promise<void>>} */
+  const starting = new Map();
+  /**
+   * A new chat asked for by its sender's own name for it (`sendId`) is made once: asked for again, its answer never
+   * heard, the chat that start made is the answer (`again`), at the same moment or weeks later; 410 where it was deleted
+   * since. A start that made none is asked for anew.
+   * @param {(r: any, a: any) => any} fn
+   */
+  const startsOnce = (fn) => async (/** @type {any} */ r, /** @type {any} */ ctx) => {
+    const b = await r.json();
+    const start = { ...r, json: async () => b };
+    const name = b?.sendId ?? "";
+    if (!name) return fn(start, ctx);
+    if (!SEND_ID.test(String(name))) return sendJson(r.res, 400, { error: SEND_ID_WORDS });
+    while (starting.has(name)) await starting.get(name);
+    const made = memory.archive?.sentAs("", name);
+    if (made && !memory.archive?.hasChain(made.id)) return sendJson(r.res, 410, { error: "the chat this start made was deleted since", id: made.id });
+    if (made) return sendJson(r.res, 200, { ...made, again: true });
+    let answered = () => {};
+    starting.set(name, new Promise((done) => (answered = done)));
+    try {
+      return await fn(start, ctx);
+    } finally {
+      starting.delete(name);
+      answered();
+    }
+  };
   /**
    * The start keys another machine's agents asked about (`startArchive`), by their device's id and the key, each kept
    * an hour, 1,000 at most: a start whose body reaches this Filament only after that ask — held up in the network while
@@ -707,9 +735,9 @@ export function sessionRoutes(a) {
     [
       "POST",
       "/sessions",
-      guard(async (r) => {
+      guard(startsOnce(async (r) => {
         const b = await r.json();
-        if (!b || typeof b !== "object") return sendJson(r.res, 400, { error: "a JSON object is required: { cwd, model?, title?, autoTitle?, settings?, kind?, worktree?, from? }" });
+        if (!b || typeof b !== "object") return sendJson(r.res, 400, { error: "a JSON object is required: { cwd, model?, title?, autoTitle?, settings?, kind?, worktree?, from?, sendId? }" });
         // `from: { space }`: handed from a Space of your own to run here (HarnessV4_SpacesPlugins_Plan A4); its What
         // happened says when the chat finishes.
         if (b.from != null && !(typeof b.from === "object" && spaceable(b.from.space)))
@@ -819,8 +847,9 @@ export function sessionRoutes(a) {
             return sendJson(r.res, 409, { error: `${b.cwd} is in a copy another launch's chat works in: a launch that names no folder takes a copy of its own` });
           }
         }
+        if (b.sendId) memory.archive?.keepSent("", b.sendId, made);
         return sendJson(r.res, 200, made);
-      }),
+      })),
     ],
     [
       "GET",
