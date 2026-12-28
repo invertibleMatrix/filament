@@ -387,7 +387,7 @@ describe("through the app", () => {
     try {
       await until(() => mainSince(mark).some((/** @type {any} */ c) => allIn(c).includes("toolu_hold")), "the turn's second round to be in flight");
       const { runs } = await (await shim.api("/api/runs?limit=50")).json();
-      const live = runs.find((/** @type {any} */ x) => x.status === "running" && x.kind !== "subagent");
+      const live = runs.find((/** @type {any} */ x) => x.status === "running" && x.meta?.chain === id);
       assert.ok(live, JSON.stringify(runs.map((/** @type {any} */ x) => [x.id, x.kind, x.status])));
       const steer = await shim.api(`/api/runs/${encodeURIComponent(live.id)}/steer`, { method: "POST", body: { kind: "note", text: "and @skeptic, is it sound?", from: "harness", use: ["skeptic"] } });
       assert.equal(steer.status, 200, await steer.clone().text());
