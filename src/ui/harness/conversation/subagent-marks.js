@@ -129,7 +129,7 @@ export function arrivalWhere(m, between) {
 export function subagentMarkRow(m, { between = false, shown } = {}) {
   if (m.event === "worker") {
     const [who, ...rest] = String(m.description).split(" started on ");
-    const kept = m.history === "separate" ? ", its history kept private" : m.history === "shared" ? ", shown in Codex's Recents" : "";
+    const kept = m.history === "shared" ? ", shown in the Codex app" : "";
     const where = m.account ? `${m.account} · ${prettyModel(m.model) || m.model}${kept}` : rest.join(" started on ");
     return h("div", { class: "pt-note sub-note" }, h("span", { class: "sub-note-ic", "aria-hidden": "true", html: ICONS.bot }),
       h("span", { class: "sub-mark-text pt-grow" }, h("b", {}, who), where ? ` started on ${where}` : ""));

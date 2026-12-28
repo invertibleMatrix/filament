@@ -229,7 +229,7 @@ test("the same selector refuses a changed route, a rounded effort, a different s
   work.acp.permissions = "allow-all";
   assert.match(why(), /permission/);
   work.acp.permissions = cfg.upstreams[0].acp.permissions;
-  assert.match(why({ ...read(), problem: (_, id) => id === work.id ? "Worker history not allowed" : null }), /Worker history/);
+  assert.match(why({ ...read(), problem: (_, id) => id === work.id ? "Sub-agents not allowed" : null }), /Sub-agents not allowed/);
   assert.match(why({ ...read(), held: (id) => id === work.id ? "Account is on hold" : null }), /on hold/);
   cfg.routes.unshift({ match: "codex-work/gpt-6-astra", upstream: "codex-other", upstreamModel: "gpt-6-astra" });
   assert.match(why(), /model|route/);

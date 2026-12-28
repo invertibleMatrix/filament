@@ -561,7 +561,10 @@ export const KNOWN_AGENTS = [
     // repository's top down, and its account folder's.
     // Off (`off`), its account folder's alone: a thread opened with project_doc_max_bytes 0 (probed 12-17 with `codex debug
     // prompt-input` 0.163.0: the project's AGENTS.md goes, ~/.codex/AGENTS.md stays, as no switch of its keeps it out).
-    ownInstructions: { files: ["AGENTS.md"], up: ["AGENTS.md"], home: { folder: "~/.codex", files: ["AGENTS.md"] }, off: "home" },
+    // Read again as a process first loads a thread (`again`), which tells its model of a change by itself ("These AGENTS.md
+    // instructions replace all previously provided"); not at a turn, at its own compaction, nor surely as the thread is
+    // opened again in the same process (probed 12-27, offline, 0.177.1 and 0.180.0).
+    ownInstructions: { files: ["AGENTS.md"], up: ["AGENTS.md"], home: { folder: "~/.codex", files: ["AGENTS.md"] }, again: ["load"], off: "home" },
     // Probed on 0.163.0: its request_user_input, which its app-server asks as `item/tool/requestUserInput`, Filament's ask
     // on the page.
     ownAsk: "request_user_input",

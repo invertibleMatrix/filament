@@ -68,7 +68,7 @@ import { readRules, rulesFrom } from "./rules.js";
 import { keptNow } from "./chat-always.js";
 import { sideLineMostNow, sideLineOf, standingHead, summaryHead, summaryLead, usableWindow, summarize as summarizeTranscript, summaryOfReply } from "../sessions/compaction.js";
 import { afterSummaryRefusal, summaryMemory, chooseWriter, sameRouteModel, summaryEstimate, CHAT_FORK_INSTRUCTION, EARLIER_FORK_INSTRUCTION, roundsForkInstruction, summarizeExchanges, FORK_MIN_TOKENS, FORK_SUMMARY_INSTRUCTION, ASSUMED_WINDOW } from "../sessions/compactor.js";
-import { readsFreely, reattachBlock, restoredChanges } from "../sessions/reattach.js";
+import { blockOf, readsFreely, reattachBlock, restoredChanges } from "../sessions/reattach.js";
 import { workMapOf } from "./work-map.js";
 import { createStillOpen } from "./still-open.js";
 import { forkLineOf, forkMessages, forkPays, forkTaskAt, forkWeight, opensForkTask } from "./subagents.js";
@@ -282,8 +282,8 @@ const TURN_META = Object.freeze(["hooksStarted", "hooksSaid", "mcpSeen", "moves"
  *   of the reply that asked
  * @property {import("../../core/tokens.js").BlockWeights | null} [weights]  a session's own turn: the sessions' keeper of
  *   what the composed body's blocks weigh (`createBlockWeights`), which the turn's estimate and the loop weigh them by
- * @property {{ from: string, text: string } | null} [handover]  a session's own turn as it moved to the loop from a coding
- *   agent: what stands, said with its first request (sessions/reattach.js `handoverFor`)
+ * @property {import("../sessions/reattach.js").Handover | null} [handover]  a session's own turn as it moved to the loop from
+ *   a coding agent: what stands, said with its first request
  * @property {{ messages: any[], fresh: boolean, joins: boolean } | null} [resumeAhead]  a session's own turn that answers the loop's
  *   pause: every message ahead of the reply that asked, as the composition sends it, and whether the chat was compacted
  *   since the pause (pipeline/context.js `resumeAhead`)
@@ -3187,7 +3187,7 @@ export function createAgentLoopTurn(deps) {
     // request where the list goes — the list is part of it — and the chat keeps that the loop heard it once a reply came.
     const handedOver = handover?.text && anew ? handover : null;
     // What the folder holds is read where the list is said now (`dueNow`), and for a fold in the turn (`refresh`).
-    /** @type {{ text: string, keys: string[], why: "lost" | "folded" | "failed" | "changed" | "waits" | "more" | "switched" } | null} */
+    /** @type {{ text: string, keys: string[], why: "lost" | "failed" | "changed" | "waits" | "more" | "switched" } | null} */
     const openAtStart = openFor && (anew || goingOn) ? (handedOver ? { text: handedOver.text, keys: openFor.keys(shellOwner.session), why: "switched" } : await openFor.dueNow(shellOwner.session)) : null;
     if (openFor) void openFor.refresh(shellOwner.session);
     // A change that waits long in this turn with nothing said of it is weighed from its start (`waited`).
@@ -3330,13 +3330,19 @@ export function createAgentLoopTurn(deps) {
               }
               const w = openFor.waited(shellOwner.session, { opens });
               if (!w) return null;
-              const why = [w.listed ? "a sub-agent's change waited long in the turn with nothing said of it" : "", w.sealed.length ? "an envelope waited sealed long in the turn with nothing said of it" : ""].filter(Boolean).join(", and ");
+              const why = [w.listed ? "a sub-agent's change waited long in the turn with nothing said of it" : "", w.sealed.length ? "an envelope waited sealed long in the turn with nothing said of it" : "", w.threads.length ? "a thread of its chat failed" : ""].filter(Boolean).join(", and ");
               return { text: redact ? redact(w.text) : w.text, sealedText: redact ? redact(w.sealedText) : w.sealedText, why, listed: w.listed, heard: () => openFor.waitedHeard(shellOwner.session, w) };
             }
           : null,
         // A move from a coding agent: the handover carries where the agent stands, which the turn's start says there alone
         // (sw-loop).
         switched: !!handedOver,
+        openLess: handedOver?.parts
+          ? (kinds) => {
+              const rest = blockOf((handedOver.parts || []).filter((p) => !kinds.includes(p.kind)), { handover: { from: handedOver.from } });
+              return redact ? redact(rest) : rest;
+            }
+          : null,
         // A compaction since, with nothing open: the request says that and recall's list of the turns alone. A move from a
         // coding agent: what stands, handed over.
         openNote: handedOver
@@ -3615,8 +3621,9 @@ export function createAgentLoopTurn(deps) {
     const work = goingOn ? archivedWork(finishedWork, goingOn.work) : finishedWork;
     // A turn that goes on after its failed try holds the try's work as its own (`goingOn`): its row keeps the turn's
     // work as the loop last held it, the try's rounds folded where the loop folded them, put whole in its place.
-    /** @param {number} turnId @param {any[]} list */
-    const keepWork = (turnId, list) => (goingOn ? archiveOf.setWork(turnId, list) : archiveOf.addWork(turnId, list));
+    // `by`: whose it is, where the turn ended without its answer (archive `addWork`).
+    /** @param {number} turnId @param {any[]} list @param {string | null} [by] */
+    const keepWork = (turnId, list, by = null) => (goingOn ? archiveOf.setWork(turnId, list, { by }) : archiveOf.addWork(turnId, list, { by }));
     // The calls this run made, by their ids: the try's were counted with the try.
     /** @param {any} m @returns {any[]} */
     const usesOf = (m) => (m?.role === "assistant" && Array.isArray(m.content) ? m.content.filter((/** @type {any} */ b) => b?.type === "tool_use") : []);
@@ -3696,7 +3703,7 @@ export function createAgentLoopTurn(deps) {
       // work whole, and its newest failure.
       if (memState?.prep?.turn && work.length && archiveOf?.addWork && archiveOf?.setWork) {
         try {
-          keepWork(memState.prep.turn, work);
+          keepWork(memState.prep.turn, work, String(rec.upstream || "") || null);
           const said = out.final.filter((b) => b?.type === "text").map((b) => String(b.text || "")).join("\n").trim();
           // Its last finished round, the one before the round it failed in (core/failure.js `keptRounds`), and what it held of
           // its own (loop.js `keptNow`): a Retry goes on after that round, from that, asking the failed round's request
@@ -3704,7 +3711,7 @@ export function createAgentLoopTurn(deps) {
           // never one a send of the same words again went on in after an earlier try, whose request held that try too.
           const finished = Math.max(0, Number(out.totals?.rounds) - 1 || 0);
           const alone = !!goingOn || memState.prep.newTurn === true;
-          archiveOf.mergeTurnMeta(memState.prep.turn, { failed: { at: Date.now(), cause: out.error || "the turn failed", ...(said ? { text: said } : {}), ...(out.failure ? { failure: out.failure } : {}), round: finished, ...(alone ? { alone: true } : {}), ...(out.kept ? { kept: out.kept } : {}) } });
+          archiveOf.mergeTurnMeta(memState.prep.turn, { failed: { at: Date.now(), cause: out.error || "the turn failed", ...(rec.upstream ? { upstream: String(rec.upstream) } : {}), ...(said ? { text: said } : {}), ...(out.failure ? { failure: out.failure } : {}), round: finished, ...(alone ? { alone: true } : {}), ...(out.kept ? { kept: out.kept } : {}) } });
         } catch (/** @type {any} */ e) {
           log("warn", `${rec.id} the failed turn's work was not kept: ${e.message}`);
         }

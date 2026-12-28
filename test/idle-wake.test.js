@@ -60,6 +60,8 @@ describe("the idle waker", () => {
     const blocked = new Set();
     /** The chats another wake is owed to that nothing sends. @type {Set<string>} */
     const owing = new Set();
+    /** The chats whose account can take no turn. @type {Set<string>} */
+    const walled = new Set();
     /** @type {{ chat: string, id: string, text: string, commands: any[] }[]} */
     const told = [];
     /** @type {[string, any][]} */
@@ -68,12 +70,12 @@ describe("the idle waker", () => {
     const w = createIdleWaker({
       minutes: o.minutes ?? (() => minutes),
       running: (chat) => runs[chat] ?? [],
-      blocked: (chat) => blocked.has(chat) || (owing.has(chat) ? "owed" : false),
+      blocked: (chat) => blocked.has(chat) || (walled.has(chat) ? "hold" : owing.has(chat) ? "owed" : false),
       tell: (chat, note) => void told.push({ chat, ...note }),
       changed: (chat, wake) => void changes.push([chat, wake]),
       ...(o.minuteMs !== undefined ? { minuteMs: o.minuteMs } : {}),
     });
-    return { w, runs, blocked, owing, told, changes, set: (/** @type {unknown} */ m) => void (minutes = m) };
+    return { w, runs, blocked, owing, walled, told, changes, set: (/** @type {unknown} */ m) => void (minutes = m) };
   };
 
   // (fails before: yes — t-parity-wk02-flake: a minute was one length for every chat, so the parity stage's short one
@@ -224,6 +226,22 @@ describe("the idle waker", () => {
     r.runs.c1 = [];
     mock.timers.tick(60 * MIN);
     assert.equal(r.w.pending(), 0);
+  });
+
+  // (fails before: yes — the hunt of 12-27: each look while the account was refused counted as a check-in told, so the
+  // chat read as done with its command, which no check-in had asked about, and after a night of them the first one came up
+  // to an hour after the account was good again)
+  test("a chat whose account can take no turn is not asked, nor read as asked; once it can, its first check-in comes at the wait it had", () => {
+    const r = rig();
+    r.runs.c1 = [cmd("bg_1", "npm test", 0)];
+    r.walled.add("c1");
+    r.w.ended("c1");
+    mock.timers.tick(8 * 60 * MIN);
+    assert.deepEqual([r.told.length, r.w.unasked("c1"), r.w.kept("c1")?.streak], [0, true, 0]);
+    r.walled.delete("c1");
+    mock.timers.tick(5 * MIN);
+    assert.deepEqual([r.told.length, r.w.unasked("c1")], [1, false]);
+    assert.match(r.told[0].text, /checks in again in 10 min\.\]$/);
   });
 
   // (fails before: yes — the review of 11-11: a wake owed that nothing sent — the waker gave up, the start's sweep let it

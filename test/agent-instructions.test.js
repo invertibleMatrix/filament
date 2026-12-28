@@ -15,7 +15,7 @@ import { instructionFiles, instructionsBlock, instructionsChanged, instructionsO
 import { instructionsOver } from "../src/adapters/tools/patch-hands.js";
 import { agentOwnInstructions } from "../src/core/catalogues.js";
 import { agentContext, instructionsBlocks } from "../src/app/agent-context.js";
-import { agentCompacted, contextState, contextUpdate, openedWith, ownRead, readAgain, readingFor, said, standingFor, stateOf } from "../src/adapters/agents/context.js";
+import { agentCompacted, compacted, contextState, contextUpdate, openedWith, ownRead, readAgain, readingFor, said, standingFor, stateOf } from "../src/adapters/agents/context.js";
 import { alignEvents, roundNotes, toldWords } from "../src/ui/harness/lib/labels.js";
 import { cardsEl } from "../src/ui/harness/conversation/timeline.js";
 import { stubDocument } from "./helpers/dom-stub.js";
@@ -342,6 +342,31 @@ describe("instruction files from your own folder, the folders above and the fold
     removeTreeSync(base);
   });
 
+  // (fails before: yes — the hunt of 12-27: told as its lines, then whole once Filament had started again and held the text
+  // it was read as no longer, the same change went to the session twice, the second time as the whole file)
+  test("a changed file told as its lines is not told again whole, nor the other way round; a second change is", () => {
+    const file = "AGENTS.md", text = "rule one, changed\nrule two";
+    const blocks = (/** @type {string} */ words, /** @type {string} */ lines = "") => instructionsBlocks(/** @type {any} */ ({ sections: [], changed: [{ file, text: words, ...(lines ? { lines } : {}) }] }));
+    for (const [first, then] of [[blocks(text, "-rule one\n+rule one, changed"), blocks(text)], [blocks(text), blocks(text, "-rule one\n+rule one, changed")]]) {
+      const state = contextState();
+      const update = contextUpdate(state, first);
+      assert.ok(update);
+      said(state, first, update);
+      assert.equal(contextUpdate(stateOf(JSON.parse(JSON.stringify(state))), then), null);
+      assert.match(contextUpdate(state, blocks(`${text}, and three`, "+and three"))?.text || "", /and three/);
+    }
+  });
+
+  // (fails before: yes — the hunt of 12-27: a thread kept from before Filament knew Codex reads its files as it loads one,
+  // opened first by a compaction, was told of a change Codex had read)
+  test("a session kept from before Filament knew when its agent reads its files again: its open outside a turn counts all the same", () => {
+    const given = stateOf({ sys: {}, said: {}, own: { a: { file: "AGENTS.md", hash: "one" } } });
+    readAgain({ given }, "load");
+    assert.ok(given.own, "nothing says it does");
+    readAgain({ given }, "load", ["load"]);
+    assert.equal(given.own, undefined);
+  });
+
   // (fails before: yes — k5b: what the agent read itself was worked out again at every turn, so a CLAUDE.md that gained
   // `@AGENTS.md` mid-session withdrew AGENTS.md ("no longer comes from Filament") from a Claude that never read it, and a
   // change to a file the agent read itself was never told: TS-07 unmet for Codex, Cursor and Antigravity)
@@ -438,10 +463,22 @@ describe("instruction files from your own folder, the folders above and the fold
     turnOf(unpinned, turnContext(claude), null);
     assert.deepEqual(Object.values(unpinned.own || {}).map((r) => r.file), ["CLAUDE.md"]);
 
-    // Codex reads its AGENTS.md as a thread starts, and a thread loaded again keeps what it read (no `again`): a change
-    // since is told as it reads now (TS-07), a file that reads again as it read it said so, and a new thread reads it anew.
-    const codex = /** @type {any} */ (ownReads(agentOwnInstructions({ type: "codex", acp: { command: "codex" } }), { home }));
-    assert.deepEqual(codex.again, []);
+    // Codex reads its AGENTS.md as a thread starts, and again as a new process loads the thread, telling its model of a
+    // change by itself (probed on 0.177.1 and 0.180.0); one opened again in the process that held it may keep what it read.
+    const reads = /** @type {any} */ (ownReads(agentOwnInstructions({ type: "codex", acp: { command: "codex" } }), { home }));
+    assert.deepEqual(reads.again, ["load"]);
+    // (fails before: yes — 12-27: after a restart its thread held a changed AGENTS.md twice, Codex's word and
+    // Filament's, and Filament's again after each compaction)
+    const loads = contextState();
+    turnOf(loads, turnContext(reads), "new");
+    writeFileSync(join(top, "AGENTS.md"), "agents rules, while no process held it\n");
+    assert.equal(turnOf(loads, turnContext(reads), "load"), null, "Codex said it");
+    compacted(loads);
+    assert.ok(!(turnOf(loads, turnContext(reads), null)?.added || []).some((id) => id.includes("changed")), "nor after its compaction");
+    writeFileSync(join(top, "AGENTS.md"), "agents rules\n");
+    // An agent that reads them as a session starts alone (no `again`): a change since is told as it reads now (TS-07), a
+    // file that reads again as it read it said so, and a new thread reads it anew.
+    const codex = { ...reads, again: [] };
     const thread = contextState();
     turnOf(thread, turnContext(codex), "new");
     // (fails before: yes — the review of k5b: the open was written against the pin, which a new session that took the
@@ -475,6 +512,28 @@ describe("instruction files from your own folder, the folders above and the fold
     // A file it read that is gone is said gone.
     rmSync(join(top, "AGENTS.md"));
     assert.match(turnOf(fresh, turnContext(codex), null)?.text || "", /AGENTS\.md is gone since you last read it yourself: what it said no longer holds\./);
+    removeTreeSync(base);
+  });
+
+  // (fails before: yes — 12-27: one line added to an AGENTS.md of 2,400 tokens was told as the whole file, after every
+  // compaction of the thread again)
+  test("a file its agent read that changed by a few lines is told as those lines; mostly rewritten, or read before a restart, whole", () => {
+    const base = mkdtempSync(join(tmpdir(), "filament-instr-lines-"));
+    const own = /** @type {any} */ (ownReads(agentOwnInstructions({ type: "codex", acp: { command: "codex" } }), { home: base }));
+    const rules = Array.from({ length: 40 }, (_, i) => `- Rule ${i + 1}: keep the build of module ${i + 1} green.`);
+    const write = (/** @type {string[]} */ lines) => writeFileSync(join(base, "AGENTS.md"), `${lines.join("\n")}\n`);
+    write(rules);
+    const pinned = ownPin(own, base, base);
+    const told = (/** @type {any} */ pin) => instructionsBlocks(instructionsBlock({ instructions: { files: ["AGENTS.md"], userFiles: [] } }, base, { home: base, own, pinned: pin })).find((b) => b.id === "instructions:changed:AGENTS.md")?.text || "";
+    assert.equal(told(pinned), "", "nothing changed");
+    write([...rules.slice(0, 20), "- Rule 20b: run the picture tests too.", ...rules.slice(20)]);
+    assert.match(told(pinned), /AGENTS\.md changed since you last read it yourself, and this is what holds now\. These lines changed; the rest holds as you read it:\n\n[^]*\n\+- Rule 20b: run the picture tests too\./);
+    assert.ok(told(pinned).length < 700, told(pinned));
+    assert.ok(!told(pinned).includes("Rule 30:"));
+    const unknown = Object.fromEntries(Object.entries(pinned).map(([k, v]) => [k, { ...v, hash: "0".repeat(16) }]));
+    assert.match(told(unknown), /It reads now:\n\n- Rule 1:[^]*Rule 40:/, "what it read is not held: whole");
+    write(rules.map((r) => r.replace("green", "green and quick")));
+    assert.match(told(pinned), /It reads now:\n\n- Rule 1:[^]*Rule 40:/, "most of it changed: whole");
     removeTreeSync(base);
   });
 

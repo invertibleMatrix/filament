@@ -16,11 +16,12 @@ import { imageTypeOf, sizeWords } from "../../core/media.js";
 import { lineNumber, resolveInside, sightingKey } from "../../adapters/tools/hands.js";
 import { keptWords } from "../../adapters/tools/fs-fence.js";
 import { asksFirst, ruleFor, rulesFrom } from "../agent/rules.js";
-import { shownPath, workMapOf, workWords } from "../agent/work-map.js";
+import { MAP_FILES, MAP_TOKENS, shownPath, workMapOf, workWords } from "../agent/work-map.js";
 import { redactorOf } from "../../core/redact.js";
 import { privateKeyIn } from "../../core/secret-files.js";
 import { keptWhy } from "../agent/attach.js";
 import { openGraphText } from "../../core/task-graph.js";
+import { openKey } from "../../core/open-told.js";
 import { RULES_NAMED, rulesPart, rulesThrough } from "../../core/kept-rules.js";
 import { withoutNote } from "./shapes.js";
 import { windowFrom } from "./compaction.js";
@@ -386,6 +387,8 @@ const ownParts = (s) => {
 
 /** A path as an attribute value. @param {string} p */
 const attr = (p) => p.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+/** The path an attribute value says. @param {string} s */
+const unattr = (s) => s.replace(/&lt;/g, "<").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
 /** The words every block opens with. */
 const BACK_LEAD = "[Filament brought these back after the summary: ";
 /**
@@ -406,7 +409,7 @@ const isBlock = (s) => s.startsWith(BACK_LEAD) || s.startsWith(BACK_LEAD_POINTER
 export function blockFiles(text) {
   const s = String(text ?? "");
   if (!isBlock(s)) return null;
-  return [...ownParts(s).matchAll(/^<file path="([^"]*)"/gm)].map((m) => m[1].replace(/&lt;/g, "<").replace(/&quot;/g, '"').replace(/&amp;/g, "&"));
+  return [...ownParts(s).matchAll(/^<file path="([^"]*)"/gm)].map((m) => unattr(m[1]));
 }
 
 /**
@@ -558,21 +561,15 @@ export function foldedLetters(folded, since) {
  * @param {{ files: readonly string[], plan: { text: string, status: string }[] | null, graph?: string | null, root: string, rules: readonly import("../agent/rules.js").Rule[], redact: ((text: string) => string) | null, window: number | null | undefined, room?: number | null, read?: BroughtBack | null, open?: readonly string[] | null, ended?: readonly string[] | null, reply?: { text: string, turn: number } | null, skills?: readonly { name: string, turn?: number }[] | null, handover?: { from: string } | null, own?: "now" | "since" | "seed" | null, team?: string | null,
  *   worked?: readonly import("../agent/work-map.js").Worked[] | null, theirRules?: readonly string[] | null,
  *   letters?: readonly { id: string, from: string, subject: string, turn: number }[] | null, dismiss?: boolean, recall?: boolean, pointer?: boolean, fenced?: boolean }} o
- * @returns {{ text: string, files: { path: string, shown: boolean, why?: string }[], fileTokens?: number, worked: boolean, plan: boolean, graph: boolean, open: number, tokens: number }}
+ * @returns {ReturnType<typeof packed>}
  */
 export function reattachBlock({ files, theirRules = null, worked = null, plan, graph = null, root, rules, redact, window, room = null, read = null, open = null, reply = null, skills = null, handover = null, own = null, letters = null, dismiss = true, recall = true, pointer = false, fenced = true }) {
   let left = room == null ? reattachBudget(window) : Math.min(reattachBudget(window), Math.max(0, Math.floor(Number(room) || 0)));
-  const budget = left;
-  /** @type {{ path: string, shown: boolean, why?: string }[]} */
-  const listed = [];
-  /** @type {string[]} */
+  /** @type {Part[]} */
   const parts = [];
-  const named = (/** @type {string} */ path, /** @type {string} */ why) => {
-    listed.push({ path, shown: false, why });
-    parts.push(`<file path="${attr(path)}" shown="no">${why}</file>`);
-  };
+  const named = (/** @type {string} */ path, /** @type {string} */ why) => void parts.push({ kind: "file", text: `<file path="${attr(path)}" shown="no">${why}</file>`, path, shown: false, why });
   for (const path of root ? files : []) {
-    if (listed.length >= REATTACH_FILES) break;
+    if (parts.length >= REATTACH_FILES) break;
     let r = read?.get(path);
     if (r === undefined) {
       r = bringBack(path, { root, rules, redact, fenced });
@@ -586,53 +583,160 @@ export function reattachBlock({ files, theirRules = null, worked = null, plan, g
     const element = `<file path="${attr(path)}">\n${r.text}\n</file>`;
     const cost = estimateTokens(element);
     if (cost > left) {
-      named(path, listed.some((f) => f.shown) ? "no room left after the files above" : "no room to bring it back");
+      named(path, parts.some((f) => f.shown) ? "no room left after the files above" : "no room to bring it back");
       continue;
     }
     left -= cost;
-    listed.push({ path, shown: true });
-    parts.push(element);
+    parts.push({ kind: "file", text: element, path, shown: true });
   }
-  if (theirRules?.length) parts.push(rulesPart(redact ? theirRules.map(redact) : theirRules));
+  /** @param {Exclude<PartKind, "file">} kind @param {string} words @param {Partial<Part>} [more] */
+  const part = (kind, words, more) => void parts.push({ kind, text: `<${kind}>\n${words}\n</${kind}>`, ...more });
+  if (theirRules?.length) parts.push({ kind: "rules", text: rulesPart(redact ? theirRules.map(redact) : theirRules) });
   const places = worked?.length && root ? workWords(worked, { root }) : "";
-  if (places) parts.push(`<work>\n${redact ? redact(places) : places}\n</work>`);
-  if (plan) parts.push(`<plan>\n${plan.map((it) => `- [${it.status}] ${it.text}`).join("\n")}\n</plan>`);
-  if (graph) parts.push(tasksPart(graph));
-  const opened = open?.length ? (redact ? open.map(redact) : open) : null;
-  if (opened) parts.push(`<open>\n${opened.join("\n")}\n</open>`);
-  const lettered = letters?.length ? letters.map((l) => letterLine(l, recall)) : null;
-  if (lettered) parts.push(`<letters>\n${(redact ? lettered.map(redact) : lettered).join("\n")}\n</letters>`);
-  if (skills?.length) parts.push(`<skills>\n${skills.map((k) => (!own && Number(k.turn) > 0 ? `- ${k.name} (turn ${k.turn})` : `- ${k.name}`)).join("\n")}\n</skills>`);
+  if (places) part("work", redact ? redact(places) : places);
+  if (plan) part("plan", plan.map((it) => `- [${it.status}] ${it.text}`).join("\n"));
+  if (graph) part("tasks", graph);
+  if (open?.length) part("open", (redact ? open.map(redact) : open).join("\n"), { count: open.length });
+  if (letters?.length) part("letters", letters.map((l) => letterLine(l, recall)).map((l) => (redact ? redact(l) : l)).join("\n"));
+  if (skills?.length) part("skills", skills.map((k) => (!own && Number(k.turn) > 0 ? `- ${k.name} (turn ${k.turn})` : `- ${k.name}`)).join("\n"));
   // Named by its turn: the block stands at the history's head for as long as its summary does, turns after it.
   const replied = reply?.text ? (redact ? redact(reply.text) : reply.text) : "";
-  if (replied) parts.push(`<last-reply turn="${reply?.turn}">\n${replied}\n</last-reply>`);
-  if (!parts.length) return { text: "", files: [], worked: false, plan: false, graph: false, open: 0, tokens: 0 };
+  if (replied) parts.push({ kind: "last-reply", text: `<last-reply turn="${reply?.turn}">\n${replied}\n</last-reply>`, turn: Number(reply?.turn) });
+  return packed(parts, { handover, own, dismiss, pointer });
+}
+
+/** The kinds of part a block has, in the order it says them; `ended`: the workers that had ended, in blocks kept from before. */
+const PART_KINDS = /** @type {const} */ (["file", "rules", "work", "plan", "tasks", "open", "letters", "ended", "skills", "last-reply"]);
+/**
+ * @typedef {(typeof PART_KINDS)[number]} PartKind
+ * @typedef {{ kind: PartKind, text: string, path?: string, shown?: boolean, why?: string, count?: number, turn?: number }} Part
+ *   One part of a block, its words as the block says them. Of a file: its path, whether it is shown, else why not; of
+ *   what is open: how many lines; of the last reply: its turn.
+ * @typedef {{ handover?: { from: string } | null, own?: "now" | "since" | "seed" | null, dismiss?: boolean, pointer?: boolean }} Told  to whom a block is said, and when (`reattachBlock`)
+ */
+
+/**
+ * What a side the chat moved to is handed (`handoverFor`), as its turn takes it: whom from, its words and the parts they
+ * are made of; `after`, the newest turn its session held already, whose own went unhanded. `text` is empty where the
+ * move hands nothing over.
+ * @typedef {{ from: string, text: string, after?: number, parts?: readonly Part[] }} Handover
+ */
+/** @param {string} from @param {ReturnType<typeof packed> | null | undefined} block @param {number} [after] @returns {Handover} */
+export const handedAs = (from, block, after = 0) => ({ from, text: block?.text || "", ...(after ? { after } : {}), ...(block?.parts.length ? { parts: block.parts } : {}) });
+
+/** A block of these parts, and what it holds. @param {readonly Part[]} parts @param {Told} told */
+function packed(parts, told) {
+  const text = blockOf(parts, told), files = parts.filter((p) => p.kind === "file"), shown = files.filter((f) => f.shown);
+  const has = (/** @type {PartKind} */ kind) => parts.some((p) => p.kind === kind);
+  return {
+    text, parts,
+    files: files.map((f) => ({ path: String(f.path), shown: !!f.shown, ...(f.why ? { why: f.why } : {}) })),
+    ...(shown.length ? { fileTokens: shown.reduce((sum, f) => sum + estimateTokens(f.text), 0) } : {}),
+    worked: has("work"), plan: has("plan"), graph: has("tasks"), open: parts.find((p) => p.kind === "open")?.count ?? 0, tokens: estimateTokens(text),
+  };
+}
+
+/** A block's words: what it says of its parts, then the parts; "" with none. @param {readonly Part[]} parts @param {Told} [told] */
+export function blockOf(parts, { handover = null, own = null, dismiss = true, pointer = false } = {}) {
+  if (!parts.length) return "";
+  const part = (/** @type {PartKind} */ kind) => parts.find((p) => p.kind === kind);
+  const listed = parts.filter((p) => p.kind === "file"), theirRules = part("rules"), places = part("work"), plan = part("plan"), graph = part("tasks"),
+    opened = part("open"), lettered = part("letters"), skills = part("skills"), reply = part("last-reply");
   // Every compaction asks the agent to go through what is open (the owner's of 11-09).
   const through = opened ? ` ${goThrough(handover || own ? "it" : "what was open", dismiss)}` : "";
   // A handover and the agent's own compaction say what stands now; a summary's block, what stood as it was written.
   const now = handover || own ? "stands" : "stood";
   const what = [
     ...(listed.length ? ["the files the work used most recently, as they are on disk now"] : []),
-    ...(theirRules?.length ? [RULES_NAMED] : []),
+    ...(theirRules ? [RULES_NAMED] : []),
     ...(places ? ["the places in its files where the work was, by their line numbers now"] : []),
     ...(plan ? [`the plan as it ${now}`] : []),
     ...(graph ? [`the task graph as it ${now}`] : []),
     ...(opened ? [handover || own ? "what is still open" : `what was still open as the ${pointer ? "compaction was made" : "summary was written"}`] : []),
     ...(lettered ? [handover ? "the letters opened before the move, which asked no reply" : "the letters you opened in those turns, which asked no reply"] : []),
-    ...(skills?.length ? [handover ? "the skills loaded before the move" : "the skills you had loaded"] : []),
-    ...(replied ? [`your reply that ended turn ${reply?.turn}, which the person's message after the ${pointer ? "compaction" : "summary"} answers`] : []),
+    ...(skills ? [handover ? "the skills loaded before the move" : "the skills you had loaded"] : []),
+    ...(reply ? [`your reply that ended turn ${reply?.turn}, which the person's message after the ${pointer ? "compaction" : "summary"} answers`] : []),
   ];
   const said = what.length > 2 ? `${what.slice(0, -1).join(", ")}, and ${what[what.length - 1]}` : what.join(", and ");
   // A coding agent has a skill tool of its own, which loads its own folders' skills: the tool is named as Filament's
   // in every block, whoever reads it.
   const begins = own === "seed" ? "Your session begins from Filament's copy of this chat" : `You compacted your context ${own === "now" ? "just now" : "before this message"}, and its summary may have left out what stands`;
   const lead = own
-    ? `[Filament: ${begins}: here ${what.length === 1 && !skills?.length && !places && !theirRules?.length ? "is" : "are"} ${said}.${opened ? ` What is open is as it stands now: read a command's output or stop it by its id rather than starting it again.${through}` : ""}${skills?.length ? ` A skill named was loaded ${own === "seed" ? "earlier in this chat, and its text may not have come with the copy" : "before you compacted, and its text may have gone with it"}: load it again with Filament's \`skill\` tool before you follow it.` : ""}]`
+    ? `[Filament: ${begins}: here ${what.length === 1 && !skills && !places && !theirRules ? "is" : "are"} ${said}.${opened ? ` What is open is as it stands now: read a command's output or stop it by its id rather than starting it again.${through}` : ""}${skills ? ` A skill named was loaded ${own === "seed" ? "earlier in this chat, and its text may not have come with the copy" : "before you compacted, and its text may have gone with it"}: load it again with Filament's \`skill\` tool before you follow it.` : ""}]`
     : handover
-    ? `[Filament handed these over as this chat moved to you from ${handover.from}: ${said}.${listed.some((f) => !f.shown) ? " A file only named was not handed over; read it if you need it." : ""}${opened ? ` What is open is as it stands now: read a command's output or stop it by its id rather than starting it again.${through}` : ""}${skills?.length ? " A skill named was loaded before the move, and its text did not come with it: load it again with Filament's `skill` tool before you follow it." : ""}]`
-    : `${pointer ? BACK_LEAD_POINTER : BACK_LEAD}${said}.${listed.some((f) => !f.shown) ? " A file only named was not brought back; read it again if you need it." : ""}${opened ? ` What was open still is unless a later message says it ended: read a command's output or stop it by its id rather than starting it again.${through}` : ""}${skills?.length ? ` A skill named was loaded in the turns ${pointer ? "before it, which are not in this copy" : "the summary stands for, and its text went with them"}: load it again with Filament's \`skill\` tool before you follow it.` : ""}]`;
-  const text = [lead, ...parts].join("\n\n");
-  return { text, files: listed, ...(left < budget && { fileTokens: budget - left }), worked: !!places, plan: !!plan, graph: !!graph, open: opened?.length ?? 0, tokens: estimateTokens(text) };
+    ? `[Filament handed these over as this chat moved to you from ${handover.from}: ${said}.${listed.some((f) => !f.shown) ? " A file only named was not handed over; read it if you need it." : ""}${opened ? ` What is open is as it stands now: read a command's output or stop it by its id rather than starting it again.${through}` : ""}${skills ? " A skill named was loaded before the move, and its text did not come with it: load it again with Filament's `skill` tool before you follow it." : ""}]`
+    : `${pointer ? BACK_LEAD_POINTER : BACK_LEAD}${said}.${listed.some((f) => !f.shown) ? " A file only named was not brought back; read it again if you need it." : ""}${opened ? ` What was open still is unless a later message says it ended: read a command's output or stop it by its id rather than starting it again.${through}` : ""}${skills ? ` A skill named was loaded in the turns ${pointer ? "before it, which are not in this copy" : "the summary stands for, and its text went with them"}: load it again with Filament's \`skill\` tool before you follow it.` : ""}]`;
+  return [lead, ...parts.map((p) => p.text)].join("\n\n");
+}
+
+/** The kind of the part that opens at `at`; undefined where none does. @param {string} s @param {number} at */
+const kindAt = (s, at) => PART_KINDS.find((kind) => s.startsWith(`<${kind}`, at) && /[ >]/.test(s[at + kind.length + 1] ?? ""));
+/**
+ * The parts of a block that was kept as words, each once in its order: a part ends where its tag closes and a later
+ * one opens, or the block does. Null for any other text, and for a block that does not read so.
+ * @param {string | null | undefined} text @returns {Part[] | null}
+ */
+export function partsIn(text) {
+  const s = String(text ?? "");
+  if (!isBlock(s)) return null;
+  /** @type {Part[]} */
+  const parts = [];
+  for (let at = s.indexOf("\n\n"); at >= 0 && at < s.length; ) {
+    const from = at + 2, kind = kindAt(s, from);
+    if (!kind || (parts.length && !follows(parts[parts.length - 1].kind, kind))) return null;
+    const close = `</${kind}>`;
+    let to = s.indexOf(close, from);
+    for (; to >= 0; to = s.indexOf(close, to + 1)) {
+      const end = to + close.length;
+      const next = s.startsWith("\n\n", end) ? kindAt(s, end + 2) : undefined;
+      if (end === s.length || (next && follows(kind, next))) break;
+    }
+    if (to < 0) return null;
+    at = to + close.length;
+    const words = s.slice(from, at);
+    const file = kind === "file" ? /^<file path="([^"]*)"( shown="no")?/.exec(words) : null;
+    parts.push({ kind, text: words, ...(file ? { path: unattr(file[1]), shown: !file[2] } : {}), ...(kind === "open" ? { count: words.split("\n").length - 2 } : {}), ...(kind === "last-reply" ? { turn: Number(/^<last-reply turn="(\d+)"/.exec(words)?.[1]) } : {}) });
+  }
+  return parts;
+}
+/** Whether a part of kind `b` may stand right after one of kind `a`. @param {PartKind} a @param {PartKind} b */
+const follows = (a, b) => PART_KINDS.indexOf(b) > PART_KINDS.indexOf(a) || (a === "file" && b === "file");
+
+/** What tells a part from another that says the same: its words, but how long what is open has waited. @param {Part} p */
+export const partKey = (p) => `${p.kind}:${p.kind === "open" ? openKey(p.text) : p.text}`;
+
+/** What a hand-over says anew, of what a summary's block brought back (`handoverFor`). @type {ReadonlySet<PartKind>} */
+const HANDED = new Set(["file", "work", "plan", "tasks", "open", "letters", "ended"]);
+/** A file's place in the work, as its line opens. */
+const PLACE = /^- (.*) \(\d+ lines/;
+/** The files a part of kind "work" names, as its lines do. @param {string} text */
+export const filesIn = (text) => text.split("\n").flatMap((l) => PLACE.exec(l)?.[1] ?? []);
+/**
+ * These parts with the places a summary's block named (`older`) after their own, each file once, as many as one map of
+ * the work takes. @param {readonly Part[]} parts @param {Part | undefined} older @returns {readonly Part[]}
+ */
+function withPlaces(parts, older) {
+  if (!older) return parts;
+  const own = parts.find((p) => p.kind === "work"), seen = new Set();
+  let left = MAP_TOKENS;
+  const lines = [own, older].flatMap((p) => p?.text.split("\n").slice(1, -1) ?? []).filter((l) => {
+    const file = PLACE.exec(l)?.[1] ?? l;
+    if (seen.has(file) || seen.size >= MAP_FILES || (left -= estimateTokens(l)) < 0) return false;
+    return !!seen.add(file);
+  });
+  const work = { ...older, text: `<work>\n${lines.join("\n")}\n</work>` };
+  return own ? parts.map((p) => (p === own ? work : p)) : [...parts, work].sort((a, b) => PART_KINDS.indexOf(a.kind) - PART_KINDS.indexOf(b.kind));
+}
+/**
+ * The block after a summary as a coding agent's new session is seeded with it where the chat moved to that agent: less
+ * what the hand-over beside it says as it stands now, that block's own files, places, plan and letters among it — else
+ * the session begins with each of them twice, the older of the two out of date. `folded`: a fold of the turns since stands ahead of
+ * it, so the reply it names is no longer the one the person's message answers. The kept block stays as it is.
+ * @param {string | null | undefined} text @param {{ folded?: boolean }} [o]
+ */
+export function underHandover(text, { folded = false } = {}) {
+  const left = partsIn(text)?.filter((p) => !HANDED.has(p.kind) && !(folded && p.kind === "last-reply"));
+  return left ? blockOf(left, { pointer: String(text).startsWith(BACK_LEAD_POINTER) }) : text ?? null;
 }
 
 /** The block after a summary with nothing in it but the person's rules left to it; null where none are. @param {readonly string[]} rules @param {{ redact?: ((text: string) => string) | null, pointer?: boolean }} [o] */
@@ -674,16 +778,16 @@ export async function fitAttachments(pack, weigh, limit) {
  * @param {{ doc: any, turns: readonly { n: number, work?: any[] }[], toTurn: number, head?: { to_turn?: any, attached?: string | null } | null,
  *   root: string | null | undefined, window: number, graph?: import("../../core/task-graph.js").Graph | null,
  *   kept?: import("../../core/task-graph.js").Kept | null, where?: (() => string | null) | null, room?: number | null, read?: BroughtBack | null, open?: readonly string[] | null,
- *   owed?: readonly string[], dismiss?: boolean, pointer?: boolean, fenced?: boolean, rounds?: RoundCoverage | null, saved?: ReturnType<typeof afterSummaryCandidates>, worked?: ReturnType<typeof workedIn>, rulesHeld?: readonly string[], summaries?: readonly string[] }} o
+ *   owed?: readonly string[], dismiss?: boolean, fold?: boolean, pointer?: boolean, fenced?: boolean, rounds?: RoundCoverage | null, saved?: ReturnType<typeof afterSummaryCandidates>, worked?: ReturnType<typeof workedIn>, rulesHeld?: readonly string[], summaries?: readonly string[] }} o
  *   `worked`: where those turns worked in their files (`workedIn`), read once by a caller that packs the block again;
  *   `rulesHeld`: the person's rules the chat held before (core/kept-rules.js `rulesKept`), and `summaries` those written since, the one the block follows last;
  *   `owed`: the letters still waiting for the agent's reply, which `open` names; `dismiss`: whether the agent that reads
- *   the block has Filament's envelope tool; `pointer`: it rides after a coding agent's own compaction that handed no
+ *   the block has Filament's envelope tool; `fold`: it follows an instant fold (instant-fold.js), whose words name the files and say the last reply; `pointer`: it rides after a coding agent's own compaction that handed no
  *   summary over; `fenced`: no file outside the folder comes back (`reattachBlock`).
  * The block is kept with its compaction and read by whoever reads the history after it, filament_recall theirs or not:
  * it names no tool, and the composer says what recall brings back to a reader that has it (`withRecall`).
  */
-export const backAfterSummary = ({ doc, saved, turns, toTurn, head = null, root, window, graph = null, kept = null, where = null, room = null, read = null, open = null, owed = [], dismiss = true, pointer = false, fenced = true, rounds = null, worked = null, rulesHeld = [], summaries = [] }) => {
+export const backAfterSummary = ({ doc, saved, turns, toTurn, head = null, root, window, graph = null, kept = null, where = null, room = null, read = null, open = null, owed = [], dismiss = true, fold = false, pointer = false, fenced = true, rounds = null, worked = null, rulesHeld = [], summaries = [] }) => {
   const candidates = saved && !rounds ? saved : afterSummaryCandidates(turns, toTurn, head, { owed });
   if (rounds) {
     const files = new Set(rounds.files.map(keyOf));
@@ -695,8 +799,8 @@ export const backAfterSummary = ({ doc, saved, turns, toTurn, head = null, root,
     candidates.skills = candidates.skills.filter(skill => !rounds.skills.includes(skill.name.toLowerCase()));
     candidates.letters = candidates.letters.filter(letter => !rounds.letters.includes(letter.id));
   }
-  const tasks = rounds?.graph ? null : openGraphText(graph, kept, where ? where() : null, { done: true });
-  return reattachBlock({ ...candidates, theirRules: rulesThrough(rulesHeld, summaries).said, worked, graph: tasks, root: String(root || ""), rules: rulesFrom(doc), redact: redactorOf(doc?.privacy?.redact), window, room, read, open, dismiss, recall: false, pointer, fenced });
+  const tasks = rounds?.graph ? null : openGraphText(graph, kept, where ? where() : null);
+  return reattachBlock({ ...candidates, ...(fold ? { files: [], reply: null } : {}), theirRules: rulesThrough(rulesHeld, summaries).said, worked, graph: tasks, root: String(root || ""), rules: rulesFrom(doc), redact: redactorOf(doc?.privacy?.redact), window, room, read, open, dismiss, recall: false, pointer, fenced });
 };
 
 /** What a summary's head says filament_recall brings back: the turns it stands for. @param {{ from: number, to: number }} turns */
@@ -760,33 +864,36 @@ export function withRecall(text, turns) {
  * as a kept turn does after a summary, and so does the head, which the history keeps (Infinity: every turn whole). The
  * task graph with what is kept behind each task and where its planner stands, and what is open now, whatever the form.
  * The letters the folded turns opened that asked no reply, as after a summary — not those still `owed` a reply, which
- * `open` names. Neither the newest reply, which the history holds, nor recall's pointers, which a folded turn names itself.
+ * `open` names — and where the work was in their files. Neither the newest reply, which the history holds, nor recall's pointers, which a folded turn names itself.
  * `after`: the newest turn the side the chat moved to holds already — a coding agent's session the chat goes back to, or
  * the loop's copy, which keeps the loop's own turns with what it was handed then — whose files, plan, skills and letters
  * go from the turns after it alone (the bug hunt of 11-09: a side the chat went back to was handed its own again). The
- * task graph and what is open stand now, and go whatever it holds. With the block, how many skills and letters it names:
- * the switch's card says what the handover will carry; and where it carries the task graph, that part and the block
- * without it (`held`), for a prompt whose history says the graph already (adapters/agents/context.js `notHeldIn`). A
+ * task graph and what is open stand now, and go whatever it holds.
+ * `into`: what the side reads of the block after the copy's summary. "fresh", a coding agent's new session: it is seeded with
+ * that block less what stands here (`underHandover`), so its files, places, plan and letters go here too, as after a next
+ * summary, in one block's room. "loop": it reads the block as kept, for its provider's cache, so what of it stands as it is, no turn of the
+ * loop's since, is not said again. "back", a session that goes on: it reads none.
+ * With the block, its parts, for a prompt whose session holds some of them (adapters/agents/context.js `padsFor`), and how many skills and letters it names:
+ * the switch's card says what the handover will carry. A
  * letter's line names filament_recall only to a model that has it (`recall`; the owner's of 11-09, D6).
  * @param {{ doc: any, turns: readonly { n: number, work?: any[], meta?: any }[], head?: { id?: any, to_turn?: any, detail?: any, attached?: string | null } | null,
  *   root: string | null | undefined, window: number, graph?: import("../../core/task-graph.js").Graph | null,
  *   kept?: import("../../core/task-graph.js").Kept | null, where?: (() => string | null) | null, open?: readonly string[] | null, read?: BroughtBack | null, from: string,
- *   room?: number | null, whole?: number, owed?: readonly string[], after?: number, recall?: boolean, fenced?: boolean }} o
+ *   room?: number | null, whole?: number, owed?: readonly string[], after?: number, into?: "fresh" | "loop" | "back", recall?: boolean, fenced?: boolean }} o
  *   `fenced`: no file outside the folder is handed over (`reattachBlock`).
  */
-export const handoverFor = ({ doc, turns, head = null, root, window, graph = null, kept = null, where = null, open = null, room = null, read = null, from, whole = 0, owed = [], after = 0, recall = true, fenced = true }) => {
-  const since = Math.max(windowFrom(turns, head) - 1, Number(after) || 0);
+export const handoverFor = ({ doc, turns, head = null, root, window, graph = null, kept = null, where = null, open = null, room = null, read = null, from, whole = 0, owed = [], after = 0, into = "back", recall = true, fenced = true }) => {
+  const summed = windowFrom(turns, head) - 1, since = Math.max(summed, Number(after) || 0);
   const ns = turns.map((t) => Number(t.n) || 0).filter((n) => n > since).sort((a, b) => a - b);
   const toTurn = whole >= ns.length ? since : ns[ns.length - 1 - whole];
-  const { files, plan, skills, letters } = afterSummaryCandidates(turns, toTurn, since ? { to_turn: since } : null, { owed });
-  const tasks = openGraphText(graph, kept, where ? where() : null, { done: true });
-  const o = { files, plan, skills, letters, root: String(root || ""), rules: rulesFrom(doc), redact: redactorOf(doc?.privacy?.redact), window, room, open, read: read ?? new Map(), handover: { from }, recall, fenced };
-  const block = reattachBlock({ ...o, graph: tasks });
-  // The task graph may stand word for word in the history the handover goes with — a summary's block at the head of a
-  // fresh session's seed (the owner's of 12-17: a switch's seed said it three times): the handover without it (`held`).
-  const held = tasks && block.text ? { part: tasksPart(tasks), rest: reattachBlock({ ...o, graph: null }).text } : null;
-  return { ...block, skills: skills.length, letters: letters.length, ...(held ? { held } : {}) };
+  const start = since ? { to_turn: since, attached: into === "fresh" ? head?.attached : null } : null;
+  const { files, plan, skills, letters } = afterSummaryCandidates(turns, toTurn, start, { owed });
+  const block = reattachBlock({
+    files, plan, skills, letters, worked: workedIn(turns, toTurn, start, root, { doc, fenced }), graph: openGraphText(graph, kept, where ? where() : null),
+    root: String(root || ""), rules: rulesFrom(doc), redact: redactorOf(doc?.privacy?.redact), window, room, open, read: read ?? new Map(), handover: { from }, recall, fenced,
+  });
+  const headed = into === "back" ? [] : partsIn(head?.attached) ?? [], stands = new Set(into === "loop" && since === summed ? headed.map(partKey) : []);
+  const parts = into === "fresh" ? withPlaces(block.parts, headed.find((p) => p.kind === "work")) : block.parts.filter((p) => p.kind === "tasks" || !stands.has(partKey(p)));
+  const news = packed(parts, { handover: { from } });
+  return { ...news, skills: skills.length, letters: letters.length };
 };
-
-/** The task graph's part of a block, as `reattachBlock` says it. @param {string} graph */
-const tasksPart = (graph) => `<tasks>\n${graph}\n</tasks>`;

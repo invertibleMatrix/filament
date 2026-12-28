@@ -2,9 +2,9 @@
 // When this machine is overloaded while chats work on it, and when it no longer is: its memory all but gone, its CPUs
 // full for minutes, or a disk of theirs all but full. One word as a spell begins and one as it ends, never one a look:
 // each begins at a hard limit, held a while, and ends below a softer one, held a while too, so nothing that moves about
-// a limit is said twice. A gauge says a machine runs short long before (machines/gauges.js); this is for the person to
-// move a chat away by (ui/harness/lib/overload-card.js). Watched only while a page or a window listens (http/events.js),
-// from the CPUs' own counters alone while no chat works.
+// a limit is said twice. A gauge says a machine runs short long before (machines/gauges.js); the desktop
+// app marks its Machines button and that machine's row in its menu by this (desktop/lib/rail.js `railRows`). Watched only
+// while a page or a window listens (http/events.js), from the CPUs' own counters alone while no chat works.
 import { cpus as osCpus } from "node:os";
 import { busyBetween } from "./machine-caps.js";
 

@@ -133,6 +133,8 @@ that lets this one's agents run chats there (skill **filament-remote-agents**):
   neither. There is no limit on the number of letters. They can be up to 20,000 characters each.
 - With `notify`, its first finished reply comes as a letter once its first turn ends, never a question it stops on;
   a longer one as its beginning. Filament still owes it after a restart and also reports a failed start.
+- A thread whose turn fails is told to its lead at the lead's next step, once; a letter to it has it go on. After a
+  compaction, what the lead is told is still open has its threads at work and those whose last turn failed.
 - Resting while threads it started are at work or ask, the lead's last line says *Waiting for 2 threads. It continues
   when one of them writes.*; a letter wakes it, open in that wake's own message, and so does one it left sealed as its
   turn ended: handle it then, even after a pause you were asked for (limits on what you may do still hold). The
@@ -141,7 +143,8 @@ that lets this one's agents run chats there (skill **filament-remote-agents**):
 ## On the page
 
 - **The left bar**: a thread stands a step under its lead, folded into the lead's row until its chevron opens it; a
-  thread of a thread a second step in, never deeper. Those finished and seen fold into one line, *12 finished*.
+  thread of a thread a second step in, never deeper. Those finished fold into one line, *12 finished*, once seen or a
+  minute after; one that failed stays.
 - **Inside it** the header says *Thread*; its model and account are under its box, as in any chat. The brief's card
   says when it came, how it asks (*Edit, same as its lead*), its branch and *Writes to the lead by letter*; its box says
   the person's words count before the brief. The header's chip (*Thread of …*) opens the linked chats; the lead's
@@ -166,7 +169,7 @@ that lets this one's agents run chats there (skill **filament-remote-agents**):
   thread is back all the same, and its next message tries again.
 - **The person makes threads too.** A chat's menu › **New child thread…** makes an empty thread of it, in its own
   folder (its branch or worktree, never one of its own), on its model; the person writes its first message.
-  *Tell <chat> it started* (off by default) tells the lead's agent, with the thread's id. Dragging a chat onto another
+  *Tell <chat> it started* (off by default) tells the lead's agent, with the thread's id, once that message goes. Dragging a chat onto another
   in the left bar makes it that chat's thread; one of another project moves there first (Move to project's preview).
   A drop past 2 levels, onto its own thread, or of a chat of another machine's is refused, its row saying why. The
   thread's agent is told its lead's id with its next message.

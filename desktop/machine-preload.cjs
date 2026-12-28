@@ -46,7 +46,7 @@ contextBridge.exposeInMainWorld("filamentMachines", {
   /** The popover opened under the chip, at its rectangle in the page's pixels. @param {{ x: number, y: number, width: number, height: number }} rect */
   open: (rect) => ipcRenderer.send("filament:machines-open", rectOf(rect)),
   /**
-   * The chip's state as it moves, and once now: `{ shown, name, status, waiting, open, frame }`.
+   * The chip's state as it moves, and once now: `{ shown, name, status, waiting, open, frame, over }`.
    * @param {(state: any) => void} fn @returns {() => void}  stops hearing it
    */
   onState: (fn) => {

@@ -23,8 +23,8 @@ description: Load it when the person asks to run agents side by side, to make or
 
 Read `{"action":"guide"}` once before using `agent` or `tasks`. Offline, see `filament tool-guide`.
 
-Workers stay out of personal Codex Recents by default. Check `filament chats workers <id> --json`.
-See **filament-coding-agents** for a separate profile or another model. Share only on explicit request.
+A sub-agent on Codex may wait for the person where its thread would show in the Codex app (Codex Recents). Check
+`filament chats workers <id> --json`, and see **filament-coding-agents** for the way out.
 
 | Field | What it does |
 | --- | --- |
@@ -96,8 +96,8 @@ tool's `builder` and `reviewer`. Two orchestrators ship beside them: **Orchestra
 5. **May do** starts at **Read only: it changes nothing**. With Shell on, it can check Git history
    and diffs from the project root, including from Windows PowerShell. Reviewer can use `run_check` for its assigned task in a
    copy if the chat permits. For other tests and builds choose **Runs in its own copy, nothing kept**
-   (`filament library agents edit reviewer --may copy`). Git must be installed. Without a commit the temporary
-   copy skips ignored files, links and known secrets. Check the reported omissions. A Reviewer whose folder
+   (`filament library agents edit reviewer --may copy`). Needs Git. Without a commit the copy skips ignored files,
+   links and known secrets: check the reported omissions. A Reviewer whose folder
    cannot be copied (over 2 GiB or 100,000 files) reads it in place and runs no command. Writes to shared node_modules
    and virtual environments persist in your project. **Edits in its own copy, you apply** can return changes.
    **Runs without asking** grants one command per line (`npm test`) only in a copy. Never grant an install,
@@ -109,7 +109,7 @@ tool's `builder` and `reviewer`. Two orchestrators ship beside them: **Orchestra
 7. **Model**: up to six, *first* then each *then*, each at an effort (*The main agent's* until one is picked). None:
    *Same as the main agent, unless this chat sets its own*. A model that cannot run now is said under it; it saves
    anyway and the next runs meanwhile. Under them its **Prompt cache**, the row *Keep its prompt cache*: *As every
-   sub-agent*, 5 minutes or 1 hour, on Claude and in Claude Code; other providers set their own time. An hour suits an
+   sub-agent*, 5 minutes or 1 hour, on Claude and in Claude Code. An hour suits an
    agent asked again within it: writes cost 2× the input price, against 1.25×. Then **At rest**, *Compact it while it rests*, off: with an hour's cache, a sub-agent of 100K tokens or more is compacted once before
    that hour ends, and its next task starts from the summary. Not for one a coding agent runs (it keeps its own session).
 8. **Sees**: **Of the chat** (Nothing, Folded, Context window), **And the turn running now**,
@@ -148,8 +148,8 @@ will be before making it, with the words and models the person wants; `filament 
   chat (the Agents tab's gear, or the Start board's row), or one the newest message names in plain words ("ask Product
   about this plan"). Its row in the chat is like a Builder's, its answer in its thread, with **Overrule**.
 - **Models**, the first that is set: the start's pick, this chat's row for that agent (**Who runs on what**,
-  `subagents.byCard`), this chat's list (**Agents run on**, `subagents.pool`), the orchestrator's where one leads the
-  chat (its row for that agent, then its workers' models), the card's, the main agent's model.
+  `subagents.byCard`), this chat's list (**Agents run on**, `subagents.pool`), in a thread its lead's two, the
+  orchestrator's (its row for that agent, then its workers' models), the card's, the main agent's model.
   Pass all three when asked. In chat or after `filament chat --chat <id>`, use
   `/subagent provider="Claude Code · Work" model="Opus 5.5" effort=high Review the changes`.
 - Codex worker **Speed** can **Follow chat** where supported, **Inherit** from Codex, or require
@@ -235,10 +235,11 @@ the person's **Start** runs it. Drafting, boxes and gates, Start beside or In pl
   `under` (a sub-task of a step), `thread` (a memory thread it finishes), `found_by` (a hunt's finding).
 - `done` needs `summary`, plus `evidence` for acceptance without a check. When idle, *Next of yours* names
   the nearest ready task. `pause` saves a `checkpoint` for `start`. Use `keep`, `read` and `find` for notes
-  and files across compactions. `offer` asks whether to plan first (Light, Standard, Deep, Just do it).
-  `parallel` suggests independent ready tasks for sub-agents.
-- The graph is always on, up to 400 tasks (in a full one the oldest finished tasks leave as new ones come); the **Plan** tab draws it live, and `/graph` shows it as text, as its
-  planner reads it. `/plan` runs a read-only
+  and files across compactions. `offer` asks whether to plan first.
+  `parallel` offers independent tasks to sub-agents.
+- **Scratch pad**: the graph in 800 tokens at most, always with the agent. Said once, then what changed; whole after
+  a compaction or a move to another model.
+- The graph is always on, up to 400 tasks (then the oldest finished ones leave); the **Plan** tab draws it live, `/graph` shows it as text. `/plan` runs a read-only
   turn that ends with **View the plan**, **Approve**, **Amend**. **Hunt for bugs** on a done task sends a reviewer.
 
 For common questions about creating reviewers, missing changes, approvals and limits, read `questions.md` in this skill.

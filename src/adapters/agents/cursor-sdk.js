@@ -26,7 +26,7 @@ import { SummaryRefusal } from "../../core/failure.js";
 import { SETTINGS_UNREAD } from "../../core/redact.js";
 import { handCardOff } from "../../core/tools-off.js";
 import { composePrompt, countTaken, told } from "./acp/prompt.js";
-import { ARTIFACT_TOOL_NAME, ENVELOPES_TOOL, GRAPH_TOOL, LAUNCH_TOOL, SERVED_ASK_TOOL, SKILLS_TOOL, THREAD_TOOL_NAME, agentCompacted, contextUpdate, givenNote, givenRecord, givenSays, givenTools, promptFor, said, standingFor, nextPrompt, steeringAgain } from "./context.js";
+import { ARTIFACT_TOOL_NAME, ENVELOPES_TOOL, GRAPH_TOOL, LAUNCH_TOOL, SERVED_ASK_TOOL, SKILLS_TOOL, THREAD_TOOL_NAME, agentCompacted, contextUpdate, givenNote, givenRecord, givenSays, givenTools, padOfTurn, promptFor, said, standingFor, nextPrompt, steeringAgain } from "./context.js";
 import { compactionOf, earlierTriesOf, moveFor, owes, seenOf, takenInOwes } from "./compactions.js";
 import { idleDropOp, idleStep } from "./idle.js";
 import { sessionSaves, writeWhole } from "./whole-file.js";
@@ -624,6 +624,9 @@ export class CursorSdkBridge extends TurnBridge {
           mode: c.mode,
           title: c.title,
           seenUserTurns: c.seenUserTurns,
+          ...(c.through != null ? { through: c.through } : {}),
+          ...(c.heardTurns?.length ? { heardTurns: c.heardTurns } : {}),
+          ...(c.heardTo != null ? { heardTo: c.heardTo } : {}),
           given: c.given,
           // An agent no message of the person's has reached is still owed its seed (the bug report's L21).
           ...(c.fresh ? { fresh: true } : {}),
@@ -1436,7 +1439,7 @@ export class CursorSdkBridge extends TurnBridge {
     const standing = standingFor(context, has, ownHeld);
     const recall = promptFor(context, has, seeded);
     const update = context ? contextUpdate(conv.given, standing) : null;
-    const { promptText, userTurns, command, skipped, carried: carriedHistory, held: heldIds } = composePrompt({
+    const { promptText, userTurns, to, command, skipped, carried: carriedHistory, held: heldIds, said: saidBlocks, asked } = composePrompt({
       acp,
       flat,
       history,
@@ -1453,11 +1456,11 @@ export class CursorSdkBridge extends TurnBridge {
       composed: seeded && base != null ? base : null,
       // A harness chat's history whole, for its seed and its catch-up (HarnessV4_Tasks A7).
       whole: base != null ? () => flattenMessages(format, body, { whole: true }).slice(0, history.length) : null,
-      context: context ? { update, prompt: recall } : null,
+      context: context ? { update, prompt: recall, padOver: context.padOver } : null,
       // A later prompt of the request's own turn hands back nothing of that turn (`ownTurnsSeen`).
       ownTurns,
     });
-    const given = givenRecord({ opened: null, update, recall: recall.filter((b) => !heldIds.includes(b.id)), held: heldIds, copy: seeded ? { prompt: promptText } : null });
+    const given = givenRecord({ opened: null, update, recall: saidBlocks, held: heldIds, copy: seeded ? { prompt: promptText } : null });
     if (given && givenSays(given)) notes.push(givenNote("sdk", given));
     const images = extractImages(format, sentPrompt.body)
       .map((i) => (i.data ? { data: i.data, mimeType: i.mimeType } : { url: i.uri }))
@@ -1520,6 +1523,18 @@ export class CursorSdkBridge extends TurnBridge {
     signal?.addEventListener("abort", onAbort, { once: true });
     /** Settles once: the turn's run exists (true), or the turn ended before it did (false). */
     let runCame = /** @type {(came: boolean) => void} */ (() => {});
+    /** Whether a run started on the prompt: the agent holds it from then, however the run ends. */
+    let went = false;
+    const pads = padOfTurn(() => conv.given);
+    /**
+     * What the prompt said is the session's — unless Cursor compacted after it, and its summary may have dropped it
+     * (AC-R4).
+     */
+    const heardPrompt = () => {
+      if (command) return;
+      if (update) said(conv.given, standing, update, !!ctx.compacted);
+      if (context && !ctx.compacted) pads.prompt(promptText);
+    };
     /** @type {Promise<boolean>} */
     const runUp = new Promise((r) => (runCame = r));
     try {
@@ -1541,7 +1556,7 @@ export class CursorSdkBridge extends TurnBridge {
         at: /** @type {const} */ ("live"),
         send: countTaken(conv, userTurns, async (/** @type {string} */ text) => (await runUp) && typeof run?.steer === "function" && (await run.steer(text)) === "complete_delivered"),
         // What of its standing context steers it, said again right after its own compaction took it (context.js).
-        ...(context ? { again: () => steeringAgain(/** @type {import("./context.js").ContextState} */ (conv.given), standing, update) } : {}),
+        ...(context ? { again: () => steeringAgain(/** @type {import("./context.js").ContextState} */ (conv.given), standing, update), padHeard: pads.call } : {}),
       };
       await onEvent({ type: "session", sessionId: conv.agentId, cwd: where, rawMessages: false, facts: out, steer });
       if (signal?.aborted) {
@@ -1567,10 +1582,16 @@ export class CursorSdkBridge extends TurnBridge {
       // A run that starts and then fails stays heard. A startup error the SDK marks retryable is tried once more. The
       // word that the turns it went without are gone for good (`told`'s `skipped`) is taken back with it: the next turn
       // may tell them (the lead's H3).
-      const heardBefore = { seenUserTurns: conv.seenUserTurns, heard: conv.heard ? [...conv.heard] : undefined, fresh: conv.fresh, partial: conv.partial };
+      const heardBefore = { seenUserTurns: conv.seenUserTurns, through: conv.through, heardTurns: conv.heardTurns, heardTo: conv.heardTo, heard: conv.heard ? [...conv.heard] : undefined, fresh: conv.fresh, partial: conv.partial };
       const restoreHeard = () => {
         if (heardBefore.seenUserTurns === undefined) delete conv.seenUserTurns;
         else conv.seenUserTurns = heardBefore.seenUserTurns;
+        if (heardBefore.through == null) delete conv.through;
+        else conv.through = heardBefore.through;
+        if (heardBefore.heardTurns === undefined) delete conv.heardTurns;
+        else conv.heardTurns = heardBefore.heardTurns;
+        if (heardBefore.heardTo === undefined) delete conv.heardTo;
+        else conv.heardTo = heardBefore.heardTo;
         if (heardBefore.heard === undefined) delete conv.heard;
         else conv.heard = [...heardBefore.heard];
         if (heardBefore.fresh) conv.fresh = true;
@@ -1592,7 +1613,7 @@ export class CursorSdkBridge extends TurnBridge {
       };
       if (refreshAccount) await refreshAccount(carriedHistory);
       beforePrompt?.(out.account);
-      told(conv, { userTurns, command, skipped });
+      told(conv, { userTurns, command, skipped, turn: last.turn, to });
       try {
         try {
           run = await deliver(sendOpts);
@@ -1607,6 +1628,7 @@ export class CursorSdkBridge extends TurnBridge {
         throw e;
       }
       runCame(true);
+      went = true;
       if (run?.id) notes.push(`sdk: run ${run.id}`);
       // The message is out: the turn says so until the agent's first word (HarnessV3-FailurePoints §5.1 item 2).
       onEvent({ type: "step", step: "sent" });
@@ -1646,9 +1668,8 @@ export class CursorSdkBridge extends TurnBridge {
       conv.lastUsed = Date.now();
       conv.modelId = out.agentModel || conv.modelId;
       conv.mode = mode;
-      // What the prompt said is the session's — unless Cursor compacted after it, and its summary may have dropped it
-      // (AC-R4).
-      if (update) said(conv.given, standing, update, !!ctx.compacted);
+      heardPrompt();
+      delete conv.given.asked;
       this.#save();
       return out;
     } catch (/** @type {any} */ e) {
@@ -1658,6 +1679,11 @@ export class CursorSdkBridge extends TurnBridge {
       // The chat is idle from its turn's end, a failed turn's too (the bug report's H8): idle from before the turn, a
       // sweep would take the agent a "continue" goes on in.
       conv.lastUsed = Date.now();
+      // A run that started stays heard (`told`), all its prompt said with it.
+      if (went) {
+        heardPrompt();
+        if (asked && !ctx.compacted) conv.given.asked = asked;
+      }
       this.#save();
       // A seeded first prompt refused before any answer may go again, its seed compacted or none (`retrySeed`).
       if (seeded && !answered && !bare && e && typeof e === "object") e.seededUnanswered = true;

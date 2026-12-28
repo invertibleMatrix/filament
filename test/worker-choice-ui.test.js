@@ -36,11 +36,6 @@ ${HARNESS_SHEETS}
       families: () => families, models: () => [], accounts: () => people, toast: t => toasts.push(t), focus() {},
       refresh: async () => paint(),
       check: async r => { calls.push("check " + r.upstream); r.account = { signedOut: true }; paint(); },
-      add(r) {
-        calls.push("add " + r.upstream);
-        people.push({ type: "codex", upstream: "work", workerHistory: "separate", workerFor: r.upstream, label: "Workers" });
-        paint();
-      },
       signIn(id) { calls.push("sign in " + id); },
       share: async r => {
         calls.push("review " + r.upstream);
@@ -53,7 +48,7 @@ ${HARNESS_SHEETS}
           if (refuse) throw Object.assign(new Error("Sign in again"), { status: 409 });
           const [choice] = rows;
           rows = [];
-          return { choice: { ...choice, account: "Workers", model: init.body.model } };
+          return { choice: { ...choice, model: init.body.model } };
         }
         const model = new URL(url, location.href).searchParams.get("model");
         const upstream = families.find(f => f.id === model).upstream;
@@ -72,20 +67,22 @@ ${HARNESS_SHEETS}
   reset();
 </script>`;
 
-describe("worker history in Chrome", { skip: chromeSkip }, () => {
+describe("where a Codex sub-agent's thread goes, in Chrome", { skip: chromeSkip }, () => {
   const { page, press, send } = chromePage(PAGE, "!!window.dock");
-  test("closing sign-in leaves the separate profile available and starting twice runs one worker", async () => {
-    await page("reset(); act(); act();");
-    assert.deepEqual(await page("calls"), ["add personal", "sign in work"]);
-    await page("people[1].account = signed; people[1].workerReady = true; paint()");
+  test("signing in once more gives Codex its folder: the sub-agent then starts on the same model, once", async () => {
+    await page("reset()");
+    assert.match(await page("$('.worker-note').textContent"), /The Codex app stays signed in/);
+    assert.equal(await page("$('.is-primary').textContent"), "Sign in…");
+    await page("act()");
+    assert.deepEqual(await page("calls"), ["sign in personal"]);
+    await page("people[0].workerHistory = 'separate'; paint()");
     assert.equal(await page("$('.is-primary').textContent"), "Start");
-    assert.equal(await page("calls.length"), 2);
-    assert.match(await page("$('.worker-note').textContent"), /Runs on Workers · GPT-6/);
+    assert.match(await page("$('.worker-note').textContent"), /Runs on Personal · GPT-6/);
     await page("act(); act()");
-    assert.deepEqual(await page("calls.slice(2)"), [["/sessions/c1/worker-choices/wc_one",
-      { answer: "start", model: "work/gpt-6", version: "reviewed-work/gpt-6" }]]);
+    assert.deepEqual(await page("calls.slice(1)"), [["/sessions/c1/worker-choices/wc_one",
+      { answer: "start", model: "codex/gpt-6", version: "reviewed-codex/gpt-6" }]]);
     assert.equal(await page("$('.worker-dock').classList.contains('hidden')"), true);
-    assert.match(await page("toasts[0]"), /started on Workers/);
+    assert.match(await page("toasts[0]"), /started on Personal/);
   });
 
   test("remembering the worker choice is opt-in, per account and still waits for Start", async () => {
@@ -106,18 +103,13 @@ describe("worker history in Chrome", { skip: chromeSkip }, () => {
     assert.equal(await page("$('.worker-option.is-picked input').value"), "private");
   });
 
-  test("the default Codex account has a readable label", async () => {
-    await page("reset(); rows[0].account = 'Codex'; rows[0].id = 'wc_default'; paint()");
-    assert.equal(await page("$('.worker-option:nth-child(2) .worker-name').textContent"), "Use this Codex profile");
-  });
-
   test("sharing requires review, then an independent start on that account", async () => {
     await page("reset(); choose('share'); dismiss = true; act()");
     assert.deepEqual(await page("calls"), ["review personal"]);
     assert.equal(await page("$('.is-primary').textContent"), "Review sharing…");
     await page("dismiss = false; act()");
     assert.deepEqual(await page("calls"), ["review personal", "review personal"]);
-    assert.match(await page("$('.worker-note').textContent"), /Recents/);
+    assert.match(await page("$('.worker-note').textContent"), /shown in the Codex app/);
     await page("act()");
     assert.equal(await page("calls[2][1].model"), "codex/gpt-6");
   });
@@ -131,9 +123,9 @@ describe("worker history in Chrome", { skip: chromeSkip }, () => {
     assert.match(await page("$('.worker-note').textContent"), /Runs on Local · Reader/);
   });
 
-  test("a separate account with the right name is never chosen as the private default by its name", async () => {
+  test("a second Codex account is another model to choose, never the way out by itself", async () => {
     await page("reset(); people.push({ type: 'codex', upstream: 'work', workerHistory: 'separate', label: 'Workers', account: signed }); paint()");
-    assert.equal(await page("$('.is-primary').textContent"), "Set up private workers…");
+    assert.equal(await page("$('.is-primary').textContent"), "Sign in…");
     await page("choose('other')");
     assert.match(await page("$('.worker-card .model-chip').textContent"), /GPT-6/);
   });
@@ -154,35 +146,19 @@ describe("worker history in Chrome", { skip: chromeSkip }, () => {
     assert.deepEqual(await page("calls.at(-1)[1]"), { answer: "start", model: "reader", version: "reviewed-reader" });
   });
 
-  test("a linked worker signed into a different account cannot be the private default", async () => {
-    await page("reset(); act(); people[1].account = signed; people[1].workerReady = false; paint()");
-    assert.equal(await page("$('.is-primary').textContent"), "Sign in to Workers");
-    assert.match(await page("$('.worker-note').textContent"), /same Codex account/);
-    await page("people[1].workerReady = true; paint()");
-    assert.equal(await page("$('.is-primary').textContent"), "Start");
-  });
-
-  test("a separate profile with no models can refresh and sign in from the card", async () => {
-    await page("reset(); act(); people[1].upstream = 'new'; people[1].account = signed; people[1].workerReady = true; paint(); act()");
-    assert.deepEqual(await page("calls"), ["add personal", "check new"]);
-    assert.equal(await page("$('.is-primary').textContent"), "Sign in to Workers");
-    await page("act()");
-    assert.equal(await page("calls.at(-1)"), "sign in new");
-  });
-
   test("newer messages are disclosed and an expired login can be fixed without another launch", async () => {
-    await page("reset(); act(); newer = true; people[1].account = signed; people[1].workerReady = true; paint()");
+    await page("reset(); newer = true; people[0].workerHistory = 'separate'; people[0].agentName = 'Codex'; paint()");
     assert.match(await page("$('.worker-note').textContent"), /newer messages/);
     await page("refuse = true; act()");
     assert.match(await page("toasts.at(-1)"), /Sign in again/);
-    assert.equal(await page("$('.is-primary').textContent"), "Sign in to Workers");
+    assert.equal(await page("$('.is-primary').textContent"), "Sign in to Codex");
     assert.equal(await page("calls.filter(Array.isArray).length"), 1);
   });
 
-  test("a late preview cannot replace a new choice or let a shared profile run as private", async () => {
+  test("a late preview cannot replace a new choice, nor start a sub-agent that would show in the Codex app unsaid", async () => {
     await page("reset(); delay = true; choose('other'); delay = false; choose('private'); resume()");
-    assert.equal(await page("$('.is-primary').textContent"), "Set up private workers…");
-    await page("act(); bad = true; people[1].account = signed; people[1].workerReady = true; paint()");
+    assert.equal(await page("$('.is-primary').textContent"), "Sign in…");
+    await page("bad = true; people[0].workerHistory = 'separate'; paint()");
     assert.equal(await page("$('.is-primary').textContent"), "Check again");
     assert.match(await page("$('.worker-note').textContent"), /account changed/i);
     await page("bad = false; choose('other');");

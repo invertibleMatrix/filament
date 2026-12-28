@@ -17,7 +17,7 @@ import { fakeH, fakeDrawIn, textOf, buttonsOf } from "./helpers/fake-dom.js";
 import { appSource } from "./helpers/page-source.js";
 
 /** The compactor's plan as the preview carries it: a 200K window, 120K now, the same model's cache warm; a fold leaves
- *  18K of the earlier turns, under the instant line. */
+ *  each turn's words, 18K of them. */
 const PLAN = Object.freeze({
   native: true, now: 120_000, window: 200_000, line: 170_000, mode: "auto", method: "summary", writer: null, instantTokens: 20_000, recommended: "session",
   methods: {
@@ -188,7 +188,7 @@ test("a row's ▾ opens the instrument's own list under it, one at a time; a pic
   pick(w.s.el, "method").dispatch("click");
   assert.ok(!textOf(rowOf(w.s.el, "writer")).includes("Side model"), "one list at a time");
   const method = rowOf(w.s.el, "method");
-  for (const bit of ["One summary", "≈ $0.29 · 1 call · from the cache", "≈9K", "Instant fold", "Free · no model call · leaves 18K of the earlier turns", "96K"]) assert.ok(textOf(method).includes(bit), `${bit} in ${textOf(method)}`);
+  for (const bit of ["One summary", "≈ $0.29 · 1 call · from the cache", "≈9K", "Instant fold", "Free · no model call · keeps each turn's words, 18K in all", "96K"]) assert.ok(textOf(method).includes(bit), `${bit} in ${textOf(method)}`);
   for (const gone of ["✓", "✗", "Make room down to"]) assert.ok(!textOf(method).includes(gone), `no ${gone}: ${textOf(method)}`);
   radio(method, "Instant fold").dispatch("click");
   assert.equal(w.did.at(-1), 'write {"patch":{"context":{"compaction":{"method":"fold"}}}}');
@@ -293,7 +293,7 @@ test("Advanced: the numbers behind the names — the method's own, the instant l
   const adv = find(w.s.el, "inst-how-advanced");
   const text = textOf(adv);
   for (const bit of ["Every turn", "Tool results", "As is", "One line", "One line without its recall id, chosen before · ",
-    "Making room", "Instant fold up to", "A fold now leaves 18K of them"]) assert.ok(text.includes(bit), `${bit} in ${text}`);
+    "Making room", "Instant fold up to", "A fold now keeps 18K"]) assert.ok(text.includes(bit), `${bit} in ${text}`);
   for (const gone of ["Budget walk", "Digests", "Custom", "Earlier turns", "Least lossy", "Keep word for word", "Keep whole", "Newest only", "Pointers"]) assert.ok(!text.includes(gone), `no ${gone}: ${text}`);
   const seg = find(adv, "inst-seg");
   assert.deepEqual(buttonsOf(seg).map(textOf), ["As is", "One line"], "two offered");
@@ -302,7 +302,7 @@ test("Advanced: the numbers behind the names — the method's own, the instant l
   assert.deepEqual(buttonsOf(seg).map((b) => b.attrs.tabindex), ["0", "-1"], "the first is still reached by Tab");
   button(adv, "One line").dispatch("click");
   assert.equal(w.did.at(-1), 'write {"patch":{"context":{"results":"line"}}}');
-  const line = byLabel(adv, "The most an instant fold may leave of the earlier turns");
+  const line = byLabel(adv, "How much of the newest turns an instant fold keeps");
   buttonsOf(line).find((b) => textOf(b) === "10K").dispatch("click");
   assert.equal(w.did.at(-1), 'write {"patch":{"context":{"compaction":{"instantTokens":10000}}}}');
   assert.ok(button(w.s.el, "Advanced").attrs["aria-expanded"] === "true", "Advanced stays open while it is drawn again");

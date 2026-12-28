@@ -3,14 +3,15 @@
 // probably a bug"). A native turn crosses the line by itself, so the summary at the line — the earlier turns giving
 // way in the middle of a turn, or a send past it — leaves one finished turn past it, which the fold kept whole: it had
 // nothing to fold. A fold then kept a long turn's newest rounds whole and folded its earlier ones (the `rounds` shape);
-// since the owner's of 12-07 ("every tool call should just be folded out") it folds every turn whole, the newest too.
-// The `rounds` marks older folds wrote still render as they did.
+// since the owner's of 12-07 ("every tool call should just be folded out") it folds every turn, the newest too, and since
+// 12-27 it writes one text of them (instant-fold.test.js) and marks no turn. The marks older folds wrote, `rounds` among
+// them, still render as they did.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createCompactor, foldedWords, nothingToFold } from "../src/app/sessions/compactor.js";
+import { createCompactor } from "../src/app/sessions/compactor.js";
 import { compose } from "../src/app/sessions/compose.js";
 import { compactedShapeOf, renderTurn, shapePlan } from "../src/app/sessions/shapes.js";
 import { resolveSettings } from "../src/services/session-settings.js";
@@ -41,7 +42,7 @@ const measureFor = (doc, window) => async ({ turns, compactions }) => {
   return { sent: c.report.sentTokens, earlier: c.report.earlierTokens, perTurn: c.report.turns.map((t) => ({ n: t.n, tokens: t.tokens })) };
 };
 
-/** The compactor over turns held here, its archive's marks written onto them as the archive's rows would be. */
+/** The compactor over turns held here, and the rows it writes. */
 function rig(turns) {
   const rows = [];
   const archive = {
@@ -50,11 +51,6 @@ function rig(turns) {
       const id = rows.length + 2;
       rows.push({ id, ...o });
       return { id, hash: null };
-    },
-    compactTurns(chainId, { marks, kind, method, fromTurn, toTurn, window, detail }) {
-      const { id } = this.addCompaction(chainId, { fromTurn, toTurn, summaryText: null, kind, window, method, detail });
-      for (const m of marks) for (const t of turns) if (t.turnId === m.turnId) t.meta = { ...t.meta, compacted: { shape: m.shape, id, at: 1, ...(m.cutAfter != null ? { cutAfter: m.cutAfter } : {}) } };
-      return { id, marked: marks.length };
     },
     turnBodies: () => turns,
   };
@@ -74,12 +70,11 @@ test("the owner's chat: one long turn past the summary the line wrote — the fo
   const p = await r.plan(doc, [HEAD]);
   const fold = p.methods.fold;
   assert.equal(p.turns, 1, "one finished turn past the head");
-  assert.equal(fold.possible, true, fold.why || fold.instantWhy || "");
+  assert.equal(fold.possible, true, fold.why || "");
   assert.equal(fold.why, undefined);
-  assert.equal("rounds" in fold, false, "no round kept whole");
-  assert.equal(fold.turns, 1);
+  assert.deepEqual([fold.turns, fold.kept, fold.lines], [1, { from: 1, to: 2 }, null], "with room left, the words of the turn before the summary too");
   assert.ok(fold.after < p.now, `${fold.after} of ${p.now}`);
-  assert.equal(fold.instant, true, "what it leaves is under the 20K instant line: the instant fold");
+  assert.equal(fold.instant, true, "it holds every turn since the summary: the instant fold");
   // The cold card offers it, keeping nothing.
   const ways = askChoices({ plan: { ...p, native: true }, agent: false, agentName: "", now: 0 });
   const row = ways.find((w) => w.id === "fold");
@@ -88,25 +83,26 @@ test("the owner's chat: one long turn past the summary the line wrote — the fo
 });
 
 // (fails before: yes — the owner's of 12-07: the newest turn was marked rounds, its last three rounds sent whole)
-test("a fold run: every turn marked fold whole, the newest and one that paused too; nothing is left to fold after it", async () => {
+test("a fold run: one text of the turns, the newest and one that paused too, and no turn marked; nothing is left to fold after it", async () => {
   const turns = [longTurn(1, 2), longTurn(2, 6)];
   const doc = docOf();
   const r = rig(turns);
   const out = await r.run(doc, [HEAD]);
   assert.equal(out.ok, true, out.ok ? "" : out.error);
-  assert.match(out.note, /^compaction: turn 2 folded on request/);
-  assert.deepEqual(r.rows.map((x) => [x.method, x.fromTurn, x.toTurn, x.detail?.rounds]), [["fold", 2, 2, undefined]]);
-  assert.deepEqual(turns[1].meta.compacted, { shape: "fold", id: out.id, at: 1 });
-  const c = await compose({ turns, compactions: [HEAD], settings: doc, newUser: NEW, model: "m", window: 200_000 });
+  assert.deepEqual(r.rows.map((x) => [x.method, x.fromTurn, x.toTurn, turns[1].meta.compacted]), [["fold", 1, 2, undefined]], "its row takes in the summary it stands on");
+  const [row] = r.rows.map((x) => ({ from_turn: x.fromTurn, to_turn: x.toTurn, text: x.summaryText, kind: x.kind, method: x.method, detail: x.detail, attached: x.attached, id: x.id }));
+  assert.match(row.text, /THE SUMMARY OF TURN 1[^]*turn 2: work through the files[^]*Round 6\.[^]*Turn 2 done\./);
+  assert.doesNotMatch(row.text, /xxx/, "no result of a call");
+  const c = await compose({ turns, compactions: [HEAD, row], settings: doc, newUser: NEW, model: "m", window: 200_000 });
   assert.equal(out.after, c.report.sentTokens, "the run's figure is the composition's own");
-  assert.deepEqual(c.report.turns.map((t) => [t.n, t.shape, t.compacted]), [[2, "fold", true]]);
-  const again = await r.run(doc, [HEAD]);
+  assert.deepEqual(c.report.turns, [], "no turn beside the fold");
+  const again = await r.run(doc, [HEAD, row]);
   assert.deepEqual({ ok: again.ok, status: again.status, error: again.error }, { ok: false, status: 409, error: "fold: every turn is folded already" });
   // The newest paused for an answer: it folds as any other; the turn that answers it goes on from the compaction.
   turns.push(longTurn(3, 6, { meta: { notice: { kind: "permission", text: "May I?" } } }));
-  const paused = await r.run(doc, [HEAD]);
+  const paused = await r.run(doc, [HEAD, row]);
   assert.equal(paused.ok, true, paused.ok ? "" : paused.error);
-  assert.equal(compactedShapeOf(turns[2]), "fold");
+  assert.match(r.rows[1].summaryText, /turn 3: work through the files[^]*Turn 3 done\./);
 });
 
 // (fails before: yes — there was no shape between whole and folded, so nothing could keep a turn's newest rounds)
@@ -139,10 +135,11 @@ test("a turn an older fold marked rounds: the next request folds its earlier rou
   assert.ok(!JSON.stringify(msgs).includes('"thinking"'), "no thinking block anywhere in the turn");
   const persons = (/** @type {any[]} */ list) => list.filter((m) => m.role === "user" && !m.content.every((b) => b.type === "tool_result")).length;
   assert.equal(persons(msgs), persons([turns[1].user, ...turns[1].work]), "the person's messages, as many as the turn holds raw");
-  // A fold now folds it whole.
-  const out = await rig(turns).run(doc, [HEAD]);
+  // A fold now holds it as any other turn.
+  const r = rig(turns);
+  const out = await r.run(doc, [HEAD]);
   assert.equal(out.ok, true, out.ok ? "" : out.error);
-  assert.equal(compactedShapeOf(turns[1]), "fold");
+  assert.match(r.rows[0].summaryText, /Round 1\.[^]*Round 6\./);
 });
 
 test("an older fold's rounds mark: one whose call the work no longer holds folds whole; under the forms it is a floor", () => {
@@ -202,12 +199,7 @@ test("the archive: each turn its own mark, a fold over a kept turn's mark keeps 
   assert.deepEqual(marks(), [null, null, null]);
 });
 
-test("the words: why nothing folds, what a fold folded, an older fold's row in the transcript and the card's history", () => {
-  assert.equal(nothingToFold(0), "no finished turn to fold");
-  assert.equal(nothingToFold(3), "every turn is folded already");
-  const t = (n) => ({ turnId: n, n });
-  assert.equal(foldedWords([{ turn: t(1), shape: "fold" }, { turn: t(2), shape: "fold" }, { turn: t(3), shape: "fold" }]), "turns 1–3");
-  assert.equal(foldedWords([{ turn: t(4), shape: "fold" }]), "turn 4");
+test("the words: a fold's row in the transcript and the card's history, an older fold's too", () => {
   // The rows older folds wrote, which kept a turn's newest rounds whole, still say so.
   assert.equal(compactionWords({ fromTurn: 1, toTurn: 13, method: "fold", detail: { rounds: [13], foldedTo: 12 } }), "turns 1–12 folded, and the earlier rounds of turn 13");
   assert.equal(compactionWords({ fromTurn: 13, toTurn: 13, method: "fold", detail: { rounds: [13] } }), "the earlier rounds of turn 13 folded");

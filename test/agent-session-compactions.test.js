@@ -231,6 +231,10 @@ describe("when an agent's session makes room (AC5-3)", () => {
     assert.deepEqual(agentWay("suggested", { ...can, own: false }), { way: "self", why: "suggested: the agent's cache is warm, so it writes the summary from it" });
     assert.deepEqual(agentWay("suggested", { warm: false, self: true, own: false }), { way: "ours", why: "suggested: the agent's cache has gone cold, so Filament makes room on its copy" });
     assert.deepEqual(agentWay("suggested", { warm: true, self: false, own: false }), { way: "ours", why: "suggested: the agent cannot write the summary, so Filament makes room on its copy" });
+    // (fails before: yes — the review of 12-27: its session holds less than Filament's copy after a fold that left words out)
+    assert.deepEqual(agentWay("suggested", { ...can, own: false, short: true }), { way: "ours", why: "suggested: the agent's session began from a fold that left words out, so Filament makes room on its copy" });
+    assert.equal(agentWay("suggested", { ...can, short: true }).way, "ours", "nor does the agent compact its own way there");
+    assert.deepEqual(["self", "own"].map((way) => agentWay(/** @type {any} */ (way), { ...can, own: true, short: true }).way), ["self", "own"], "the person's own choice stands");
     assert.deepEqual(agentWay("own", { ...can, own: false }), { way: "self", why: "this agent has no compaction of its own on demand; suggested: the agent's cache is warm, so it writes the summary from it" });
     assert.deepEqual(agentWay("self", { warm: true, self: false, own: true }), { way: "own", why: "this agent cannot write Filament's summary; suggested: the agent's own compaction" });
   });

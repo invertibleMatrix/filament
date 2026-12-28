@@ -297,6 +297,64 @@ export function layerChange(settings, next) {
 const keptRename = (moved, cfg) => renameOn(cfg, (r) => r.upstream === TO && r.listed === false, moved.prefixes, moved.to);
 
 /**
+ * The chats' and projects' own settings that hold a name under one of `prefixes`, each written with what `renamed` made
+ * of it, the settings that changed alone (`layerChange`). `stays`: one that could not be written, and why.
+ * @param {{ archive: any, prefixes: readonly string[], renamed: (settings: any) => any, stays: (kind: "chat" | "project", id: string, why: string) => void,
+ *   patch: (id: string, change: { patch: any, unset: string[] }) => { errors?: string[] } | undefined, patchProject: (id: string, change: { patch: any, unset: string[] }) => { errors?: string[] } | undefined }} o
+ */
+export function moveLayers({ archive, prefixes, renamed, stays, patch, patchProject }) {
+  const done = { chats: 0, projects: 0, failed: 0 };
+  /** @type {Set<string>} */
+  const seen = new Set();
+  /** @param {"chat" | "project"} kind @param {string} id @param {any} settings @param {typeof patch} write */
+  const moveLayer = (kind, id, settings, write) => {
+    if (seen.has(`${kind}:${id}`)) return;
+    seen.add(`${kind}:${id}`);
+    const change = layerChange(settings, renamed(settings));
+    if (!change) return;
+    const r = write(id, change);
+    if (r?.errors?.length) {
+      stays(kind, id, r.errors.join("; "));
+      done.failed++;
+    } else done[kind === "chat" ? "chats" : "projects"]++;
+  };
+  for (const p of prefixes) {
+    for (const { id, settings } of archive.chainLayers({ has: `${p}/` })) moveLayer("chat", id, settings, patch);
+    for (const { id, settings } of archive.projectLayers?.() || []) if (JSON.stringify(settings).includes(`${p}/`)) moveLayer("project", id, settings, patchProject);
+  }
+  return done;
+}
+
+/**
+ * Library › Agents' cards whose models, efforts or workers `renamed` changes, each written with them: how many, and
+ * those the store refused, in words.
+ * @param {{ cards: { list: () => any[], update: (tag: string, update: any) => any }, prefixes: readonly string[], renamed: (value: any) => any }} o
+ */
+export function moveCards({ cards, prefixes, renamed }) {
+  let n = 0;
+  /** @type {string[]} */
+  const said = [];
+  if (prefixes.length)
+    for (const card of cards.list()) {
+      /** @type {Record<string, unknown>} */
+      const update = {};
+      for (const k of ["models", "efforts", "workers"]) {
+        const next = renamed(card[k]);
+        if (next !== card[k]) update[k] = next;
+      }
+      if (!Object.keys(update).length) continue;
+      try {
+        cards.update(card.tag, update);
+        n++;
+      } catch (/** @type {any} */ e) {
+        if (!e?.status) throw e;
+        said.push(`Not moved: ${card.name || card.tag}'s models: ${String(e?.message || e).replace(/\.$/, "")}`);
+      }
+    }
+  return { n, said };
+}
+
+/**
  * The chats' and projects' own settings that name a model of a moved connection, by Grok Build / Cursor's names, once,
  * after the settings moved: each setting that changed alone (`layerChange`). `patch`: a chat's settings write
  * (memory's `patchSessionSettings`); `patchProject`: a project's (`patchProjectSettings`); `cfg`: the settings as they
@@ -307,34 +365,11 @@ const keptRename = (moved, cfg) => renameOn(cfg, (r) => r.upstream === TO && r.l
 export function moveCursorChats({ dataDir, archive, cfg, patch, patchProject, log = () => {} }) {
   const moved = cursorMovedOf(dataDir);
   if (moved.chats || !moved.config) return moved;
-  const ids = new Set(moved.ids);
-  const rename = keptRename(moved, cfg());
-  let chats = 0;
-  let projects = 0;
-  let failed = 0;
-  /** @type {Set<string>} */
-  const seen = new Set();
-  /**
-   * One layer renamed and written: counted as moved, or failed and said.
-   * @param {"chat" | "project"} kind @param {string} id @param {any} settings
-   * @param {(id: string, change: { patch: any, unset: string[] }) => { errors?: string[] } | undefined} write
-   */
-  const moveLayer = (kind, id, settings, write) => {
-    if (seen.has(`${kind}:${id}`)) return;
-    seen.add(`${kind}:${id}`);
-    const change = layerChange(settings, renamedIn(settings, rename, ids, TO));
-    if (!change) return;
-    const r = write(id, change);
-    if (r?.errors?.length) {
-      log("warn", `cursor moved: ${kind} ${id} stays as it was (${r.errors.join("; ")})`);
-      failed++;
-    } else if (kind === "chat") chats++;
-    else projects++;
-  };
-  for (const p of moved.prefixes) {
-    for (const { id, settings } of archive.chainLayers({ has: `${p}/` })) moveLayer("chat", id, settings, patch);
-    for (const { id, settings } of archive.projectLayers?.() || []) if (JSON.stringify(settings).includes(`${p}/`)) moveLayer("project", id, settings, patchProject);
-  }
+  const rename = keptRename(moved, cfg()), ids = new Set(moved.ids);
+  const { chats, projects, failed } = moveLayers({
+    archive, patch, patchProject, prefixes: moved.prefixes, renamed: (settings) => renamedIn(settings, rename, ids, TO),
+    stays: (kind, id, why) => log("warn", `cursor moved: ${kind} ${id} stays as it was (${why})`),
+  });
   const said = [
     ...(chats ? [chats === 1 ? "A chat on Cursor runs on Grok Build / Cursor now" : `${chats} chats on Cursor run on Grok Build / Cursor now`] : []),
     ...(projects ? [projects === 1 ? "A project's model is Grok Build / Cursor's now" : `${projects} projects' models are Grok Build / Cursor's now`] : []),
@@ -355,28 +390,8 @@ export function moveCursorChats({ dataDir, archive, cfg, patch, patchProject, lo
 export function moveCursorCards({ dataDir, cards, cfg, log = () => {} }) {
   const moved = cursorMovedOf(dataDir);
   if (moved.cards || !moved.config) return moved;
-  const ids = new Set(moved.ids);
-  const rename = keptRename(moved, cfg());
-  let n = 0;
-  /** @type {string[]} */
-  const said = [];
-  if (moved.prefixes.length)
-    for (const card of cards.list()) {
-      /** @type {Record<string, unknown>} */
-      const update = {};
-      for (const k of ["models", "efforts", "workers"]) {
-        const next = renamedIn(card[k], rename, ids, TO);
-        if (next !== card[k]) update[k] = next;
-      }
-      if (!Object.keys(update).length) continue;
-      try {
-        cards.update(card.tag, update);
-        n++;
-      } catch (/** @type {any} */ e) {
-        if (!e?.status) throw e;
-        said.push(`Not moved: ${card.name || card.tag}'s models: ${String(e?.message || e).replace(/\.$/, "")}`);
-      }
-    }
+  const rename = keptRename(moved, cfg()), ids = new Set(moved.ids);
+  const { n, said } = moveCards({ cards, prefixes: moved.prefixes, renamed: (value) => renamedIn(value, rename, ids, TO) });
   if (n) said.unshift(n === 1 ? "An agent card's Cursor models are Grok Build / Cursor's now" : `${n} agent cards' Cursor models are Grok Build / Cursor's now`);
   const next = { ...moved, at: Date.now(), cards: true, said: [...moved.said, ...said] };
   keep(dataDir, next);

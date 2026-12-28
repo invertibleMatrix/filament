@@ -57,7 +57,7 @@ export function createBoxLines(page) {
   composer.asks.append(decisions.el, btwCard.el);
   const workerAccounts = accountActs({ keeper: accountKeeper, signIn: signInTo, useResetCredit, toast, paint: paintWorkers });
   const workerDock = createWorkerDock({
-    accounts: accountKeeper.rows, families: () => state.families, models: () => state.models || [], add: workerAccounts.privateWorkers, signIn: signInTo,
+    accounts: accountKeeper.rows, families: () => state.families, models: () => state.models || [], signIn: signInTo,
     share: workerAccounts.workerHistory, check: workerAccounts.check, refresh: () => subagentStore.refresh(), call: api, toast, focus: () => composer.box.focus(),
   });
   composer.asks.append(workerDock.el);

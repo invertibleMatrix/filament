@@ -881,8 +881,8 @@ async function driveMoves() {
   check("38. how loaded both machines are: CPU, memory and disk on the Machines page's map and in the machines menu", whole(page) && whole(menu), `page: ${words(page)}; menu: ${words(menu)}`);
   await start();
 
-  // Studio out of memory while a chat's command holds much of it: one card here, whose Move… asks for that chat here,
-  // and which Not now puts away. A Mac says so by its own word, which nothing here can put in its mouth.
+  // Studio out of memory while a chat works there: a mark on the machines button here, and that machine's row in the menu
+  // says in what; no card. A Mac says so by its own word, which nothing here can put in its mouth.
   if (process.platform !== "darwin") {
     const at = join(root, "studio-own", "kelp");
     mkdirSync(at, { recursive: true });
@@ -892,19 +892,15 @@ async function driveMoves() {
     const s = String((await (await call(portS, "/api/sessions", { cwd: at, model: "claude-sonnet-5-5", preset: "plain" })).json()).id);
     const turn = call(portS, `/api/sessions/${encodeURIComponent(s)}/turns`, { content: "HOLD-kelp", stream: false }).then((r) => r.text(), () => "");
     studio.outOfMemory();
-    const cardIn = `document.querySelector(".upd-notice.is-overload:not([hidden])")`;
-    const said = String((await until(() => inD(`${cardIn}?.innerText || null`), 100000, "the card").catch(() => "")) ?? "");
+    const chip = `document.querySelector(".hdr-machine:not(.hidden)")`;
+    const marked = String((await until(() => inD(`${chip}?.querySelector(".mc-over:not([hidden])") ? ${chip}.getAttribute("aria-label") : null`), 100000, "the mark").catch(() => "")) ?? "");
     await picture(harnessD, "38-overloaded");
-    await inD(`(${cardIn}?.querySelector(".ovl-chat button")?.click(), true)`);
-    const sheet = `document.querySelector('.zc-dialog[aria-label="Continue here"]')`;
-    const asks = await until(() => inD(`${sheet}?.textContent.includes("“HOLD-kelp” comes from Studio") || null`), 30000, "its sheet").catch(() => null);
-    await picture(harnessD, "38-overloaded-move");
-    await inD(`([...(${sheet}?.querySelectorAll("button") ?? [])].find((b) => b.textContent.trim() === "Cancel")?.click(), true)`);
-    await inD(`(${cardIn}?.querySelector(".upd-later")?.click(), true)`);
-    const away = await until(() => inD(`!${cardIn} || null`), 5000, "the card away").catch(() => null);
-    check("38. Studio out of memory while a chat works there: one card here names it and the chat that holds the most, whose Move… opens its sheet; Not now puts it away",
-      /^Studio is almost out of memory/.test(said) && /HOLD-kelp\s+\d+\.\d MB\s+Move…/.test(said) && asks === true && away === true,
-      `the card: ${said.replace(/\s+/g, " ") || "none"}; ${asks ? "its sheet" : "no sheet"}; ${away ? "put away" : "still there"}`);
+    await inD(`(${chip}?.click(), true)`);
+    const row = String((await until(() => inRail(`document.querySelector(".over")?.closest(".machine")?.innerText || null`), 20000, "its row").catch(() => "")) ?? "");
+    await picture(railD, "38-overloaded-menu");
+    check("38. Studio out of memory while a chat works there: the machines button here wears a mark, and Studio's row in its menu says in what",
+      /another machine is overloaded/.test(marked) && /Studio/.test(row) && /Low memory/.test(row),
+      `the button: ${marked || "no mark"}; the row: ${row.replace(/\s+/g, " ") || "none"}`);
     brain = null;
     await call(portS, `/api/sessions/${encodeURIComponent(s)}/stop`, {}).catch(() => null);
     void turn;

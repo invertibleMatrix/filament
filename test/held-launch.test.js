@@ -394,7 +394,7 @@ describe("the card", () => {
  * A registry over the real card store, its writers held where `holds` says, and a coding agent's turn on it; with
  * `taskHelper`, a graph whose every task may take a helper; `ask`, the saved agents the chat's agent may use on its
  * own; `made`, cards of the person's in the store; `kept`, why the chat takes no work (a team's own, kept to read).
- * @param {{ holds?: boolean, taskHelper?: boolean, ask?: string[], made?: any[], kept?: () => string | null, workerChoices?: boolean, threads?: Map<string, import("../src/app/agent/subagents.js").SavedThread>, history?: { share: boolean, id: string, asyncOnly?: boolean, linked?: boolean, remote?: boolean, beforeSend?: () => void, check?: () => void, latest?: number, pool?: string[] } }} [o]
+ * @param {{ holds?: boolean, taskHelper?: boolean, ask?: string[], made?: any[], kept?: () => string | null, workerChoices?: boolean, threads?: Map<string, import("../src/app/agent/subagents.js").SavedThread>, history?: { share: boolean, id: string, asyncOnly?: boolean, remote?: boolean, beforeSend?: () => void, check?: () => void, latest?: number, pool?: string[] } }} [o]
  */
 function scripted({ holds = true, taskHelper = false, ask = [], made = [], kept = () => null, workerChoices = false, history, threads } = {}) {
   const store = createAgentCardStore({ dataDir: null });
@@ -413,11 +413,7 @@ function scripted({ holds = true, taskHelper = false, ask = [], made = [], kept 
     context: {
       card: (tag) => store.find(tag),
       cards: () => store.list(),
-      settings: () => ({ subagents: { pool: (history?.pool ?? ["m-sub"]).map((model) => ({ model })), ask }, loop: { permissions: "edit" }, ...(history?.linked ? { model: { effort: "high" } } : {}) }),
-      ...(history?.linked ? {
-        privateWorker: (model) => model.startsWith("cx/") ? model.replace("cx/", "private/") : null,
-        effortOf: (model, level) => ({ level, wire: level ? `${model}-${level}` : model, levels: ["high"], spelled: false }),
-      } : {}),
+      settings: () => ({ subagents: { pool: (history?.pool ?? ["m-sub"]).map((model) => ({ model })), ask }, loop: { permissions: "edit" } }),
       modelFacts: (name) => ({ problem: null, limit: null, at: { upstream: "u", model: name } }),
       session: () => ({ cwd: tmpdir(), model: "coder-1", projectId: "p1" }),
       view: async () => ({ text: "User: fix the parser", turns: 1 }),
@@ -429,9 +425,9 @@ function scripted({ holds = true, taskHelper = false, ask = [], made = [], kept 
       saveThread: (_chain, thread) => threads?.set(thread.id, structuredClone(thread)),
       loadThreads: () => structuredClone([...(threads?.values() ?? [])]),
       workerProfile(model) {
-        if (!history || (history.linked ? !model.startsWith("private/") : model !== "m-sub")) return null;
+        if (!history || model !== "m-sub") return null;
         const id = history.id;
-        return { upstream: "u", account: "Personal", key: () => id, current: () => history.id === id, history: async () => history.share ? "shared" : "blocked", check: async () => history.check?.() };
+        return { upstream: "u", account: "Personal", key: () => id, stands: () => true, current: () => history.id === id, history: async () => history.share ? "shared" : "blocked", check: async () => history.check?.() };
       },
       mark: (_chain, m) => ({ ...m, afterTurn: 1 }),
       holdsWriters: () => holds,
@@ -493,16 +489,6 @@ describe("worker history decisions in a live turn", () => {
       if ("choice" in out || !out.ok) assert.fail("expected a launch");
       await out.done;
     } else await s.turn.call("agent", ask);
-    const [row] = s.registry.list("c1");
-    assert.equal(row.model, "safe");
-    assert.deepEqual(row.models?.list, ["safe", "backup"]);
-  });
-
-  test("a linked private profile blocked at inherited high effort leaves the next pool row available", async () => {
-    const s = scripted({ workerChoices: true, history: { share: false, id: "u", linked: true, pool: ["cx/model", "safe", "backup"] } });
-    const out = await s.registry.requestWorker({ origin: "owner", chainId: "c1", prompt: "Check", worker: "reviewer" });
-    if ("choice" in out || !out.ok) assert.fail("expected a launch");
-    await out.done;
     const [row] = s.registry.list("c1");
     assert.equal(row.model, "safe");
     assert.deepEqual(row.models?.list, ["safe", "backup"]);
@@ -686,7 +672,34 @@ describe("worker history decisions in a live turn", () => {
     assert.equal(s.running(), 0);
   });
 
-  for (const why of ["account", "stop", "cancel"]) {
+  // (fails before: yes — 12-27, on the demo: signed in to Codex once more, as the card asks, but as someone else or
+  // with a key, and the waiting sub-agent said "The chat, worker or account changed. Request this worker again." for good)
+  test("a sign-in as someone else answers the card: what it then shows is what starts", async () => {
+    const history = { share: false, id: "u" };
+    const s = scripted({ workerChoices: true, history });
+    await s.turn.call("agent", ask);
+    const [card] = s.registry.workerChoices("c1");
+    Object.assign(history, { id: "other", share: true });
+    const out = await s.confirm(card.id);
+    if (!out.ok) assert.fail(out.error);
+    assert.equal(s.running(), 1);
+  });
+
+  test("a login changed after the card showed whose it is starts nothing: the card waits for another look", async () => {
+    const history = { share: false, id: "u" };
+    const s = scripted({ workerChoices: true, history });
+    await s.turn.call("agent", ask);
+    const [card] = s.registry.workerChoices("c1");
+    history.share = true;
+    const review = await s.registry.previewWorker("c1", card.id, "m-sub");
+    assert.ok(review.ok);
+    history.id = "other";
+    const out = await s.registry.answerWorker("c1", card.id, "m-sub", review.target.version);
+    assert.match(out.ok ? "" : out.error, /The worker preview changed/);
+    assert.deepEqual([s.running(), s.registry.workerChoices("c1")[0].state], [0, "waiting"]);
+  });
+
+  for (const why of ["stop", "cancel"]) {
     test(`a pending worker stays stopped after ${why}`, async () => {
       const history = { share: false, id: "u" };
       const s = scripted({ workerChoices: true, history });
@@ -695,7 +708,6 @@ describe("worker history decisions in a live turn", () => {
       history.share = true;
       const review = await s.registry.previewWorker("c1", card.id, "m-sub");
       assert.ok(review.ok);
-      if (why === "account") history.id = "other";
       if (why === "stop") s.door.close({ stopped: true });
       if (why === "cancel") assert.ok((await s.registry.answerWorker("c1", card.id, null)).ok);
       assert.equal((await s.registry.answerWorker("c1", card.id, "m-sub", review.target.version)).ok, false);

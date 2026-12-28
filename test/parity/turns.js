@@ -553,7 +553,7 @@ export const probes = (stage) => (
     "TS-10": { step: "ts-10", marker: "still sealed, oldest first" },
     // The idle words go once, at whichever reaches the agent first: as its turn would end where it hears that (TE-07, n6),
     // else at the next turn's start.
-    "TS-11": { step: "ts-11", every: ["[Filament: where you are — your task graph", ["was left running as your last turn ended", IDLE_AT_END_MARK], "turns with no checkpoint — keep one", "done, and it is still open. Weigh what was done against"] },
+    "TS-11": { step: "ts-11", every: ["[Filament: your scratch pad for this chat's work", ["was left running as your last turn ended", IDLE_AT_END_MARK], "turns with no checkpoint — keep one", "done, and it is still open. Weigh what was done against"] },
     "TS-12": { step: "ts-12", marker: "[Filament handed these over as this chat moved to you from " },
     "TS-13": { step: "ts-13", marker: DATE_MARK, own: "context.dateChangeReminder" },
     "TS-14": { step: "ts-14", marker: "This turn is read-only" },

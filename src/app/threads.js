@@ -19,7 +19,7 @@ import { SUBAGENT_EFFORTS } from "../core/schema.js";
 import { cardWriters, holdsToReading, onlyWorkers } from "../core/meta-words.js";
 import { headChars } from "../core/text.js";
 import { inNotice, unnoticed } from "../core/notices.js";
-import { THREAD_LIMITS, briefBlock, briefProblem, threadBranch, threadDepth } from "../core/threads.js";
+import { THREAD_LIMITS, briefBlock, briefProblem, madeNotice, threadBranch, threadDepth } from "../core/threads.js";
 import { ADDED_FOLDERS_MAX, namesMode, sessionMetaOf } from "../services/session-settings.js";
 import { LETTER_CHARS } from "./letters.js";
 
@@ -85,7 +85,7 @@ const tooDeep = (from) =>
 /**
  * @param {{
  *   sessions: { create: (args: any) => any, launchInfo: (id: string) => any, settingsOf: (id: string) => any, folderProject: (cwd: string) => { home: string, projectId: string, known: boolean },
- *     besideFacts: (id: string) => { busy: boolean, asking?: boolean, waits?: boolean, last: { text: string, why: string, failed?: boolean, stopped?: boolean, endedAt?: number | null } | null } },
+ *     besideFacts: (id: string) => { busy: boolean, asking?: boolean, waits?: boolean, last: { n: number, text: string, why: string, failed?: boolean, stopped?: boolean, endedAt?: number | null } | null } },
  *   archive: () => any,
  *   worktreeSets?: () => ReturnType<typeof import("./worktree-sets.js").createWorktreeSets>,
  *   registry: () => any,
@@ -93,6 +93,7 @@ const tooDeep = (from) =>
  *   postTurn: (chainId: string, body: any) => Promise<{ status: number, body: any }>,
  *   letters: { notice: (from: string, l: { to: string, subject: string, text: string }) => { ok: boolean, text: string }, firstReply: (chainId: string, l: { subject: string, text: string }) => boolean },
  *   started?: (starterId: string, threadId: string) => void,
+ *   failTold?: (leadId: string, threadId: string, turn: number) => void,
  *   remove: (chainId: string) => Promise<unknown>,
  *   dropProject?: (projectId: string) => Promise<unknown>,
  *   folderOk: (folder: string) => { ok: boolean, why: string | null },
@@ -108,6 +109,7 @@ const tooDeep = (from) =>
  * }} deps
  *   `folderOk`: whether a folder is one chats may work in (agent/turn.js `folderVerdict`): `why` "missing" for one not
  *   there. `started`: a thread started, its brief's post taken — the pages showing its starter draw it on their card.
+ *   `failTold`: a thread's first turn failed, and the letter its starter asked for said so (still-open.js `threadTold`).
  *   `modeOf`: the mode a turn on a model sets its coding agent to, its route's own included (engine.js
  *   `agentModeOf`), null for none. `upstreamOf`: the provider or coding agent a model's turns go to (engine.js
  *   `upstreamOfModel`), which a model named alone runs at first. `places`: a thread's own worktree made (`own`, as a
@@ -421,6 +423,7 @@ export function createThreads(deps) {
     const l = f.last;
     if (!l.text && !l.failed && !l.stopped && !l.endedAt) return;
     notifyNow(id, l.text ? replyLetter(id, l.text) : noReply(l.why || (l.stopped ? "it was stopped" : "")));
+    if (l.failed) deps.failTold?.(o.starter, id, l.n);
   };
 
   /**
@@ -977,8 +980,8 @@ export function createThreads(deps) {
      * lead's own folder — on its branch or in its worktree, never one of its own (the owner's word). Refused where its
      * lead starts no thread: a team's chat, one Filament keeps but does not run, another machine's agents', one that
      * runs on another machine, an archived one, or one at the deepest level threads go. Its agent is told nothing here:
-     * its caller says whose thread it is.
-     * @param {string} leadId @param {{ title?: unknown }} [input]
+     * its caller says whose thread it is. `tell`: its lead's agent hears of it, as its first message goes (`messageSent`).
+     * @param {string} leadId @param {{ title?: unknown, tell?: boolean }} [input]
      * @returns {Promise<{ id: string, title: string, model: string, effort: string | null, folder: string }>}
      */
     async child(leadId, input = {}) {
@@ -1016,9 +1019,25 @@ export function createThreads(deps) {
         cwd = set.root;
         chat = deps.sessions.create({ ...args, cwd, worktreeSet: set });
       } else chat = deps.sessions.create({ ...args, cwd });
+      if (input.tell === true) a.mergeMeta(chat.id, { tellsLead: lead.id });
       deps.started?.(lead.id, chat.id);
       log("info", `threads: the person started thread ${chat.id} of ${lead.id} on ${on.name} in ${cwd}`);
       return { id: chat.id, title, model: on.name, effort: on.effort, folder: cwd };
+    },
+    /**
+     * A chat's message goes to its model or agent (memory's `onMessageSent`): the lead of a thread the person made is
+     * told of it now, once, where they asked for that (`child`'s `tell`), and never while the thread stands empty (the
+     * owner's of 12-27). One no longer that lead's tells it nothing. @param {string} id
+     */
+    messageSent(id) {
+      const a = deps.archive();
+      const lead = a.metaOf(id, ["tellsLead"])?.tellsLead;
+      if (typeof lead !== "string") return;
+      if (a.threadsOf(id)?.from === lead) {
+        const t = a.chainHead?.(id) ?? a.getChain?.(id);
+        deps.registry().notice(lead, { text: madeNotice({ id, title: String(t?.title || "") }), description: "a thread the person started" });
+      }
+      a.mergeMeta(id, { tellsLead: undefined });
     },
   };
 }

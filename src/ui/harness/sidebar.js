@@ -41,7 +41,7 @@ import { THREAD_STEPS, pinnedRows, threadParent, threadPlaces, threadsBelow, thr
 import { awayWords, offWords, deskLed, deskListKey, deskRoute, deskShows, readDesk, readDeskChats, shortNames, wornKey } from "./lib/desk.js";
 import { rowMachine } from "./lib/row-machine.js";
 import { createDeskWork } from "./desk-work.js";
-import { holdersWhileSent, thereFact } from "./lib/now.js";
+import { QUIET_MS, holdersWhileSent, thereFact } from "./lib/now.js";
 import { wakeAgainFact, wakeAgainTitle } from "./lib/come-back.js";
 import { makerMark, makerOf, runOn } from "./lib/makers.js";
 import { accountName, cap, limitsGlance, whenWords } from "../lib/accounts.js";
@@ -63,7 +63,6 @@ import { communityNotice } from "./lib/community-notice.js";
 import { ideNotice } from "./lib/ide-notice.js";
 import { tourNotice } from "./lib/tour-notice.js";
 import { movedNotice } from "./lib/moved-notice.js";
-import { overloadCard } from "./lib/overload-card.js";
 import { VISIT } from "./lib/visit.js";
 import { comboOf } from "./shortcuts.js";
 import { archiveChat } from "./archive-chat.js";
@@ -165,7 +164,6 @@ export const VIEW_ONLY_BAR_WORDS = "This device is view-only: it reads this Fila
  *   onHide: () => void, onProjectGone?: (cwd: string) => void, onDeleted?: (id: string) => void, onAtWork?: () => void, onNow?: () => void, onCount?: (needs: number, works: number) => void,
  *   onCommands?: () => void, onComeBacks?: () => void, onStretch?: (chain: string | null) => void, onSpaces?: () => void, viewOnly?: () => boolean,
  *   openActs?: (id: string) => Partial<import("./lib/chat-menu.js").MenuActs> | null,
- *   overload?: { name: () => string, elsewhere: () => Promise<boolean>, move: (machine: string, chain: string) => void },
  *   coming?: { of: (machine: string, chain: string) => { words: string, card: any, pressed: boolean } | null, key: () => string, take: (machine: string, chain: string) => void, act: (machine: string, chain: string, act: "cancel" | "again" | "dismiss") => void },
  *   openThere?: (machine: { id: string, name: string, flags: readonly string[] }, route: string) => void, onDesk?: () => void, onSilent?: (chain: string) => void, onDeletedThere?: (machine: string, chain: string) => void,
  *   tour?: { shows: () => boolean, open: () => void, letGo: () => unknown },
@@ -188,8 +186,7 @@ export const VIEW_ONLY_BAR_WORDS = "This device is view-only: it reads this Fila
  *   chat taken here (move-on-sheet.js): the move it comes by, what its row says of it and its card's acts; `openThere`: another machine's chat opened —
  *   shown in place beside the bar (lib/desk-guest.js), else on its machine's whole page; `limits`: the coding agents'
  *   accounts, whose bars and count Accounts & limits' row shows (the app's accounts keeper); `tour`: the card that asks
- *   to open the welcome tour (lib/tour-notice.js), drawn again as the configuration moves; `overload`: the card that says a
- *   machine is overloaded (lib/overload-card.js): this one's name, whether its chats have another to go to, and a chat's Move…; `moved`: the cards that each say
+ *   to open the welcome tour (lib/tour-notice.js), drawn again as the configuration moves; `moved`: the cards that each say
  *   what an update's move moved (lib/moved-notice.js: Teams to orchestrators), drawn
  *   again the same way
  * @param {HTMLElement | null} [rail]  the rail the hidden bar leaves (shell.js); its buttons are drawn here
@@ -764,20 +761,6 @@ export function createSidebar(host, cb, rail = null) {
   if (tourCard) onConfigMoved(tourCard.paint);
   /** A page that asks for no star and no Discord: a view-only device's, and a website's visitor's. */
   const noAsks = () => !!VISIT || !!cb.viewOnly?.();
-  /** A machine overloaded while chats work on it: this one, and those whose chats the bar lists. */
-  const overload = cb.overload && overloadCard({
-    ...cb.overload,
-    hear: onBus,
-    others: () => { const hidden = hiddenMachines(); return (desk?.machines || []).filter((m) => m.status === "online" && !hidden.has(m.id)); },
-    on: () => !noAsks() && /** @type {any} */ (state.config)?.ui?.desk?.overload !== false,
-    takes: async (machine) => (machine ? (await /** @type {any} */ (globalThis).filamentMachines?.call?.({ op: "takes", machine }))?.json?.chats : (await api("/machine/chats")).load?.chats) ?? null,
-    titleOf: (machine, chat) => {
-      if (machine) return deskChatsNamed().get(`m:${machine}/chat:${chat}`)?.title || "";
-      const s = listed(chat);
-      return String(s?.title || s?.preview || "");
-    },
-  });
-  if (overload) onConfigMoved(overload.look);
   /** What each update's move moved, said once (`cb.moved`, a card a kind): drawn again as the configuration moves. */
   const movedCards = (cb.moved || []).map((moved) => movedNotice(moved));
   for (const card of movedCards) onConfigMoved(card.paint);
@@ -914,7 +897,6 @@ export function createSidebar(host, cb, rail = null) {
         readMoved();
         now.refresh();
         cb.onDesk?.();
-        overload?.look();
         work?.sync(desk);
         // Their chats stand under the projects too: the list drawn again where what it shows of them moved — not at each
         // word their agents say, which Now alone draws (the review of s1b).
@@ -1033,6 +1015,7 @@ export function createSidebar(host, cb, rail = null) {
     if (state.unreadChains.delete(chain)) seenDirty.add(chain);
     const s = sessionsIndex().get(chain);
     // The dot lives on the session's unread flag; clearing only the local mark let the next poll resurrect it.
+    if (s) s.unreadStays = false;
     if (s?.unread) {
       s.unread = false;
       seenDirty.add(chain);
@@ -1266,8 +1249,6 @@ export function createSidebar(host, cb, rail = null) {
     // An IDE here asking to press as the app's window does, in the app's window alone (lib/ide-notice.js): first, as
     // the person may be waiting on it there.
     ideNotice({ api, hear: onBus }).el,
-    // A machine overloaded while chats work on it, and which of them to move (lib/overload-card.js).
-    ...(overload ? [overload.el] : []),
     // The desktop app's update, where it offers one (lib/update-notice.js): above the Library, out of the chats' way.
     updateNotice().el,
     // What each update's move moved, until its Don't show again (lib/moved-notice.js).
@@ -1668,13 +1649,48 @@ export function createSidebar(host, cb, rail = null) {
 
   /**
    * A turn of a chat not on screen finished: its row takes the unread dot, the session's unread flag too, so a reload
-   * keeps it. @param {string} chain
+   * keeps it. A thread's stays until it is opened where its turn failed, or where one that stays stands on it already
+   * (`threadsQuiet`). @param {string} chain @param {boolean} failed
    */
-  function markFinished(chain) {
+  function markFinished(chain, failed) {
     const cur = [...state.chats.values()].find((c) => c.chainId === chain);
     if (cur && cur.id === state.currentId) return;
     state.unreadChains.add(chain);
-    api(`/sessions/${encodeURIComponent(chain)}/settings`, { method: "PATCH", body: { patch: { display: { unread: true } } }, take: false }).catch(() => {});
+    const s = sessionsIndex().get(chain);
+    const stays = !!s?.threadOf && (failed || (!!s.unread && !!s.unreadStays));
+    if (s) s.unreadStays = stays;
+    const display = { unread: true, ...(s?.threadOf ? { unreadStays: stays } : {}) };
+    api(`/sessions/${encodeURIComponent(chain)}/settings`, { method: "PATCH", body: { patch: { display } }, take: false }).catch(() => {});
+  }
+  /** The most threads seen by themselves in one read of the runs: each mark is a write. */
+  const SEEN_AT_ONCE = 8;
+  /** The threads that finished with nobody looking, each with when a read of the runs first found it so (`threadsQuiet`). @type {Map<string, number>} */
+  let quietSince = new Map();
+  /**
+   * A finished thread under its lead is seen by itself a quiet minute after (the owner's of 12-27: each stood in the bar
+   * until it was pressed, though its lead's agent had its answer long since), so it goes behind its lead's finished line.
+   * One that failed, waits for you or works again keeps its line, and so does one marked unread by hand
+   * (`display.unreadStays`). A few at a time: a chat's first look may find many. Whether one was seen now.
+   * @param {ReadonlySet<string>} broken  the chats whose newest turn failed or was cut off
+   */
+  function threadsQuiet(broken) {
+    const idx = sessionsIndex();
+    const stands = (/** @type {string} */ id) => !!idx.get(id) && !idx.get(id)?.archived;
+    /** @type {Map<string, number>} */
+    const quiet = new Map();
+    let went = 0;
+    for (const s of idx.values()) {
+      if (!s.threadOf || !(s.unread || state.unreadChains.has(s.id)) || s.unreadStays || broken.has(s.id) || s.there?.failed || elsewhere(s)) continue;
+      if (state.pausedChains.has(s.id) || state.holders.get(s.id) || state.stretches.has(s.id) || atWork(s.id, chatFor(s)) || !threadParent(s, stands)) continue;
+      const since = quietSince.get(s.id) ?? Date.now();
+      if (Date.now() - since < QUIET_MS || went >= SEEN_AT_ONCE) quiet.set(s.id, since);
+      else {
+        markSeen(s.id);
+        went++;
+      }
+    }
+    quietSince = quiet;
+    return went > 0;
   }
   /** The chats whose turn ended while their work stretch went on: their dot waits for its end (`stretchesLeft`). @type {Set<string>} */
   const finishedLater = new Set();
@@ -1686,7 +1702,7 @@ export function createSidebar(host, cb, rail = null) {
     let marked = false;
     for (const chain of had) {
       if (state.stretches.has(chain) || !finishedLater.delete(chain) || state.runningChains.has(chain)) continue;
-      markFinished(chain);
+      markFinished(chain, !!state.erroredChains?.has(chain));
       marked = true;
     }
     if (marked) draw();
@@ -1719,13 +1735,21 @@ export function createSidebar(host, cb, rail = null) {
       const errored = new Set();
       /** @type {Set<string>} the chains whose newest run was stopped, or cut off by a restart */
       const stopped = new Set();
+      /** @type {Set<string>} the chains whose own newest turn failed or was cut off, whatever a sub-agent of theirs did since */
+      const broken = new Set();
       const seen = new Set();
+      const turned = new Set();
       for (const run of runs) {
         const chain = state.runChains.get(run.id);
         // A second look or a check (S3b, S5d) answers where it was asked, never in its chat: no working mark there, and
         // no unread dot once it ends (seen live: a check left its chat a dot that opened on nothing new). Nor a fork that
         // weighs the person's message aside (`weighs`): what it makes of it is under their message.
-        if (!chain || seen.has(chain) || run.meta?.second || run.meta?.weighs) continue;
+        if (!chain || run.meta?.second || run.meta?.weighs) continue;
+        if (!run.meta?.subagent && !turned.has(chain)) {
+          turned.add(chain);
+          if (run.status === "error" || run.status === "aborted") broken.add(chain);
+        }
+        if (seen.has(chain)) continue;
         seen.add(chain); // the newest run per chain is its latest word
         if (run.status === "running") running.add(chain);
         if (run.status === "paused") { paused.add(chain); running.add(chain); }
@@ -1738,8 +1762,10 @@ export function createSidebar(host, cb, rail = null) {
         // A turn of a chat whose work stretch goes on has not finished it (the owner's of 11-03): its dot waits for the
         // stretch's end.
         if (state.stretches.has(chain)) finishedLater.add(chain);
-        else markFinished(chain);
+        else markFinished(chain, broken.has(chain));
       }
+      // One that failed works again: what its dot stood for is past, and how this turn ends says the next.
+      for (const chain of state.erroredChains) if (running.has(chain) && sessionsIndex().get(chain)?.threadOf) markSeen(chain);
       const wasMarks = new Set([...state.runningChains, ...state.pausedChains, ...state.erroredChains, ...[...state.stoppedChains].map((c) => `stopped:${c}`)]);
       const nowMarks = new Set([...running, ...paused, ...errored, ...[...stopped].map((c) => `stopped:${c}`)]);
       state.runningChains = running;
@@ -1749,7 +1775,7 @@ export function createSidebar(host, cb, rail = null) {
       state.runs = runs;
       // The poll redraws only when a mark actually moved: a quiet poll rebuilt the whole list — and reset every group's
       // expand state — every 5 s. The row ages are said again in place (`paintAges`).
-      const same = wasMarks.size === nowMarks.size && [...nowMarks].every((x) => wasMarks.has(x));
+      const same = !threadsQuiet(broken) && wasMarks.size === nowMarks.size && [...nowMarks].every((x) => wasMarks.has(x));
       if (!same) draw();
       if (!same) cb.onAtWork?.();
       // The first read places what already works without a flight: nothing moved, the page only just opened.
@@ -2950,8 +2976,9 @@ export function createSidebar(host, cb, rail = null) {
       thread: !!worn(s).threadOf,
       away: s.away?.to.name || "",
       ...farOf(s),
-      markUnread: () => void api(`/sessions/${encodeURIComponent(s.id)}/settings`, { method: "PATCH", body: { patch: { display: { unread: true } } } }).then((/** @type {any} */ r) => {
+      markUnread: () => void api(`/sessions/${encodeURIComponent(s.id)}/settings`, { method: "PATCH", body: { patch: { display: { unread: true, ...(s.threadOf ? { unreadStays: true } : {}) } } } }).then((/** @type {any} */ r) => {
         s.unread = markIn(r, "display.unread");
+        s.unreadStays = markIn(r, "display.unreadStays");
         if (s.unread) state.unreadChains.add(s.id);
         now.refresh(true);
         draw();

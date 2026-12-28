@@ -56,13 +56,13 @@ export async function madeOf(client, id) {
 
 /** @param {Awaited<ReturnType<typeof madeOf>>} got */
 export function madeLines({ made, looked }) {
-  const by = (/** @type {any} */ x) => `${x.turn == null ? "" : ` · turn ${x.turn}`}${x.closed ? " · closed" : ""}`;
+  const by = (/** @type {any} */ x) => `${x.turn == null ? "" : ` · turn ${x.turn}`}${x.closed ? " · cleared" : ""}`;
   const pictures = (/** @type {number} */ n) => `${n} picture${n === 1 ? "" : "s"}`;
   return [
     made.length ? `Made ${made.length}` : "Nothing made.",
     ...made.map((/** @type {any} */ x) => `  ${x.title} · ${x.kind === "artifact" ? `${x.type} · v${x.v} · ${x.name}` : "drawing"}${by(x)}`),
     looked.length ? `Looked at ${pictures(looked.reduce((/** @type {number} */ n, /** @type {any} */ g) => n + g.pictures, 0))}` : "No pictures looked at that Filament still keeps.",
-    ...looked.map((/** @type {any} */ g) => `  turn ${g.turn} · ${pictures(g.pictures)}${g.gone ? ` · ${g.gone} more no longer kept` : ""}${g.closed ? " · closed" : ""}`),
+    ...looked.map((/** @type {any} */ g) => `  turn ${g.turn} · ${pictures(g.pictures)}${g.gone ? ` · ${g.gone} more no longer kept` : ""}${g.closed ? " · cleared" : ""}`),
   ];
 }
 

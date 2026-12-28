@@ -1339,7 +1339,7 @@ describe("Library › Agents: Orchestrators", () => {
 
   // (fails before: yes — the editor checked only chat availability for every row)
   test("worker-only refusals stay on worker rows when the orchestrator uses the same model", async () => {
-    const p = await open({ workerProblems: { "m-1": "Share worker history" } });
+    const p = await open({ workerProblems: { "m-1": "Show sub-agents in the Codex app" } });
     /** @type {any} */ (btn(cardOf(p.part("Orchestrators"), "orchestrator"), "Edit")).dispatch("click");
     const ed = p.editor();
     const workers = all(ed, (x) => x.tag === "section" && x.attrs?.["aria-label"] === "Workers")[0];
@@ -1349,7 +1349,7 @@ describe("Library › Agents: Orchestrators", () => {
     assert.equal(one(ed, "aset-problem"), undefined);
     p.pickers.made.find((c) => all(workers, (x) => x === c.el).length).o.onChange("m-1");
     await settle();
-    assert.match(textOf(one(workers, "aset-problem")), /Share worker history/);
+    assert.match(textOf(one(workers, "aset-problem")), /Show sub-agents in the Codex app/);
     assert.equal(every(ed, "aset-problem").length, 1);
   });
 

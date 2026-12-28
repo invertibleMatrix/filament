@@ -4,6 +4,7 @@
 // its tool work. The two readers beside this file (claude.js, codex.js) take the pieces from the session file the agent
 // itself writes, which holds each request word for word; a piece keeps where its words stand there, never the words.
 import { CONTEXT_HEAD, MESSAGE_HEAD, PROMPT_AGAIN_HEAD, PROMPT_HEAD, STEER_HEAD, UPDATE_HEAD, WAKE_HEAD } from "../../adapters/agents/context.js";
+import { hasPad } from "../../core/task-pad.js";
 import { estimateTokens } from "../../core/tokens.js";
 import { TAIL_HEAD } from "../agent/tool-tail.js";
 
@@ -35,6 +36,8 @@ const KINDS = Object.freeze({
   ask: "How to ask you",
   care: "What to be careful with",
   tasks: "The task graph",
+  where: "Its scratch pad",
+  "pad-over": "Its scratch pad, empty now",
   parallel: "Working side by side",
   agents: "Its sub-agents",
   "agents-now": "The agents it may start",
@@ -81,6 +84,7 @@ function wordsLabel(text) {
   if (text.startsWith(CONTEXT_HEAD)) return "How to read Filament's context";
   if (text.startsWith(UPDATE_HEAD)) return "What changed in Filament's context";
   if (text.startsWith(TAIL_HEAD)) return "Said beside its tool call";
+  if (hasPad(text.slice(0, 400))) return "Its scratch pad";
   if (/envelope/i.test(text.slice(0, 200))) return "Results from other agents";
   if (/background command/i.test(text.slice(0, 120))) return "A background command's result";
   if (/files? you read changed since/i.test(text.slice(0, 200))) return "Files that changed since it read them";

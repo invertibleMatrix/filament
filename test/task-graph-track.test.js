@@ -19,7 +19,7 @@ import { createGraphRunner } from "../src/app/agent/graph-runner.js";
 import { PROMPT, PROMPT_VERSION } from "../src/app/agent/prompt.js";
 import { CODER_TASKS_TOOL, TASKS_TOOL } from "../src/app/agent/tools.js";
 import { CODER_GRAPH_TEXT } from "../src/app/agent-context.js";
-import { applyPlan, applyTasks, changedText, checkpointKept, restartCut, showText, spanClosed, spanOpened, turnBegun, whereText } from "../src/core/task-graph.js";
+import { applyPlan, applyTasks, changedText, checkpointKept, restartCut, showText, spanClosed, spanOpened, turnBegun, whereNudges, whereText } from "../src/core/task-graph.js";
 import { createTaskNotes } from "../src/services/task-notes.js";
 import { until } from "./helpers/wait.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";
@@ -186,20 +186,19 @@ describe("an add that leaves a straight line, and a writer with no done-when (ca
 
 describe("where you are says a task gone a few turns with no checkpoint (case 13)", () => {
   const ADD = { action: "add", goal: "Fix the parser", tasks: [{ id: "t1", name: "Find the bug" }, { id: "s1", name: "Map it", by: "explorer", goal: "A map", steps: ["Read"], acceptance: "A map" }] };
-  const QUIET = "  t1 has run 3 turns with no checkpoint — keep one (tasks keep, or pause) before a compaction can lose where it stands";
+  const QUIET = "- t1 has run 3 turns with no checkpoint — keep one (tasks keep, or pause) before a compaction can lose where it stands";
   /** @param {any} g @param {number} n */
   const turns = (g, n) => Array.from({ length: n }).reduce((x) => turnBegun(/** @type {any} */ (x)) || x, g);
 
   // (fails before: yes — nothing counted the turns a task ran, and nothing said it)
-  test("three turns begun while it runs, none kept: said under its line; a keep, a pause, a start count afresh", () => {
+  test("three turns begun while it runs, none kept: said at the turn's start alone; a keep, a pause, a start count afresh", () => {
     const g = walk([ADD, { action: "start", ids: ["t1"] }]);
     const two = turns(g, 2);
     assert.equal(taskOf(two, "t1").quiet, 2);
-    assert.ok(!String(whereText(two)).includes("turns with no checkpoint"));
+    assert.equal(whereNudges(two), null);
     const three = turns(g, 3);
-    const where = String(whereText(three));
-    assert.ok(where.includes(`- On it: t1 "Find the bug" — running, since`), where);
-    assert.ok(where.includes(`\n${QUIET}\n`), where);
+    assert.ok(String(whereNudges(three)).includes(`\n${QUIET}`), String(whereNudges(three)));
+    assert.equal(whereText(three), whereText(g), "the pad stays as it was: a turn begun moves nothing in it");
     assert.equal("quiet" in taskOf(three, "s1"), false, "a sub-agent's task is its sub-agent's");
     assert.equal(taskOf(checkpointKept(three, "t1"), "t1").quiet, undefined, "a note kept behind it");
     assert.equal(checkpointKept(g, "t1"), null, "none counted: nothing to change");
@@ -207,7 +206,7 @@ describe("where you are says a task gone a few turns with no checkpoint (case 13
     const paused = ok(applyTasks(three, { action: "pause", id: "t1", checkpoint: "where it stands" }, at(T0 + 9 * 60_000))).graph;
     assert.equal(taskOf(paused, "t1").quiet, undefined);
     const back = turns(ok(applyTasks(paused, { action: "start", ids: ["t1"] }, at(T0 + 10 * 60_000))).graph, 3);
-    assert.ok(String(whereText(back)).includes("  t1 has run 3 turns since its last checkpoint — keep one"), "since the one it has");
+    assert.ok(String(whereNudges(back)).includes("- t1 has run 3 turns since its last checkpoint — keep one"), "since the one it has");
     assert.equal(turnBegun(walk([ADD])), null, "nothing of the agent's own runs");
   });
 

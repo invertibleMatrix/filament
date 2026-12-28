@@ -172,11 +172,11 @@ export const leadNotice = (lead) =>
   `[Filament: the person made this chat a thread of the chat "${inNotice(lead.title).trim() || "untitled"}" (${lead.id}). The two chats are linked: write that chat with Filament's envelope tool (to: "${lead.id}"), no tag needed, and it may write you.]`;
 
 /**
- * What a chat's agent is told of a new thread the person made of it, where they asked for it: its name and id, to
- * write it. @param {{ id: string, title: string }} t
+ * What a chat's agent is told of a thread the person made of it, where they asked for it, as its first message goes:
+ * its name and id, to write it. @param {{ id: string, title: string }} t
  */
 export const madeNotice = (t) =>
-  `[Filament: the person started a thread of this chat${inNotice(t.title).trim() ? `, "${inNotice(t.title).trim()}"` : ""} (${t.id}), in this chat's folder; its first message is theirs to write. The two chats are linked: write it with Filament's envelope tool (to: "${t.id}"), no tag needed, and it may write you.]`;
+  `[Filament: the person started a thread of this chat${inNotice(t.title).trim() ? `, "${inNotice(t.title).trim()}"` : ""} (${t.id}), in this chat's folder, and its first message has gone. The two chats are linked: write it with Filament's envelope tool (to: "${t.id}"), no tag needed, and it may write you.]`;
 
 /** What a thread's first message begins with: the page draws that turn as the starter's agent's brief. */
 export const BRIEF_HEAD = "[Filament: a thread started by the agent of the chat";

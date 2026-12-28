@@ -92,6 +92,8 @@ export function createWorkMap() {
     },
     /** Its context was compacted, and the map said: what it opens from here on is the next one's. */
     clear: () => files.clear(),
+    /** Whether it holds a file: none another model worked in, nor any after a restart. @param {string} file */
+    has: (file) => files.has(file),
     /** The files worked in as they are on disk now, the newest first: of those the agent may read unasked, the rest never opened. @param {(file: string) => boolean} may @returns {Worked[]} */
     worked(may) {
       /** @type {Worked[]} */

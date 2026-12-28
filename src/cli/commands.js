@@ -723,9 +723,9 @@ export const COMMANDS = [
       "                              a list of its own, as in Settings › Coding agents",
       "filament agents account add <id> <name>   another account beside the agent's Default (a folder of its own where the",
       "                              agent keeps its login in one; a name no other account has), then: agents sign-in <id> --account <name>",
-      "filament agents account workers codex private|share|block --account Default   set up private workers or change sharing in personal Recents.",
-      "                              Private is the default. Sign in once more to keep new workers on a separate profile.",
-      "                              Sharing is optional. Existing workers stay on their original profiles.",
+      "filament agents account workers codex private|share|block --account Default   while Codex works from its app's own folder:",
+      "                              private says how it gets a folder of its own (one more sign-in; no thread of Filament's then shows in",
+      "                              the Codex app), share lets sub-agents show there, block has each ask first (the default).",
       "filament agents account rename <id> --account <name> <new name>; account on|off <id> --account <name> (off keeps",
       "                              its sign-in, and runs nothing on it); account remove <id> --account <name> (asks;",
       "                              --yes asks nothing). The Default keeps its name and stays: agents off <id> turns it off",
@@ -767,8 +767,8 @@ export const COMMANDS = [
         for (const x of here.filter((y) => y.state === "connected" && y.accounts.length > 1))
           r.out(`\n${x.name}'s accounts — --account <name> picks one for sign-in, check and sign-out:\n${table(x.accounts.map((a) => [`  ${a.label}`, a.off ? "off — Filament does not use it" : a.signedIn || "not signed in"]))}`);
         for (const x of here) {
-          const workers = x.accounts.filter((a) => a.workerHistory);
-          if (workers.length) r.out(`${x.name} worker history · ${workers.map((a) => `${a.label} (${a.workerHistory}${a.workerFor ? " for " + a.workerFor : ""})`).join(", ")}`);
+          const inApp = x.accounts.filter((a) => a.signedIn && !a.off && (a.workerHistory === "blocked" || a.workerHistory === "shared"));
+          if (inApp.length) r.out(`${x.name}: Filament's threads show in the Codex app${x.accounts.length > 1 ? ` (${inApp.map((a) => a.label).join(", ")})` : ""}. filament agents sign-in ${x.id} gives it a folder of its own.`);
         }
         if (missing.length) r.out(`\nNot installed here: ${missing.join(", ")} — filament agents install <id>.`);
         return;
@@ -1101,7 +1101,7 @@ export const COMMANDS = [
       "filament chats show <id>           show who is running a turn, its model and start time, the check Filament runs, the project, folder and move receipt",
       "filament chats changes <id> [turn]   list a turn’s saved changes and files with uncertain authorship",
       "filament chats tools <id> [turn]   inspect saved tool outcomes in a turn (latest by default), without inputs or output",
-      "filament chats made <id>           list what the chat made, artifacts and drawings, and how many pictures its agent looked at in each turn, as the line over the message box does; what you closed there is marked",
+      "filament chats made <id>           list what the chat made, artifacts and drawings, and how many pictures its agent looked at in each turn, as the line over the message box does; what you cleared there is marked",
       "filament chats cache <id>          inspect the latest turn’s cache counts, rewrites and reasoning refusals",
       "filament chats window <id>         what fills its coding agent's context window: the agent's own, each thing Filament put in and when, messages and tool work, and what every compaction left and got back",
       "filament chats context <id> [retry]  show the count after compaction, the turns the active window holds after an agent's own compaction, writer, calls and price, or let the same model try again at the next compaction",
@@ -1174,10 +1174,9 @@ export const COMMANDS = [
         const summary = plan.methods?.summary;
         const price = summary?.cost;
         if (w?.refused) r.out(`${[w.refused.model, ...(w.refused.others || [])].join(", ")} declined a summary in this chat. Reset with filament chats context ${id} retry`);
-        // The figure the instant line is held against: what a fold leaves of the turns it folds, the summary before them aside.
         const fold = plan.methods?.fold;
         if (fold?.possible && Number(plan.instantTokens) > 0)
-          r.out(`A fold leaves ${Number(fold.earlier).toLocaleString("en-US")} tokens of the turns it folds, ${fold.instant ? "within" : "over"} the ${Number(plan.instantTokens).toLocaleString("en-US")}-token instant line.`);
+          r.out(`A fold keeps ${Number(fold.earlier).toLocaleString("en-US")} tokens: ${fold.lines ? `the newest turns' words, and a line for ${fold.unlisted ? `each turn from ${fold.lines.from} on` : "each older turn"}` : fold.whole === false ? "the newest turns' words, a part of a long one left out" : "each turn's words"}.`);
         if (summary?.reads === "instant") return void r.out("Instant fold. No model call.");
         if (!w?.chosen) return void r.out("Local fold when possible.");
         r.out(`Next summary by ${w.chosen.model}${price != null ? ` (about $${price.toFixed(4)})` : ""}`);

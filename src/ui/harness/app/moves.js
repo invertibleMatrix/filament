@@ -288,28 +288,6 @@ export function createMoves(page) {
     const c = sidebar.deskChat(machine, chain);
     openMoveOn({ id: chain, title: c?.title || "", model: "", live: !!c?.live }, { id: of.id, name: of.name });
   }
-  /** The machines' loads are being asked for, for a press of an overloaded machine's Move…. */
-  let moveOffAsks = false;
-  /**
-   * A chat that takes much of an overloaded machine, to go on elsewhere: one of this machine's by its sheet, which picks
-   * the machine that suits it best; one of another's here — or, where this machine runs short itself and a third does
-   * not, by its sheet there. A press while the last one still asks for the machines' loads, or over a dialog, is that one's.
-   * @param {string} machine  "" for this one @param {string} chain
-   */
-  async function moveOff(machine, chain) {
-    if (moveOffAsks || document.querySelector(".zc-dialog-overlay")) return;
-    if (!machine) return continueChat(`${chain}/on-`);
-    moveOffAsks = true;
-    const loads = await Promise.resolve(/** @type {any} */ (globalThis).filamentMachines?.machineLoads?.()).catch(() => null);
-    moveOffAsks = false;
-    if (document.querySelector(".zc-dialog-overlay")) return;
-    /** @param {string} id */
-    const gauges = (id) => /** @type {{ short: boolean }[] | null | undefined} */ (loads?.[id]?.gauges);
-    const roomy = (/** @type {string} */ id) => !!gauges(id) && !gauges(id)?.some((g) => g.short);
-    const m = sidebar.deskEvery().find((x) => x.id === machine);
-    if (m && gauges("local")?.some((g) => g.short) && sidebar.deskEvery().some((x) => x.id !== machine && roomy(x.id))) return void sidebar.openAt(m, routeFor("task", { id: chain, act: "move" }));
-    return takeHere(machine, chain);
-  }
   /** The chat shown in place, where it can be taken here: that machine's own, no thread of another, not on its way already. */
   function takeable() {
     const on = onScreen(location.hash) ? null : page.deskGuest?.showing();
@@ -438,7 +416,7 @@ export function createMoves(page) {
   }
 
   return { openMoveSheet, openMoveOn, moverOf, elsewhereActs, moveOn, sameMachine, moveHeard, moveBackIn,
-    showStanding, takeable, takeHere, movesNow, movesPressed, comingKey, moveAct, moveFollow, listWaits, moveOff,
+    showStanding, takeable, takeHere, movesNow, movesPressed, comingKey, moveAct, moveFollow, listWaits,
     seenIn, seenLine, paintMove, readBrings, brings, dayClock, moveWith, machineToAsk, bringAct, openBringBack,
     seenMoved, continueChat, actOn };
 }

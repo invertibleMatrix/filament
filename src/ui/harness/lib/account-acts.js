@@ -61,21 +61,19 @@ export function accountActs(cb, io = {}) {
     } });
   };
 
+  /**
+   * Codex run from its app's own folder, where Filament's threads show in the Codex app: said until a sign-in gives it a
+   * folder of its own (the owner's of 12-27). @param {AgentRow} r
+   */
+  const inAppFolder = (r) => r.workerHistory === "blocked" || r.workerHistory === "shared";
+
   /** @param {AgentRow} r @param {string} cls @param {boolean} [explain] */
   const historyLine = (r, cls, explain = false) => {
-    if (!r.workerHistory) return null;
-    const profile = r.workerHistory === "blocked" && keeper.rows().find((a) => a.workerFor === r.upstream);
-    if (profile) {
-      const status = profile.off ? "Turn this profile on to use it." : profile.workerReady && profile.workerHistory === "separate" && accountState(profile) === "in"
-        ? "New workers use this profile automatically." : "Sign in with the same Codex account to finish setup.";
-      return m("div", { class: cls, title: status }, `Worker history · Private (${profile.label})${explain ? ". " + status : ""}`);
-    }
-    const hint = {
-      blocked: "Set up private workers to keep them out of personal Recents. To allow sharing, open More.",
-      separate: "Workers stay out of your personal Codex Recents.",
-      shared: "Workers can appear in Recents for every chat on this account. Choose Block shared worker history in More to stop sharing.",
-    }[r.workerHistory];
-    return m("div", { class: cls, title: hint }, "Worker history · " + (r.workerHistory === "blocked" ? "Private by default" : cap(r.workerHistory)) + (explain ? ". " + hint : ""));
+    if (!inAppFolder(r) || ["off", "out"].includes(accountState(r))) return null;
+    const hint = r.workerHistory === "blocked"
+      ? "Sign in once more to give it a folder of its own. Until then a sub-agent on Codex asks you first."
+      : "Sub-agents show there too. Sign in once more to give it a folder of its own.";
+    return m("div", { class: cls, title: hint }, "Filament's threads show in the Codex app" + (explain ? ". " + hint : ""));
   };
 
   /** An act on an account, its buttons waiting while it runs. @param {AgentRow} r @param {() => Promise<void>} act */
@@ -144,39 +142,19 @@ export function accountActs(cb, io = {}) {
     input.focus();
   };
 
-  /** @param {AgentRow} base */
-  const privateWorkers = async (base) => {
-    if (busy.has(base.upstream)) return;
-    await holding(base, async () => {
-      try {
-        const { agent } = await call("/agent-accounts", { method: "POST", body: { from: base.upstream, workers: true } });
-        if (agent?.workerFor !== base.upstream || agent.workerHistory !== "separate")
-          throw new Error("Check the separate worker profile in Coding agents.");
-        keeper.keep(agent);
-        if (!agent.workerReady || accountState(agent) !== "in") cb.signIn(agent.upstream);
-        else toast(`New Codex workers use ${agent.label}.`);
-      } catch (e) {
-        toast(`Couldn't set up private workers: ${errText(e)}`, "err");
-      }
-    });
-  };
-
-  /** @param {any} start @param {AgentRow[]} rows */
-  const workerUpgrade = async (start, rows) => {
+  /** Said once, on the first start after an update: Codex can have a folder of its own. @param {any} start @param {AgentRow[]} rows */
+  const ownFolderOffer = async (start, rows) => {
     if (!start?.codexWorkerUpgrade || start.viewer !== "local" || start.device || start.config?.ui?.welcome?.codexWorkersSeen !== false) return;
-    const base = rows.find((r) => r.type === "codex" && !r.added && r.here !== false && accountState(r) === "in" &&
-      (r.workerHistory === "blocked" || r.workerHistory === "shared") && !rows.some((p) => p.workerFor === r.upstream));
+    const base = rows.find((r) => r.type === "codex" && !r.added && r.here !== false && accountState(r) === "in" && inAppFolder(r));
     if (!base) return;
     // Only the first window to record the notice opens it.
     const saved = await call("/config/fields", { method: "PATCH", body: { set: { "ui.welcome.codexWorkersSeen": true } } });
     if (!saved.changes?.length) return;
-    const share = base.workerHistory === "shared";
     if (await ask({
-      title: "Keep Codex workers out of Recents",
-      description: "Filament can now keep new worker threads out of your personal Codex Recents. Sign in once more with the same account for a separate worker profile. Your chats, current sign-in and existing history stay as they are. " +
-        (share ? "Setup turns off sharing for new workers. " : "") + "You can change this in Settings → Coding agents → Codex.",
-      confirmLabel: "Set up private workers",
-    })) await privateWorkers(base);
+      title: "Keep Filament's threads out of the Codex app",
+      description: "Sign in to Codex once more and Filament's Codex gets a folder of its own. Your chats go on where they are, and the Codex app stays signed in with its own threads. You can do this later in Settings › Coding agents.",
+      confirmLabel: "Sign in",
+    })) cb.signIn(base.upstream);
   };
 
   /** A new account of the agent `base` runs: named, then signed in at once. @param {AgentRow} base */
@@ -235,7 +213,7 @@ export function accountActs(cb, io = {}) {
         ? "Filament forgets the key Cursor made for this account. The key stays valid at Cursor until it expires, or until you revoke it in Cursor's dashboard."
         : r.keyKept
           ? "Filament forgets the key it keeps for this account. Sign in takes one again."
-          : r.added
+          : r.added || r.home
             ? "Its sign-in goes from the folder Filament keeps for it. Sign in brings one back."
             : `This signs ${r.agentName} out on this computer — its own CLI too, wherever you use it.`,
       confirmLabel: "Sign out",
@@ -248,16 +226,16 @@ export function accountActs(cb, io = {}) {
   const workerHistory = async (r) => {
     const share = r.workerHistory === "blocked";
     if (share && !await ask({
-      title: `Share worker history on ${r.agentName} · ${r.label}?`,
-      description: "This applies to every chat using this account. Codex saves workers for follow-ups and they can appear in Recents. Block sharing later in Settings › Coding agents. Existing threads stay in Recents.",
-      confirmLabel: "Share worker history",
+      title: "Show sub-agents in the Codex app?",
+      description: `Sub-agents of every chat on ${accountName(r)} then start with no question, and their threads show in the Codex app's list. You can stop this later in Settings › Coding agents; threads already there stay.`,
+      confirmLabel: "Show sub-agents",
     })) return;
     await holding(r, async () => {
       try {
         const out = await call(`/agent-accounts/${encodeURIComponent(r.upstream)}`, { method: "PATCH", body: { shareWorkerHistory: share } });
         if (out?.agent) keeper.keep(out.agent);
       } catch (e) {
-        toast(`Couldn't change worker history: ${errText(e)}`, "err");
+        toast(`Couldn't change where sub-agents show: ${errText(e)}`, "err");
       }
     });
   };
@@ -281,17 +259,18 @@ export function accountActs(cb, io = {}) {
     // A key from outside the account holds who it runs as (HarnessV3-ACP AF1): no Sign in reaches it.
     const fixed = whoOf(r)?.held || null;
     return [
-      state === "in" && r.ways.length > 0 && !gone && !fixed ? { label: "Sign in again…", desc: "As someone else, or afresh", onClick: () => cb.signIn(r.upstream) } : null,
+      state === "in" && r.ways.length > 0 && !gone && !fixed
+        ? inAppFolder(r) && !r.added
+          ? { label: "Sign in to a folder of its own…", desc: "Filament's threads leave the Codex app", onClick: () => cb.signIn(r.upstream) }
+          : { label: "Sign in again…", desc: "As someone else, or afresh", onClick: () => cb.signIn(r.upstream) } : null,
       has.signOut && !gone && !fixed && state !== "off" && state !== "signing" && (r.keyKept || (state === "in" && r.signsOut)) ? { label: "Sign out…", icon: "logOut", desc: r.keyKept ? "Filament forgets the key it keeps for it" : "Nobody is signed in to it after that", onClick: () => void signOut(r) } : null,
       !gone && state !== "off" && state !== "signing" ? { label: "Turn off", icon: "circleSlash", desc: "Filament stops using it; its sign-in is kept", onClick: () => void word(r, "/off", `Couldn't turn ${accountName(r)} off`) } : null,
       r.added ? { label: "Rename…", onClick: () => rename(r) } : null,
-      r.workerHistory === "blocked" ? { label: "Share worker history…", desc: "Allow workers in Codex Recents", onClick: () => workerHistory(r) } : null,
-      r.workerHistory === "shared" ? { label: "Block shared worker history", desc: "Stop new worker turns here. Keep saved threads.", onClick: () => workerHistory(r) } : null,
-      !gone && !r.off && !r.added && (r.workerHistory === "blocked" || r.workerHistory === "shared")
-        ? { label: "Set up private workers…", desc: "Keep new workers out of Codex Recents", onClick: () => privateWorkers(r) } : null,
+      r.workerHistory === "blocked" ? { label: "Show sub-agents in the Codex app…", desc: "They start there with no question", onClick: () => workerHistory(r) } : null,
+      r.workerHistory === "shared" ? { label: "Keep sub-agents out of the Codex app", desc: "New ones ask first; threads there stay", onClick: () => workerHistory(r) } : null,
       r.added ? { label: "Remove…", variant: "destructive", onClick: () => void remove(r) } : null,
     ].filter(Boolean);
   };
 
-  return { busy, menusOn, openMenu, word, add, rename, remove, signOut, resetCredit, check, workerHistory, privateWorkers, workerUpgrade, historyLine, items };
+  return { busy, menusOn, openMenu, word, add, rename, remove, signOut, resetCredit, check, workerHistory, ownFolderOffer, inAppFolder, historyLine, items };
 }

@@ -7,8 +7,8 @@
 // Filament's methods on its copy (Ours), the suggestion reading the agent's cache. A session whose cache has gone cold
 // asks before it goes on (cache-clock.js).
 import { startOf } from "../../core/turn-facts.js";
-import { flattenMessages, isUserTurn } from "../../core/wire/flatten.js";
-import { ofCopyAlone, usableWindow } from "./compaction.js";
+import { TURN, flattenMessages, isUserTurn } from "../../core/wire/flatten.js";
+import { cutTurn, ofCopyAlone, usableWindow } from "./compaction.js";
 import { cutOffBefore, refusedTurn } from "./shapes.js";
 import { agentOwn } from "../../services/token-calib.js";
 
@@ -256,14 +256,96 @@ export const endedAtOf = (t) => saidBy(t).endedAt;
  * counts them (`isUserTurn`; the `SEEN_HEADER` of adapters/agents/compactions.js): those of the turns up to the newest
  * one that agent answered, as the request holds them — its head, its window (`places`, the turn
  * each message ahead of the new one is from). None where the agent answered no turn the request still holds apart.
- * @param {{ messages: readonly any[], places: readonly number[], turns: readonly any[], upstream: string }} o
+ * `head`: the compaction the copy starts from — made by that agent in its own session, it is the session's whatever
+ * became of the turn it compacted in, as in `compactionBases`: one that failed names no agent that answered it.
+ * @param {{ messages: readonly any[], places: readonly number[], turns: readonly any[], upstream: string, head?: any }} o
  * @returns {number}
  */
-export function seenBy({ messages, places, turns, upstream }) {
+export function seenBy({ messages, places, turns, upstream, head = null }) {
   const last = turns.findLast((t) => saidBy(t).upstream === upstream);
-  const through = last ? Number(last.n) || 0 : 0;
+  const made = head?.detail?.upstream === upstream ? (cutTurn(head) ?? Number(head.to_turn)) : 0;
+  const through = Math.max(last ? Number(last.n) || 0 : 0, made || 0);
   const mine = messages.filter((_, i) => i < places.length && places[i] <= through);
   return flattenMessages("anthropic", { messages: mine }).filter(isUserTurn).length;
+}
+
+/** Whose a message is that holds the work of more than one: no session's own. */
+const SEVERAL = "several";
+
+/** Whose a turn's work is, message by message as archived, and who closed it. @param {any} t */
+function workOwners(t) {
+  const hands = /** @type {{ upstream: string | null, to: number }[]} */ (t.meta?.workBy || []);
+  const closed = t.finished ? (t.meta?.facts?.upstream ?? null) : (t.meta?.failed?.upstream ?? hands.at(-1)?.upstream ?? saidBy(t).upstream);
+  return { closed, by: (/** @type {number} */ i) => (hands.find((h) => i < h.to) ?? { upstream: closed }).upstream };
+}
+
+/**
+ * Whose the copy's summary is where another may have gone on with the turn it reaches into (`t`), and how much of that
+ * turn's work it stands for: the agent's that wrote it, else whoever did all it stands for of it.
+ * @param {any} t @param {any} head @returns {{ by: string | null, to: number }}
+ */
+function headHand(t, head) {
+  const { by, closed } = workOwners(t), cut = t.workAt != null;
+  // The two lines a turn cut in the middle opens with stand in the place of its last two messages gone.
+  const to = cut ? Number(t.workAt) + (t.meta?.afterSummary ? 0 : 2) : (Number(t.workCount) || 0) + (t.finished ? 1 : 0);
+  const own = head?.detail?.upstream ?? null, did = new Set(Array.from({ length: Math.max(0, to) }, (_, i) => by(i)));
+  if (!cut) did.add(closed);
+  return { by: own ?? (did.size > 1 ? SEVERAL : ([...did][0] ?? by(0))), to };
+}
+
+/**
+ * Whose each of a turn's messages is in its history, and how much of its work stands up to it (flatten.js `TURN`). Most
+ * turns one upstream did. One that failed or was cut off may be gone on with by another (`meta.workBy`, by whom each
+ * stretch of its work is), which Filament's loop lays out try by try (compose.js `renderAttempts`; `starts`, where each
+ * begins): a try that goes whole says it message by message, one that is folded as a whole; the first alone may be
+ * folded. The person's message is at nothing of the work: who did a part of the turn has it. A turn the copy holds from
+ * a cut on counts its work as archived (`workAt`, compaction.js), as what a session was told of it is counted.
+ * @param {any} t @param {number} count  how many messages it is @param {boolean} raw @param {readonly number[]} starts
+ * @returns {{ by: string | null, to: number }[]}
+ */
+function handsIn(t, count, raw, starts) {
+  const { by, closed } = workOwners(t), gone = Number(t.workAt) || 0, works = gone + (Number(t.workCount) || 0);
+  const again = /** @type {any[]} */ (t.meta?.retyped || []).filter((r) => r.folded === t.meta.compacted?.id);
+  const tries = again.length === starts.length ? again : [];
+  return [0, ...tries.map((_, k) => starts[k])].flatMap((at, k) => {
+    const from = gone + (Number(tries[k - 1]?.after) || 0), to = tries[k] ? gone + (Number(tries[k].after) || 0) : works, n = (tries.length > k ? starts[k] : count) - at;
+    const end = tries[k] ? { by: to > from ? by(to - 1) : by(to), to } : { by: closed, to: to + (t.finished ? 1 : 0) };
+    const its = Array.from({ length: Math.max(0, to - from) }, (_, i) => ({ by: by(from + i), to: from + i + 1 }));
+    const rest = (raw || k > 0) && n === its.length + 2 ? [...its, end] : Array.from({ length: Math.max(0, n - 1) }, () => (its.every((x) => x.by === end.by) ? end : { ...end, by: SEVERAL }));
+    return [{ by: (its[0] ?? end).by, to: 0 }, ...rest];
+  });
+}
+
+/**
+ * A composed body whose messages ahead of the new one say which turn of the chat each is from, and whose it is
+ * (`handsIn`), in place. The same turns hold more messages in one form of the history than in another —
+ * Filament's words in a turn's work, the person's said while it ran —, so a session's place in the chat is read by its
+ * turns, never by a count.
+ * @template {{ messages: any[] }} B @param {B} body @param {readonly number[]} places @param {readonly any[]} turns
+ * @param {{ shapes?: readonly { n: number, shape: string }[], openings?: readonly { at: number, n: number, retyped?: boolean }[], ahead?: number, head?: any }} [laid]
+ *   how the composition laid them out: each turn's shape, where each try of a message sent again begins, and how many
+ *   messages at its start are the summary's (`ahead`), which is `head`'s
+ * @returns {B}
+ */
+export function inTurns(body, places, turns, { shapes = [], openings = [], ahead = 0, head = null } = {}) {
+  const byN = new Map(turns.map((t) => [Number(t.n), t])), raw = new Set(shapes.flatMap((s) => (s.shape === "raw" ? [s.n] : [])));
+  /** @type {Map<number, number[]>} */
+  const of = new Map();
+  for (const [i, n] of places.entries()) {
+    if (i < ahead) {
+      const t = byN.get(n);
+      if (body.messages[i]) body.messages[i] = { ...body.messages[i], [TURN]: { n, ...(t ? headHand(t, head) : {}) } };
+      continue;
+    }
+    if (!of.has(n)) of.set(n, []);
+    of.get(n)?.push(i);
+  }
+  for (const [n, at] of of) {
+    const t = byN.get(n), starts = openings.flatMap((o) => (o.retyped && o.n === n && at.indexOf(o.at) > 0 ? [at.indexOf(o.at)] : []));
+    const hands = t ? handsIn(t, at.length, raw.has(n), starts) : [];
+    for (const [j, i] of at.entries()) if (body.messages[i]) body.messages[i] = { ...body.messages[i], [TURN]: { n, ...hands[j] } };
+  }
+  return body;
 }
 
 /**
@@ -316,21 +398,23 @@ export const heldWords = (at, usable) =>
 
 /**
  * The way an agent's session makes room now, with why: the session's choice (`context.compaction.agent`) where the
- * agent has it; else the suggestion (HarnessV4_Tasks U3-6, decision 15) — the agent's own compaction where it has one
- * now; else Self while the agent's cache is warm (its last turn ended within the longest life a cache has,
+ * agent has it; else the suggestion (HarnessV4_Tasks U3-6, decision 15) — Filament's on its copy where the agent's session
+ * began from a fold that left words of the chat out (`short`), which that copy still has; else the agent's own compaction
+ * where it has one now; else Self while the agent's cache is warm (its last turn ended within the longest life a cache has,
  * cache-clock.js's `AGENT_CACHE_MS`: the clock the cold question asks by), or while its session alone holds turns the
  * copy lacks (`sealed`), and the agent can write the summary; else Ours, which every agent has.
  * @param {"suggested" | "own" | "self" | "ours"} chosen
- * @param {{ warm: boolean, self: boolean, own: boolean, sealed?: boolean }} can
+ * @param {{ warm: boolean, self: boolean, own: boolean, sealed?: boolean, short?: boolean }} can
  * @returns {{ way: "own" | "self" | "ours", why: string }}
  */
-export function agentWay(chosen, { warm, self, own, sealed = false }) {
+export function agentWay(chosen, { warm, self, own, sealed = false, short = false }) {
   if (chosen === "own" && own) return { way: "own", why: "the agent's own compaction (context.compaction.agent: own)" };
   if (chosen === "self" && self) return { way: "self", why: "the agent writes the summary (context.compaction.agent: self)" };
   if (chosen === "ours") return { way: "ours", why: "Filament's methods on its copy (context.compaction.agent: ours)" };
   const lacks = chosen === "own" ? "this agent has no compaction of its own on demand; " : chosen === "self" ? "this agent cannot write Filament's summary; " : "";
+  if (short && !sealed) return { way: "ours", why: `${lacks}suggested: the agent's session began from a fold that left words out, so Filament makes room on its copy` };
   if (own) return { way: "own", why: `${lacks}suggested: the agent's own compaction` };
   if (warm && self) return { way: "self", why: `${lacks}suggested: the agent's cache is warm, so it writes the summary from it` };
   if (sealed && self) return { way: "self", why: `${lacks}suggested: the agent's session alone holds turns Filament's copy lacks, so it writes the summary` };
-  return { way: "ours", why: `${lacks}suggested: ${warm ? "the agent cannot write the summary" : "the agent's cache has gone cold"}, so Filament makes room on its copy` };
+  return { way: "ours", why: `${lacks}suggested: ${!warm ? "the agent's cache has gone cold" : "the agent cannot write the summary"}, so Filament makes room on its copy` };
 }

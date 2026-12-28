@@ -51,7 +51,7 @@ import { driverOf } from "./browser.js";
 import { fullControl, grantEnds, machineIdOf } from "../../services/devices.js";
 import { visitorIdOf, visitorOf } from "../../services/embed.js";
 import { cleanName } from "../../services/machine.js";
-import { THREAD_LIMITS, leadNotice, madeNotice } from "../../core/threads.js";
+import { THREAD_LIMITS, leadNotice } from "../../core/threads.js";
 import { folderKeyOf, inFolder } from "../../services/copies.js";
 import { AGENTS_PAGE } from "../../core/folded-cards.js";
 import { holdsToReading } from "../../core/meta-words.js";
@@ -1934,7 +1934,8 @@ export function sessionRoutes(a) {
     [
       // A thread the person starts of the chat themselves (the owner's of 12-19, its menu › New child thread…): empty, in
       // its lead's own folder, its first message theirs (app/threads.js `child`). The thread is told whose it is with
-      // that message; with `tell`, the chat's agent is told of it too, with its next one, its id to write it.
+      // that message; with `tell`, the chat's agent is told of it too, its id to write it, once that message goes
+      // (`messageSent`).
       "POST",
       "/sessions/:id/child",
       guard(writes(async (r) => {
@@ -1943,18 +1944,14 @@ export function sessionRoutes(a) {
           return sendJson(r.res, 400, { error: "a JSON object is required: { title?, tell? }" });
         if (!a.threadTool?.child) return sendJson(r.res, 503, { error: "threads are not wired in this Filament" });
         if (memory.archive && !memory.archive.hasChain(r.params.id)) return sendJson(r.res, 404, { error: "no such session" });
-        const t = await a.threadTool.child(r.params.id, { title: b.title });
+        const t = await a.threadTool.child(r.params.id, { title: b.title, tell: b.tell === true });
         const lead = memory.archive?.getChain?.(r.params.id);
-        /** A notice of Filament's to a chat's agent; the thread stands whether or not it could be kept. @param {string} id @param {string} text */
-        const tell = (id, text) => {
-          try {
-            subagents?.notice(id, { text, description: "a thread the person started" });
-          } catch (/** @type {any} */ e) {
-            log("warn", `threads: chat ${id}'s agent was not told of the thread ${t.id} the person started: ${e?.message || e}`);
-          }
-        };
-        tell(t.id, leadNotice({ id: r.params.id, title: String(lead?.title || lead?.preview || "") }));
-        if (b.tell === true) tell(r.params.id, madeNotice(t));
+        try {
+          subagents?.notice(t.id, { text: leadNotice({ id: r.params.id, title: String(lead?.title || lead?.preview || "") }), description: "a thread the person started" });
+        } catch (/** @type {any} */ e) {
+          // The thread stands whether or not the notice could be kept.
+          log("warn", `threads: the thread ${t.id} the person started was not told whose it is: ${e?.message || e}`);
+        }
         return sendJson(r.res, 200, { ok: true, thread: t, told: b.tell === true });
       })),
     ],

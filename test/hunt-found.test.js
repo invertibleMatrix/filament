@@ -108,9 +108,9 @@ describe("found_by on the graph", () => {
     const whole = ok(apply(g, { action: "show", id: "t3" })).text;
     assert.match(whole, /^t3 "Fix the off-by-one" — ready · found by Hunter's hunt on t1 · needs t1\n/);
     assert.match(whole, /\nFound by: Hunter's hunt on t1 "Lexer" — sa_1, whose report named what it found$/);
-    assert.match(String(whereText(g)), /\n- Ready next: t2 "Parser", t3 "Fix the off-by-one" \(found by Hunter's hunt on t1\)\n/);
+    assert.match(String(whereText(g)), /\nCan start now: Parser \(t2\); Fix the off-by-one \(t3\), found by Hunter's hunt on t1\n/);
     const started = ok(apply(g, { action: "start", ids: ["t3"] })).graph;
-    assert.match(String(whereText(started)), /\n- On it: t3 "Fix the off-by-one" — running, since [^\n]* · found by Hunter's hunt on t1\n/);
+    assert.match(String(whereText(started)), /\nWorking on now:\n- Fix the off-by-one \(t3\), found by Hunter's hunt on t1, since \d\d-\d\d \d\d:\d\d\n/);
   });
 
   // (fails before: yes — the tasks tools had no found_by)

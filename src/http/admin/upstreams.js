@@ -562,9 +562,11 @@ export function upstreamRoutes(a) {
         if (!u) return sendJson(r.res, 404, { error: "no such coding agent" });
         // Nothing reaches Cursor through its SDK while its switch is off (the bug hunt of 5d57bbe8a).
         if (cursorSdkHeld(config.get(), u)) return sendJson(r.res, 400, { error: `${CURSOR_SDK_OFF}.` });
-        const { checked, unasked } = await logins.check(u);
-        if (unasked) return sendJson(r.res, 502, { error: unasked.message, agent: await agentRow(u) });
-        return sendJson(r.res, 200, { agent: await agentRow(u), checked: checked || null });
+        const { checked, unasked } = await logins.check(u, { pressed: true });
+        // As it is now: the check may have found it signed in in a folder of its own, which it took.
+        const agent = await agentRow(agentOf(r.params.id) || u);
+        if (unasked) return sendJson(r.res, 502, { error: unasked.message, agent });
+        return sendJson(r.res, 200, { agent, checked: checked || null });
       },
     ],
     // More than one account (HarnessV3-ACP AC3-7): an account added beside an agent's (`{ from, name }`: the agent's
@@ -577,7 +579,7 @@ export function upstreamRoutes(a) {
       async (r) => {
         const body = await r.json();
         try {
-          const added = await logins.add({ from: String(body?.from || ""), name: String(body?.name || ""), workers: body?.workers === true });
+          const added = await logins.add({ from: String(body?.from || ""), name: String(body?.name || "") });
           return sendJson(r.res, 200, { agent: await agentRow(added) });
         } catch (/** @type {any} */ e) {
           // `off`: the agent is turned off, for the command line to name its own way back on.

@@ -587,6 +587,7 @@ describe("through the app", () => {
           agent("ag"),
           agent("declines", { FAKE_ACP_SUMMARY_REFUSE: "1" }),
           agent("fails", { FAKE_ACP_SUMMARY_FAIL: "1" }),
+          agent("brief", { FAKE_ACP_SUMMARY_SAYS: "What the session knew, in short." }),
           agent("cc", { FAKE_ACP_CLAUDE: "1", FAKE_ACP_CONFIG: "1", FAKE_ACP_SUMMARY_TRIES: "1", FAKE_ACP_SUMMARY_HOOKS: "1" }),
           { id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true, pricing: { "m-1": { input: 1, output: 1, contextTokens: 200000 } } },
         ];
@@ -594,6 +595,7 @@ describe("through the app", () => {
           { match: "declines/*", upstream: "declines", upstreamModel: "{1}", enabled: true },
           { match: "ag/*", upstream: "ag", upstreamModel: "{1}", enabled: true },
           { match: "fails/*", upstream: "fails", upstreamModel: "{1}", enabled: true },
+          { match: "brief/*", upstream: "brief", upstreamModel: "{1}", enabled: true },
           { match: "cc/*", upstream: "cc", upstreamModel: "{1}", enabled: true },
           { match: "m-1", upstream: "m", upstreamModel: "{model}", enabled: true },
         ];
@@ -758,5 +760,43 @@ describe("through the app", () => {
     assert.equal(up.received.length, asked, "Filament's writer not called");
     const ours = await json(`/api/sessions/${encodeURIComponent(id)}/compact`, { method: "POST", body: { way: "ours", method: "summary" } });
     assert.match(String(ours.note), /^compaction: turns 1–2 summarized on request by m-1/, JSON.stringify(ours));
+  });
+
+  /** A turn's words with a rule in their middle, where no line of the turn says it. @param {string} name @param {string} [rule] */
+  const longTurn = (name, rule = "") => [name, rule, name].join(` ${"the turn's own words, long enough to weigh. ".repeat(60)}`);
+  /** Compact now. @param {string} id @param {any} body */
+  const compactNow = (id, body) => json(`/api/sessions/${encodeURIComponent(id)}/compact`, { method: "POST", body });
+  // (fails before: yes — the second read of the bounded fold: the agent's session held a line of turn 1, its summary
+  // became the copy's head as one that knew every turn, and no later summary read turn 1 again)
+  for (const begun of ["an instant fold", "a switch that carried the chat Folded"]) test(`a summary the agent writes itself after ${begun} that left words out: Filament's next summary reads the turns from before it all the same`, async () => {
+    const folds = begun === "an instant fold";
+    const id = await open(folds ? "brief/fake-a" : "m-1", { instantTokens: 1500 });
+    await say(id, longTurn("one", "RULE-OPAL: never touch the parser."));
+    await say(id, longTurn("two"));
+    await say(id, longTurn("three"));
+    if (folds) {
+      const fold = await compactNow(id, { method: "fold" });
+      assert.equal(fold.compaction?.method, "fold", JSON.stringify(fold));
+      await say(id, "four");
+    } else {
+      const res = await shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { content: "four", stream: false, carry: "fold", sendAsIs: true, settingsPatch: { model: { name: "brief/fake-a" } } } });
+      assert.equal(res.status, 200, await res.clone().text());
+    }
+    const seed = prompts("brief").at(-1) || "";
+    assert.ok(seed.includes("three") && !seed.includes("RULE-OPAL"), `the session starts from the fold: ${seed.slice(0, 600)}`);
+    const self = await compactNow(id, { way: "self" });
+    assert.deepEqual([self.compaction?.detail?.how, self.compaction?.detail?.short], ["agent-fork", true], JSON.stringify(self));
+    await say(id, longTurn("five"));
+    const asked = up.received.length;
+    const ours = await compactNow(id, { way: "ours", method: "summary" });
+    assert.equal(ours.compaction?.method, "summary", JSON.stringify(ours));
+    const read = JSON.stringify(up.received.slice(asked).map((r) => r.body));
+    assert.ok(read.includes("RULE-OPAL"), "the turns themselves, past the agent's summary");
+    assert.equal(ours.compaction.detail?.short, undefined, "a summary that read them all is whole");
+    // The one after it starts from that summary: the turns are read again once, not at every compaction.
+    await say(id, longTurn("six"));
+    const next = up.received.length;
+    await compactNow(id, { way: "ours", method: "summary" });
+    assert.ok(!JSON.stringify(up.received.slice(next).map((r) => r.body)).includes("RULE-OPAL"));
   });
 });

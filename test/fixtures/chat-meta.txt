@@ -37,6 +37,7 @@ chat fallback: as it is
 chat fallbackReturn: as it is
 chat flowAsk: as it is
 chat flowBox: names folders
+chat foldShort: as it is
 chat fork: as it is
 chat forkStrategy: as it is
 chat from: as it is
@@ -83,6 +84,7 @@ chat openDismissed: as it is
 chat openFailed: as it is
 chat openHeard: as it is
 chat openMore: as it is
+chat openThreadsTold: as it is
 chat openUnsaid: as it is
 chat openingUpgrade: as it is
 chat otherModel: as it is
@@ -118,6 +120,7 @@ chat syncForks: as it is
 chat syncOf: as it is
 chat taken: as it is
 chat takenIn: names rows
+chat tellsLead: as it is
 chat threadStart: names folders
 chat threadTree: names folders
 chat tree: names folders

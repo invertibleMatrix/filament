@@ -1,6 +1,6 @@
 // @ts-check
 import { h } from "../../lib/dom.js";
-import { accountState, offered } from "../../lib/accounts.js";
+import { accountName, accountState, offered } from "../../lib/accounts.js";
 import { ICONS } from "../lib/icons.js";
 import { pickable, prettyModel, priceLine } from "../lib/families.js";
 import { createModelSelect } from "../composer/model.js";
@@ -9,25 +9,20 @@ import { createModelSelect } from "../composer/model.js";
 /** @typedef {import("../../lib/accounts.js").AgentRow} Account */
 /** @typedef {import("../lib/families.js").Family} Family */
 /** @typedef {{ model: string, account: string, upstream: string, history: string | null, version: string, chatChanged?: boolean }} Preview */
-/** @typedef {{ accounts: () => Account[], families: () => Family[], models: () => any[], add: (row: Account) => void, signIn: (id: string) => void, share: (row: Account) => Promise<void>, check: (row: Account) => Promise<void>, refresh: () => Promise<void>, call: (path: string, init?: any) => Promise<any>, toast: (text: string, kind?: string) => void, focus: () => void }} Actions */
+/** @typedef {{ accounts: () => Account[], families: () => Family[], models: () => any[], signIn: (id: string) => void, share: (row: Account) => Promise<void>, check: (row: Account) => Promise<void>, refresh: () => Promise<void>, call: (path: string, init?: any) => Promise<any>, toast: (text: string, kind?: string) => void, focus: () => void }} Actions */
 
 /** @param {Worker} worker @param {Account[]} rows @param {Family[]} families */
 function routes(worker, rows, families) {
   const accounts = new Map(rows.map((r) => [r.upstream, r]));
   const origin = accounts.get(worker.upstream);
-  const privateRows = rows.filter((r) => r.type === "codex" && r.here !== false && !r.off && r.workerHistory === "separate" && r.workerFor === worker.upstream);
-  const models = pickable(families).flatMap((f) => {
+  const other = pickable(families).flatMap((f) => {
     const row = accounts.get(f.upstream);
     if (f.noTools || f.onMachine || row?.off || row?.workerHistory === "blocked") return [];
     if (f.codingAgent && (!row || !offered(rows, f.upstream))) return [];
     if (row?.type === "codex" && (!row.workerHistory || accountState(row) !== "in")) return [];
     return f.members.map(({ id }) => ({ id, history: row?.workerHistory, upstream: f.upstream, price: priceLine(f) }));
-  });
-  const privateModels = models.filter((m) => privateRows.some((r) => r.upstream === m.upstream && r.workerReady));
-  const same = privateModels.find((m) => m.id.slice(m.id.indexOf("/") + 1) === worker.model.slice(worker.model.indexOf("/") + 1));
-  if (same) privateModels.unshift(...privateModels.splice(privateModels.indexOf(same), 1));
-  const other = models.filter((m) => m.id !== worker.model && !privateModels.includes(m));
-  return { origin, privateRows, privateModels, other };
+  }).filter((m) => m.id !== worker.model);
+  return { origin, other };
 }
 
 /** @param {Actions} io */
@@ -94,18 +89,19 @@ function workerCard(initial, io, reopen, folded) {
   } catch { /* A worker can always be chosen without browser storage. */ }
   const el = h("section", { class: "worker-card", "aria-label": role + " history" });
   const summary = h("button", { class: "worker-reopen pt-chip is-blue", type: "button", onclick: reopen });
-  const options = h("div", { class: "pt-grp", role: "radiogroup", "aria-label": "Where should this worker's history go?" });
+  const options = h("div", { class: "pt-grp", role: "radiogroup", "aria-label": "Where should this sub-agent's thread go?" });
   const note = h("span", { class: "worker-note pt-d", role: "status" });
   const primary = h("button", { type: "button", class: "pt-btn is-blue is-primary", disabled: "" });
-  const cancel = h("button", { type: "button", class: "pt-btn is-ghost worker-cancel", onclick: () => void answer(null) }, "Cancel worker");
+  const cancel = h("button", { type: "button", class: "pt-btn is-ghost worker-cancel", onclick: () => void answer(null) }, "Cancel sub-agent");
   const close = h("button", { type: "button", class: "pt-x", html: ICONS.x, "aria-label": "Collapse worker choices", title: "Fold (Esc)", onclick: fold });
+  const lead = h("div", { class: "pt-d" });
   const body = h("div", { class: "worker-body pt-strip is-ask is-block" },
     h("div", { class: "worker-head" }, h("b", {}, role + " needs a Codex answer to start"),
       h("span", { class: "worker-task" }, worker.description, worker.writes ? " · can edit" : ""), close),
-    h("div", { class: "pt-d" }, "Codex keeps each worker's history in your profile. Where should this worker's go?"),
+    lead,
     options,
     h("div", { class: "worker-actions" },
-      h("label", { class: "worker-remember" }, remember, "Use this answer for every worker on " + account),
+      h("label", { class: "worker-remember" }, remember, "Use this answer for every sub-agent on " + account),
       cancel, primary));
   body.classList.add("hidden");
   el.append(summary, body);
@@ -183,7 +179,7 @@ function workerCard(initial, io, reopen, folded) {
       if (generation !== ticket) return;
       if (target.model !== name || !target.version || target.upstream !== upstream || target.history !== (history || null))
         throw new Error("The account changed. Check the profile again.");
-      note.textContent = [target.chatChanged ? "The chat has newer messages. Review them before starting." : "", "Runs on " + target.account, prettyModel(target.model) || target.model, target.history === "shared" ? "shown in Codex's Recents" : "",
+      note.textContent = [target.chatChanged ? "The chat has newer messages. Review them before starting." : "", "Runs on " + target.account, prettyModel(target.model) || target.model, target.history === "shared" ? "shown in the Codex app" : "",
         price && price !== "Coding agent" ? price : "account charges may apply"].filter(Boolean).join(" · ");
       action("Start", () => { if (ticket === generation) void answer(target); });
     } catch (e) {
@@ -196,15 +192,16 @@ function workerCard(initial, io, reopen, folded) {
   function draw() {
     const ticket = ++generation;
     if (removed || !expanded) return;
-    const { origin, privateRows, privateModels, other } = routes(worker, io.accounts(), io.families());
+    const { origin, other } = routes(worker, io.accounts(), io.families());
     const shared = origin?.workerHistory === "shared";
-    const profile = privateRows.find((r) => !r.workerReady || accountState(r) !== "in");
+    const own = origin?.workerHistory === "separate";
+    lead.textContent = `${own ? "" : "Codex runs from its app's own folder here. "}Where should this sub-agent's thread go?`;
     const pending = worker.state !== "waiting" || busy;
     cancel.disabled = busy;
     remember.disabled = pending;
     const focused = options.contains(document.activeElement);
     const pickerFocused = document.activeElement === picker.el;
-    const models = mode === "private" ? privateModels : mode === "other" ? other : [];
+    const models = mode === "other" ? other : [];
     const pick = models.find((m) => m.id === picks.get(mode)) || models[0];
     /** @param {string} value @param {string} heading @param {string} hint */
     const option = (value, heading, hint) => {
@@ -227,34 +224,27 @@ function workerCard(initial, io, reopen, folded) {
       return box;
     };
     options.replaceChildren(
-      option("private", "Keep workers private", "a separate history, nothing shared"),
-      option("share", worker.account === "Codex" ? "Use this Codex profile" : "Use " + worker.account + " in Codex", shared ? "workers show in its Recents" : "workers show in its Recents, in every chat; asked once more"),
-      option("other", "Use another model", "for this worker alone; your chat keeps its model"));
+      option("private", "Keep it out of the Codex app", own ? "Codex has a folder of its own now" : "sign in once more: Codex gets a folder of its own, for every chat"),
+      option("share", "Show it in the Codex app", shared ? "sub-agents show in its list" : "sub-agents of every chat show in its list; asked once more"),
+      option("other", "Use another model", "for this sub-agent alone; your chat keeps its model"));
     if (focused && !pending) (pickerFocused && options.contains(picker.el) ? picker.el : options.querySelector("input:checked"))?.focus();
     note.textContent = "";
     if (pending) {
       note.textContent = worker.state === "paused" ? "Resume the turn to choose a model." : "Checking the account…";
       action(worker.state === "paused" ? "Paused" : "Please wait…", null);
-    } else if (mode === "share" && origin && accountState(origin) !== "in") {
-      action(origin.signingIn ? "Resume sign-in" : "Sign in to " + origin.label, () => io.signIn(origin.upstream));
+    } else if (mode !== "other" && origin && accountState(origin) !== "in") {
+      action(origin.signingIn ? "Resume sign-in" : "Sign in to " + accountName(origin), () => io.signIn(origin.upstream));
     } else if (mode === "share") {
       if (shared) void preview({ id: worker.model, upstream: worker.upstream, history: "shared", price: "" }, ticket);
       else if (origin?.workerHistory === "blocked") action("Review sharing…", () => void io.share(origin));
       else action("Account unavailable", null);
     } else if (pick) void preview(pick, ticket);
     else if (mode === "other") action("No other model available", null);
-    else if (profile) {
-      note.textContent = "Sign in to " + profile.label + " with the same Codex account, then return here to review the worker.";
-      action(profile.signingIn ? "Resume sign-in" : "Sign in to " + profile.label, () => io.signIn(profile.upstream));
-    } else if (privateRows.length) {
-      note.textContent = "No worker model is available on the separate profile yet.";
-      action("Check again", async () => {
-        action("Checking…", null);
-        await io.check(privateRows[0]);
-        if (ticket === generation) draw();
-      });
-    } else if (origin) action("Set up private workers…", () => io.add(origin));
-    else action("Account unavailable", null);
+    else if (own) void preview({ id: worker.model, upstream: worker.upstream, history: "separate", price: "" }, ticket);
+    else if (origin) {
+      note.textContent = "The Codex app stays signed in, with its own threads. Then start the sub-agent here.";
+      action("Sign in…", () => io.signIn(origin.upstream));
+    } else action("Account unavailable", null);
   }
 
   return {
@@ -262,7 +252,7 @@ function workerCard(initial, io, reopen, folded) {
     /** @param {Worker} next @param {boolean} visible */
     update(next, visible) {
       worker = next;
-      const stamp = JSON.stringify([worker.state, io.accounts().map((r) => [r.upstream, r.label, r.off, r.workerHistory, r.workerFor, r.workerReady, r.here, accountState(r)])]);
+      const stamp = JSON.stringify([worker.state, io.accounts().map((r) => [r.upstream, r.label, r.off, r.workerHistory, r.here, accountState(r)])]);
       summary.textContent = role + " · " + worker.description + " · " + (worker.state === "paused" ? "paused" : "needs a Codex answer");
       if (stamp === key && visible === expanded && lastFamilies === io.families()) return;
       key = stamp;

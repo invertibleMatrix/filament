@@ -119,6 +119,7 @@
 // FAKE_CODEX_SPENT=0 reports available plan usage with no credits. FAKE_CODEX_FAIL_QUIET=busy refuses before work.
 // FAKE_CODEX_FAIL_QUIET=marked refuses only a message containing ~quota-here.
 // FAKE_CODEX_FAIL_QUIET=1: every turn fails on the plan's usage limit after a model call that said nothing, its usage alone.
+// FAKE_CODEX_HISTORY: a folder its threads outlive it in, one file each; `home`, each a rollout under the CODEX_HOME it runs in, as Codex keeps them.
 // FAKE_CODEX_INIT_GATE: a file; initialize is answered once it is there.
 // FAKE_CODEX_LIMITS_HOLD: a file; while it is there, account/rateLimits/read is not answered.
 // FAKE_CODEX_THREAD_MODEL: the model a thread says it is on as it starts or resumes, whatever it was asked for.
@@ -129,8 +130,8 @@
 // `account/rateLimitResetCredit/consume` spends one — its key once, `alreadyRedeemed` again. FAKE_CODEX_CONSUME_LOST=1
 // loses the first one's answer, an error in its place, as a timeout would.
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { personWords } from "./person-words.mjs";
 import { clockedAsk, playedClock } from "./agent-clock.mjs";
@@ -179,18 +180,27 @@ let refusedSeed = false;
 // persist the thread's launch config, hooks or MCP addresses. The first turn makes a new thread listable.
 const history = env.FAKE_CODEX_TEST_HOME && env.CODEX_HOME === env.FAKE_CODEX_TEST_HOME ? env.FAKE_CODEX_TEST_HOME : env.FAKE_CODEX_HISTORY;
 /** @param {string} id */
-const record = (id) => history && /^[a-f0-9-]{36}$/.test(id) ? join(history, id + ".json") : null;
+const record = (id) => !history || !/^[a-f0-9-]{36}$/.test(id) ? null
+  : history === "home" ? join(env.CODEX_HOME || ".", "sessions", "2026", "12", "20", `rollout-2026-12-20T10-00-00-${id}.jsonl`) : join(history, id + ".json");
+/** The threads kept, by their ids. */
+const kept = () => {
+  const dir = history === "home" ? dirname(String(record("0".repeat(36)))) : history;
+  return existsSync(dir) ? readdirSync(dir).flatMap((n) => /([a-f0-9-]{36})\.jsonl?$/.exec(n)?.[1] ?? []) : [];
+};
 /** @param {string} id */
 function saved(id) {
   const file = record(id);
-  return file && existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : null;
+  return file && existsSync(file) ? JSON.parse(readFileSync(file, "utf8").trim().split("\n").at(-1) || "null") : null;
 }
 /** @param {any} thread */
 function persist(thread) {
   if (!history || !thread || thread.ephemeral) return;
   const { id, cwd, name, parent, heard, archived } = thread;
   const file = record(id);
-  if (file) writeFileSync(file, JSON.stringify({ id, cwd, name, parent, heard, archived: !!archived }));
+  if (!file) return;
+  mkdirSync(dirname(file), { recursive: true });
+  const meta = history === "home" ? JSON.stringify({ timestamp: "2026-12-20T10:00:00Z", type: "session_meta", payload: { id, cwd } }) + "\n" : "";
+  writeFileSync(file, meta + JSON.stringify({ id, cwd, name, parent, heard, archived: !!archived }) + (meta && "\n"));
 }
 /** The turn running per thread: its id, how an interrupt ends it, what it does with words steered in, whether it is a
  *  review, which takes none, whether its Stop hook runs now (`stopping`), and whether it refuses words steered then
@@ -233,13 +243,16 @@ const send = (msg) => {
   if (!lagTimer) drainLagged();
 };
 /** @param {string} method @param {any} params */
-const notify = (method, params) => send({ method, params });
+const notify = (method, params) => {
+  if (method === "thread/compacted") seen("compacted", params.threadId);
+  send({ method, params });
+};
 /**
  * `FAKE_CODEX_SEEN`: a JSONL file of what Codex was handed, for the parity harness (src/core/parity/harness.js): what a
  * thread opened with (`open`: its developer instructions, the tools Filament's server listed), each prompt (`prompt`,
  * `running` where it came into a running turn), each approval's answer (`permission`), each answer to a question it put
- * to the person (`question`: `~ask`'s), each answer of Filament's tools (`answer`), what a hook said (`hook`) and each
- * hook Filament answered, whether it said anything or not (`hook-answered`). @param {string} what
+ * to the person (`question`: `~ask`'s), each answer of Filament's tools (`answer`), what a hook said (`hook`), each
+ * hook Filament answered, whether it said anything or not (`hook-answered`), and each compaction (`compacted`). @param {string} what
  * @param {string} threadId @param {Record<string, unknown>} [extra]
  */
 const seen = (what, threadId, extra = {}) => env.FAKE_CODEX_SEEN && appendFileSync(env.FAKE_CODEX_SEEN, JSON.stringify({ what, sessionId: threadId, ...extra }) + "\n");
@@ -893,14 +906,15 @@ async function play(threadId, turnId, text) {
     return end(threadId, turnId, "completed");
   }
   const script = /~([a-z-]+)/.exec(text)?.[1] || "";
-  // A thread a `~nextfails` turn marked: this turn fails on the plan's usage limit, saying nothing and spending nothing.
+  // A thread a `~nextfails` turn marked, or any while the file FAKE_CODEX_WALL names is there: this turn fails on the plan's
+  // usage limit, saying nothing and spending nothing.
   const marked = threads.get(threadId);
   if (script === "summary-refused") {
     usage(threadId, turnId, 1400, 1000, 50);
     return end(threadId, turnId, "failed", { message: "Declined", codexErrorInfo: "misalignmentPolicyViolation" });
   }
-  if (marked?.failNext) {
-    marked.failNext = false;
+  if (marked?.failNext || (env.FAKE_CODEX_WALL && existsSync(env.FAKE_CODEX_WALL))) {
+    if (marked) marked.failNext = false;
     const error = { message: "You've hit your usage limit.", codexErrorInfo: "usageLimitExceeded", additionalDetails: null };
     notify("error", { threadId, turnId, error, willRetry: false });
     return end(threadId, turnId, "failed", error);
@@ -1614,7 +1628,7 @@ async function handle(msg) {
       return reply({});
     }
     case "thread/list": {
-      const rows = history ? readdirSync(history).filter((n) => n.endsWith(".json")).map((n) => saved(n.slice(0, -5))).filter(Boolean) : [...threads.values()];
+      const rows = history ? kept().map(saved).filter(Boolean) : [...threads.values()];
       return reply({ data: rows.filter((t) => !t.ephemeral && !!t.archived === !!p.archived).map((t) => ({ id: t.id, cwd: t.cwd, name: t.name, preview: "a fake thread", parentThreadId: t.parent, createdAt: 1791300000, updatedAt: 1791300100 })), nextCursor: null });
     }
     case "thread/unsubscribe":

@@ -99,7 +99,7 @@ told words, the web and context are each chat's.
 | **A coding agent's way** | `context.compaction.agent` | Suggested, its own compaction (`own`), it writes a summary (`self`), Filament's copy (`ours`) |
 | **Summaries written by** | `context.compaction.writer` | The same or a side model (`context.compaction.model`) |
 | **While your agent works** | `subagents.envelopes` | Other agents' results sealed or whole |
-| **Advanced** | `context.carry`, `context.compaction.instantTokens`, `fork.transcript` | A fresh start's carry, the instant fold, what forks carry |
+| **Advanced** | `context.carry`, `context.compaction.instantTokens`, `fork.transcript` | A fresh start's carry, how much an instant fold keeps, what forks carry |
 | Memory › **The archive** | | Its size; **Free disk space** gives back its empty room at the next start |
 | Memory › **What memory holds**, **A project's memory** | | Lead to Library › Memory, and to a project's page |
 | **Other agents** | | On Connect other apps |

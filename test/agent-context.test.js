@@ -23,6 +23,7 @@ import {
   UPDATE_HEAD,
   agentCompacted,
   ahead,
+  askedAgain,
   besideAgain,
   besidePrompt,
   compacted,
@@ -53,6 +54,7 @@ import { McpToolServer, serverInstructions } from "../src/http/mcp.js";
 import { limitsKey, toolLimitsAt } from "../src/core/tool-limits.js";
 import { WRITING_REFUSAL } from "../src/adapters/agents/turn-bridge.js";
 import { NODE } from "./helpers/runtime.js";
+import { COMPACTION_HEADER } from "../src/adapters/agents/compactions.js";
 
 test("returning to the original agent keeps new steers and replays the question after compaction", () => {
   const first = contextState();
@@ -772,6 +774,25 @@ describe("Filament's own tools for a coding agent (AC4-2, AC4-5)", () => {
     assert.deepEqual([refused.isError, refused.text], [true, `a: by is no field of a task — its fields are id, name, needs, writes, acceptance, check, goal, steps, thread, found_by, under\nThe call: ${TASK_CALLS.add}`]);
   });
 
+  // (fails before: yes — the second review of 12-27: a sub-agent of the agent's own that paused a task marked its
+  // checkpoint as read by the agent, which was then never handed it)
+  test("what a tasks answer leaves its caller holding is the session's, but for a sub-agent's of the agent's own", async () => {
+    const text = 'Paused a with its checkpoint 1, kept behind it as the note "Checkpoint 1 · 14:02".';
+    const tools = createAgentTools({ memory, memoryToolsOn: () => false, graphs: () => /** @type {any} */ ({ apply: () => ({ ok: true, text, view: { tasks: 1 } }) }), turns: createAgentTurns(), subagents: () => null });
+    /** What the turn is told of the call. @param {any} more */
+    const told = async (more) => {
+      /** @type {any[]} */
+      const events = [];
+      // Told by the time the answer is: the turn may end with it.
+      await tools.call("tasks", { action: "pause", id: "a", checkpoint: "x" }, { ...at, emit: (/** @type {any} */ ev) => events.push(ev), ...more });
+      return events.map((e) => e.type);
+    };
+    assert.deepEqual(await told({}), ["graph", "pad"]);
+    assert.deepEqual(await told({ callIsOwn: () => new Promise((r) => setTimeout(r, 5, true)) }), ["graph", "pad"]);
+    assert.deepEqual(await told({ callIsOwn: async () => null }), ["graph", "pad"], "whose it is cannot be told");
+    assert.deepEqual(await told({ callIsOwn: async () => false }), ["graph"]);
+  });
+
   test("refused in words: memory's tools gone off, a session with no graph; an unknown tool is no tool", async () => {
     assert.deepEqual(await toolsWith({ memoryOn: false }).tools.call("filament_memory_search", { query: "x" }, at), { text: "Not run: memory's tools are off in Filament now.", isError: true });
     const { tools, applied } = toolsWith();
@@ -932,6 +953,71 @@ describe("after an agent's compaction during a turn, through the bridge (AC-R4)"
     const [one, two] = sent().slice(-2);
     assert.match(one, /pnpm/);
     assert.ok(!two.includes("pnpm"), two);
+  });
+});
+
+describe("after a turn that failed, through the bridge", () => {
+  /** @type {AcpBridge} */
+  let bridge;
+  let dir = "";
+  before(() => {
+    dir = mkdtempSync(join(tmpdir(), "filament-agent-context-"));
+    bridge = new AcpBridge(/** @type {any} */ ({ log: () => {} }));
+  });
+  after(async () => {
+    bridge.shutdown();
+    await removeDirs(dir);
+  });
+  const context = { standing: [{ id: "briefing", text: "The project uses pnpm.", seated: true }], prompt: [] };
+  /** The prompts a chat's agent was sent, one after another; those that fail are the turns `fails` names. @param {string} chat @param {string[]} words @param {{ claude?: boolean, env?: Record<string, string>, headers?: Record<string, string> }} [o] */
+  async function tries(chat, words, { claude = true, env = {}, headers = {} } = {}) {
+    const log = join(dir, `${chat}.jsonl`);
+    for (const [i, word] of words.entries()) {
+      const run = bridge.run({
+        upstream: { id: `f-${chat}`, name: "f", type: "acp", acp: { command: NODE, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_LOG: log, ...(claude ? { FAKE_ACP_CLAUDE: "1" } : {}), ...env }, cwdDefault: dir, permissions: "allow-all" } },
+        modelId: "fake-a",
+        format: "anthropic",
+        body: { model: "m", max_tokens: 100, messages: [...words.slice(0, i).flatMap((w) => [{ role: "user", content: w }, { role: "assistant", content: "x" }]), { role: "user", content: word }] },
+        conversationId: chat,
+        headers,
+        mcpBase: "http://127.0.0.1:9",
+        context,
+        onEvent: () => {},
+      });
+      await (/~(?:refused|apierror|spent|crash|quietspend)/.test(word) ? assert.rejects(run) : run);
+    }
+    return readFileSync(log, "utf8").trim().split("\n").map((l) => /pnpm/.test(JSON.parse(l).prompt));
+  }
+
+  // (fails before: yes — chat o9oflux7, 12-27: a login refused through eleven tries, each prompt of which Claude Code
+  // kept, held eleven briefings; measured over four days, 56 of them, 176,000 tokens, all after a refusal)
+  test("a turn its provider refused leaves its prompt in Claude's session: the tries after it say the context no more", async () => {
+    assert.deepEqual(await tries("refused", ["~refused", "~refused", "~refused", "hello"]), [true, false, false, false]);
+  });
+  test("so does one that failed at its work, Claude's or any agent's that ran a call on it", async () => {
+    assert.deepEqual(await tries("failed", ["~apierror", "hello"]), [true, false]);
+    assert.deepEqual(await tries("called", ["~callfirst ~spent", "hello"], { claude: false }), [true, false]);
+    assert.deepEqual(await tries("quiet", ["~quietspend", "hello"]), [true, false], "a model call that said nothing, which its result counts");
+  });
+  // (fails before: yes — the hunt of 12-27: the session opened again from its file with the prompt in it, and heard it all
+  // a second time)
+  test("so does one whose Claude ended under it, once it had answered: its session opens again with the prompt in it", async () => {
+    assert.deepEqual(await tries("crashed", ["~crash", "hello"], { env: { FAKE_ACP_ALLOW_LOAD: "1" }, headers: { [COMPACTION_HEADER]: "0" } }), [true, false]);
+  });
+  test("a prompt nothing shows the agent kept is said again: another agent's, refused with no word of it", async () => {
+    assert.deepEqual(await tries("unknown", ["~spent", "hello", "again"], { claude: false }), [true, true, false]);
+  });
+  test("and so is one the agent compacted after, before it failed", async () => {
+    assert.deepEqual(await tries("compacted", ["~compact ~refused", "hello", "again"]), [true, true, false]);
+  });
+  test("what a failed try left in the session goes with its compaction: the message and its blocks are said whole again", () => {
+    const state = contextState(), blocks = [{ id: "open", text: "[Filament: still open]" }], long = "Fix the lexer's escapes. ".repeat(60);
+    state.asked = askedAgain(state, long, blocks).asked;
+    const held = askedAgain(state, long, blocks);
+    assert.deepEqual([typeof held.words, held.blocks], ["string", []], "pointed at, and none of its blocks said again");
+    compacted(state);
+    const after = askedAgain(state, long, blocks);
+    assert.deepEqual([after.words, after.blocks], [null, blocks]);
   });
 });
 

@@ -33,6 +33,8 @@ export const viewSettingsOf = (doc) => ({
   readOnlyPinned: doc.readOnlyPinned === true,
   // The coding agent whose logins its turns walk on the Fallback order, as the server reads its model's route: the
   // model chip's Automatic, whether or not this page's catalogue lists the model.
+  // What a thread's agents take from the chats above it until it sets its own (app/lead-lists.js); null for no thread.
+  leadLists: doc.leadLists || null,
   orderAgent: typeof doc.orderAgent === "string" ? doc.orderAgent : null,
   ...(doc.fallbackActive ? { fallbackActive: doc.fallbackActive } : {}),
   ...(doc.knobs ? { knobs: doc.knobs } : {}),

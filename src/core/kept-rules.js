@@ -29,24 +29,34 @@ function quotedIn(lines) {
   return fence ? lines.map(() => false) : quoted;
 }
 
-/** The lines between each pair of tags that open a line of their own, outside quoted code; with no end, the list right under it. @param {string} text @param {string} tag */
-function linesIn(text, tag) {
+/**
+ * The lists between each pair of tags that open a line of their own, outside quoted code; with no end, the list right
+ * under it. `at`: the lines each takes in the text, its tags' own among them.
+ * @param {readonly string[]} lines @param {string} tag @returns {{ lines: string[], at: { from: number, to: number } }[]}
+ */
+function listsIn(lines, tag) {
   const opens = new RegExp(`^\\s*<${tag}>[ \\t]*(-[ \\t].*)?$`), ends = new RegExp(`^(.*?)[ \\t]*</${tag}>\\s*$`);
-  const lines = text.split("\n"), quoted = quotedIn(lines);
-  /** @type {string[][]} */
+  const quoted = quotedIn(lines);
+  /** @type {ReturnType<typeof listsIn>} */
   const out = [];
-  /** @type {string[] | null} */
+  /** @type {ReturnType<typeof listsIn>[number] | null} */
   let open = null;
   lines.forEach((line, i) => {
     const end = open && ends.exec(line);
-    if (open) open.push(end ? end[1] : line);
+    if (open) {
+      open.lines.push(end ? end[1] : line);
+      open.at.to = i + 1;
+    }
     if (end) open = null;
     const start = open || end || quoted[i] ? null : opens.exec(line);
-    if (start) out.push((open = start[1] ? [start[1]] : []));
+    if (start) out.push((open = { lines: start[1] ? [start[1]] : [], at: { from: i, to: i + 1 } }));
   });
   if (open) {
-    const last = /** @type {string[]} */ (open), stop = last.findIndex((l) => l.trim() && !/^(?:[ \t]*[-*•][ \t]|[ \t]{2,})/.test(l));
-    if (stop >= 0) last.length = stop;
+    const last = /** @type {ReturnType<typeof listsIn>[number]} */ (open), stop = last.lines.findIndex((l) => l.trim() && !/^(?:[ \t]*[-*•][ \t]|[ \t]{2,})/.test(l));
+    if (stop >= 0) {
+      last.at.to -= last.lines.length - stop;
+      last.lines.length = stop;
+    }
   }
   return out;
 }
@@ -69,8 +79,16 @@ function itemsOf(lines) {
 
 /** What a summary says of the rules: those given since the one before it, and any taken back, each by its number or its words. @param {string | null | undefined} summary */
 export const rulesSaid = (summary) => {
-  const said = (/** @type {string} */ tag) => linesIn(String(summary ?? ""), tag).flatMap(itemsOf);
+  const lines = String(summary ?? "").split("\n");
+  const said = (/** @type {string} */ tag) => listsIn(lines, tag).flatMap((l) => itemsOf(l.lines));
   return { given: said("new_rules"), gone: said("old_rules") };
+};
+
+/** A summary without its lists of rules, for words that go with a block that hands every rule back. @param {string} summary */
+export const withoutRules = (summary) => {
+  const lines = summary.split("\n"), gone = new Set();
+  for (const tag of ["new_rules", "old_rules"]) for (const { at } of listsIn(lines, tag)) for (let i = at.from; i < at.to; i++) gone.add(i);
+  return gone.size ? lines.filter((_, i) => !gone.has(i)).join("\n").replace(/\n{3,}/g, "\n\n").trim() : summary;
 };
 
 /** A summary's lists of rules with the rest left out, for a log that keeps it cut. @param {string | null | undefined} summary */
@@ -132,14 +150,16 @@ function named(words, rules) {
 
 /**
  * The rules a chat holds, from its compactions in force, oldest first: the newest with a block says those before it, and
- * its summary and any after it the rest. `said`: those the newest left to the block after it.
- * @param {readonly { text?: string | null, attached?: string | null }[]} rows
+ * its summary and any after it the rest. `said`: those the newest left to the block after it. An instant fold writes
+ * none (app/sessions/instant-fold.js): its words are the chat's own, and may quote any.
+ * @param {readonly { text?: string | null, attached?: string | null, method?: string | null }[]} rows
  */
 export function rulesKept(rows) {
+  const words = (/** @type {(typeof rows)[number] | undefined} */ r) => (r?.method === "fold" ? null : r?.text);
   const at = rows.findLastIndex((r) => !!r.attached);
   const said = rulesInBlock(rows[at]?.attached);
-  const after = rows.slice(at + 1).flatMap((r) => (r.text ? [r.text] : []));
-  const held = withNew(said, rulesSaid(rows[at]?.text).given);
+  const after = rows.slice(at + 1).flatMap((r) => words(r) || []);
+  const held = withNew(said, rulesSaid(words(rows[at])).given);
   return after.length ? rulesThrough(held, after) : { held, said };
 }
 

@@ -69,13 +69,14 @@ class FakeRun {
   }
   async #play(agent, text, opts) {
     const d = async (update) => { if (this._cancelled) return; await opts?.onDelta?.({ update }); };
-    // An agent a `~nextfails` run marked: this run fails, overloaded, before any model call.
-    if (agent._failNext) { agent._failNext = false; this.status = "error"; this.error = { message: "model overloaded", code: "resource_exhausted" }; this._finish({ id: this.id, status: "error", error: this.error }); return; }
+    // An agent a `~nextfails` run marked, or any while the file FAKE_SDK_WALL names is there: this run fails, overloaded,
+    // before any model call.
+    if (agent._failNext || (process.env.FAKE_SDK_WALL && existsSync(process.env.FAKE_SDK_WALL))) { agent._failNext = false; this.status = "error"; this.error = { message: "model overloaded", code: "resource_exhausted" }; this._finish({ id: this.id, status: "error", error: this.error }); return; }
     if (/~nextfails/.test(text)) agent._failNext = true;
     await d({ type: "thinking-delta", text: "pondering " });
     await d({ type: "thinking-completed", thinkingDurationMs: 12 });
     let calls = 0; const billed = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 }; const turnEnded = async (u) => { calls++; for (const k of Object.keys(billed)) billed[k] += u[k] || 0; await d({ type: "turn-ended", usage: u }); };
-    if (/~compact\b/.test(text)) { await d({ type: "summary-started" }); await d({ type: "summary-completed" }); }
+    if (/~compact\b/.test(text)) { await d({ type: "summary-started" }); log({ event: "compacted", agentId: agent.agentId }); await d({ type: "summary-completed" }); }
     // A summary that failed, as the SDK says one from 1.2.0: the context left as it was.
     if (/~compactfail/.test(text)) { await d({ type: "summary-started" }); await d({ type: "summary-completed", failed: true }); }
     // `~twoedits`: a.txt and b.txt edited, each call as the SDK streams one: partial while its model writes it — its path
@@ -113,7 +114,7 @@ class FakeRun {
     if (/~ask /.test(text)) { const ask = (opts?.local?.customTools || agent._customTools || {}).ask; const input = JSON.parse((/~ask (\{.*\})/.exec(text) || [])[1] || "{}"); const toolCall = { type: "mcp", args: { providerIdentifier: "custom-user-tools", toolName: "ask", args: input } }; await d({ type: "tool-call-started", callId: "ak1", toolCall }); const r = ask ? await ask.execute(input, { toolCallId: "ak1" }) : null; await d({ type: "tool-call-completed", callId: "ak1", toolCall: { ...toolCall, result: { status: "success", value: {} } } }); await d({ type: "text-delta", text: `ask:${r == null ? "no ask tool" : typeof r === "string" ? r : r?.content?.[0]?.text} ` }); }
     // Any of Filament's custom tools: `~ctool <name> <input JSON>` calls it as Cursor reports a custom tool's call, its
     // words said back (`ctool:<words>`, or `no <name> tool`); each `~ctool` line, one after another.
-    for (const [i, [, name, json]] of [...text.matchAll(/~ctool (\S+) (\{.*\})/g)].entries()) { const callId = `ct${i + 1}`; const tool = (opts?.local?.customTools || agent._customTools || {})[name]; const input = JSON.parse(json || "{}"); const toolCall = { type: "mcp", args: { providerIdentifier: "custom-user-tools", toolName: name, args: input } }; await d({ type: "tool-call-started", callId, toolCall }); const r = tool ? await tool.execute(input, { toolCallId: callId }) : null; await d({ type: "tool-call-completed", callId, toolCall: { ...toolCall, result: { status: "success", value: {} } } }); await d({ type: "text-delta", text: `ctool:${r == null ? `no ${name} tool` : typeof r === "string" ? r : r?.content?.[0]?.text} ` }); }
+    for (const [i, [, name, json]] of [...text.matchAll(/~ctool (\S+) (\{.*\})/g)].entries()) { const callId = `ct${i + 1}`; const tool = (opts?.local?.customTools || agent._customTools || {})[name]; const input = JSON.parse(json || "{}"); const toolCall = { type: "mcp", args: { providerIdentifier: "custom-user-tools", toolName: name, args: input } }; await d({ type: "tool-call-started", callId, toolCall }); const r = tool ? await tool.execute(input, { toolCallId: callId }) : null; log({ event: "ctool-answer", agentId: agent.agentId, text: typeof r === "string" ? r : r?.content?.[0]?.text ?? null }); await d({ type: "tool-call-completed", callId, toolCall: { ...toolCall, result: { status: "success", value: {} } } }); await d({ type: "text-delta", text: `ctool:${r == null ? `no ${name} tool` : typeof r === "string" ? r : r?.content?.[0]?.text} ` }); }
     // Filament's show_visual, a custom tool (HarnessV4_Visuals_Plan E16): its input streamed as the model writes it, then
     // whole as it starts; its words said back.
     if (/~visual/.test(text)) { const show = (opts?.local?.customTools || agent._customTools || {}).show_visual; const input = { title: "flow", code: '<svg viewBox="0 0 10 10"></svg>' }; const call = (args) => ({ type: "mcp", args: { providerIdentifier: "custom-user-tools", toolName: "show_visual", args } }); await d({ type: "partial-tool-call", callId: "sv1", toolCall: call({ title: "flow" }) }); await d({ type: "tool-call-started", callId: "sv1", toolCall: call(input) }); const r = show ? await show.execute(input, { toolCallId: "sv1" }) : null; await d({ type: "tool-call-completed", callId: "sv1", toolCall: { ...call(input), result: { status: "success", value: {} } } }); await d({ type: "text-delta", text: `visual:${r == null ? "no show_visual" : typeof r === "string" ? r : r?.content?.[0]?.text} ` }); }
@@ -155,6 +156,9 @@ class FakeRun {
     const fills = /~fills (\d+)/.exec(text);
     if (fills) await d({ type: "token-delta", tokens: Number(fills[1]) });
     await d({ type: "text-delta", text: `echo(${agent._turns}): ` }); await d({ type: "text-delta", text: text.slice(-60) }); await d({ type: "token-delta", tokens: 30 });
+    // `~adds <n>`: the run left n tokens more in the agent's context, as its deltas say.
+    const adds = Number(/~adds (\d+)/.exec(text)?.[1]) || 0;
+    if (adds) await d({ type: "token-delta", tokens: adds });
     await turnEnded({ inputTokens: 120, outputTokens: 30, cacheReadTokens: 100, cacheWriteTokens: 0, totalTokens: 250 });
     const usage = { ...billed }; // the run's usage: every model call summed, as the real SDK reports it
     this.usage = usage; this.result = `echo(${agent._turns}): ${text.slice(-60)}`; this.status = "finished";

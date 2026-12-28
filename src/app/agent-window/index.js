@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { agentHomeVar, agentKey, agentLaunchEnv } from "../../core/catalogues.js";
 import { textOfMessage } from "../../core/messages.js";
 import { estimateTokens } from "../../core/tokens.js";
-import { rolloutOf } from "../../services/memory/import/codex.js";
+import { rolloutOf } from "../../files/codex-home.js";
 import { readsWindow, sessionFile } from "./files.js";
 import { rowLabel } from "./log.js";
 import { firstWords } from "./pieces.js";
@@ -73,10 +73,12 @@ function partsOf(pieces, held) {
  *   archive: () => any,
  *   upstream: (id: string) => any,
  *   records: (chainId: string) => any[],
+ *   former?: (up: any) => readonly string[],
  *   env?: NodeJS.ProcessEnv,
- * }} o  `upstream`: an upstream as the settings hold it; `records`: a chat's requests the log still holds, the oldest first
+ * }} o  `upstream`: an upstream as the settings hold it; `records`: a chat's requests the log still holds, the oldest first;
+ *   `former`: the folders a Codex account ran in before the one it has now, where a thread stands until it is next opened
  */
-export function createAgentWindows({ archive, upstream, records, env = process.env }) {
+export function createAgentWindows({ archive, upstream, records, former = () => [], env = process.env }) {
   /** @type {Map<string, { file: ReturnType<typeof sessionFile>, chain: string }>} */
   const files = new Map();
   /** What the log says was put in, for the reader to tell Filament's words by. @type {Map<string, { head: number, mine: import("./pieces.js").Mine }>} */
@@ -119,21 +121,24 @@ export function createAgentWindows({ archive, upstream, records, env = process.e
     const up = at ? upstream(at.upstream) : null;
     const agent = up ? agentKey(up) : null;
     if (!at || !readsWindow(agent)) return null;
-    const key = `${at.upstream}\n${at.session}`;
-    const had = files.get(key);
-    if (had) {
-      files.delete(key);
-      files.set(key, had);
-      return { ...had, agent, up };
-    }
     const homeVar = agentHomeVar(up);
     const home = (homeVar && String(agentLaunchEnv(up)[homeVar] || env[homeVar] || "").trim()) || join(homedir(), agent === "codex" ? ".codex" : ".claude");
-    const path = await (agent === "codex" ? rolloutOf(join(home, "sessions"), at.session) : claudeFile(home, at.session)).catch(() => null);
-    if (!path) return null;
-    const it = { chain, file: sessionFile(path, { agent, whose: `${titleOf(up)}'s`, mine: mineOf(chain) }) };
-    files.set(key, it);
-    if (files.size > FILES) files.delete(/** @type {string} */ (files.keys().next().value));
-    return { ...it, agent, up };
+    for (const dir of [home, ...(agent === "codex" ? former(up) : [])]) {
+      const key = `${dir}\n${at.session}`;
+      const had = files.get(key);
+      if (had) {
+        files.delete(key);
+        files.set(key, had);
+        return { ...had, agent, up };
+      }
+      const path = await (agent === "codex" ? rolloutOf(join(dir, "sessions"), at.session) : claudeFile(dir, at.session)).catch(() => null);
+      if (!path) continue;
+      const it = { chain, file: sessionFile(path, { agent, whose: `${titleOf(up)}'s`, mine: mineOf(chain) }) };
+      files.set(key, it);
+      if (files.size > FILES) files.delete(/** @type {string} */ (files.keys().next().value));
+      return { ...it, agent, up };
+    }
+    return null;
   }
 
   /** @param {string} chain @param {readonly { n: number, at: number }[]} turns @returns {(at: number | undefined) => number | null} */

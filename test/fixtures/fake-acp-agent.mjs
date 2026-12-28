@@ -305,6 +305,7 @@ const compacting = (sessionId, name, raw, manual) => {
         if (form === "update") return notify(sessionId, { sessionUpdate: "compaction_update", ...named, status: "failed", error: how.error });
         return notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: id, status: "failed", content: [{ type: "content", content: { type: "text", text: `Compaction failed: ${how.error}` } }], rawOutput: { error: how.error }, ...meta({ error: how.error }) });
       }
+      seen("compacted", sessionId);
       const chunked = form === "update" && !!process.env.FAKE_ACP_COMPACT_CHUNKS;
       if (chunked) for (const part of how.summary.match(/[\s\S]{1,24}/g) || []) notify(sessionId, { sessionUpdate: "compaction_summary_chunk", ...named, content: { type: "text", text: part } });
       raw({ type: "system", subtype: "status", status: null, compact_result: "success", uuid: `${id}_r` });
@@ -537,7 +538,7 @@ const connectMcp = async (su) => { if (su?.mcpStdio) { const got = await viaStdi
 // harness.js): what a session opened with (`open`: its system-prompt append, Claude's options, the tools Filament's
 // server listed), each prompt (`prompt`, `running` where one came while a turn ran), each permission answer
 // (`permission`), each answer to a question it put to the person (`question`: `~elicit`'s form, `~cursorask`'s
-// questions) and each answer of Filament's tools (`answer`); under FAKE_ACP_SERVED, every server a session opened
+// questions), each answer of Filament's tools (`answer`) and each compaction of its own (`compacted`); under FAKE_ACP_SERVED, every server a session opened
 // with, whole (`served`), and each answer of a chat server's tool (`served-answer`, `~servercall`).
 /** A head of the prompt Filament carries a cancelled turn on with (core/relay-words.js `carryOnPrompt`). */
 const CARRY_ON_HEAD = /\n\n--- [0-9a-f]{8}(?: \d+ of \d+: [^\n]*)? ---\n/;
@@ -1490,7 +1491,7 @@ async function handle(m) {
       const reading = Date.now() + Number(process.env.FAKE_ACP_SUMMARY_READS_MS || 0);
       while (Date.now() < reading) { await askClient("fs/read_text_file", { sessionId, path: join(s.cwd, "README.md") }); await new Promise((r) => setTimeout(r, 100)); }
       notify(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "<analysis>Going through it.</analysis>\n" } });
-      notify(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `<summary>The session heard: ${s.prompts.slice(0, -1).join(" | ")}</summary>` } });
+      notify(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `<summary>${process.env.FAKE_ACP_SUMMARY_SAYS || `The session heard: ${s.prompts.slice(0, -1).join(" | ")}`}</summary>` } });
       if (process.env.FAKE_ACP_SUMMARY_REFUSE) notify(sessionId, { sessionUpdate: "usage_update", used: 945, size: 200000, cost: { amount: 0.0123, currency: "USD" } });
       return reply({ stopReason: process.env.FAKE_ACP_SUMMARY_REFUSE ? "refusal" : "end_turn", usage: { inputTokens: 5, outputTokens: 40, cachedReadTokens: 900, cachedWriteTokens: 0, totalTokens: 945 } });
     }
@@ -1602,6 +1603,13 @@ async function handle(m) {
       asst("m3", [{ type: "text", text: "All clean." }]);
       return reply({ stopReason: "end_turn" });
     }
+    // `~refused`, or any prompt while the file FAKE_ACP_WALL names is there: a model call its provider refused (a limit, a login no longer good), as Claude Code says one: a message
+    // of its own in the session's history, then the prompt's failure. Before any word of an answer, or once `~compact` ran.
+    const refused = () => {
+      const words = "You've hit your weekly limit";
+      raw({ type: "assistant", parent_tool_use_id: null, error: "rate_limit", message: { id: "msg_ref", model: "<synthetic>", role: "assistant", content: [{ type: "text", text: words }] } });
+      return write({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: `Internal error: ${words}`, data: { errorKind: "rate_limit" } } });
+    };
     // Claude compacting its own context mid-turn, as its adapter says it (`compacting`); then the turn goes on.
     if (/~compact\b/i.test(text)) {
       say(sessionId, "agent_message_chunk", "Reading.", "m1");
@@ -1612,6 +1620,7 @@ async function handle(m) {
       auto.end({ pre: 180000, post: 31000, ms: 42000, summary: "Kept: the reading so far." });
       say(sessionId, "agent_message_chunk", "Going on.", "m2");
       asst("m2", [{ type: "text", text: "Going on." }]);
+      if (claude && /~refused\b/i.test(text)) return refused();
       return reply({ stopReason: "end_turn" });
     }
     // Two model calls, each counted on its raw message as Claude's SDK counts it — every block of a call repeats its
@@ -3719,6 +3728,7 @@ async function handle(m) {
       notify(sessionId, { sessionUpdate: "usage_update", used: 310, size: 200000, cost: { amount: 0, currency: "USD" } });
       return write({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Internal error: the run ended unexpectedly", data: { errorKind: "server_error" } } });
     }
+    if (claude && (/~refused\b/i.test(text) || (process.env.FAKE_ACP_WALL && existsSync(process.env.FAKE_ACP_WALL)))) return refused();
     const apiErr = /~apierror(bare|ok)?\b/i.exec(text);
     if (apiErr && claude) {
       const words = "API Error: the model's server failed mid-turn";

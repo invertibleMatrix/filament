@@ -81,7 +81,7 @@ export const THREAD_TOOL_THERE = Object.freeze({
  * chat's mode and rules answer its agent's calls now (`judge`) and its mode (`mode`); a thread the person starts
  * themselves (`child`, app/threads.js).
  * @typedef {{ start: (chain: string, input: import("../threads.js").ThreadStart, ctx: import("../threads.js").ThreadCtx) => Promise<import("../threads.js").ThreadStarted>,
- *   child?: (chain: string, input: { title?: unknown }) => Promise<{ id: string, title: string, model: string, effort: string | null, folder: string }>,
+ *   child?: (chain: string, input: { title?: unknown, tell?: boolean }) => Promise<{ id: string, title: string, model: string, effort: string | null, folder: string }>,
  *   starts: (chain: string) => boolean, on: (chain: string) => boolean, asks?: (chain: string, input: import("../threads.js").ThreadStart) => import("../threads.js").ThreadFolder | null,
  *   refusal?: (chain: string, input: import("../threads.js").ThreadStart) => Promise<string | null>,
  *   move?: (chain: string, input: { machine?: unknown, branch?: unknown }) => Promise<import("../move-offer.js").MoveOffer>,

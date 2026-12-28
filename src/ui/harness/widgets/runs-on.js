@@ -1,8 +1,9 @@
 // @ts-check
 // Who runs on what (the owner's plan of 11-05: three places at most — a card in Library, this chat's Agents tab, a
 // launch's pick): each agent, with the models it runs on in this chat — this chat's own rows for it, else this chat's
-// all-workers list, else the active orchestrator's rows for it or for its workers, else its card's in Library, else this
-// chat's list (everyone else's). Each is a list's chip (pool.js), each row at its effort, whose editor sets this chat's
+// all-workers list, else, for a thread, those two of the chat above it (app/lead-lists.js), else the active orchestrator's rows for it or for its workers, else its card's in Library, else this
+// chat's list (everyone else's). An agent of yours with models on its card takes none of the lists for all workers: its
+// card's, or the rows set for it. Each is a list's chip (pool.js), each row at its effort, whose editor sets this chat's
 // own rows (`subagents.byCard`); its Use the default drops them, and what comes after holds again. Under one row:
 // unfolded in the Agents tab's gear, above the chat's list (views/side.js), and folded on the Start board. Each line
 // says what the server runs (app/agent/subagents.js `workerListFor`). A coding agent's chat reads them alike: its
@@ -14,7 +15,7 @@ import { createPoolChip } from "./pool.js";
 import { group, row } from "./kit.js";
 
 /** @typedef {{ model: string, effort?: string, codexSpeed?: string }} Row */
-/** @typedef {{ tag: string, name: string, model?: string | null, models?: readonly string[], efforts?: Record<string, string>, always?: boolean, from?: string | null, partOf?: string | null, meta?: boolean }} RunsOnCard */
+/** @typedef {{ tag: string, name: string, model?: string | null, models?: readonly string[], efforts?: Record<string, string>, always?: boolean, shipped?: boolean, from?: string | null, partOf?: string | null, meta?: boolean }} RunsOnCard */
 /** @typedef {{ tag: string, name: string, workers?: { models?: readonly string[], efforts?: Record<string, string>, byCard?: Record<string, readonly Row[]> } | null }} RunsOnMeta */
 /**
  * @typedef {object} RunsOnIO
@@ -24,6 +25,8 @@ import { group, row } from "./kit.js";
  * @property {() => unknown} byCard  this chat's own rows, by card (`subagents.byCard`)
  * @property {(next: Record<string, Row[]> | null) => void} setByCard  the whole map; null where none is left
  * @property {() => unknown} everyone  this chat's list (`subagents.pool`): what an agent with none runs on
+ * @property {() => { names?: Record<string, string>, byCard?: Record<string, { rows: unknown, chat: string }>, pool?: { rows: unknown, chat: string } | null } | null} [lead]
+ *   a thread's: what its agents take from the chats above it, and those chats' names
  * @property {() => string} main  the main agent's model
  * @property {() => any[]} models @property {() => any[]} [families] @property {() => any[]} [accounts]
  * @property {import("./pool.js").PoolChipIO["facts"]} [facts]
@@ -36,14 +39,16 @@ import { group, row } from "./kit.js";
  * One line of Who runs on what: an agent's. `rows`: the list in force; `whose`: where it comes from — this chat's own
  * rows, this chat's all-workers list, the active orchestrator's per-card or default worker list, Library's, this
  * chat's inherited list, the main agent's model.
- * @typedef {"chat" | "chatPool" | "metaCard" | "metaWorkers" | "library" | "everyone" | "main"} Whose
- * @typedef {{ id: string, key: string, name: string, rows: Row[], whose: Whose, metaName?: string }} RunsOnLine
+ * @typedef {"chat" | "chatPool" | "leadCard" | "leadPool" | "metaCard" | "metaWorkers" | "library" | "everyone" | "main"} Whose
+ * @typedef {{ id: string, key: string, name: string, rows: Row[], whose: Whose, metaName?: string, leadName?: string }} RunsOnLine
  */
 
 /** Where a line's list comes from, in the chip's tag and the editor's note. */
 export const WHOSE = Object.freeze({
   chat: { tag: "This chat", note: "this chat's own" },
-  chatPool: { tag: "All workers (this chat)", note: "this chat's all-workers override (ahead of orchestrator and Library defaults)" },
+  chatPool: { tag: "All workers (this chat)", note: "this chat's all-workers override, for agents with no model of their own" },
+  leadCard: { tag: "From its lead", note: "as the lead chat sets it for this agent" },
+  leadPool: { tag: "From its lead", note: "the lead chat's list for all workers" },
   metaCard: { tag: "Orchestrator", note: "as the active orchestrator sets it for this agent" },
   metaWorkers: { tag: "Orchestrator", note: "the active orchestrator's default for workers" },
   library: { tag: "Library", note: "as in Library" },
@@ -76,6 +81,10 @@ export function runsOnLines(io) {
   const barePool = everyone.length === 1 && !everyone[0].model && !everyone[0].effort && !everyone[0].codexSpeed;
   const cards = io.cards().filter((c) => !c.meta);
   const meta = io.meta?.() || null;
+  // As the server reads it: a list of the thread's own for all its workers stands over all that is above.
+  const lead = chatPoolOwn ? null : io.lead?.() || null;
+  const leadPoolRows = rowsIn(lead?.pool?.rows);
+  const bareLead = leadPoolRows?.length === 1 && !leadPoolRows[0].model && !leadPoolRows[0].effort && !leadPoolRows[0].codexSpeed;
   const metaWorkersRows = meta?.workers?.models?.length ? libraryRows(meta.workers.models, meta.workers.efforts) : null;
   /** A Library card's rows, its models in order. @param {ReturnType<RunsOnIO["cards"]>[number] | undefined} c */
   const cardRows = (c) => (c ? libraryRows(c.models?.length ? c.models : c.model ? [c.model] : [], c.efforts) : []);
@@ -94,22 +103,28 @@ export function runsOnLines(io) {
     const cardOwnRows = cardRows(c);
     const hasLower = !!(metaCardRows?.length || metaWorkersRows?.length || cardOwnRows.length);
     // Match server precedence (app/agent/subagents.js `workerListFor`): session-layer `subagents.pool` overrides
-    // orchestrator and Library defaults for all workers without a per-card override.
-    const chatPoolRows = chatPoolOwn && (!barePool || hasLower) ? list : null;
+    // orchestrator and Library defaults for all workers without a per-card override, but for an agent someone made with
+    // models of its own, which is that agent on those.
+    const own = !c.shipped && !c.always && cardOwnRows.length > 0;
+    const chatPoolRows = !own && chatPoolOwn && (!barePool || hasLower) ? list : null;
     const picked = first(
       ["chat", rowsIn(byCard[c.tag])],
       ["chatPool", chatPoolRows],
+      ["leadCard", rowsIn(lead?.byCard?.[c.tag]?.rows)],
+      ["leadPool", !own && (!bareLead || hasLower) ? leadPoolRows : null],
       ["metaCard", metaCardRows],
-      ["metaWorkers", metaWorkersRows],
+      ["metaWorkers", own ? null : metaWorkersRows],
       ["library", cardOwnRows],
       ["everyone", list],
     );
+    const from = picked.whose === "leadCard" ? lead?.byCard?.[c.tag]?.chat : picked.whose === "leadPool" ? lead?.pool?.chat : null;
     out.push({
       id: `card:${c.tag}`,
       key: c.tag,
       name: c.name,
       ...picked,
       ...(meta && (picked.whose === "metaCard" || picked.whose === "metaWorkers") ? { metaName: meta.name } : {}),
+      ...(from && lead?.names?.[from] ? { leadName: lead.names[from] } : {}),
     });
   }
   return out;
@@ -155,6 +170,8 @@ export const runsOnSub = (lines, metaName = "") => {
   const n = lines.filter((l) => l.whose === "chat").length;
   if (n) return `${n} set in this chat`;
   if (lines.some((l) => l.whose === "chatPool")) return "All workers overridden in this chat";
+  const above = lines.find((l) => l.whose === "leadCard" || l.whose === "leadPool");
+  if (above) return `As ${above.leadName || "its lead"} sets them`;
   if (metaName) return `As ${metaName} and Library set them`;
   return "As in Library, else this chat's list";
 };
@@ -179,10 +196,11 @@ export function createRunsOn(io, o = {}) {
   const el = mk("div", { class: "runs-on", role: "group", "aria-label": "Who runs on what" }, group(mk, head), list);
 
   /** @param {RunsOnLine} line */
-  const whoseTag = (line) => (line.metaName && (line.whose === "metaCard" || line.whose === "metaWorkers") ? line.metaName : WHOSE[line.whose].tag);
+  const whoseTag = (line) => (line.leadName ? `From ${line.leadName}` : line.metaName && (line.whose === "metaCard" || line.whose === "metaWorkers") ? line.metaName : WHOSE[line.whose].tag);
   /** @param {RunsOnLine} line */
   const whoseNote = (line) =>
-    line.metaName && line.whose === "metaCard" ? `as ${line.metaName} sets it for this agent`
+    line.leadName ? `as ${line.leadName} sets it${line.whose === "leadPool" ? " for all workers" : " for this agent"}`
+      : line.metaName && line.whose === "metaCard" ? `as ${line.metaName} sets it for this agent`
       : line.metaName && line.whose === "metaWorkers" ? `${line.metaName}'s default for workers`
       : WHOSE[line.whose].note;
 

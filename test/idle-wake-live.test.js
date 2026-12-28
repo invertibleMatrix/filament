@@ -123,6 +123,21 @@ test("a turn that ends with its command running: Filament's turn after the minut
   assert.equal((heard.get(id) || []).at(-1), null, "the page told nothing is due");
 });
 
+// (fails before: yes — chat o9oflux7, 12-27: a check-in an hour into a login its provider refused, fourteen of them)
+test("nothing checks in on a chat whose account can take no turn; once it can, the check-in comes", async () => {
+  const id = await chat();
+  const { health } = /** @type {any} */ (shim.app);
+  await send(id, "start the build at gate-held.");
+  health.noteWall("m", { kind: "account", said: "your plan has ended" });
+  await sleepMs(5 * MINUTE_MS);
+  assert.equal((await transcript(id)).turns.length, 1, "no turn sent to be refused");
+  assert.ok((heard.get(id) || []).at(-1)?.commands?.length, "still set, for when it can");
+  health.liftWall("m");
+  const tr = await turnsDone(id, 2);
+  assert.ok(JSON.stringify(tr.turns[1].user).includes(IDLE_WAKE_LINE));
+  writeFileSync(join(root, "gate-held"), "");
+});
+
 test("the person's message drops it and starts the back-off again; their Stop drops it, and nothing comes", async () => {
   await setMinutes(5);
   try {

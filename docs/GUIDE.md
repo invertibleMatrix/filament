@@ -89,8 +89,8 @@ Open it again with `/welcome` to resume where you left off. Each change takes ef
 - **Coding agents** lets you use an existing subscription through a supported agent such as Claude Code or Codex.
   Choose **Connect** and sign in if prompted. No provider API key is needed. The tour returns to this step after
   sign-in or installation. **Look again** checks for new agents and rechecks signed-out accounts. **Use an API key** on Welcome or
-  Coding agents takes you directly to providers. For Codex, **Set up a worker profile** opens Coding agents
-  in Settings. Choose **Set up private workers…** there to keep worker history separate from your personal Recents.
+  Coding agents takes you directly to providers. Where Codex is signed in by its own app, **Sign in once more** gives
+  it a folder of its own, so none of Filament's threads show in the Codex app.
 - **API keys (optional)** follows Coding agents. If your agent is ready, choose **Next** to continue without
   entering a key. To use a provider instead, pick a tile, choose a plan if asked, and enter the key. For a compatible
   server, enter its address and a key only if it needs one. **Add and test** checks the connection and shows the
@@ -173,7 +173,7 @@ tool. This explains its options without starting work. Artifact guides cover one
 | `filament setup` | Set Filament up at a terminal, a step at a time, each one skippable: start Filament if none runs; connect and sign in the coding agents you have (Claude Code, Codex…); add a provider's API key, typed as stars; memory on or off and the cheap side model it learns with — and why it wants one; then where it stands, and the harness opened, paired as `filament open` pairs it. |
 | `filament status` | Whether Filament runs, where and since when, how many models can answer, the keys (masked at a terminal; to an agent's shell or a script only `set`), the coding agents and who each is signed in as, and memory. `--json` also says its ways in over https as they stand: `network` (asked for, the port it listens on, why not) and `tailnet` (asked for, served, why not). |
 | `filament keys` · `keys add [provider]` · `keys show <id>` · `keys set <id> <field> <value>` · `keys test <id>` · `keys remove <id>` | Your providers and their keys. `add` asks which provider, listed as Add a provider lists them (or takes its id: `openai`, `anthropic`, `gemini`, `openrouter`…); `openai-compatible` or `anthropic-compatible`, the first two, adds a server that speaks that API at its address (`--address`, asked where not given), with a key only where one is typed or piped in and its host's word as its prefix unless `--prefix` names one. Else its plan where it has several (`--plan`), its models' prefix (`--prefix`), its name, what the model picker calls it (`--name`; left out, the provider's, as *Anthropic 2* where you have one already; a name another has is refused with a free one, which a terminal offers), and the key, typed as stars — or reads it from stdin with `--key-stdin`; a key is never taken from the command line, which a shell's history keeps. It then asks the provider whether the key works (`--no-test` skips that). `show` says one provider's fields (its address, whether its key is set, its prefix, billing, the models it hides, the routes that name it); `set` changes one as Settings › Providers does: `name`, `enabled` (on or off), `baseUrl`, `type`, `billing` (metered, plan or default), `authStyle`, `wireApi`, `modelsPath`, `discoverModels`, `hiddenModels` and `models` (names with commas, or none), `prefix`. `keys set <id> key` takes a new key typed as stars or piped in (`--key-stdin`); `keys set <id> headers --json-stdin` takes headers from stdin by name (null takes one out), their values never said back. An address moved while its key is kept is the person's press while the desktop app runs. `remove` asks first (`--yes` does not); a provider a route names stays, said with the routes, until `--also` removes them with it. `keys` alone (or `keys list`) lists them, each key masked at your terminal and only `set` to an agent's shell or a script. |
-| `filament agents` · `agents limits` · `agents connect <id>` · `agents sign-in <id>` · `agents check <id>` · `agents sign-out <id>` · `agents install <id>` · `agents off <id>` · `agents detect` · `agents models <id> [--account <name>]` · `agents models <id> show\|hide <model>,…\|all` · `agents models <id> copy <account>` · `agents account add\|rename\|on\|off\|remove <id>` · `agents account workers codex private\|share\|block --account <name>` | Your coding agents. `filament agents` shows the worker history setting for each Codex account. `share` allows worker threads to appear in that profile’s Recents. `block` prevents further worker turns on the shared profile. `limits` says each account on and where its plan stands, as Library › **Accounts & limits** does: its fullest window and when it resets, spent and when it is free again, signed out (with the line that signs it in), not installed here (with the line that installs its agent), or nothing said yet; then how many accounts can run a turn now. `account add <id> <name>` adds another account beside the agent's Default as Settings › Coding agents' **Add account** does — with a folder of its own where the agent keeps its login in one, none of its Default's keys (neither one pasted at a sign-in nor a variable of its environment whose name ends in KEY, TOKEN, SECRET, PASSWORD, PASSWD or CREDENTIALS, as `ANTHROPIC_API_KEY` does; `MAX_THINKING_TOKENS` goes with it), and a name no other account of the agent has, never Default; an agent turned off takes none until it is connected again, and one whose accounts were each turned off takes one beside them: `sign-in <id> --account <name>` signs it in next. `account rename`, `on` and `off` (off keeps its sign-in and runs nothing on it) and `remove` (asks first; `--yes` does not) take `--account <name>`; the Default keeps its name and stays, and `agents off` turns the agent off. `sign-in` opens the agent's page in your browser and waits for it (a code to type there, where it has one), or gives you the line to run in a terminal and checks once you press Enter; `--way` picks a sign-in where it has several, and a key's way (`--way api-key`) asks for the key, typed as stars, or takes it piped in with `--key-stdin`; `--no-open` only prints the page's address. `sign-in`, `check`, `sign-out` and `models` take `--account <name or id>` for an account other than the Default. `models` says which models an account shows in the pickers, those that came since you changed its list marked new; `show` and `hide` take ids or names (an id of one effort level takes that one alone), or `all`, and `copy` takes over another account's choice, once. Over SSH, or on a server with no display, it opens nothing and prints the page: for Codex pick ChatGPT on another device (`--way chatgpt-code`) and type its code in any browser; Claude Code's line runs in another SSH terminal. |
+| `filament agents` · `agents limits` · `agents connect <id>` · `agents sign-in <id>` · `agents check <id>` · `agents sign-out <id>` · `agents install <id>` · `agents off <id>` · `agents detect` · `agents models <id> [--account <name>]` · `agents models <id> show\|hide <model>,…\|all` · `agents models <id> copy <account>` · `agents account add\|rename\|on\|off\|remove <id>` · `agents account workers codex private\|share\|block --account <name>` | Your coding agents. `filament agents` says where Filament's threads show in the Codex app: an account that runs from the app's own folder. `workers codex private` then says how it gets a folder of its own, `share` lets its sub-agents show there with no question, and `block` has each ask first. `limits` says each account on and where its plan stands, as Library › **Accounts & limits** does: its fullest window and when it resets, spent and when it is free again, signed out (with the line that signs it in), not installed here (with the line that installs its agent), or nothing said yet; then how many accounts can run a turn now. `account add <id> <name>` adds another account beside the agent's Default as Settings › Coding agents' **Add account** does — with a folder of its own where the agent keeps its login in one, none of its Default's keys (neither one pasted at a sign-in nor a variable of its environment whose name ends in KEY, TOKEN, SECRET, PASSWORD, PASSWD or CREDENTIALS, as `ANTHROPIC_API_KEY` does; `MAX_THINKING_TOKENS` goes with it), and a name no other account of the agent has, never Default; an agent turned off takes none until it is connected again, and one whose accounts were each turned off takes one beside them: `sign-in <id> --account <name>` signs it in next. `account rename`, `on` and `off` (off keeps its sign-in and runs nothing on it) and `remove` (asks first; `--yes` does not) take `--account <name>`; the Default keeps its name and stays, and `agents off` turns the agent off. `sign-in` opens the agent's page in your browser and waits for it (a code to type there, where it has one), or gives you the line to run in a terminal and checks once you press Enter; `--way` picks a sign-in where it has several, and a key's way (`--way api-key`) asks for the key, typed as stars, or takes it piped in with `--key-stdin`; `--no-open` only prints the page's address. `sign-in`, `check`, `sign-out` and `models` take `--account <name or id>` for an account other than the Default. `models` says which models an account shows in the pickers, those that came since you changed its list marked new; `show` and `hide` take ids or names (an id of one effort level takes that one alone), or `all`, and `copy` takes over another account's choice, once. Over SSH, or on a server with no display, it opens nothing and prints the page: for Codex pick ChatGPT on another device (`--way chatgpt-code`) and type its code in any browser; Claude Code's line runs in another SSH terminal. |
 | `filament models` | The models a chat can run on, each as the message box takes it. |
 | `filament usage [<range in words>] [--account <account>] [--model <model>] [--csv]` | What model calls came to over a range, to the minute: `since tuesday 14:30`, `last 5 hours`, `dec 20 to dec 22`, or every day on record without one. Calls, tokens, paid, list price and what the cache saved, by account and by model, as Settings › Usage stats counts them; `--csv` for a spreadsheet, `--json` for the whole answer. |
 | `filament requests [--running\|--failed] [--last <n>]` · `requests show <id>` · `requests stop <id>` | Every model call, the newest last: when, who asked, which model and provider answered, how long, tokens and cost; one whole, with each try; stop one that runs. [Settings › Requests](#settings--requests) shows the same. |
@@ -572,13 +572,12 @@ Under them are its buttons: **New chat** on that machine, **Update…**, **In th
 here), and **Disconnect** or **Connect**. The first line, **Machines page**, opens Settings › Machines, whose cards have
 the same gauges. Nothing is read while neither shows. A machine on an older Filament says to update it to see its load.
 
-You need not watch them. When a machine is overloaded while chats work on it, a card at the left bar's foot says so
-once: its memory is all but gone (under 7% for 30 seconds, or macOS says it is critical), its CPUs have been full for 5
-minutes, or a disk is almost full (under 5 GB and 5%). It names the chats that take the most, each with **Move…**, which
-opens the sheet that chat goes on elsewhere by. One card stands for this machine and every other one in the left bar. It
-goes by itself after 2 calm minutes; **Not now** hides it until it happens again, and for an hour at least. A load that
-is not your chats' — a game — raises none, nor does one with no other machine to go to. **Settings › Machines › Say when a
-machine is overloaded** (`ui.desk.overload`) turns it off.
+You need not watch them. While a machine is overloaded and chats work on it, the Machines button wears a small orange
+gauge, and that machine's row in the menu says in what: **Low memory** (under 7% left for 30 seconds, or macOS says it
+is critical), **Full load** (its CPUs full for 5 minutes) or **Low disk** (under 5 GB and 5% left). Point at either for
+the whole of it. The mark goes by itself after 2 calm minutes, and nothing else tells you: no card, no notification. To
+make room, a chat's ⋯ moves it to another machine. **Settings › Machines › Say when a machine is overloaded**
+(`ui.desk.overload`) turns the mark off. The button is the desktop app's, once another machine is kept.
 
 A machine that sleeps runs nothing, so each holds itself awake while chats work on it, and lets go 5 minutes after the
 last turn, sub-agent, copy or command of another machine's agent ends. Its screen still goes dark and locks, and you can
@@ -3448,6 +3447,9 @@ each step. A request with tools of its own is never sent again: its tools are it
    can leave a blank message in Codex. On versions where empty input is unverified or refused, the
    short prompt “Continue.” wakes the agent. After an early compaction Filament repeats the unread
    notice. If the turn has ended, only the wake is due.
+   A turn your provider refuses, for a spent plan or a refused login, leaves its prompt in the session. When the same
+   message is tried again, what already stands there is not sent twice: a long message goes as a line that points
+   at it. Claude Code, Codex and Cursor say what they kept; another agent gets it all again.
    If Codex refuses required history or a job, Filament pauses the request, even if you also typed a message.
    An independent request can continue when only optional context was refused. Filament tracks delivery separately
    from starting the turn. If the connection breaks before confirmation, it avoids replaying uncertain work.
@@ -3855,9 +3857,10 @@ threads that work or wait for your answer, its row stays under Working and says 
 *4 threads · waits on 2*, then anything else it waits for, *· waiting for 1 command* —, the same number as the line
 after its last turn, its age counted from the turn that began its work. At each step the threads that need you come
 first, then those at work, then the rest, newest first, each with its own threads: a thread whose own thread waits for
-you comes first with it. Threads that finished and that you have seen fold into one line after the rest, *12
-finished*: press it, or its chevron, to see them under it, and again to fold them; it stays as you leave it, here and
-under Projects alike, across reloads. One at work, waiting for you, failed or finished since you looked keeps a line of
+you comes first with it. Threads that finished fold into one line after the rest, *12
+finished*, as you see each or by themselves a minute after: press it, or its chevron, to see them under it, and again to
+fold them; it stays as you leave it, here and
+under Projects alike, across reloads. One at work, waiting for you, failed or marked unread by you keeps a line of
 its own, and so does a thread above it: a thread folds only with all of its own. The group stands under the highest of
 them — Needs you, then Working, then Done —, a
 thread that needs you has its words in orange, and the group comes into Now and goes home as one; Now's count counts it
@@ -3885,10 +3888,11 @@ threads is one row, here as under Pinned or by time: its threads' marks — a ba
 failed, a ring round one at work — and how many. Its chevron opens it, as → does on its row and ← folds it (it stays open across reloads): each thread a
 step under it, joined by a thin line, a thread's threads a second step in and never deeper — one further down says
 *Thread of …* under its name, and so does one whose starter you archived on its own, which stands under the nearest
-chat above it that is not archived, its lead at worst. Those that finished and that you have seen, a thread's threads
-among them, fold into one line after the rest, *12 finished*, as in Now: press it, or its chevron (→ and ← too), to see
+chat above it that is not archived, its lead at worst. Those that finished, a thread's threads
+among them, fold into one line after the rest, *12 finished*, as in Now, a minute after or as you see each: press it, or
+its chevron (→ and ← too), to see
 them under it, and again to fold them; it stays as you leave it across reloads. A thread at work, waiting for you,
-failed or finished since you looked stands as its own line — under its lead, saying *Thread of …*, where the thread
+failed or marked unread by you stands as its own line — under its lead, saying *Thread of …*, where the thread
 that started it went into that line.
 
 **The Library** sits at the foot of the bar: **Agents**, **Skills**, **Memory**, **Plugins & Connectors**
@@ -5806,7 +5810,9 @@ Anything that starts a turn first drops the check-in: the command's end, your me
 come-back. So does your **Stop** of its last command in the status popover: nothing is left to ask about, so the chat
 leaves Now's Working at once. A chat you stopped or archived, one of a project you archived, or one whose question waits for you, is never woken for it; a check-in
 whose time finds
-it so — or finds another wake due — is set again for the same wait, so the "checks in again" it promised holds. If the command still runs
+it so — or finds another wake due — is set again for the same wait, so the "checks in again" it promised holds. While
+nothing the chat runs on can take a turn — its plan spent, its login refused —, none goes either: it waits
+as long again, as often as it takes, and comes once a turn can run. If the command still runs
 after the check-in's turn, the next check-in waits twice as long — 10, 20, 40 minutes, then each hour —, so a command
 that hangs all night costs a dozen turns, not a hundred. Anything else that wakes the agent starts it again from 5.
 While a check-in is due, the status capsule's popover says **Checks in** at its time, and Now's row adds "· checks in
@@ -5854,8 +5860,10 @@ a sub-agent whose change still waits. So the chat's agent is told again what is 
 the coding agent's own background tasks (Claude's shells and agents, by their ids — Filament cannot stop those; the
 agent stops them with its own tools — and only to the session that runs them), its sub-agents still working (one that
 waits for your answer says so), those whose change waits for it to apply, those that failed since the chat's last
-summary, and the letters that wait for its reply — from another chat or one of its sub-agents, while that chat is still
-there or that sub-agent still works; a sub-agent hears those written to it. The envelopes still sealed have their own list, said at the same moments. It is told on your side of the
+summary, the chat's threads at work and those whose last turn failed in the past week, on another machine too, and the letters that wait for its reply — from another chat or one of its sub-agents, while that chat is still
+there or that sub-agent still works; a sub-agent hears those written to it. The envelopes still sealed have their own list, said at the same moments.
+A thread that fails is told to the agent that leads it at its next step too, once, with why: a letter to the thread has
+it go on. The list is told on your side of the
 conversation, never in its instructions, so nothing the model's cache holds changes, and it never costs a model call
 of its own:
 - after Filament's summary of the chat — yours, the agent writing it, or the one at the line — at the end of what comes
@@ -5912,7 +5920,7 @@ with that tool is asked to: a coding agent that launches none of Filament's sub-
 the block after Filament's summary and a switch's handover without the ask; a change it dismisses
 still waits in **Changes**, and its answer says so, with how a mark ends that. The **Still open** card on the Plan page
 counts what the agent dismissed in its head (*1 dismissed*) and folds those rows above what was left behind, each with
-its own button — **Review** for a change — beside **Undo**, which tells the agent of it again. The coding agent's own
+its own button — **Review** for a change, **Open** for a thread's chat — beside **Undo**, which tells the agent of it again. The coding agent's own
 background tasks are rows of the card too, among what runs. So is each envelope still sealed for the agent, whoever
 sent it — who, its subject and how long ago, *unopened* — until the agent opens it; the agent cannot dismiss one, and
 the card asks again as one is sealed or opened. A letter that waits for the agent's reply is one row while sealed, its
@@ -5946,7 +5954,7 @@ before it closes, and against what you asked since the graph began where you wro
 into a running turn); a checklist's graph, which has no goal, against what you asked. What was asked that no task did
 goes in as tasks — on a checklist's graph, on its checklist as items, as its steps always go —; with nothing left, it
 closes the graph. That is said once each time the graph comes to all done —
-later answers say only to close it — and once more in **Where you are** at the next turn's start, should the graph still
+later answers say only to close it — and once more at the next turn's start, should the graph still
 be open, and again after each compaction, whose summary may have lost it: Filament's own agent's, a switch's and a coding
 agent's alike. A task whose check still runs is named there as at work.
 
@@ -6973,15 +6981,16 @@ but its screenshots are files in the temp folder, outside the project, which the
   status** can float the status over the chat instead; the capsule then stays away.
 - **What the chat made and looked at** is one quiet line over the message box, *Made 4 · Looked at 12*, for the whole
   chat; it is not there while there is neither, and nothing opens by itself. A blue dot says something was made since
-  you last looked. Press **Made** and a list opens above the line, a press again folds it: every artifact and drawing
+  you last looked. Press **Made** and a list opens above the line; **Close**, Esc or a press again folds it: every artifact and drawing
   of the chat, its helpers' too, the newest change first, with its type, version and age. A press opens an artifact
   beside the chat or a drawing whole; under the pointer, **Show in chat** brings the chat to where it was made, however
   far up. **Looked at** has the pictures its agent saw, a read image or a screenshot, under the message each was looked
   at for: the newest message's stand open, one message's at a time, and a press on a picture opens it whole, ← and →
   stepping through. A picture is kept as long as its run's log, seven days, and while all the pictures kept stay
-  within 500 MB, unless you change either; one no longer kept leaves the count. The **×** takes a thing off the list,
-  never out of the chat: **Undo** stands beside it, **Show closed** lists what you closed with **Put back**, **Close
-  all** clears the list, and an artifact published again comes back by itself. What you closed is kept with the chat, in every window and on the machine it moves to. From a
+  within 500 MB, unless you change either; one no longer kept leaves the count. The **×** on a row takes that thing off
+  the list, never out of the chat, and **Undo** stands beside it. The list's **⋯** has **Clear the list**, for all of
+  it, and **Show cleared**, which lists what you took off with **Put back**; an artifact published again comes back by
+  itself. What you cleared is kept with the chat, in every window and on the machine it moves to. From a
   terminal: `filament chats made <id>`.
 - **The live line** stands under the running turn and says what it does now: *Working · running 2 tool calls · 17m 23s*,
   the one place the turn's clock ticks,
@@ -7824,22 +7833,24 @@ They are the same agents whether the main agent is Filament's own or a coding ag
   independently of the parent chat. **Standard** and **Fast** require support on the worker's account.
   A fresh worker can try the next model in your list if the first can't take the requested speed. A follow-up
   stays with its worker. Update both machines to pass worker speed choices between them.
-- **Codex worker history.** Workers need saved threads for follow-ups. Personal Recents are private by default.
-  Choose **Settings › Coding agents › Codex › Set up private workers…** and sign in once more with the same
-  account. From a terminal, run `filament agents account workers codex private --account Default` and follow
-  the sign-in instructions. New workers on Default use the matching model on that separate profile automatically.
-  Your normal sign-in stays in place. A worker you follow up stays on its original profile.
+- **Codex and the Codex app.** Codex keeps every thread in its folder, and the Codex app lists what is in its own.
+  Signed in from Filament, Codex works in a folder of Filament's (`accounts/codex` in the data folder), so none of
+  Filament's threads, a chat's or a sub-agent's, show in the Codex app. Your instructions, settings, hooks, skills,
+  prompts, rules and plugins go along from `~/.codex` each time it starts; sign-ins of MCP servers and the memories
+  Codex keeps itself do not. The Codex app and its command line stay signed in as they are.
 
-  When upgrading from before 0.9.94, signed-in Codex users can start setup from a one-time notice.
-  Dismissing it keeps your existing choice. If you previously enabled sharing, private setup turns it off.
-  To choose a different account yourself, use **Add account** and pick its model under **Agents run on** in the
-  chat's **Agents** tab. A manually added account is never chosen just because you named it Workers.
-  A new worker can skip a blocked profile in its list. A follow-up stops if the worker's profile is blocked.
-  **Remember this choice** preselects your choice for workers on that account in this browser. You still review
-  the model and press **Start**. The chat records the account and model that started the worker.
-  To let workers appear in your usual Recents, choose **Share worker history…** on that account's menu and
-  confirm. **Block shared worker history** stops subsequent worker turns there. Ordinary chats and linked threads
-  still use the account you picked for them. On paired machines, check the account where the worker runs. If the
+  Where only the Codex app is signed in, Filament uses that sign-in, from the app's folder, and its threads show in
+  the app. **Settings › Coding agents › Codex › More › Sign in to a folder of its own…**, or
+  `filament agents sign-in codex`, moves it: one more sign-in, since Codex's can't be copied. Chats go on in their own
+  threads, each brought along as you next open it. A thread of the Codex app you resume in Filament goes on in
+  Filament's copy, and the app keeps its own.
+
+  Private workers, set up before this version, become this one account: at the first start Codex takes their folder
+  and their sign-in, and the second row goes. An account signed in as someone else stays an account of its own.
+
+  Until Codex has its own folder, a sub-agent on it asks before it starts. Sign in, run it on another model, or let
+  sub-agents show in the app: **Show sub-agents in the Codex app…** on the account's menu, and **Keep sub-agents out
+  of the Codex app** to go back. On paired machines, check the account where the sub-agent runs. If the
   machine list warns that workers run as chats, update Filament there before sending work that should stay private.
 
   To review a waiting worker in a terminal, run `filament chats workers <id> --json` with the chat ID.
@@ -7860,7 +7871,8 @@ They are the same agents whether the main agent is Filament's own or a coding ag
   next takes over at its own effort, unless one was picked for the launch — never once the run has acted (ran a
   call that may change something). Which
   models an agent runs on is the first of these that is set: what you pick when you start it (New agent, a model
-  named) → this chat's own rows for it (**Who runs on what**, below) → this chat's list → where an orchestrator leads
+  named) → this chat's own rows for it (**Who runs on what**, below) → this chat's list → in a thread, those two of the
+  nearest chat above it that sets one, up to the chat at the head → where an orchestrator leads
   the chat, its row for that agent, then its **Default worker models** → its own card's in Library → the main agent's
   model (an orchestrator's backing model), at the main agent's effort. **This chat's list** (the setting `subagents.pool`, the chat's own alone — no list
   is every chat's) is models in your order, each at an effort: a launch takes the first with room, and the next one
@@ -7881,7 +7893,8 @@ They are the same agents whether the main agent is Filament's own or a coding ag
   Where you ask an agent that names no model, on the line over the box or in the Agents tab's New agent, the model named
   is the one a launch would take now: the first row from the top that can run and has room.
 - **Who runs on what.** In the Agents tab's gear, and folded on the Start board's Sub-agents card: each agent, with
-  what it runs on in this chat and whose that is — *This chat*, *All workers (this chat)*, *Orchestrator*, *Library*,
+  what it runs on in this chat and whose that is — *This chat*, *All workers (this chat)*, *From …* in a thread (the chat
+  above it, whose lists its agents run on until you set the thread's own), *Orchestrator*, *Library*,
   *Everyone else* (this chat's list), *Main agent*; its head says how many are set here. A chip opens the same editor as the list; a change is this
   chat's own (`subagents.byCard`) and comes before an orchestrator's and Library's, and **Use the default** drops it.
 - **Name the model in words.** Tell the main agent what to run a sub-agent on as you'd say it: "spawn Kimi K3 on
@@ -8271,10 +8284,16 @@ is never held to it.
 1. the launch's own model and effort;
 2. this chat's row for that agent (**Who runs on what** in the Agents tab's gear);
 3. this chat's list (**Agents run on**);
-4. the orchestrator's **Per-worker model overrides** for that agent;
-5. its **Default worker models**;
-6. the worker card's own models;
-7. the backing model the orchestrator runs on now.
+4. in a thread, those two of the nearest chat above it that sets one, up to the chat at the head (a thread on another
+   machine takes none: it runs on what is set there);
+5. the orchestrator's **Per-worker model overrides** for that agent;
+6. its **Default worker models**;
+7. the worker card's own models;
+8. the backing model the orchestrator runs on now.
+
+An agent you saved with models of its own (Library, a pack or a plugin) is that agent on those models: the lists for all
+workers (3, the list in 4, and 6) pass it by, and only a row set for that very agent (2, the row in 4, and 5) changes
+what it runs on. So @neon, saved on Gemini, runs on Gemini in a chat whose list puts its workers on Opus.
 
 The Agents tab's gear says each worker's model and where it comes from, and a chat changes its own rows at any time:
 a running turn takes them at its next launch. So "plan on a strong model, build on cheap ones" is an orchestrator
@@ -8970,7 +8989,7 @@ another machine of yours to run it on. You make threads too (see *Threads you ma
   worktree, where it works in one — on its model and at its effort, named as you type it or by its first message,
   which is yours to write. The thread is told its lead's id with that message, so it can write its lead as soon as you
   ask it to report back; the lead's agent hears of it only where you tick *Tell … it started, with its id* (off by
-  default), once, with its next turn. Or drag a chat onto another chat's row in the left bar: it becomes that chat's
+  default), once, after your first message in the thread has gone. Or drag a chat onto another chat's row in the left bar: it becomes that chat's
   thread, leaving the lead it had, and is told its new lead's id. One of another project moves there in the same
   step, through Move to project's preview (no Undo then). While you drag, a row that cannot take it says why: threads
   go two levels deep, the threads of the chat you drag counted; a chat never goes under its own thread; a team's chat,
@@ -9320,13 +9339,18 @@ draws a note or a Markdown file as a document, its headings an outline down its 
 while the graph moves on under it; Esc or its close button closes it. A task's sub-agents and workers do
 not read its notes: their brief is what reaches them. The two actions cost about 400 tokens a request.
 
-**Where you are, and a task paused with its checkpoint.** The graph is the agent's working memory. While it has open
-tasks, each turn opens with *where you are*, after your message: the goal and how much is done, each task at work and
-since when, each paused one with its newest checkpoint, up to five tasks ready next, and what waits on what. The graph
-that comes back after a compaction ends with it too, each checkpoint whole; a request whose summary already says it
-hears it once, and so does a coding agent's fresh session whose seed starts from that summary. Every seat hears it:
-your agent in its turn's newest message (never the system prompt, so the provider's cache stands); a coding agent with
-its first prompt of the turn, and again right after it compacts its own context. When something lands that the agent will take up first, it **pauses** its
+**The scratch pad, and a task paused with its checkpoint.** The graph is the agent's working memory, and its *scratch
+pad* is what the agent always holds of it: the aim and how much is done; each task it works on and since when, each one
+set aside with the first words of where it left off, their notes by title; what failed; what can start now and what
+waits on what; the notes on the whole work. In plain words, tasks by name with their ids behind, and 800 tokens at most
+whatever the graph holds: what does not fit is counted, and the tasks tool opens any of it. It is said **once**. A
+turn that starts with nothing moved says none of it; where something did, the parts that changed go alone, the tasks
+of a list that did not by their ids; a graph closed meanwhile takes it back, in a line. It comes
+back whole after a compaction, with the newest checkpoints behind it (about 1,000 tokens of them at most, the rest
+named), and with a move to another model, whether you switch between turns or while one runs; an agent whose session
+still holds it is told it stands, and no agent is handed a checkpoint it wrote there itself. Every seat hears it alike: Filament's own agent in its turn's newest message, a
+coding agent with its first prompt of the turn and right after it compacts its own context — never in the system
+prompt nor in anything already sent, so the provider's cache stands. When something lands that the agent will take up first, it **pauses** its
 running task with a **checkpoint** — what is done, what is next, what to re-read (`tasks pause`, up to 200,000
 characters) — kept behind the task as the note *Checkpoint 1 · 14:02*. While it is paused its needs and writes may
 change, so the new work goes in as tasks before it; started again once they are done, the answer hands the checkpoint
@@ -9335,10 +9359,10 @@ lead pauses nothing. What lands while the agent is on a task of its own — an e
 its running turn, Filament's loop's or a coding agent's — is followed by one line naming the task and how to take the
 new thing up first, once a step.
 Nothing pauses by itself, and the graph nudges the agent at no point mid-work. A close drops a paused task with the close's reason,
-its checkpoints kept. Pause costs about 250 tokens a request; *where you are*, a few lines a turn.
+its checkpoints kept. Pause costs about 250 tokens a request; the scratch pad, nothing on a turn whose work has not moved.
 
 **On track: done proves its done-when, and what changed is read from git.** Filament says facts only where it already
-speaks — a tasks call's answer and *where you are* — and its graph never nudges mid-work. A task with **acceptance** (its
+speaks — a tasks call's answer and a turn's start — and its graph never nudges mid-work. A task with **acceptance** (its
 done-when) and no check is done only with **evidence**: what shows that holds — a test's output, a command run, what
 the agent saw. A done without it is refused with the call to copy; the evidence is kept on the task and its card shows
 it. A checklist's tick does not end such a task: the answer says how. While a task of the planner's own runs in a git
@@ -9347,7 +9371,7 @@ branch, a ref or the index touched — so the done's answer names the files (*Wh
 src/a.js*), and those beyond the task's writes as a fact (*notes.md changed too, beyond its writes — if that was other
 work, nothing to do*); the task keeps the list — its first 200 files by path where more changed, which the answer
 then says and the task's card counts as *over 200 files*. Time paused is not the task's. A task of its own that has
-run three turns with no checkpoint is said in *where you are*, under its line, until a note is kept behind it or it pauses. An add
+run three turns with no checkpoint is said at each turn's start, in a line, until a note is kept behind it or it pauses. An add
 says once a graph when its open tasks are one straight line (three or more, each waiting on the last) — give a task only
 the needs it truly waits on, so independent ones can run in parallel, or keep a straight list on the checklist — and
 once when a task of the agent's own writes files and names no done-when. Evidence's words cost about 100 tokens a
@@ -9360,7 +9384,7 @@ to sub-agents (*by: sub-agent* with goal, steps and acceptance; Filament starts 
 Filament's agent tool, one each, on its own model. Off, the agent may suggest them to you (`parallel`): a card that
 starts each on a sub-agent on your Accept, or by itself after 60 seconds, and the agent does none of their work until
 it is answered; where it judges they should not, it does them itself, in order. Each task is said so once in the
-graph's life, and *where you are* says *Side by side now: t2, t3* while it holds. Each sub-agent works in a worktree of its own, so two may share
+graph's life, and the scratch pad says *Can be done side by side: t2, t3* while it holds. Each sub-agent works in a worktree of its own, so two may share
 a file; where the chat's sub-agents share its folder, a task that writes a file one before it writes is left out. A task
 that names no writes is never offered — what it may write is not known — nor a sub-agent's, a paused or a running one,
 nor one a helper is at work on. Ready tasks may
@@ -9552,7 +9576,7 @@ strip — *Hunted · 2 fixed*, or how its hunts ended — that opens it again, a
 lets that choice go. A step whose hunt still runs never folds away. A fix that needs more than that task stands on its
 own, as does a fix hunted in its turn, its box holding its own hunt. A fix's tooltip says *Found by Reviewer on Lexer (t1)*, and its card says
 it with **Open the hunt**, the hunt's conversation. Your agent reads it wherever it reads its graph — the task's line in
-`tasks show`, the task whole, *where you are* at a turn's start: *found by Reviewer's hunt on t1*. A `found_by` that
+`tasks show`, the task whole, the scratch pad: *found by Reviewer's hunt on t1*. A `found_by` that
 names no bug hunt sent from a task — another agent of the chat, an id of none, a hunt of an earlier graph — is refused
 in words, and `""` takes the mark away, the task's needs as they stand. The hunt and its task are kept with the
 chat, so all of it holds across a restart. The page follows the work as it moves on, down and sideways. Each task's end the planner heard is a row of its own in the conversation. A workflow and *Your agent's
@@ -9789,6 +9813,13 @@ whichever agent compacted:
   memory: a compaction whose turn a restart of Filament cut off comes back without it.
 - **The task graph** as it stands, what is still open and the skills loaded.
 
+*What a move to another model hands over.* The same, whether a turn runs or has ended: the task graph's scratch pad with
+the newest checkpoints, what is still open, the files the work used last and the places in them, the live plan, letters
+and skills. Each is said once. A new session reads it in one block, not beside an older copy of itself. A side the chat
+comes back to holds its own turns, so it gets the turns it missed and only what changed since: a scratch pad or an open
+list that stands as it read them is not said again, and files read meanwhile take half the room left under its line at
+most. A move its provider refuses is handed over once however often it is tried.
+
 A sub-agent goes on from its own summary, which keeps its rules whole: neither the rules nor the files are handed back
 to it.
 
@@ -9890,8 +9921,8 @@ The composer holds small **instruments**, each a live figure that opens a popove
   prompt keeps the window it was written with until it is next written. While a turn runs with no window known, the
   ring shows the tokens it sends and no line.
   **Compact now…** brings up the card that asks (below), with every way, what each leaves and how long it takes: a
-  press here never compacts by itself. The instant fold's count is always there — what a fold would leave of the
-  earlier turns — with **Fold now** where that is at the instant line or under (in a coding agent's chat it folds
+  press here never compacts by itself. The instant fold's count is always there — how much of the chat's words it
+  would keep — with **Fold now** beside it (in a coding agent's chat it folds
   Filament's copy, and the agent starts a fresh session from it). **How earlier turns are kept** opens the sheet with
   the rest.
 - **Account** (first in the typing row, in a coding agent's chat) — the account the chat runs on and its plan's
@@ -9991,9 +10022,10 @@ the same page as Settings (a project holds none of these). A chat follows your d
     with Filament's own file tools (native or steering mode), a switch of Read, Write, Edit, Bash, Glob or Grep keeps
     Filament's from its list too: the agent is told it is not offered, and a call to it is refused.
 - **How it makes room**
-  - **The way** — *One summary* unless you choose *Instant fold* (every finished turn, the newest too, folds to your
-    words, the model's and one line per tool call, with no model call). Its ▾ lists each with what it would leave now —
-    a summary not yet written as an estimate, marked ≈; a fold, what it leaves of the earlier turns —, or why it
+  - **The way** — *One summary* unless you choose *Instant fold* (the newest turns keep your
+    words, the model's and one line per tool call, and older turns become a line each, with no model call). Its ▾ lists
+    each with what it would leave now — a summary not yet written as an estimate, marked ≈; a fold, which turns' words
+    it keeps and how much they weigh —, or why it
     cannot run. A way that would leave the chat no smaller than it is now says so, here and on the
     card: "no smaller than now". It is still offered. A coding agent's own prompt and tools are counted for that,
     never shown.
@@ -10014,8 +10046,12 @@ the same page as Settings (a project holds none of these). A chat follows your d
     a turn whose lines save 10K tokens or more is sent as lines: the change costs the cache one miss over that turn,
     which a smaller saving does not pay back, so a turn of small results goes as it ran. A chat that chose *Newest only*, *Pointers* or the line without an id before keeps sending as it did, said beside
     the row, until you pick one of the two; the fork dialog offers the same two, or the results as the chat sends them now.
-  - **Making room** — **Instant fold up to** (*Off*, 10K, 20K — the default —, 40K): the most a fold may leave of the earlier turns, the
-    system prompt and tools not counted, for the card to offer it.
+  - **Making room** — **Instant fold up to** (*Off*, 10K, 20K — the default —, 40K): how much of the newest turns' words
+    a fold keeps, counted back from the end of the chat, whatever the chat holds. The last summary stands before them,
+    and each older turn since it is a line, up to about 2K in all. On a chat with a low line it keeps less, a quarter of
+    the line at most, so a fold always makes room. Folding again never adds up: each fold is made anew from the last
+    summary and the newest turns. The next summary reads the turns themselves where a fold left words out, so nothing
+    is lost to it.
 
 **Filament answers these cards itself, unless you ask it to ask.** Settings › Experimental has two switches, both
 off by default: **Ask before a handoff** (the switch's card, and the card over a running turn) and **Ask before
@@ -10026,8 +10062,8 @@ Filament's answer:
 
 - **Past the line**: the agent's own way where it is the one it takes now, else the kind the chat chose, else the
   one the cache favours (the same model while it is warm, the side model once it is cold), else the instant fold where
-  it leaves the earlier turns within the instant line. Where none of those can run, any way that can, the fold past
-  its line among them.
+  it keeps the words of every turn since the last summary. Where none of those can run, any way that can, a fold with a
+  line for the older turns among them.
 - **After a break**: in a coding agent's chat with **Start fresh after a cold cache** on (the default), room made on
   Filament's copy — the instant fold within its line, else the side model's summary, else the fold — and the message
   starts a fresh session from it; a session that holds no more than the instant line, or than a fresh one would
@@ -10056,9 +10092,8 @@ Through the API a turn's `carry`, `sendAsIs` or Compact and send is followed as 
   model —, then **Side model** and **Instant fold**. In Filament's own chats, the three kinds: while the cache is
   warm, **Same model** (Recommended), **Side model** and **Instant fold**; once it has gone cold, **Side model**
   (Recommended), **Instant fold** and **Same model** (Costly). The kind the chat chose is chosen first, else the
-  recommended one. Instant fold can be chosen where it leaves the turns it folds at the instant line or under (the
-  summary before them and what came back with it are not counted); over it,
-  it is listed with its count and why. **More ways** opens the rest, one that can't run now with why, and **Just do it
+  recommended one. Instant fold says which turns' words it keeps; where it holds only a line of
+  some, it can be chosen and is never the recommended one. **More ways** opens the rest, one that can't run now with why, and **Just do it
   from now on**, which stops the question (switch it back in **How earlier turns are kept › Then**). In a coding
   agent's chat Filament's kinds work on Filament's copy of the chat, and the agent starts a fresh session from what
   they leave. Weighing the ways can take a few seconds on a long chat: until they come, a spinner stands where they
@@ -10637,8 +10672,10 @@ own. A change reaches every chat that has not chosen its own from its next reque
   folder, each folder above and its account folder; Cursor CLAUDE.md, CLAUDE.local.md and AGENTS.md, and Antigravity
   AGENTS.md and GEMINI.md, in its own folder — and your words, in its context; one edited meanwhile is said again,
   alone, ahead of its next prompt. What an agent reads itself is taken as it read it: Claude Code as each of its
-  processes opens the session and after each compaction of its own, the others as a new session opens. A file it read
-  that is edited since is told as it reads now, once, ahead of its next prompt; one a file of its own imports since
+  processes opens the session and after each compaction of its own, Codex as each of its processes first loads the
+  thread, the others as a new session opens. A file it read
+  that is edited since is told ahead of its next prompt, once and again after a compaction: the lines that changed,
+  or the file as it reads now where most of it did or Filament restarted since; one a file of its own imports since
   stays Filament's to give until it reads them again. Where Filament cannot tell whether the agent reads a file, it gives it: an agent
   Filament has not probed is given every file. A folder below the chat's tells its instruction files as the agent
   first reads or changes a file there, once until a compaction drops them — Filament's agent with that step's results,

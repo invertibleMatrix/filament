@@ -3,7 +3,7 @@
 // The profile here is empty at the start of each test. These checks never look at a real Codex home.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { conversationKey } from "../src/core/conversation.js";
@@ -322,6 +322,70 @@ test("an unknown worker profile and a profile shared with Codex are not private"
   }
 });
 
+// (fails before: yes — the second read of 12-27: with a folder named in the account's variables, signing in "to a folder
+// of its own" was offered and changed nothing)
+test("Codex is offered a folder of its own while it was given none: one its variables name may be the app's", async () => {
+  const { root, upstream, other } = profile(true);
+  const b = new CodexBridge({ log: () => {} });
+  const previous = process.env.CODEX_HOME;
+  process.env.CODEX_HOME = root;
+  const at = (/** @type {any} */ acp) => ({ ...upstream, acp: { ...upstream.acp, home: "", account: "", ...acp } });
+  try {
+    assert.deepEqual([await b.workerHistory(at({ home: other })), b.ownFolder(at({ home: other }))], ["separate", false]);
+    for (const u of [at({ env: { CODEX_HOME: other } }), at({ home: root }), at({})]) assert.deepEqual([await b.workerHistory(u), b.ownFolder(u)], ["blocked", true]);
+    assert.equal(b.ownFolder(at({ account: "Work" })), false, "one added has its folder already");
+  } finally {
+    if (previous === undefined) delete process.env.CODEX_HOME;
+    else process.env.CODEX_HOME = previous;
+    await b.shutdown();
+    await removeDirs(root);
+  }
+});
+
+// (fails before: yes — the second read of 12-27: a thread that could not be copied counted as a connection's failure, which
+// a backup account answers with the whole chat; and a turn that read its account before it took its folder brought none)
+test("a thread that can't be brought to Codex's own folder is refused and kept; the folder is the one Codex runs in", async () => {
+  const { root, upstream, sent } = profile();
+  const theirs = join(root, "theirs"), home = join(root, "ours");
+  mkdirSync(theirs);
+  Object.assign(upstream.acp.env, { FAKE_CODEX_HISTORY: "home", CODEX_HOME: theirs });
+  const moved = { ...upstream, acp: { ...upstream.acp, home } };
+  const b = new CodexBridge({ log: () => {} });
+  b.ranBefore = (u) => ({ home: u.acp.home === home ? home : "", ids: [], homes: [theirs], carries: null });
+  const at = { upstream, modelId: "gpt-6-astra", format: "anthropic", cwdHint: root, sessionPurpose: "chat", conversationId: "chain:c", headers: { "x-filament-compaction": "0" }, onEvent: () => {} };
+  const body = (/** @type {string[]} */ ...said) => ({ max_tokens: 100, model: "cx/gpt-6-astra", messages: said.flatMap((content, i) => [...(i ? [{ role: "assistant", content: `Echo: ${said[i - 1]}` }] : []), { role: "user", content }]) });
+  try {
+    const first = await b.run({ ...at, body: body("one") });
+    b.letGo(upstream.id);
+    // Its place taken by a file, so nothing can be copied there.
+    mkdirSync(home);
+    writeFileSync(join(home, "sessions"), "");
+    await assert.rejects(b.run({ ...at, upstream: moved, body: body("one", "two") }), { code: "CODEX_DELIVERY_REFUSED", message: /Nothing was sent, and the thread is kept/ });
+    unlinkSync(join(home, "sessions"));
+    const next = await b.run({ ...at, body: body("one", "two") });
+    assert.deepEqual([next.sessionId, next.seeded, sent("thread/start").length], [first.sessionId, false, 1]);
+    assert.ok(readdirSync(join(home, "sessions"), { recursive: true }).some((f) => String(f).includes(first.sessionId)));
+  } finally {
+    await b.shutdown();
+    await removeDirs(root);
+  }
+});
+
+// (fails before: yes — the second read of 12-27: a sub-agent's thread in the app's folder was offered as the person's)
+test("the person's threads of the app are offered without the sub-agents' among them", async () => {
+  const { root, upstream, other } = profile(true);
+  const b = new CodexBridge({ log: () => {} });
+  try {
+    b.ranBefore = () => ({ home: other, ids: [], homes: [root], carries: root });
+    b.threadsAt = async () => ["theirs", "worker", "worker-before"].map((sessionId) => ({ sessionId, cwd: null, title: null, updatedAt: null }));
+    b.convs.set("w", /** @type {any} */ ({ sessionPurpose: "worker", sessionId: "worker", upstreamId: upstream.id, before: { sessionId: "worker-before" } }));
+    assert.deepEqual((await b.listSessions(upstream)).sessions.map((s) => s.sessionId), ["theirs"]);
+  } finally {
+    await b.shutdown();
+    await removeDirs(root);
+  }
+});
+
 // (fails before: yes — a second account pointing at the same history was treated as separate)
 test("a private worker profile must stay separate from every configured Codex home", async () => {
   const { root, upstream, other, sent } = profile(true);
@@ -334,7 +398,7 @@ test("a private worker profile must stay separate from every configured Codex ho
     assert.equal(await b.workerHistory(upstream), "separate");
     personal.acp.env[homeKey] = other;
     assert.equal(await b.workerHistory(upstream), "blocked");
-    assert.match(b.workerProblem(upstream) || "", /Share worker history/);
+    assert.match(b.workerProblem(upstream) || "", /Show sub-agents in the Codex app/);
     personal.acp.env[homeKey] = alias;
     assert.equal(await b.workerHistory(upstream), "blocked");
     await assert.rejects(b.run({
@@ -383,14 +447,14 @@ test("Codex workers require a separate profile or explicit consent to use person
     body: { max_tokens: 100, model: "cx/gpt-6-astra", messages: [{ role: "user", content: "one" }] },
   };
   try {
-    await assert.rejects(b.run(at), /Set up private workers.*Share worker history/i);
+    await assert.rejects(b.run(at), /sign in to Codex once more.*Show sub-agents in the Codex app/);
     assert.equal(sent("thread/start").length, 0);
     assert.deepEqual(records(), []);
     const shared = { ...upstream, acp: { ...upstream.acp, shareWorkerHistory: true } };
     const w = await b.run({ ...at, upstream: shared });
     assert.deepEqual(records().map((x) => x.id), [w.sessionId]);
     assert.deepEqual((await b.listSessions(shared)).sessions, []);
-    await assert.rejects(b.run(at), /Set up private workers.*Share worker history/i);
+    await assert.rejects(b.run(at), /sign in to Codex once more.*Show sub-agents in the Codex app/);
     assert.equal(sent("turn/start").length, 1);
     assert.equal(b.peekByRequest(at)?.sessionId, w.sessionId);
   } finally {

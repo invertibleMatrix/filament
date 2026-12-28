@@ -7,7 +7,7 @@
 // files never marked uncommitted; and the send-back counter cleared where a new try begins.
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
-import { MERGED_TWICE, applyAsked, applyPlan, applyTasks, changedText, graphView, helperTook, launched, openGraphText, rebaseRefusal, runsAs, sentToRebase, showText, sideRun, spanClosed, spanOpened, taskEnded, taskMergeFailed, taskMerged, uncommittedRead } from "../src/core/task-graph.js";
+import { MERGED_TWICE, applyAsked, applyPlan, applyTasks, changedText, graphView, helperTook, launched, rebaseRefusal, runsAs, sentToRebase, showText, sideRun, spanClosed, spanOpened, taskEnded, taskMergeFailed, taskMerged, uncommittedRead, wholeGraphText } from "../src/core/task-graph.js";
 import { drawGraph } from "../src/ui/harness/views/task-graph.js";
 import { fakeH, textOf } from "./helpers/fake-dom.js";
 
@@ -39,13 +39,13 @@ const merges = (g) => Object.fromEntries(/** @type {any} */ (graphView(g)).tasks
 
 describe("g1: every reader of the graph says where tasks meet by the folder the session's sub-agents share", () => {
   // (fails before: yes — show, the text a compaction hands back and the Plan read `meetings(graph, {})`, never shared)
-  test("a graph kept with its sub-agents sharing the folder: show, the compaction's text and the Plan say the two write there at once, as the add did", () => {
+  test("a graph kept with its sub-agents sharing the folder: show, the graph another chat reads and the Plan say the two write there at once, as the add did", () => {
     const added = ok(null, { action: "add", goal: "g", tasks: [sub("t1", ["src/a.js"]), sub("t2", ["src/a.js"])] }, { shared: true });
     assert.ok(added.text.endsWith(`\n${FOLDER}`), added.text);
     // As Filament keeps it: the session's sharing stamped on the graph.
     const kept = { ...added.graph, shared: true };
     assert.ok(showText(kept).includes(`\n${FOLDER}\n`), showText(kept));
-    assert.ok(String(openGraphText(kept)).includes(`\n${FOLDER}\n`));
+    assert.ok(String(wholeGraphText(kept)).includes(`\n${FOLDER}\n`));
     assert.deepEqual(merges(kept), { t1: [["t2", "folder"]], t2: [["t1", "folder"]] });
     // A show hears the live word, as the add does, whatever the graph was kept with.
     assert.ok(ok(added.graph, { action: "show" }, { shared: true }).text.includes(`\n${FOLDER}\n`));

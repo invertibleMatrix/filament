@@ -26,6 +26,7 @@ import { FAKE_ACP_AGENT, FIXTURES, anthropicReply, fakeUpstream, startApp, copyF
 import { removeDirs, until } from "./helpers/wait.js";
 import { besideIn, hookedIn } from "./helpers/fake-calls.js";
 import { NODE } from "./helpers/runtime.js";
+import { PAD_HEAD } from "../src/core/task-pad.js";
 
 /** A command that runs until it is stopped. */
 const LONG = SHELL.kind === "cmd" ? `node -e "setInterval(()=>{},1000)"` : "sleep 120";
@@ -34,7 +35,6 @@ const CHANGED_ALONE = "[Filament: A sub-agent's change you were told waits for y
 const JUST_NOW = "You compacted your context just now";
 /** The head of the list a long wait says (still-open.js `openWords`, "long"). */
 const LONG_WAIT = "[Filament: A sub-agent's change still waits for you to apply it, and nothing said so for 20 min.";
-const WHERE = "[Filament: where you are — ";
 const LEXER = { action: "add", goal: "Ship the lexer", tasks: [{ id: "t1", name: "Write the lexer" }] };
 const SHOW = `~mcpcall tasks ${JSON.stringify({ action: "show" })}`;
 
@@ -178,7 +178,7 @@ describe("each coding agent hears the loop's blocks, its own way in", () => {
       await say(id, "two");
       const first = String(firsts[who]());
       const said = first.indexOf(CHANGED_ALONE);
-      const where = first.indexOf(WHERE);
+      const where = first.indexOf(PAD_HEAD);
       assert.ok(first.startsWith("two") && said > 0 && where > said, `${who}: ${first}`);
       await say(id, "three");
       assert.ok(!String(firsts[who]()).includes(CHANGED_ALONE), `${who}: said once`);

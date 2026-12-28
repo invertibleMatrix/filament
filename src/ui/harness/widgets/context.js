@@ -916,8 +916,8 @@ export function contextWidget(ctx, io = {}) {
       class: "inst-btn",
       type: "button",
       title: agent()
-        ? `Fold Filament's copy of the chat now: each tool call becomes one line, no model call; ${who()}'s next turn starts a fresh session from it — Undo is on its row until you send`
-        : "Fold the earlier turns now: each tool call becomes one line, no model call — Undo is on its row until you send",
+        ? `Fold Filament's copy of the chat now: the newest turns keep their words, each older one becomes a line, no model call; ${who()}'s next turn starts a fresh session from it — Undo is on its row until you send`
+        : "Fold the earlier turns now: the newest keep their words, each older one becomes a line, no model call — Undo is on its row until you send",
       onclick: () => { if (foldBtn.disabled) return; close(); ctx.foldNow?.(); },
     }, icon(m, "foldVertical"), "Fold now");
     const foldBox = m("div", { class: "inst-fold-offer hidden" }, foldText);

@@ -22,6 +22,7 @@ import { FAKE_ACP_AGENT, FIXTURES, anthropicReply, fakeUpstream, startApp, copyF
 import { removeDirs, until } from "./helpers/wait.js";
 import { hookedIn } from "./helpers/fake-calls.js";
 import { NODE } from "./helpers/runtime.js";
+import { PAD_HEAD, hasPad } from "../src/core/task-pad.js";
 
 after(async () => {
   await disposeBackgroundShells();
@@ -33,7 +34,6 @@ const LONG = SHELL.kind === "cmd" ? `node -e "setInterval(()=>{},1000)"` : "slee
 const JUST_NOW = "You compacted your context just now";
 /** The head of the block owed at a turn's start. */
 const OWED = "[Filament: You compacted your context before this message, and its summary may have left out what stands: here ";
-const WHERE = "[Filament: where you are — ";
 const IDLE = "t1 was left running as your last turn ended, with nothing at work on it";
 const NEWS = "Note: a file you read changed since";
 const SKILL_AGAIN = "A skill named was loaded before you compacted, and its text may have gone with it: load it again with Filament's `skill` tool before you follow it.";
@@ -265,7 +265,7 @@ describe("what a checkpoint owes, through the app", () => {
     const owed = prompts("own").at(-1) || "";
     assert.ok(owed.startsWith("three\n\n[Filament: You compacted your context ") && owed.includes(", and its summary may have left out what stands: here is the task graph as it stands.]"), owed);
     assert.ok(owed.includes("<tasks>") && owed.includes(IDLE), owed);
-    assert.deepEqual([owed.split("[Filament: where you are:").length, owed.includes(WHERE)], [2, false], "where it stands, once: in the block");
+    assert.equal(owed.split(PAD_HEAD).length, 2, "where it stands, once: in the block");
     assert.deepEqual([task(id).quiet, task(id).idle, task(id).idleTold], [1, undefined, true], "the turn's start was kept as the block went");
     await say(id, "four");
     assert.ok(!(prompts("own").at(-1) || "").includes(IDLE), "said once");
@@ -274,8 +274,10 @@ describe("what a checkpoint owes, through the app", () => {
   });
 
   // (fails before: yes — finding 3: the turn's start and the files' sightings were kept as the prompt was written to the
-  // agent, so a prompt that failed with no word of its own took them, and its next prompt said neither)
-  test("a prompt that failed once it was sent, before any word or call of the agent's, keeps nothing of the start it carried: its next prompt says it all again", async () => {
+  // agent, so a prompt that failed with no word of its own took them)
+  // (changed 12-27: its next prompt said both again, though Claude's session holds the prompt its model was asked with —
+  // night after night of refusals, a window filled with the same blocks)
+  test("a prompt that failed once it was sent, before any word or call of the agent's, keeps nothing of the start it carried; its next prompt, in the session that holds it, says none of it twice", async () => {
     writeFileSync(join(projDir, "README.md"), "hello agent\n");
     const id = await open("own/fake-a");
     // It reads the readme and edits it: what it wrote is what it saw.
@@ -292,11 +294,24 @@ describe("what a checkpoint owes, through the app", () => {
     assert.deepEqual([task(id).quiet, task(id).idle], [undefined, true], "no word of the agent's came to it: nothing of its start is kept");
     await say(id, "after");
     const told = prompts("own").at(-1) || "";
-    assert.ok(told.startsWith("after\n\n") && told.includes(NEWS) && told.includes("\n- README.md: ") && told.includes(IDLE), told);
+    assert.equal(told, "after");
     assert.deepEqual([task(id).quiet, task(id).idle], [1, undefined]);
     await say(id, "again");
     const once = prompts("own").at(-1) || "";
     assert.ok(!once.includes(NEWS) && !once.includes(IDLE), once);
+  });
+
+  // (fails before: yes — the covering run of 12-27: the try after a refused one said none of it, and nothing kept it as
+  // told, so the turn after that said it a second time)
+  test("what its own compaction owes it goes once, through a try that failed and the one that ends well after it", async () => {
+    const id = await open("own/fake-a");
+    await say(id, "~compact");
+    assert.deepEqual(heard(id), { lost: true });
+    assert.notEqual((await send(id, "~quietspend this")).status, 200);
+    assert.match(prompts("own").at(-1) || "", /^~quietspend this\n\n\[Filament: /);
+    await say(id, "after");
+    await say(id, "again");
+    assert.deepEqual([prompts("own").slice(-2), heard(id)], [["after", "again"], undefined]);
   });
 
   // (fails before: yes — finding 3: a plan's window used up says so with a count of the plan before the prompt fails;
@@ -338,7 +353,7 @@ describe("what a checkpoint owes, through the app", () => {
   // (fails before: yes — the parity harness's TS-11 on the native loop: the turn's start held where it stands back
   // wherever an earlier message held the same words, as the turn before's does where the graph has not moved, and the
   // words that its task has gone quiet went with it)
-  test("Filament's loop: its task runs turn after turn with no checkpoint, its graph unchanged between them: each turn's first request says so, and where it stands", async () => {
+  test("Filament's loop: its task runs turn after turn with no checkpoint, its graph unchanged between them: each turn's first request says so, and holds where it stands once", async () => {
     const id = await open("m-1");
     await say(id, "one");
     const graphs = /** @type {any} */ (shim.app).graphs;
@@ -351,7 +366,8 @@ describe("what a checkpoint owes, through the app", () => {
       await say(id, words);
       const first = JSON.stringify(sent()[mark]?.messages?.at(-1) || "");
       assert.ok(first.includes(`t1 has run ${n} turns with no checkpoint — keep one`), `${words}: ${first}`);
-      assert.equal(first.split(WHERE).length, 2, `${words}: where it stands, once: ${first}`);
+      assert.ok(!hasPad(first), `${words}: nothing of where it stands moved: ${first}`);
+      assert.equal(JSON.stringify(sent()[mark]?.messages).split(PAD_HEAD).length, 2, `${words}: the request holds it once, from the turn that said it`);
       assert.equal(task(id).quiet, n);
     }
   });
@@ -562,12 +578,12 @@ describe("what a checkpoint owes, across a restart", () => {
     const seeded = prompts("fresh").at(-1) || "";
     assert.ok(seeded.includes("\nKept: one\n") && seeded.includes("Latest user message:\n\nafter"), seeded);
     assert.ok(!seeded.includes("You compacted your context"), seeded);
-    assert.deepEqual([seeded.split("<tasks>").length, seeded.includes(WHERE)], [2, false], seeded);
+    assert.deepEqual([seeded.split("<tasks>").length, seeded.split(PAD_HEAD).length], [2, 2], seeded);
     assert.ok(notes.includes("acp: fresh's new session begins from Filament's copy of the chat, which holds what its compaction left: nothing is said of the compaction beside it"), notes.join("\n"));
     assert.equal(heard(fresh), undefined, "its seed went: nothing is owed its next turn");
     await say(fresh, "again");
     const next = prompts("fresh").at(-1) || "";
-    assert.ok(next.startsWith("again\n\n") && !next.includes("compacted"), next);
+    assert.equal(next, "again", "its session holds where it stands, and nothing moved");
   });
 
   // (fails before: yes — the native loop's TS-11, on a coding agent: a new session's seed that holds where it stands
@@ -577,7 +593,7 @@ describe("what a checkpoint owes, across a restart", () => {
     const seeded = prompts("fresh").at(-1) || "";
     const after = seeded.split("Latest user message:\n\nafter")[1];
     assert.ok(after != null, seeded);
-    assert.ok(seeded.includes(`<tasks>`) && !after.includes(WHERE), `where it stands comes in its seed, not again after the person's words: ${seeded}`);
+    assert.ok(seeded.includes(`<tasks>`) && !hasPad(after), `where it stands comes in its seed, not again after the person's words: ${seeded}`);
     assert.match(after, /t1 has run \d+ turns with no checkpoint — keep one/, seeded);
   });
 

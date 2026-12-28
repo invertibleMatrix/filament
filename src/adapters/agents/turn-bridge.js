@@ -236,14 +236,16 @@ export const givenTo = (at) => ({ pasted: at?.pasted !== false, gitLogins: at?.p
  * page answers it. Null when the wait ends unanswered: a stop, a hang-up, or the signal (the agent's own end of it).
  * @typedef {(form: AskForm, id: string, signal: AbortSignal | null) => Promise<AskAnswer | null>} Asker
  */
+/** @typedef {{ from: string, text: string, after?: number, parts?: readonly any[] }} Handed  what a chat that moved to the agent is handed, as the app makes it (app/sessions/reattach.js) */
 /**
  * How a harness chat's turn makes its seed fit when the agent refuses it for its size (HarnessV3-FailurePoints D9):
  * Filament compacts its copy of the chat and composes the turn again — the request a new session is seeded from, with
- * the composer's report of it for the record (`composition`) — or says why it made no room. `said`: what the
+ * the composer's report of it for the record (`composition`) and, for a chat that moved to the agent, what it is handed
+ * beside that request (`handover`; `context`, the prompt's with it) — or says why it made no room. `said`: what the
  * agent's refusal said of its context in numbers (`overflowSaid`), which the compaction aims under (HarnessV4_Tasks
  * B5). A turn whose message asks before room is made names `"ask"` in its place (HarnessV4_Tasks C26): nothing is
  * compacted, and the refusal is the turn's failure, which the page answers with the ways to make room.
- * @typedef {(said: ReturnType<typeof overflowSaid>) => Promise<{ body: any, headers: Record<string, string>, composition?: any } | { error: string, stop?: boolean }>} Reseed
+ * @typedef {(said: ReturnType<typeof overflowSaid>) => Promise<{ body: any, headers: Record<string, string>, composition?: any, handover?: Handed, context?: import("./context.js").AgentContext } | { error: string, stop?: boolean }>} Reseed
  */
 /**
  * What a harness chat says of its agent's session where the agent keeps the tool definitions it first read and some
@@ -254,7 +256,7 @@ export const givenTo = (at) => ({ pasted: at?.pasted !== false, gitLogins: at?.p
  * is, and why (`goOn`; `chosen`: the person's word, which takes the tools as they stand; `tried`: that summary was
  * tried and not written). `went`: how the session went on past this same change under the compaction the chat stands on,
  * where it did — a summary tried for it is not tried again.
- * @typedef {(o: { moved: import("../../core/tools-read.js").ToolsMoved | null, write: (instruction: string, signal: AbortSignal | null) => Promise<import("../../core/ports.js").AgentSummary>, went: { why: string, tried: boolean } | null }) => Promise<{ fresh: true } | { body: any, headers: Record<string, string>, composition?: any, wrote?: true } | { goOn: string, chosen?: boolean, tried?: boolean }>} ToolsStale
+ * @typedef {(o: { moved: import("../../core/tools-read.js").ToolsMoved | null, write: (instruction: string, signal: AbortSignal | null) => Promise<import("../../core/ports.js").AgentSummary>, went: { why: string, tried: boolean } | null }) => Promise<{ fresh: true } | { body: any, headers: Record<string, string>, composition?: any, handover?: Handed, context?: import("./context.js").AgentContext, wrote?: true } | { goOn: string, chosen?: boolean, tried?: boolean }>} ToolsStale
  */
 /**
  * The agent's own commands among the person's words sent while it works (`/compact`), by its session's word (the
@@ -300,6 +302,7 @@ export const givenTo = (at) => ({ pasted: at?.pasted !== false, gitLogins: at?.p
  * `hooks.postToolSeesRewrite`): a person's hook that rewrites a call runs it rewritten, as the loop does.
  * `again`: what of the standing context that steers the agent (its role, the chat's mode) its own compaction took, said
  * again with what comes back right after it (context.js `steeringAgain`; app/acp-turn.js `backNow`); `mark` once it went.
+ * `padHeard`: these words of Filament's reached the session: a scratch pad in them is the one it holds (context.js).
  * `heard`: where the turn answers the agent's hooks, Filament's words its model read from one of them, as the turn
  * keeps them (app/agent-run.js `hooked`): the session's from then on, as the words `send` took are — the next prompt
  * counts the history's turns of them as seen (acp/prompt.js `tookWithin`), so the next message never hands the turn
@@ -313,7 +316,7 @@ export const givenTo = (at) => ({ pasted: at?.pasted !== false, gitLogins: at?.p
  * open behind it (Antigravity's: a later prompt takes such a one over, and a cancel would end the command; acp/bridge.js
  * `#letGoOf`); `why` goes on the record, false where none was out.
  * @typedef {import("../../core/media.js").SteerImage} SteerImage
- * @typedef {{ at: "live" | "next" | "queued" | "none", send: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament", frames?: string[], framesSent?: () => void) => Promise<boolean | "after">, interrupt?: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean>, images?: boolean, hooks?: true, hookMost?: HookMost, beforeModel?: true, endsUnhooked?: true, hookAfterEnd?: true, shellPatches?: true, rewrites?: true, prompts?: true, fork?: SteerFork, heard?: (text: string) => void, again?: () => { text: string, mark: () => void } | null, follows?: "prompt" | "step", accepts?: (modelId: string, effort: string | null) => boolean | string, release?: (why: string) => boolean }} Steer
+ * @typedef {{ at: "live" | "next" | "queued" | "none", send: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament", frames?: string[], framesSent?: () => void) => Promise<boolean | "after">, interrupt?: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean>, images?: boolean, hooks?: true, hookMost?: HookMost, beforeModel?: true, endsUnhooked?: true, hookAfterEnd?: true, shellPatches?: true, rewrites?: true, prompts?: true, fork?: SteerFork, heard?: (text: string) => void, again?: () => { text: string, mark: () => void } | null, padHeard?: (text: string) => void, follows?: "prompt" | "step", accepts?: (modelId: string, effort: string | null) => boolean | string, release?: (why: string) => boolean }} Steer
  */
 /** An accepted notice's pictures still due with its wake. Keep image bytes off the request record. */
 export const WAKE_IMAGES = Symbol("wakeImages");
@@ -1060,7 +1063,7 @@ export class TurnBridge {
    * compacted and nothing goes on without the conversation: the refusal is the turn's. Any other failure, or one
    * after a stop, is the turn's.
    * @param {any} e @param {any} opts  the turn's @param {LiveTurn} turn
-   * @param {{ drop: () => void, again: (o: { bare: true } | { body: any, headers: Record<string, string> }) => Promise<any>, session: string, requireHistory?: boolean }} o
+   * @param {{ drop: () => void, again: (o: { bare: true } | { body: any, headers: Record<string, string>, context?: import("./context.js").AgentContext }) => Promise<any>, session: string, requireHistory?: boolean }} o
    *   `drop` lets the refused session go, `again` runs the turn once more — bare, or as the request `reseed` made;
    *   `session` is what the agent's session is called. With `requireHistory`, keep the thread until there is a
    *   compacted replacement to try and never restart without the earlier conversation.
@@ -1108,7 +1111,7 @@ export class TurnBridge {
     }
     if (requireHistory) drop();
     try {
-      return await again({ body: made.body, headers: made.headers });
+      return await again({ body: made.body, headers: made.headers, ...(made.context ? { context: made.context } : {}) });
     } catch (/** @type {any} */ e2) {
       if (!refused(e2)) throw e2;
       if (requireHistory) return stopped(`The compacted conversation was still too long for ${who}`, e2);

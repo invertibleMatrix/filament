@@ -164,7 +164,7 @@ export async function runThreads(client, r) {
     const done = await client.post(`${at}/child`, { ...(title.trim() ? { title } : {}), tell: r.flags.tell === true });
     const t = done.thread;
     return {
-      lines: [`Thread ${t.id}${t.title ? ` "${t.title}"` : ""} of chat ${chat} started, empty, in ${t.folder} on ${t.model}: filament chat --chat ${t.id} writes its first message.${done.told ? ` Chat ${chat}'s agent is told of it with its next message.` : ""}`],
+      lines: [`Thread ${t.id}${t.title ? ` "${t.title}"` : ""} of chat ${chat} started, empty, in ${t.folder} on ${t.model}: filament chat --chat ${t.id} writes its first message.${done.told ? ` Chat ${chat}'s agent is told of it once that message goes.` : ""}`],
       json: done,
     };
   }

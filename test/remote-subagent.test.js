@@ -1992,7 +1992,7 @@ describe("a sub-agent on another machine", () => {
     const other = heard("speed.jsonl").length;
     try {
       await allow(true);
-      await assert.rejects(send("initial blocked review"), /Share worker history.*HTTP 400/i);
+      await assert.rejects(send("initial blocked review"), /Show sub-agents in the Codex app.*HTTP 400/);
       assert.equal(heard("shared.jsonl").length, 0);
       await share(true);
       const accepted = await send("review allowed");
@@ -2004,7 +2004,7 @@ describe("a sub-agent on another machine", () => {
       assert.equal(preview.status, 400, await preview.clone().text());
       assert.match(await preview.text(), /local chat/);
       await share(false);
-      await assert.rejects(send("follow-up after revocation"), /Share worker history.*HTTP 400/i);
+      await assert.rejects(send("follow-up after revocation"), /Show sub-agents in the Codex app.*HTTP 400/);
       assert.equal(remote.chat, chat);
       assert.equal(heard("shared.jsonl").length, 1);
       assert.equal(heard("speed.jsonl").length, other);

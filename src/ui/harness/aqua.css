@@ -689,20 +689,22 @@
 
 
 /* ==== the conversation ============================================================================================
-   The transcript reads like a macOS document: the person's messages in a gray bubble, the model's reply as text
+   The transcript reads like a macOS document: the person's messages in a teal bubble, the model's reply as text
    with its work folded above it behind a disclosure, each tool call a row whose glyph wears its family's color on a
    soft tile, outputs and code in quiet rounded wells, Filament's own answers as grouped cards. Reading text follows
    the person's font-size setting (the --text-ui-* scale); only chrome sizes are fixed. */
 
-/* The person's message. */
+/* The person's message, on the teal of a compaction's line: found at a glance in a long chat (the owner's of 12-27). */
 .u-bubble-wrap { max-width: min(38rem, 82%); }
-.u-bubble { padding: 9px 15px; border-radius: 18px; background: var(--aq-bubble); color: var(--aq-label); line-height: 1.5; }
+.u-bubble { padding: 9px 15px; border-radius: 18px; background: color-mix(in oklab, var(--color-sys-teal) 14%, transparent); color: var(--aq-label); line-height: 1.5; }
 .u-clamp { background: var(--aq-glass-focus); color: var(--aq-label-2); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28), 0 0 0 0.5px var(--aq-hairline); }
 .ref-chip { padding: 0 6px; border-radius: 6px; background: color-mix(in oklab, var(--aq-accent) 18%, transparent); color: var(--aq-label); }
 .ref-chip .ref-ic { color: var(--aq-accent); }
 .u-act, .a-act { width: 26px; height: 26px; border-radius: 50%; color: var(--aq-label-3); }
 .u-act:hover, .a-act:hover { background: var(--aq-control-hover); color: var(--aq-label); }
 .steer-text { border-radius: 16px 4px 16px 16px; border-color: var(--aq-hairline); background: var(--aq-control); color: var(--aq-label); }
+/* One the person sent into a running turn: a message of theirs, in its color. */
+.steer:not(.steer-action, [class*="steer-from-"]) .steer-text { background: color-mix(in oklab, var(--color-sys-teal) 14%, transparent); }
 
 /* The work above a reply: a disclosure, its chevron first, the steps on a rail under it. */
 .work-fold { color: var(--aq-label-2); }
@@ -1270,8 +1272,7 @@ button.boundary-row:focus-visible .boundary-label { outline: 2px solid color-mix
 }
 @container composer (max-width: 620px) {
   .seen-bar { flex-wrap: wrap; }
-  .seen-line.is-open .seen-bar { padding-top: 5px; }
-  .seen-end { flex-basis: 100%; padding-bottom: 6px; }
+  .seen-line.is-open .seen-bar { padding-block: 4px; }
   .seen-group .seen-stack { display: none; }
 }
 /* A drawing seen whole, from the list: its card in a dialog that says its name. */

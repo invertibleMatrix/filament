@@ -231,5 +231,6 @@ describe("the finished compaction's row", () => {
     const t = readFileSync(new URL("../src/ui/harness/conversation/timeline.js", import.meta.url), "utf8");
     assert.match(t, /toggle\.textContent = text\.hidden \? "Show summary" : "Hide summary";/);
     assert.match(t, /\}, "Show summary"\);/);
+    assert.match(t, /const what = b\.method === "fold" \? "fold" : "summary";/, "a fold's row holds its words since 12-27, no summary");
   });
 });

@@ -106,5 +106,5 @@ test("a thread the person made is told whose it is, and its lead of it, in one n
   const made = madeNotice({ id: "t1", title: FORGED });
   assert.equal(opened(made), 1, made);
   assert.equal(made.indexOf("]"), made.length - 1);
-  assert.equal(madeNotice({ id: "t1", title: "" }), `[Filament: the person started a thread of this chat (t1), in this chat's folder; its first message is theirs to write. The two chats are linked: write it with Filament's envelope tool (to: "t1"), no tag needed, and it may write you.]`);
+  assert.equal(madeNotice({ id: "t1", title: "" }), `[Filament: the person started a thread of this chat (t1), in this chat's folder, and its first message has gone. The two chats are linked: write it with Filament's envelope tool (to: "t1"), no tag needed, and it may write you.]`);
 });

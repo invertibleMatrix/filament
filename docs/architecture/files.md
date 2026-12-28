@@ -5,6 +5,7 @@ path. Git may remove a worktree record only after its working folder is gone.
 
 | File | Purpose |
 | --- | --- |
+| `files/codex-home.js` | Codex's folders: `personalCodexHome` (the one its app and command line use), `rolloutOf` (a thread's file), `bringRollout` (a thread and those it was forked from copied into another folder as it is opened there, the original untouched) and `carryCodexHome` (the person's settings, instructions and hooks copied where they changed, skills, prompts, rules, agents and plugins linked; never a sign-in). |
 | `files/copy-tree.js` | `copyTreeSync` requires each caller to skip links, preserve them as links or copy internal targets as plain files. A filter also applies to resolved paths. The destination must be new or empty. |
 | `files/plain-path.js` | `plainPath` checks the path before a copy or a sweep. `checkParent` verifies queued deletions still reach the same physical parent. `spelledOnDisk` says whether a name stands on disk as spelled, where the disk ignores case. `oneName` says whether a file has no other name a write would change, and `gitMode` the bits git's execute bit asks, for a rewind and a set alike. |
 | `files/replace-file.js` | `replaceFileSync` puts a finished temporary file in the place of the one it replaces. On Windows it tries again for 300 ms while another program holds either (`whileHeldSync`, a read too). Every store's write ends with it, or with `replaceFile` off the thread, so both ask `mayWrite` first. |

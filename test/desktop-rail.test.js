@@ -86,6 +86,22 @@ describe("what the switcher draws", () => {
     assert.match(here.list, /title="Mac mini — connected · ⌘2"/);
     assert.deepEqual([here.bg, here.fg, here.at, here.dark], ["#f3f3f3", "#1a1a1a", null, false], "no colours said yet: the theme's; no chip pressed");
   });
+  // (fails before: yes — the owner's of 12-27: a card in the left bar said it, over and over, on a machine always at work)
+  test("a machine overloaded: a mark right of its name, all of it in its hover; its own page hears what in, another's only how many are; one that does not answer has none", () => {
+    const list = [localMachine(ORIGIN), BOX, MAC];
+    const up = { status: /** @type {const} */ ("online"), silentSince: null, why: null };
+    /** @type {Record<string, import("../src/services/machine-overload.js").Spell[]>} */
+    const spells = { [LOCAL_ID]: [{ of: "cpu", since: 1 }], "m-box": [{ of: "disk", since: 2, drive: "D:" }, { of: "memory", since: 3 }], "m-mac": [{ of: "cpu", since: 1 }] };
+    const rows = railRows(list, (id) => (id === "m-mac" ? { ...up, status: "offline" } : up), LOCAL_ID, () => 0, () => null, () => null, (id) => spells[id]);
+    assert.deepEqual(rows.map((r) => r.over?.label), ["Full load", "Low memory", undefined]);
+    const { list: html } = railState(rows, { dark: false });
+    assert.match(html, /data-machine="local" title="This computer — connected · Ctrl\+1\nAt full load: its CPUs have been full for over 5 minutes\." aria-label="This computer, connected, at full load"/);
+    assert.match(html, /<b>Workstation<\/b><small>(?:(?!<\/small>).)*<\/small><\/span><span class="over">Low memory<\/span><span class="tick">/);
+    assert.equal(html.split('class="over"').length, 3);
+    assert.deepEqual(pageState(rows, LOCAL_ID).over, { here: "at full load", others: 1 });
+    assert.deepEqual(pageState(rows, "m-mac").over, { here: "", others: 2 });
+    assert.ok(!("over" in pageState(railRows(list, () => up, LOCAL_ID), LOCAL_ID)), "none overloaded: not said");
+  });
   // (fails before: yes — the owner's of 11-08: no page had a chip to hear)
   test("what a harness page hears for its chip: shown once another is kept, the machine it is — its state, colour and icon —, the others' count, open, its lent frame — nothing of another machine's name", () => {
     const rows = railRows([localMachine(ORIGIN), { ...BOX, color: "green", icon: "server" }, MAC], (id) => (id === "m-mac" ? { status: "offline", silentSince: T0, why: "secret why" } : { status: "online", silentSince: null, why: null }), "m-box", (id) => (/** @type {Record<string, number>} */ ({ local: 2, "m-box": 5, "m-mac": 1 }))[id] ?? 0);
@@ -2974,12 +2990,14 @@ test("a machine's page's bridges: its chip's state, its press, its colours, and 
   assert.equal(await named.bridge.filamentMachines.openOn("I".repeat(80), { toString: () => "#/task/lead0001" }), true);
   assert.deepEqual(JSON.parse(JSON.stringify(named.invoked)), [["filament:machines-open-on", { id: "I".repeat(64), route: "#/task/lead0001" }]]);
   const h = loadPreload("harness-preload.cjs");
-  assert.deepEqual(Object.keys(h.bridge.filamentMachines).sort(), ["call", "hideChat", "move", "onContinue", "onDesk", "onGuest", "onKey", "onOtherDesktop", "onState", "open", "placeChat", "seen", "showChat"], "This computer's controls wear its colours through its own bridge");
+  assert.deepEqual(Object.keys(h.bridge.filamentMachines).sort(), ["call", "hideChat", "move", "onContinue", "onDesk", "onGuest", "onKey", "onOtherDesktop", "onState", "open", "overload", "placeChat", "seen", "showChat"], "This computer's controls wear its colours through its own bridge");
   h.bridge.filamentMachines.open({ x: 1, y: 2, width: 3, height: 4 });
   h.bridge.filamentApp.frameArea({ left: "78", right: 0, top: 9 });
+  h.bridge.filamentMachines.overload({ said: true, spells: [{ of: "cpu", since: 1 }], more: "dropped" });
   assert.deepEqual(JSON.parse(JSON.stringify(h.sent)), [
     ["filament:machines-open", { x: 1, y: 2, width: 3, height: 4 }],
     ["filament:frame-area", { left: 78, right: 0 }],
+    ["filament:machines-overload", { said: true, spells: [{ of: "cpu", since: 1 }] }],
   ]);
   // (fails before: yes — the remote desk of 11-22) The desk: every other machine's rows, This computer's page's alone —
   // as it stands when the page starts to listen, then as it moves.

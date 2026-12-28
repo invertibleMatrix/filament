@@ -229,6 +229,10 @@ export function kept(c, share = null) {
     // session reopened after a restart catches up on what it missed since, and no more.
     seenUserTurns: c.seenUserTurns,
     heard: c.heard,
+    // The same by the chat's own turns: the newest it was told everything to, and those it was prompted for (prompt.js `placed`).
+    ...(c.through != null ? { through: c.through } : {}),
+    ...(c.heardTurns?.length ? { heardTurns: c.heardTurns } : {}),
+    ...(c.heardTo != null ? { heardTo: c.heardTo } : {}),
     ...(c.fresh ? { fresh: true } : {}),
     // The start of Filament's copy its count was made on, where that start is an agent's own summary, and whether it
     // was left untold some of the chat (`recounted`, `owes`).

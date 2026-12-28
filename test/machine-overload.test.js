@@ -1,19 +1,18 @@
 // @ts-check
 // A machine overloaded while chats work on it: when a spell begins and is over (services/machine-overload.js), told
-// once each on the events stream while someone listens (http/events.js), carried from another machine's to this
-// computer's page (desktop/lib/desk.js, ui/harness/lib/desk.js), and said there in one card for them all with the chats
-// to move (ui/harness/lib/overload-card.js).
-import { afterEach, beforeEach, describe, test } from "node:test";
+// once each on the events stream while someone listens (http/events.js), carried from another machine's to the app
+// (desktop/lib/desk.js) and from this computer's by its page (ui/harness/lib/machine-chip.js `tellOverload`), and its
+// words (services/machines/gauges.js `overloadOf`). The menu's row and the button's mark: desktop-rail, machine-chip.
+import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { frameOf } from "../desktop/lib/desk.js";
 import { attachEventsStream } from "../src/http/events.js";
 import { createEventBus } from "../src/services/events.js";
 import { LINGER_MS, LOOK_MS, createOverloadWatch, createSpells } from "../src/services/machine-overload.js";
-import { spellsOf } from "../src/ui/harness/lib/desk.js";
-import { LATER_MS, READ_MS, heaviest, overloadCard, overloadWords } from "../src/ui/harness/lib/overload-card.js";
+import { overloadOf } from "../src/services/machines/gauges.js";
+import { tellOverload } from "../src/ui/harness/lib/machine-chip.js";
 import { parseRoute, routeFor } from "../src/ui/harness/lib/router.js";
-import { stubDocument } from "./helpers/dom-stub.js";
 
 const GB = 1024 ** 3;
 const MIN = 60_000;
@@ -251,7 +250,7 @@ test("another machine's word: each kind known, once, its figures in range; nothi
   assert.deepEqual(frameOf({ type: "overload", spells: raw }, "t"), { type: "overload", spells: want });
   assert.deepEqual(frameOf({ type: "hello", version: "1", overload: raw.slice(2, 3) }, "t"), { type: "hello", spells: [{ of: "disk", since: 7 }] });
   assert.deepEqual(frameOf({ type: "overload" }, "t"), { type: "overload", spells: [] });
-  assert.deepEqual([spellsOf(raw), spellsOf("x"), spellsOf([null])], [want, [], []]);
+  for (const none of ["x", [null], undefined]) assert.deepEqual(frameOf({ type: "overload", spells: none }, "t"), { type: "overload", spells: [] });
 });
 
 test("a chat's address with an item of its menu pressed on it: the chat alone where it is not known", () => {
@@ -263,123 +262,47 @@ test("a chat's address with an item of its menu pressed on it: the chat alone wh
   assert.deepEqual(parseRoute("#/task/c1"), { kind: "task", id: "c1", view: "chat" });
 });
 
-describe("the card", () => {
-  /** @type {ReturnType<typeof stubDocument>} */
-  let doc;
-  beforeEach(() => void (doc = stubDocument()));
-  afterEach(() => doc.restore());
+test("in words, the worst first: a mark's, what stands, and a line each for the hover", () => {
+  const memory = { of: /** @type {const} */ ("memory"), since: 3, freeBytes: GB, totalBytes: 32 * GB };
+  const cpu = { of: /** @type {const} */ ("cpu"), since: 1 };
+  const disk = { of: /** @type {const} */ ("disk"), since: 2, freeBytes: 3 * GB, totalBytes: 900 * GB, drive: "D:" };
+  assert.equal(overloadOf([]), null);
+  assert.deepEqual(overloadOf([cpu]), { label: "Full load", says: "at full load", why: ["At full load: its CPUs have been full for over 5 minutes."] });
+  assert.deepEqual(overloadOf([disk, cpu, memory]), {
+    label: "Low memory", says: "almost out of memory, at full load, disk D: almost full",
+    why: ["Almost out of memory.", "At full load: its CPUs have been full for over 5 minutes.", "Disk D: is almost full: builds and agents there can fail."],
+  });
+  assert.equal(overloadOf([{ of: "disk", since: 1 }])?.why[0], "A disk is almost full: builds and agents there can fail.");
+});
 
-  const memory = (since = 1) => ({ of: /** @type {const} */ ("memory"), since, freeBytes: 1.1 * GB, totalBytes: 32 * GB });
-  const takes = (/** @type {[string, number, number][]} */ ...all) => all.map(([chat, gb, cpuPercent]) => ({ chat, memoryBytes: gb * GB, cpuPercent }));
-
-  /** @param {any} [o] */
-  const made = (o = {}) => {
-    /** @type {any} */
-    const s = { on: true, now: 0, others: [], takes: { "": takes(["a", 9.2, 3], ["b", 4, 60], ["c", 0.4, 0]) }, kept: {}, asked: [], moved: [], elsewhere: true, shown: true, ...o };
+describe("this computer's own, handed to the app by its page", () => {
+  /** @param {any} [bridge] */
+  const page = (bridge) => {
+    /** @type {any[]} */
+    const told = [];
     /** @type {(msg: any) => void} */
-    let tell = () => {};
+    let say = () => {};
     /** @type {() => void} */
-    let tick = () => {};
-    const card = overloadCard({
-      hear: (fn) => void (tell = fn), name: () => "This computer", others: () => s.others, on: () => s.on,
-      takes: async (m) => (s.asked.push(m), s.takes[m] ?? null), elsewhere: async () => s.elsewhere, titleOf: (m, c) => (c === "gone" ? "" : `${m}Chat ${c}`),
-      move: (m, c) => void s.moved.push([m, c]), later: { get: () => s.kept, set: (all) => void (s.kept = all) }, now: () => s.now, shown: () => s.shown, every: (fn, ms) => void (assert.equal(ms, READ_MS), (tick = fn)),
-    });
-    const el = /** @type {any} */ (card.el);
-    return {
-      s, el, card,
-      say: async (/** @type {any} */ msg) => (tell(msg), await settle()),
-      tick: async () => (tick(), await settle()),
-      look: async () => (card.look(), await settle()),
-      lines: () => (el.hidden ? [] : [...el.querySelectorAll(".upd-title, .upd-sub, .ovl-chat")].map((x) => x.textContent)),
-      press: async (/** @type {string} */ sel, i = 0) => (el.querySelectorAll(sel)[i].dispatch("click"), await settle()),
-    };
+    let move = () => {};
+    let on = true;
+    tellOverload({ bridge: bridge === undefined ? { overload: (/** @type {any} */ o) => void told.push(o) } : bridge, hear: (fn) => void (say = fn), said: () => on, onMoved: (fn) => void (move = fn) });
+    return { told, say: (/** @type {any} */ m) => say(m), set: (/** @type {boolean} */ v) => ((on = v), move()) };
   };
+  const spells = [{ of: "cpu", since: 5 }];
 
-  test("what is out, in words; the chats that take the most of it, and none that takes little", () => {
-    assert.deepEqual(overloadWords("Studio", memory()), { title: "Studio is almost out of memory", sub: "1.1 GB free of 32.0 GB" });
-    assert.deepEqual(overloadWords("Studio", { of: "cpu", since: 1 }).title, "Studio is at full load");
-    assert.deepEqual(overloadWords("Studio", { of: "disk", since: 1, freeBytes: 3 * GB, totalBytes: 900 * GB, drive: "D:" }), { title: "Studio: disk D: is almost full", sub: "3.0 GB free of 900.0 GB, builds and agents there can fail" });
-    const all = takes(["a", 9.2, 3], ["b", 4, 60], ["c", 0.4, 0], ["d", 2, 9], ["e", 3, 7]);
-    assert.deepEqual(heaviest(memory(), all), [{ chat: "a", takes: "9.2 GB" }, { chat: "b", takes: "4.0 GB" }, { chat: "e", takes: "3.0 GB" }]);
-    assert.deepEqual(heaviest({ of: "cpu", since: 1 }, all), [{ chat: "b", takes: "60%" }, { chat: "d", takes: "9%" }, { chat: "e", takes: "7%" }]);
-    assert.deepEqual(heaviest({ of: "disk", since: 1 }, all), []);
+  test("each time it moves, once: what stands as the feed joins, as it begins and ends, and the person's wish", () => {
+    const p = page();
+    p.say({ type: "turn" });
+    p.say({ type: "hello", version: "1" });
+    p.say({ type: "overload", spells });
+    p.say({ type: "hello", version: "1", overload: spells });
+    p.set(true);
+    p.set(false);
+    p.say({ type: "overload", spells: [] });
+    assert.deepEqual(p.told, [{ said: true, spells: [] }, { said: true, spells }, { said: false, spells }, { said: false, spells: [] }]);
   });
 
-  test("shown as the machine says it, with its chats and Move…, its figures moved in place, and gone as it is over", async () => {
-    const c = made();
-    await c.say({ type: "hello", version: "1" });
-    assert.deepEqual([c.lines(), c.s.asked], [[], []], "nothing stands: nothing is asked");
-    await c.say({ type: "overload", spells: [memory()] });
-    assert.deepEqual(c.lines(), ["This computer is almost out of memory", "1.1 GB free of 32.0 GB", "Chat a9.2 GBMove…", "Chat b4.0 GBMove…"]);
-    await c.press(".ovl-chat button", 1);
-    assert.deepEqual(c.s.moved, [["", "b"]]);
-    const button = c.el.querySelector(".ovl-chat button");
-    c.s.takes[""] = takes(["a", 9.9, 3], ["b", 4, 60]);
-    await c.tick();
-    assert.equal(c.lines()[2], "Chat a9.9 GBMove…");
-    assert.equal(c.el.querySelector(".ovl-chat button"), button, "the button under the pointer stays");
-    await c.look();
-    assert.equal(c.s.asked.length, 2, "a desk that moved for something else asks nothing");
-    c.s.shown = false;
-    await c.tick();
-    assert.equal(c.s.asked.length, 2, "nor a page nobody sees");
-    await c.say({ type: "hello", version: "1" });
-    assert.deepEqual(c.lines(), []);
-  });
-
-  test("one card for every machine, the worst first; another's chat moves from there", async () => {
-    const c = made({ others: [{ id: "m-s", name: "Studio", overload: [{ of: "cpu", since: 4 }] }, { id: "m-v", name: "Server", overload: [memory(9)] }] });
-    c.s.takes = { "m-s": takes(["x", 1, 80]), "m-v": takes(["y", 12, 1], ["gone", 5, 0]) };
-    await c.look();
-    assert.deepEqual(c.lines(), ["Server is almost out of memory", "1.1 GB free of 32.0 GB", "m-vChat y12.0 GBMove…", "A chat5.0 GBMove…", "Studio is at full load too"]);
-    await c.press(".ovl-chat button");
-    assert.deepEqual(c.s.moved, [["m-v", "y"]]);
-  });
-
-  test("Not now holds while it lasts and an hour at least, for each it said; another kind is said", async () => {
-    const c = made();
-    await c.say({ type: "overload", spells: [memory(1)] });
-    await c.press(".upd-later");
-    assert.deepEqual([c.lines(), Object.keys(c.s.kept)], [[], ["here/memory"]]);
-    c.s.now = 5 * LATER_MS;
-    await c.tick();
-    assert.deepEqual(c.lines(), [], "the same one, hours on");
-    c.s.now = LATER_MS / 2;
-    await c.say({ type: "overload", spells: [memory(2)] });
-    assert.deepEqual(c.lines(), [], "another within the hour");
-    await c.say({ type: "overload", spells: [memory(2), { of: "cpu", since: 3 }] });
-    assert.equal(c.lines()[0], "This computer is at full load");
-    c.s.now = 2 * LATER_MS;
-    await c.say({ type: "overload", spells: [memory(4)] });
-    assert.equal(c.lines()[0], "This computer is almost out of memory");
-  });
-
-  test("nothing where moving a chat helps nothing: what fills it is no chat's, no other machine is paired, or it is switched off", async () => {
-    const light = made({ takes: { "": takes(["a", 0.2, 1]) } });
-    await light.say({ type: "overload", spells: [memory(), { of: "cpu", since: 2 }] });
-    assert.deepEqual(light.lines(), []);
-    const alone = made({ elsewhere: false });
-    await alone.say({ type: "overload", spells: [memory(), { of: "disk", since: 2 }] });
-    assert.deepEqual(alone.lines(), []);
-    const off = made({ on: false });
-    await off.say({ type: "overload", spells: [memory()] });
-    assert.deepEqual([off.lines(), off.s.asked], [[], []]);
-    off.s.on = true;
-    await off.look();
-    assert.equal(off.lines()[0], "This computer is almost out of memory", "switched on, it is said");
-  });
-
-  // (fails before: yes — no answer was taken for chats that take nothing, and the card went)
-  test("a machine too busy to say what its chats take: what it said last stands, and it is said without them before", async () => {
-    const c = made();
-    await c.say({ type: "overload", spells: [memory()] });
-    const before = c.lines();
-    c.s.takes = {};
-    await c.tick();
-    assert.deepEqual(c.lines(), before);
-    const silent = made({ takes: {} });
-    await silent.say({ type: "overload", spells: [memory(), { of: "disk", since: 2, freeBytes: GB, totalBytes: 500 * GB }] });
-    assert.deepEqual([silent.lines()[0], silent.lines().at(-1)], ["This computer is almost out of memory", "This computer: its disk is almost full too"]);
+  test("a browser, another machine's page, an older app: nothing", () => {
+    for (const bridge of [null, {}, { open() {} }]) page(bridge).say({ type: "overload", spells });
   });
 });

@@ -103,7 +103,7 @@ describe("per knob, not per branch: a choice moves its own knob and nothing besi
     const stored = { display: { notify: false, sound: true, pinned: true }, memory: { enabled: false } };
     assert.deepEqual(readLayer(stored, "session"), { "display.pinned": true, "memory.enabled": false });
     const r = resolveSettings({ session: stored });
-    assert.deepEqual(r.effective.display, { pinned: true, title: null, archived: false, unread: false });
+    assert.deepEqual(r.effective.display, { pinned: true, title: null, archived: false, unread: false, unreadStays: false });
     assert.deepEqual([r.sources["display.pinned"], r.sources["memory.enabled"]], ["session", "session"]);
     // A change to such a chat is kept, as to any other.
     const out = applyPatch(stored, { patch: { display: { title: "Mine" } } }, { at: "session" });

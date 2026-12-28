@@ -81,10 +81,14 @@ The first that is set:
 1. the launch's own `model` and `effort`;
 2. this chat's row for that agent (**Who runs on what**, `subagents.byCard`);
 3. this chat's list (**Agents run on**, `subagents.pool`);
-4. the orchestrator's **Per-worker model overrides** for that agent;
-5. its **Default worker models**;
-6. the worker card's own models;
-7. the backing model the orchestrator runs on now.
+4. in a thread, those two of the nearest chat above it that sets one, up to the chat at the head;
+5. the orchestrator's **Per-worker model overrides** for that agent;
+6. its **Default worker models**;
+7. the worker card's own models;
+8. the backing model the orchestrator runs on now.
+
+An agent the person saved with models of its own keeps them: the lists for all workers (3, the list in 4, 6) pass it by,
+and only a row for that very agent (2, the row in 4, 5) changes what it runs on.
 
 The Agents tab's gear says each worker's model and where it comes from. A chat changes its own rows mid-chat; a turn
 running takes them at its next launch.

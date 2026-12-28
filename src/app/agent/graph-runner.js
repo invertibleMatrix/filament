@@ -56,7 +56,7 @@ import { availableParallelism } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { fewAtOnce } from "../../core/at-once.js";
-import { COMMAND, MAX_TASKS, MERGED_TWICE, TOLD_MARKS, cardGone, carriedAway, carriedGraph, carryRefusal, forkedGraph, findText, endHeard, idleAtEnd, idleAtEndHeard, idleHeard, endSaid, fromHeard, planGo, rollUp, waitedOn, ignoredNote, offerIgnored, sideOfferOf, sideTimeoutWhy, sideTimedNote, helperRefusal, helperTook, rebaseRefusal, sentToRebase, sideApplied, waitsForYou, sideBack, sideBackNote, sideNote, sidePending, sideRun as claimSide, agentsAtWork, agentsToStop, applyAsked, applyPlan, proposeTasks, applyTasks, asMeant, meantWords, WHERE_ROOM, whereText, whereNudges, briefText, busy, changedText, checked, checkingIds, checkpointKept, closeChecked, closeChecksText, closeRuns, commandEnded, commandProgress, commandRuns, commandStarted, endText, fixLaunched, fixText, gateBackText, gateLaunched, gateOf, gateStepRefused, gateUndone, graphView, hold, holdsAgent, jobs, launched, launchRefused, markRefusal, mergeNext, onTaskText, outsideHeard, outsideOwnWrites, ownWorkText, openGraphText, hasOpenTasks, checklistOpen, release, restartCut, resumed, resumeRefused, resumeText, reviewAgainText, reviewBrief, reviewEnded, reviewLaunched, reviewStepRefused, runsAs, slotEnded, slotWaited, spanClosed, spanOpened, startedText, stepsRefused, stepsTask, taskEnded, taskMergeFailed, taskMerged, threadEnded, threadsToClose, turnBegun, leftIdle, uncommittedRead } from "../../core/task-graph.js";
+import { COMMAND, MAX_TASKS, MERGED_TWICE, TOLD_MARKS, cardGone, carriedAway, carriedGraph, carryRefusal, forkedGraph, findText, endHeard, idleAtEnd, idleAtEndHeard, idleHeard, endSaid, fromHeard, planGo, rollUp, waitedOn, ignoredNote, offerIgnored, sideOfferOf, sideTimeoutWhy, sideTimedNote, helperRefusal, helperTook, rebaseRefusal, sentToRebase, sideApplied, waitsForYou, sideBack, sideBackNote, sideNote, sidePending, sideRun as claimSide, agentsAtWork, agentsToStop, applyAsked, applyPlan, proposeTasks, applyTasks, asMeant, meantWords, whereText, whereNudges, briefText, busy, changedText, checked, checkingIds, checkpointKept, closeChecked, closeChecksText, closeRuns, commandEnded, commandProgress, commandRuns, commandStarted, endText, fixLaunched, fixText, gateBackText, gateLaunched, gateOf, gateStepRefused, gateUndone, graphView, hold, holdsAgent, jobs, launched, launchRefused, markRefusal, mergeNext, onTaskText, outsideHeard, outsideOwnWrites, ownWorkText, openGraphText, hasOpenTasks, checklistOpen, release, restartCut, resumed, resumeRefused, resumeText, reviewAgainText, reviewBrief, reviewEnded, reviewLaunched, reviewStepRefused, runsAs, slotEnded, slotWaited, spanClosed, spanOpened, startedText, stepsRefused, stepsTask, taskEnded, taskMergeFailed, taskMerged, threadEnded, threadsToClose, turnBegun, leftIdle, uncommittedRead } from "../../core/task-graph.js";
 import { READERS, compose, tickText } from "./checkpoint.js";
 import { leftOutWords } from "../../services/memory/goal.js";
 import { appliedWrites, changeBlock, changeNote, folderList, folderNote } from "./subagents.js";
@@ -432,13 +432,23 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
     return out;
   };
   /**
-   * Where the planner stands (E41 P1), each running and paused task's checkpoint in it, or null; `again` after a
-   * compaction, which says a graph left open with all done whoever heard it at a turn's start. `g`: the graph it reads,
+   * Where the planner stands (E41 P1): its scratch pad, or null; `again` after a compaction, with the newest checkpoints
+   * of the work, and a graph left open with all done said whoever heard it at a turn's start. `g`: the graph it reads,
    * the session's as kept unless a turn's start reads it as it would stand (`turnOpening`).
-   * @param {string} chainId @param {number} room @param {boolean} [again] @param {Graph | null} [g]
+   * @param {string} chainId @param {boolean} [again] @param {Graph | null} [g]
    */
-  const whereOf = (chainId, room, again = false, g = get(chainId)) =>
-    g ? whereText(g, { checkpoints: checkpointsOf(chainId, g), room, parallel: parallel(chainId), shared: registry.room?.(chainId).worktree === false, helping, personAt: personOf(chainId), again }) : null;
+  const whereOf = (chainId, again = false, g = get(chainId)) =>
+    g ? whereText(g, { checkpoints: checkpointsOf(chainId, g), kept: keptOf(chainId, g), parallel: parallel(chainId), shared: registry.room?.(chainId).worktree === false, helping, personAt: personOf(chainId), again }) : null;
+  /**
+   * The same as a turn's start says it: what of it asks something of that turn (task-graph.js `whereNudges`) behind it —
+   * once, where a graph left open with all done is that ask alone. `nudges`: those words by themselves, or null.
+   * @param {string} chainId @param {boolean} again @param {Graph | null} g  the graph as the turn begins (`turnBegun`)
+   */
+  const startOf = (chainId, again, g) => {
+    const where = whereOf(chainId, again, g);
+    const nudges = where ? whereNudges(g, { helping, personAt: personOf(chainId) }) : null;
+    return { words: nudges && nudges !== where ? `${where}\n\n${nudges}` : where, nudges };
+  };
   /** Who keeps a note, as its list says. @param {boolean} solo */
   const keeper = (solo) => (solo ? "the coding agent" : "the agent");
   /** @param {Graph} graph @param {string} id */
@@ -1808,8 +1818,7 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
     const counted = request != null && countedBy.get(chainId) === request;
     if (!counted) countedBy.delete(chainId);
     const starting = (counted ? null : turnBegun(was, helping)) || was;
-    const words = whereOf(chainId, WHERE_ROOM.turn, false, starting);
-    const nudges = words ? whereNudges(starting, { helping, personAt: personOf(chainId) }) : null;
+    const { words, nudges } = startOf(chainId, false, starting);
     // A merged change marked uncommitted is read again: committed since, its mark goes (11-09).
     const marked = (was?.tasks || []).filter((t) => t.uncommitted?.length || t.pendingPaths?.length).map((t) => t.id);
     readUncommitted(chainId, turns.get(chainId)?.cwd || lastFolder.get(chainId), marked);
@@ -2251,7 +2260,7 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
      */
     open: (chainId, { starting = false } = {}) => {
       const g = get(chainId);
-      return openGraphText(g, keptOf(chainId, g), whereOf(chainId, WHERE_ROOM.back, true, starting ? turnBegun(g, helping) || g : g), { done: true });
+      return openGraphText(g, keptOf(chainId, g), starting ? startOf(chainId, true, turnBegun(g, helping) || g).words : whereOf(chainId, true, g));
     },
     /** Whether the graph has a task still open (FabeleHelper's of 11-10: `open` says an all-done graph too). @param {string} chainId */
     hasOpen: (chainId) => hasOpenTasks(get(chainId)),
@@ -2266,7 +2275,7 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
      */
     where: (chainId, { back = false, starting = false } = {}) => {
       const g = get(chainId);
-      return whereOf(chainId, back ? WHERE_ROOM.back : WHERE_ROOM.turn, back, starting ? turnBegun(g, helping) || g : g);
+      return starting ? startOf(chainId, back, turnBegun(g, helping) || g).words : whereOf(chainId, back, g);
     },
     /**
      * A turn of the session's begins (E41 P2 case 13): each running task of the planner's own has run a turn more since

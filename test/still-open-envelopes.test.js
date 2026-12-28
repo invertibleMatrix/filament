@@ -179,7 +179,7 @@ test("an envelope sealed WAITS_LONG_MS in a turn with nothing said of it: the ne
     assert.equal(open.waited(c), null, "its turn's start listed it: counted from there, however long it was sealed before");
     r.clock = NOW + WAITS_LONG_MS;
     const w = open.waited(c);
-    assert.deepEqual(w, { text: "", sealedText: sealedWaitText([LETTER], r.clock), keys: [], waits: [], sealed: ["envelope:3"], listed: false });
+    assert.deepEqual(w, { text: "", sealedText: sealedWaitText([LETTER], r.clock), keys: [], waits: [], sealed: ["envelope:3"], threads: [], listed: false });
     assert.equal(
       w?.sealedText,
       '[Filament: one envelope is still sealed, for 1 h 20 min, oldest first:\n- envelope 3, from the chat "ZSwarm UI art (Codex)" (c2): The art pass is done.\nOpen it with Filament\'s envelope tool at your next stopping point: what it says waits for you until then.]',

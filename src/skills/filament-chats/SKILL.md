@@ -213,7 +213,8 @@ subject and blanks too. **Copy draft** copies one block, **Wrap lines** is displ
   **How earlier turns are kept** maps to `context.compaction`. **Your line** (`thresholdPercent`, 85%; after a
   switch, of the new model's window), **Then** (`mode`), **The way** (`method`), **Summaries written by** (`writer`,
   `model`). `context.results` sets tool outputs.
-- Compaction keeps the newest round; **Instant fold** folds a running turn too, text whole.
+- Compaction keeps the newest round. **Instant fold** keeps the newest 20K tokens of words
+  (`instantTokens`), a line for each older turn; a running turn folds too, text whole.
   A thinking budget moves it earlier where the reply lacks room.
   A refusal or two failures allow a free fold. `filament chat` shows cost
   and recall. Without `filament_recall`, replies stay whole. Learning skips declined writers.
@@ -228,8 +229,9 @@ subject and blanks too. **Copy draft** copies one block, **Wrap lines** is displ
 - After a summary up to five authorized files share 10,000 tokens or 10% of the window, the smaller, in the room
   left. One that fits returns whole; others are named with why.
 - After any agent's compaction a block brings back the person's rules word for word (`<rules>`), where the work was
-  (`<work>`), the task graph, what is open and the skills loaded. A summary writes only rules given since the last
+  (`<work>`), the task graph's scratch pad, what is open and the skills loaded. A summary writes only rules given since the last
   (`<new_rules>`) and those taken back (`<old_rules>`).
+- A move to another model hands over the same, once; a side gone back to, only what changed.
 - Calls fit the writer's window, slices fit `rules.trim.maxSliceTokens`. Rows explain fallbacks.
 - Settings › Experimental › **Ask before compacting** offers writers and local folds.
 - **Back after a break** (`context.compaction.resumeQuestion`) asks before a full-price cold read.

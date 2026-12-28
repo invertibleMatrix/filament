@@ -99,7 +99,7 @@ import { guestOn, makerMark, makerNamed, makerOf, onKey, subagentOn } from "../l
  *   models: () => any[],
  *   families?: () => any[],
  *   accounts?: () => any[],
- *   pool: () => { rows: unknown, source: string, main: string, most?: number | null, meta?: { tag: string, name: string } | null } | null,
+ *   pool: () => { rows: unknown, source: string, lead?: string, main: string, most?: number | null, meta?: { tag: string, name: string } | null } | null,
  *   poolFacts?: import("../widgets/pool.js").PoolChipIO["facts"],
  *   setPool: (rows: import("../lib/pool.js").PoolRow[] | null) => void,
  *   whoRuns?: () => import("../widgets/runs-on.js").RunsOnIO | null,
@@ -198,7 +198,7 @@ const SEATS_USE = "This chat's agents at work on these models, and the room for 
  */
 export const GEAR_TITLE = "Agents in this chat";
 /** What the sheet is, under its title: overrides for this chat alone, over Library's. */
-export const GEAR_LINE = `Overrides for this chat only. Every agent starts as ${AGENTS_PAGE} sets it; a change here holds in this chat alone, and Use the default on its row takes it back.`;
+export const GEAR_LINE = `Overrides for this chat only. Every agent starts as ${AGENTS_PAGE} sets it, and in a thread as its lead does; a change here holds in this chat alone, and Use the default on its row takes it back.`;
 /** The gear's tooltip. */
 const GEAR_TIP = "This chat's agent settings: whom your agent may use, and what its agents run on";
 
@@ -418,6 +418,7 @@ export function createSideView(io, o = {}) {
     const sideIO = {
       rows: () => io.pool()?.rows,
       source: () => io.pool()?.source || "default",
+      lead: () => io.pool()?.lead || "",
       main: () => io.pool()?.main || "",
       models: () => io.models(),
       families: () => io.families?.() || [],
@@ -426,7 +427,7 @@ export function createSideView(io, o = {}) {
       // A row that says no effort thinks as the main agent does (the owner's word of 11-05).
       inherit: () => ({ level: io.facts().defaultEffort || "model", desc: "The main agent's effort, as this chat sets it" }),
       label: SEATS_EDITOR,
-      tag: () => seatsFrom(io.pool()?.source || "default", io.pool()?.meta?.name || "").tag,
+      tag: () => seatsFrom(io.pool()?.source || "default", io.pool()?.meta?.name || "", io.pool()?.lead).tag,
       defaultWords: SEATS_BACK,
       onChange: (/** @type {any} */ rows) => io.setPool(rows),
       onUseDefault: () => io.setPool(null),
@@ -1238,10 +1239,10 @@ export function createSideView(io, o = {}) {
     if (!p) return;
     const f = io.facts();
     const metaName = p.meta?.name || "";
-    const key = JSON.stringify([p.rows ?? null, p.source, p.main, metaName, f.seats ?? null]);
+    const key = JSON.stringify([p.rows ?? null, p.source, p.lead ?? "", p.main, metaName, f.seats ?? null]);
     if (key === ui.seatsKey) return;
     ui.seatsKey = key;
-    const from = seatsFrom(p.source, metaName);
+    const from = seatsFrom(p.source, metaName, p.lead);
     const backTip = metaName ? `Drop this chat's all-workers override: ${metaName}'s worker settings hold again` : SEATS_BACK;
     drawIn(ui.seatBack, from.own
       ? [mk("button", { class: "inst-link sd-seat-default", type: "button", title: backTip, onclick: () => io.setPool(null) }, "Use the default")]

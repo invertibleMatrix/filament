@@ -32,21 +32,6 @@ export function personBlocksOf(t) {
 /** The shapes a turn renders at. `rounds` only an older fold's mark gives (its `cutAfter`): no form plans it. */
 export const SHAPES = Object.freeze(["raw", "rounds", "fold"]);
 
-/** A previous mark can keep a turn's newest rounds. A new fold folds those too.
- * @param {any[]} turns @returns {{turn: any, shape: "fold"}[]} */
-export function foldMarksOf(turns) {
-  const rank = (/** @type {string} */ s) => SHAPE_RANK[/** @type {keyof typeof SHAPE_RANK} */ (s)] ?? 0;
-  return turns.filter(t => rank(compactedShapeOf(t) || "raw") < SHAPE_RANK.fold).map(turn => ({ turn, shape: "fold" }));
-}
-
-/** @param {any[]} turns @param {readonly {turn: any, shape: "fold"}[]} marks */
-export function marked(turns, marks) {
-  const by = new Map(marks.map((m) => [m.turn.turnId, m]));
-  return turns.map((t) => {
-    const m = by.get(t.turnId);
-    return m ? { ...t, meta: { ...(t.meta || {}), compacted: { shape: m.shape, id: 0, at: 0 } } } : t;
-  });
-}
 /** Only these tools' results are cleared by the loop's overflow recovery. */
 export const COMPACTABLE_TOOLS = Object.freeze(["read", "bash", "powershell", "grep", "glob", "web_fetch", "web_search", "edit", "write", "apply_patch"]);
 /** @param {string | undefined} name */

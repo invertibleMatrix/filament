@@ -572,7 +572,7 @@ describe("the page names its tab and follows read-only (source contract: the pag
     assert.match(app, /whenShown\(\(\) => chatOf\(state\.currentId\)\?\.chainId \|\| null\);/);
     // A chat's read and unread marks: opening or seeing a chat is no act of writing it.
     const sidebar = readFileSync("src/ui/harness/sidebar.js", "utf8");
-    assert.equal((sidebar.match(/\{ patch: \{ display: \{ unread: (?:true|false) \} \} \}, take: false \}/g) || []).length, 2, "the left bar's two marks");
+    assert.equal((sidebar.match(/\{ patch: \{ display(?:: \{ unread: false \})? \} \}, take: false \}/g) || []).length, 2, "the left bar's two marks");
     assert.match(app, /\{ patch: \{ display: \{ unread: false \} \} \}, take: false \}/, "and the page's");
   });
 

@@ -11,6 +11,7 @@ import { sessionFile } from "../src/app/agent-window/files.js";
 import { createAgentWindows } from "../src/app/agent-window/index.js";
 import { tailLogged, turnLog } from "../src/app/agent-window/log.js";
 import { filamentSpans, kindLabel, textPieces } from "../src/app/agent-window/pieces.js";
+import { PAD_CHANGED, PAD_CHANGED_END, padText } from "../src/core/task-pad.js";
 import { CONTEXT_HEAD, UPDATE_HEAD, contextUpdate, givenBlocks, givenRecord, stateOf } from "../src/adapters/agents/context.js";
 import { TAIL_HEAD } from "../src/app/agent/tool-tail.js";
 import { Archive } from "../src/services/memory/archive.js";
@@ -182,6 +183,7 @@ describe("Filament's words among another's", () => {
     assert.deepEqual(partsIn(textPieces("Done. Mind the tide.", { part: "person", label: "Your messages", ref: "r", mine })), ["person", "filament"]);
     // A hook's answer the log does not hold, since it is kept, is the person's own hook's.
     assert.deepEqual(partsIn(textPieces("Lint passed.", { part: "person", label: "Said by your own hooks", ref: "r", all: true, mine, at: T0 + 5 })), ["person"]);
+    assert.deepEqual([padText(["Working on now: nothing now"]), `${PAD_CHANGED}\nWorking on now: nothing now\n${PAD_CHANGED_END}`].map((t) => textPieces(t, { part: "filament", label: "x", ref: "r" })[0].label), ["Its scratch pad", "Its scratch pad"]);
     assert.equal(kindLabel("rules-of-play"), "Rules of play", "a kind with no name of its own here is said by its own");
   });
 });
@@ -269,6 +271,32 @@ describe("Filament's log of what it put in", () => {
       archive.close();
     }
   });
+});
+
+// (fails before: yes — the second read of 12-27: the file was kept by its account and thread, so once Codex had a folder
+// of its own the view went on reading the thread's old copy)
+test("a Codex chat is read where its thread stands: in the folder its account ran in before, then in the one it has now", async () => {
+  const archive = new Archive({ file: join(dir, "log-4.db") });
+  try {
+    const chain = chatIn(archive), was = join(dir, "codex-was"), now = join(dir, "codex-now");
+    turnLog({ archive, chain, turn: () => null, session: () => "7c1d-9", upstream: "codex" }).said("[Filament: a note]");
+    const rollout = (/** @type {string} */ home, /** @type {number} */ held) => {
+      mkdirSync(join(home, "sessions", "2026", "12", "20"), { recursive: true });
+      writeFileSync(join(home, "sessions", "2026", "12", "20", "rollout-2026-12-20T10-00-00-7c1d-9.jsonl"), [
+        { timestamp: iso(0), type: "session_meta", payload: { id: "7c1d-9", base_instructions: { text: "You are Codex." } } },
+        { timestamp: iso(1), type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "Balance the claws" }] } },
+        { timestamp: iso(2), type: "token_usage_record", payload: { usage: { input_tokens: held } } },
+      ].map((l) => `${JSON.stringify(l)}\n`).join(""));
+    };
+    rollout(was, 50_000);
+    const up = { id: "codex", name: "Codex", type: "codex", acp: { home: now } };
+    const windows = createAgentWindows({ archive: () => archive, upstream: () => up, records: () => [], former: () => [was] });
+    assert.equal((await windows.now(chain))?.held, 50_000);
+    rollout(now, 60_000);
+    assert.equal((await windows.now(chain))?.held, 60_000);
+  } finally {
+    archive.close();
+  }
 });
 
 describe("over the admin API", () => {

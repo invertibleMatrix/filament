@@ -39,53 +39,48 @@ const row = (o = {}) => ({
   ways: [{ id: "web", name: "On the web", description: "" }], signsOut: true, signingIn: null, lastSignIn: null, ...o,
 });
 
-test("private history setup is offered once on upgrade, only for a local signed-in Codex user", async () => {
+test("a folder of its own for Codex is offered once on upgrade, only to a local signed-in Codex user whose threads show in the Codex app", async () => {
   const personal = row({ type: "codex", upstream: "codex", workerHistory: "shared", account: acct() });
-  const worker = row({ type: "codex", upstream: "cw", added: true, workerFor: "codex", workerHistory: "separate" });
   const actions = /** @type {string[]} */ ([]);
   let accept = false;
   const acts = accountActs(/** @type {any} */ ({
     keeper: { keep() {} }, paint() {}, toast: assert.fail, signIn: (/** @type {string} */ id) => actions.push("login " + id),
   }), {
-    confirm: async (o) => { actions.push("prompt"); assert.match(String(o.description), /personal.*Recents/i); return accept; },
+    confirm: async (o) => { actions.push("prompt"); assert.match(String(o.description), /Sign in to Codex once more.*Codex app stays signed in/); return accept; },
     api: async (url, o) => {
       actions.push(url);
-      if (url === "/config/fields") {
-        assert.equal(o.body.set["ui.welcome.codexWorkersSeen"], true);
-        return { changes: ["ui.welcome.codexWorkersSeen"] };
-      }
-      assert.deepEqual(o.body, { from: "codex", workers: true });
-      return { agent: worker };
+      assert.deepEqual([url, o.body.set["ui.welcome.codexWorkersSeen"]], ["/config/fields", true]);
+      return { changes: ["ui.welcome.codexWorkersSeen"] };
     },
   });
   const local = { config: { ui: { welcome: { codexWorkersSeen: false } } }, viewer: "local", codexWorkerUpgrade: true };
-  await acts.workerUpgrade({ ...local, codexWorkerUpgrade: false }, [personal]);
-  await acts.workerUpgrade({ ...local, config: { ui: { welcome: { codexWorkersSeen: true } } } }, [personal]);
-  await acts.workerUpgrade({ ...local, viewer: "remote" }, [personal]);
+  await acts.ownFolderOffer({ ...local, codexWorkerUpgrade: false }, [personal]);
+  await acts.ownFolderOffer({ ...local, config: { ui: { welcome: { codexWorkersSeen: true } } } }, [personal]);
+  await acts.ownFolderOffer({ ...local, viewer: "remote" }, [personal]);
   assert.equal(actions.length, 0);
-  for (const rows of [[], [row()], [{ ...personal, off: true }], [{ ...personal, account: null }], [personal, worker]]) {
-    await acts.workerUpgrade(local, rows);
+  for (const rows of [[], [row()], [{ ...personal, off: true }], [{ ...personal, account: null }], [{ ...personal, workerHistory: "separate" }]]) {
+    await acts.ownFolderOffer(local, rows);
     assert.ok(!actions.includes("prompt"));
     actions.length = 0;
   }
-  await acts.workerUpgrade(local, [personal]);
+  await acts.ownFolderOffer(local, [personal]);
   assert.deepEqual(actions, ["/config/fields", "prompt"], "declining never changes sharing or starts a login");
   actions.length = 0;
   accept = true;
-  await acts.workerUpgrade(local, [{ ...personal, workerHistory: "blocked" }]);
-  assert.deepEqual(actions, ["/config/fields", "prompt", "/agent-accounts", "login cw"]);
+  await acts.ownFolderOffer(local, [{ ...personal, workerHistory: "blocked" }]);
+  assert.deepEqual(actions, ["/config/fields", "prompt", "login codex"]);
 });
 
 // (fails before: yes — a worker could write personal history with no confirmation)
-test("the Codex account menu asks before enabling shared worker history and can block it again", async () => {
+test("the Codex account menu asks before sub-agents show in the Codex app, stops it again, and signs in to a folder of its own", async () => {
   const calls = /** @type {any[]} */ ([]);
   let ok = false;
-  const acts = accountActs(/** @type {any} */ ({ keeper: { keep() {} }, paint() {}, toast: assert.fail }), {
+  const acts = accountActs(/** @type {any} */ ({ keeper: { keep() {} }, paint() {}, toast: assert.fail, signIn: (/** @type {string} */ id) => calls.push(id) }), {
     confirm: async () => ok,
     api: async (url, o) => { calls.push([url, o.method, o.body]); return {}; },
   });
   /** @param {any} r */
-  const item = (r) => /** @type {any[]} */ (acts.items(r)).find((i) => /worker history/i.test(i.label));
+  const item = (r) => /** @type {any[]} */ (acts.items(r)).find((i) => /sub-agents.*the Codex app/.test(i.label));
   const codex = row({ upstream: "codex", agent: "codex", type: "codex", workerHistory: "blocked" });
   assert.equal(item(row()), undefined);
   assert.equal(item({ ...codex, workerHistory: "separate" }), undefined);
@@ -95,6 +90,15 @@ test("the Codex account menu asks before enabling shared worker history and can 
   await item(codex).onClick();
   await item({ ...codex, workerHistory: "shared" }).onClick();
   assert.deepEqual(calls, [true, false].map((shareWorkerHistory) => ["/agent-accounts/codex", "PATCH", { shareWorkerHistory }]));
+  // Its sign-in is the one that gives it its folder, said so; one that has it signs in again as any account does.
+  calls.length = 0;
+  const signIn = (/** @type {any} */ r) => /** @type {any[]} */ (acts.items(r)).find((i) => /^Sign in/.test(i.label));
+  const signed = { ...codex, account: acct() };
+  assert.equal(signIn(signed).label, "Sign in to a folder of its own…");
+  signIn(signed).onClick();
+  assert.deepEqual(calls, ["codex"]);
+  assert.equal(signIn({ ...signed, workerHistory: "separate" }).label, "Sign in again…");
+  assert.equal(signIn({ ...signed, added: true, label: "Work" }).label, "Sign in again…");
 });
 
 /** Claude's Default four-fifths into its weekly Opus window; its Work spent; Codex with a reset credit; Cursor that reports no windows; Grok not heard from; Qoder turned off. */
@@ -387,13 +391,13 @@ test("Spending now marks a chat whose threads work or wait a lead; a finished th
   assert.equal(rolesOf([turn("r1", "c1", "running", MIN), turn("r2", "t1", "running", 2 * MIN)])["Ship remote access"], "lead", "its thread at work");
 });
 
-test("worker history states follow each Codex account with or without a quota meter", () => {
+test("an account says that Filament's threads show in the Codex app where they do, with or without a quota meter", () => {
   const list = rows().map((r) => r.upstream === "codex" ? { ...r, workerHistory: "shared" } : r);
   list.push(row({ type: "codex", upstream: "workers", agent: "codex", agentName: "Codex", label: "Workers", added: true, workerHistory: "separate" }));
   const { body } = open({ rows: list });
-  assert.match(textOf(cardOf(body, "codex")), /Worker history · Shared/);
+  assert.match(textOf(cardOf(body, "codex")), /threads show in the Codex app/);
   const quiet = every(body, "acl-qr").find((q) => q.attrs["data-upstream"] === "workers");
-  assert.match(textOf(quiet), /Worker history · Separate/);
+  assert.doesNotMatch(textOf(quiet), /Codex app/);
 });
 
 // (fails before: yes — no page)

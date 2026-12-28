@@ -208,7 +208,14 @@ describe("a clone that changes as a chat comes into it", () => {
       assert.deepEqual([seen.sheet.there.folder, seen.sheet.clone.way], [real(w.there), "in"]);
       await move.go(seen.print, { folder: seen.sheet.there.folder });
       await until(async () => (await they.call(they.two.here, "GET", `/api/moves/${move.transfer}`)).body.state === "failed", "that it failed", { timeoutMs: 30_000 });
-      const ask = they.two.here.app.moves.lines.end({ transfer: move.transfer, signal: AbortSignal.timeout(20_000) });
+      const end = they.two.here.app.moves.lines.end({ transfer: move.transfer, signal: AbortSignal.timeout(60_000) });
+      // A step still under way as its answer is due says `more`, and is asked again, as the copy asks it.
+      const ask = async (/** @type {any} */ head) => {
+        for (;;) {
+          const said = await end(head);
+          if (!said.head?.more) return said;
+        }
+      };
       const at = { ...head.git.clone, folder: real(other), main: real(other) };
       const asks = (/** @type {string} */ op, /** @type {any} */ more, /** @type {any} */ own = {}) => ask({ ...head, op, ...own, git: { ...head.git, ...more }, n: Date.now() });
       await assert.rejects(asks("land", { clone: at }), /look at it again/);

@@ -2735,7 +2735,8 @@ describe("the agent loop on a native session (HarnessV2 Phase 2)", () => {
   // (fails before: filament_recall came with the fold — turn 1's ticks went without it and turn 2's carried it, so the
   // tools section changed under the conversation the provider caches.)
   test("P4: filament_recall rides every tick from the session's first (memory's tools off here), so a fold compaction leaves the tools as they were; the model asks for turn 1 and gets its tool result back verbatim, in the loop's next round", async () => {
-    writeFileSync(join(root, "recall.txt"), "the recall note: use spaces, two of them\n");
+    // Longer than a fold keeps of a call, whose words the fold would hold else.
+    writeFileSync(join(root, "recall.txt"), `the recall note: use spaces, two of them\n${"a line of the file that a fold leaves to recall\n".repeat(400)}`);
     const id = await create("plain");
     const settings = (change) => shim.api(`/api/sessions/${encodeURIComponent(id)}/settings`, { method: "PATCH", body: change });
     await settings({ patch: { model: { thinking: { budget: 2048 } } } });
@@ -2772,10 +2773,10 @@ describe("the agent loop on a native session (HarnessV2 Phase 2)", () => {
     assert.equal(text(r2.json.content), "In turn 1 I read recall.txt: use spaces, two of them.");
     assert.equal(round, 4, "the recall a round of the loop's own, and the round that answers");
     assert.deepEqual([toolNames[1], toolNames[2], toolNames[3]], [toolNames[0], toolNames[0], toolNames[0]], "every tick, before the fold and after, offers the same tools");
-    // Turn 2's history: turn 1 folded (a stub line for the read, no tool_result), so the model needed the tool.
+    // Turn 2's history: turn 1 in the fold's words (a line for the read, no tool_result), so the model needed the tool.
     const hist = bodies[2];
     assert.equal(hist.filter((m) => m.role === "user" && Array.isArray(m.content) && m.content.some((b) => b?.type === "tool_result")).length, 0, "no raw tool_result in the folded history");
-    assert.ok(hist.some((m) => m.role === "assistant" && /Filament folded this turn/.test(text(m.content))), "the fold's head line");
+    assert.ok(hist.some((m) => m.role === "user" && /^\[Filament compacted turn 1 /.test(text(m.content))), "the fold's head line");
     const rec = await shim.record(r2.headers.get("x-filament-request-id"));
     const all = (await (await shim.api("/api/requests?limit=50&scope=all")).json()).requests;
     const ticks = all.filter((x) => x.agentOf === rec.id);

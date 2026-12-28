@@ -1418,9 +1418,10 @@ describe("a chat on Filament's loop: what waited rides within one budget", () =>
   test("a report the window holds only once the history gives way, where no way gives room: its head and Filament's pointer, after the line tried", async () => {
     const id = await app.create({}, { context: { compaction: { mode: "auto", method: "fold" } } });
     app.state.brain = (call) => counted(call, "HI");
-    assert.equal((await app.send(id, big("F1", 20_000))).status, 200);
-    assert.equal((await app.send(id, big("F2", 20_000))).status, 200);
-    tell(id, reportOf("NOROOM", 43_000), false);
+    // (changed in the open, the owner's of 12-27) A fold is of one size: only turns that fit it whole leave it no room to make.
+    assert.equal((await app.send(id, big("F1", 9_000))).status, 200);
+    assert.equal((await app.send(id, big("F2", 9_000))).status, 200);
+    tell(id, reportOf("NOROOM", 62_000), false);
     const from = asked().length;
     assert.equal((await app.send(id, "go")).status, 200);
     const last = asked().slice(from).at(-1);

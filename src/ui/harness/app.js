@@ -12,7 +12,7 @@ import { switchWay } from "../lib/card-picks.js";
 import { api, newSendId, setRemotePage, setViewOnlyApi, VIEW_ONLY_REFUSED } from "./lib/api.js";
 import { sourceNames } from "../lib/providers.js";
 import { browseFolder, pathExample } from "./lib/folder-browse.js";
-import { state, chatOf, recentFolders, rememberFolder, forgetFolder, lastModel, letGoOwnNewChatModel, startModel, applySessionView, saveDraft, startFolder, startKept, configMoved } from "./state.js";
+import { state, chatOf, recentFolders, rememberFolder, forgetFolder, lastModel, letGoOwnNewChatModel, startModel, applySessionView, saveDraft, startFolder, startKept, configMoved, onConfigMoved } from "./state.js";
 import { settingsRead, viewSettingsOf } from "./view-settings.js";
 import { watchTheme, hintTheme } from "./theme.js";
 import { DESK_KEYS, chatOnlyOf, comeHereOf, deskKeyOf, fullPageOf, themeHintOf } from "./lib/chat-only.js";
@@ -103,6 +103,7 @@ import { routineActions } from "./conversation/routine-card.js";
 import { JUST_DO_TEXT, PLAN_GO_TEXT, planSendText } from "./lib/plan-ask.js";
 import { poolRows } from "./lib/pool.js";
 import { onBus } from "./lib/bus.js";
+import { tellOverload } from "./lib/machine-chip.js";
 import { followEngine } from "../lib/engine.js";
 import { resetOutcomeWords } from "../lib/accounts.js";
 import { openSshSetup } from "./ssh-setup.js";
@@ -891,6 +892,8 @@ onBus((msg) => {
 });
 // Where memory's engine stands (HarnessV3-AtHome AH-D2): the Memory widget's pill shows an install's percent.
 followEngine(onBus, { read: () => api("/memory/engine"), onSaid: (now) => { state.memoryEngine = now; widgets.paint(); } });
+// This computer overloaded: the app's chips and its machines menu say it (lib/machine-chip.js).
+tellOverload({ hear: onBus, said: () => /** @type {any} */ (state.config)?.ui?.desk?.overload !== false, onMoved: onConfigMoved });
 /** Whether the accounts were read once: a fresh start's model waits for them (`pickFirstModel`). */
 let accountsRead = false;
 /** The model the page itself put on the unborn chat it opened on (`startModel`, `pickFirstModel`): while the message
@@ -2339,12 +2342,6 @@ const sidebar = createSidebar(shell.sidebarHost, {
   viewOnly: () => viewOnlyPage(),
   // The welcome tour's card at the bar's foot (the owner's of 12-05): asked until Don't show again, on a page the tour
   // opens on (`openTour`'s own).
-  // A machine overloaded: its chat's Move… (`moveOff`).
-  overload: {
-    name: () => viewerHost || "This computer",
-    elsewhere: async () => sidebar.deskEvery().length > 0 || (await moveOn.places()).length > 0,
-    move: (machine, chain) => void moveOff(machine, chain),
-  },
   tour: { shows: () => tours() && tourCardShows(state.config), open: () => openTour(), letGo: () => tourCardOff() },
   // What each update's move moved, said once (lib/moved-notice.js `MOVED_NOTICES`), on a page whose Don't show again
   // writes: a view-only device's page shows none, as it shows no tour card.
@@ -2589,7 +2586,7 @@ const {
 
 const {
   openMoveSheet, openMoveOn, moverOf, elsewhereActs, moveOn, sameMachine, moveHeard, moveBackIn, showStanding,
-  takeable, takeHere, movesNow, movesPressed, comingKey, moveAct, moveFollow, listWaits, moveOff, seenIn, seenLine,
+  takeable, takeHere, movesNow, movesPressed, comingKey, moveAct, moveFollow, listWaits, seenIn, seenLine,
   paintMove, readBrings, brings, dayClock, moveWith, machineToAsk, bringAct, openBringBack, seenMoved, continueChat,
   actOn,
 } = createMoves(page);
@@ -2910,7 +2907,7 @@ async function boot() {
       if (document.querySelector(".zc-sheet-overlay")) return;
       const start = await stateReady;
       if (start?.codexWorkerUpgrade && start.config?.ui?.welcome?.codexWorkersSeen === false && start.viewer === "local")
-        await workerAccounts.workerUpgrade(start, accountsRead ? accountKeeper.rows() : (await api("/agent-accounts")).agents);
+        await workerAccounts.ownFolderOffer(start, accountsRead ? accountKeeper.rows() : (await api("/agent-accounts")).agents);
     });
   }
   // The first-run tips: on a full page that may write, never a pane's own window — read once the tour has opened or

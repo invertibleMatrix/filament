@@ -350,22 +350,6 @@ test(`a sub-agent's change that waits, unsaid for ${WAITS_AGAIN} turns, is said 
   assert.equal(so.due("c1"), null, "said: the count starts over");
 });
 
-// (fails before: yes — a fold-method compaction said nothing of what was open)
-test("a fold-method compaction: the next turn's start says the list in the fold's words; with nothing open nothing, and the turn's end settles it", () => {
-  const { so, agents } = chatOf();
-  so.folded("c1");
-  const d = so.due("c1");
-  assert.equal(d?.why, "folded");
-  assert.match(d?.text || "", /^\[Filament: This chat's context was compacted earlier, and what is still open may have gone with it\./);
-  agents.sa_1.files = 0;
-  const archive = archiveOf();
-  const empty = createStillOpen({ archive: () => archive, now: () => NOW });
-  empty.folded("c1");
-  assert.equal(empty.due("c1"), null, "nothing open: nothing to say of a fold");
-  empty.ended("c1", false);
-  assert.equal(archive.metas.get("c1")?.openHeard, undefined, "settled by the turn's end");
-});
-
 // (fails before: yes — the list was said, and nothing asked the agent to go through it)
 test("the reminder: after every compaction the list asks to be gone through — apply or leave, follow up or leave, dismiss what no longer holds; none with nothing open, and no dismiss without Filament's tools", () => {
   const lines = ["- sub-agent sa_1: 1 file of its work waits to be applied [agent:sa_1:waits]"];

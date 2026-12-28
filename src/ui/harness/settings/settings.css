@@ -490,6 +490,7 @@
 .cag-win.is-error { color: var(--color-sys-red-text); }
 .cag-win.is-error .cag-win-fill { background: var(--color-sys-red); }
 .cag-quiet { font-size: var(--text-ui-xs); color: var(--aq-label-3); }
+.cag-again { align-self: flex-start; }
 .cag-failed { font-size: var(--text-ui-sm); line-height: 1.4; color: var(--color-sys-red-text); }
 .cag-held { font-size: var(--text-ui-sm); line-height: 1.4; color: var(--aq-label-2); }
 .cag-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: var(--text-ui-sm); color: var(--aq-label-2); }

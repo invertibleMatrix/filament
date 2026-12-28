@@ -17,7 +17,7 @@ import { errorBody } from "../core/wire/errors.js";
 import { summarizeBody } from "../core/body-summary.js";
 import { clientConversationId, chainRefOf } from "../core/conversation.js";
 import { estimateBodyTokens } from "../core/tokens.js";
-import { authoredParts, flattenMessages } from "../core/wire/flatten.js";
+import { TURN, authoredParts, flattenMessages } from "../core/wire/flatten.js";
 import { WAKE_IMAGES, loopCalls, preToolDecision, preToolRewritten } from "../adapters/agents/turn-bridge.js";
 import { upstreamServersOf } from "../adapters/agents/chat-servers.js";
 import { answeredByPerson, cardHandedOver, checkAnswer, heldOf, keeperOf, lapsedAnswer, nobodyAnswer } from "../adapters/agents/asks.js";
@@ -101,7 +101,7 @@ import { CHATS_AGENT, createSkillsBack } from "./agent/skills-back.js";
 import { callFiles, createWorkMaps } from "./agent/work-map.js";
 import { rulesThrough } from "../core/kept-rules.js";
 import { sealedListText } from "./agent/envelopes.js";
-import { livePlan, planIn, readsFreely, reattachBlock, skillLoadOf } from "./sessions/reattach.js";
+import { blockOf, filesIn, livePlan, partKey, planIn, readsFreely, reattachBlock, skillLoadOf } from "./sessions/reattach.js";
 import { fileKey } from "../adapters/tools/fs-fence.js";
 import { SIGHTING_AGENTS_LIMIT, attendShells, comeBackOf, createSightingsKeeper, newsWords, onUntoldChange, peekShellExits, peekSightings, runningShellsOf, sightFile, sightingKey, sightingsTaken, tellShellExits, untellShellExits, wakeDue } from "../adapters/tools/hands.js";
 import { staleNames } from "./agent/stale.js";
@@ -114,6 +114,8 @@ import { ERRORS_WAIT_MS, LSP, errorsCarded, errorsLedger, errorsOfDiagnostics, r
 import { languageServers, serverFor } from "../adapters/lsp/servers.js";
 import { UNREAD_DEVICE, fullControl, heldGrant } from "../services/devices.js";
 import { visitorOf } from "../services/embed.js";
+import { hasPad } from "../core/task-pad.js";
+import { openHeardIn, openIn } from "../core/open-told.js";
 
 /** @typedef {import("./deps.js").AppDeps} AppDeps */
 /** @typedef {import("../adapters/agents/turn-bridge.js").Steer} Steer  how a bridge hands the person's words to its agent's turn */
@@ -163,11 +165,10 @@ import { visitorOf } from "../services/embed.js";
  * @property {AgentDelivery} [agentDelivery]
  * @property {import("../core/turn-by.js").TurnBy | null} [by]  a harness session's turn: who began it, where it is not
  *   the person (core/turn-by.js)
- * @property {{ from: string, text: string, after?: number, held?: { part: string, rest: string } } | null} [handover]  what the
- *   agent the session moved to is handed with its first prompt, from the model that answered last (sessions/reattach.js
- *   `handoverFor`); `after`, the newest turn its session held already, whose own went unhanded; `held`, its task graph's
- *   part and the handover without it, where its history may say the graph already; `text` empty where the move hands
- *   nothing over
+ * @property {boolean} [foldShort]  the session a session turn opens begins from a fold that left words of the chat out
+ *   (sessions/instant-fold.js `standsShort`)
+ * @property {import("./sessions/reattach.js").Handover | null} [handover]  what the agent the session moved to is handed
+ *   with its first prompt, from the model that answered last
  * @property {boolean} [session]  a harness session's own turn, its page's or not: its typed `/compact` is the session's
  *   own compaction (AC5-5)
  * @property {{ upstream: string, sessionId: string, agent: string, tasks: any[], place?: number | null } | null} [ownCycle]  the agent's own
@@ -509,6 +510,7 @@ export function createAcpTurn(deps) {
     personBlocks = null,
     agentDelivery,
     handover = null,
+    foldShort = false,
     session = false,
     commandText = undefined,
     ownCycle = null,
@@ -958,6 +960,8 @@ export function createAcpTurn(deps) {
     // The request's own, counted once: a backup on the route that takes the turn counts it no more (`count`).
     const whereOpening = graphOn && memChain && !ownCycle && graphs?.opening ? graphs.opening(memChain, rec.id) : null;
     const whereAtStart = whereOpening?.words ?? null;
+    // Nothing of the graph is open: a scratch pad the agent's session holds is taken back with its prompt.
+    const padOver = !!whereOpening && !hasPad(whereAtStart);
     if (whereOpening && whereAtStart == null) whereOpening.begun();
     // What is still open for a harness chat's main agent (agent/still-open.js; the owner's plan of 11-02, Phase 4): told
     // again after it compacts its own context, and with a turn's first prompt where it compacted with nothing said
@@ -978,7 +982,7 @@ export function createAcpTurn(deps) {
     // and what the turn's end takes as said — rides with what stands, where its session has Filament's tools.
     const owedRecall = !!handedOver && !!openFor && !!memChain && !ownCycle && declaredOwn() && openFor.due(memChain)?.why === "lost";
     // What the folder holds is read where the list is said now (`dueNow`), and for its own compaction in the turn.
-    /** @type {{ text: string, keys: string[], why: "lost" | "folded" | "failed" | "changed" | "waits" | "more" | "switched" } | null} */
+    /** @type {{ text: string, keys: string[], why: "lost" | "failed" | "changed" | "waits" | "more" | "switched" } | null} */
     const openAtStart = openFor && memChain && !ownCycle ? (handedOver ? { text: owedRecall ? `${handedOver.text}\n\n${RECALL_AFTER}` : handedOver.text, keys: openFor.keys(memChain), why: "switched" } : await openFor.dueNow(memChain, { recall: declaredOwn(), dismiss: dismissOk })) : null;
     if (openFor && memChain) void openFor.refresh(memChain);
     /** The words under the session's redaction, as the block after a summary has them. @param {string} text */
@@ -1132,21 +1136,30 @@ export function createAcpTurn(deps) {
     // Where it stands, as a summary's block brings it back: a fresh session's seed that holds it, or this, says it
     // already, and the bridge leaves the block out (context.js `notHeldIn`), as the loop's turn start does (`whereHeld`).
     const whereBack = whereAtStart && memChain && graphs?.open ? graphs.open(memChain) : null;
-    // The task graph a move hands over may stand word for word in the seed or the catch-up the prompt goes with (the
-    // owner's of 12-17): said there, the handover says the rest of what stands (`kept`), or nothing (reattach.js `held`).
-    const handedHeld = switched && handedOver?.held?.part ? handedOver.held : null;
-    const handedRest = handedHeld ? [withDismiss(String(handedHeld.rest || ""), dismissOk), owedRecall ? RECALL_AFTER : ""].filter(Boolean).join("\n\n") : "";
+    /**
+     * What a move hands over as a block of the prompt, made of its parts: its session may hold some of them, the scratch
+     * pad or what a try that failed told it (context.js `padsFor`). The places come back by themselves after the agent's
+     * own compaction only where its own calls made the map of them (`stays`, `backText`).
+     * @param {import("./sessions/reattach.js").Handover} move
+     */
+    const moveBlock = ({ from, parts = [] }) => {
+      const of = (/** @type {readonly import("./sessions/reattach.js").Part[]} */ some) => openSaid([withDismiss(blockOf(some, { handover: { from } }), dismissOk), owedRecall ? RECALL_AFTER : ""].filter(Boolean).join("\n\n"));
+      const keyed = parts.map((p) => ({ ...p, key: partKey(p) })), rest = keyed.filter((p) => p.kind !== "tasks");
+      const mapped = parts.every((p) => p.kind !== "work" || filesIn(p.text).every((f) => workMap?.has(resolve(workCwd, f))));
+      return { id: OPEN_BLOCK, text: of(keyed), rest: rest.length || owedRecall ? of(rest) : "", parts: keyed, of: /** @type {(some: any[]) => string} */ (of), ...(mapped ? {} : { stays: ["work"] }) };
+    };
     // Each composed block as the agent's context carries it, by its id: its words, and the tool it is said for.
-    /** @param {readonly import("./agent/checkpoint.js").Block[]} blocks @param {string} open  the block that says what is open */
-    const blocksOf = (blocks, open) =>
+    /** @param {readonly import("./agent/checkpoint.js").Block[]} blocks @param {string} open  the block that says what is open @param {boolean} alone  whether it says nothing else */
+    const blocksOf = (blocks, open, alone) =>
       startBlocks(blocks, {
-        open: () => ({ id: OPEN_BLOCK, text: openSaid(open) }),
-        handover: () => ({ id: OPEN_BLOCK, text: openSaid(open), ...(handedHeld ? { sameAs: [openSaid(handedHeld.part)], ...(handedRest ? { kept: { id: OPEN_BLOCK, text: openSaid(handedRest) } } : {}) } : {}) }),
+        open: () => ({ id: OPEN_BLOCK, text: openSaid(open), ...(alone ? { opens: openIn(openSaid(open)) } : {}) }),
+        handover: () => (handedOver?.parts ? moveBlock(handedOver) : { id: OPEN_BLOCK, text: openSaid(open) }),
         sealed: () => envelopesBlock(sealedAtStart),
-        // What of it asks something of this turn goes all the same where the history holds it (`kept`).
-        where: () => ({ ...whereBlock(String(whereAtStart)), sameAs: [String(whereAtStart), ...(whereBack ? [whereBack] : [])], ...(whereOpening?.nudges ? { kept: nudgesBlock(whereOpening.nudges) } : {}) }),
+        // What of it asks something of this turn goes all the same where the history holds it (`kept`). A scratch pad goes
+        // by what the session was told last of it (`padsFor`): the same words may stand in the history before a later change.
+        where: () => ({ ...whereBlock(String(whereAtStart)), ...(hasPad(whereAtStart) ? {} : { sameAs: [String(whereAtStart), ...(whereBack ? [whereBack] : [])], ...(whereOpening?.nudges ? { kept: nudgesBlock(whereOpening.nudges) } : {}) }) }),
       });
-    const firstBlocks = blocksOf(start.blocks, opening);
+    const firstBlocks = blocksOf(start.blocks, opening, !owedBack);
     // The prompt that says a compaction nothing was said after — the block it owes, or with nothing to bring back that
     // the chat's context was compacted — may open a new session from Filament's copy of the chat instead (the bridge's
     // seed: an agent that cannot open its session again after a restart, a session it lost). That session never
@@ -1159,13 +1172,13 @@ export function createAcpTurn(deps) {
     const seedLines = unsaid ? (openFor?.of(String(memChain), null).lines ?? []) : [];
     const seedOpen = seedLines.length ? seedBlock({ open: seedLines }) : "";
     const seedSkills = unsaid && skillsOf ? skillsBack.of(skillsOf.chain, skillsOf.who) : [];
-    const seedStart = unsaid ? blocksOf(compose("turn-start", startReader, { fileNews: newsFact, open: seedOpen, sealed: sealedFact, where: whereAtStart || "" }).blocks, seedOpen) : null;
+    const seedStart = unsaid ? blocksOf(compose("turn-start", startReader, { fileNews: newsFact, open: seedOpen, sealed: sealedFact, where: whereAtStart || "" }).blocks, seedOpen, true) : null;
     const seedSkillsBlock = seedSkills.length ? { id: SKILLS_BACK_BLOCK, text: seedBlock({ skills: seedSkills }), allIn: seedSkills.map((k) => `\n- ${k.name} (turn `) } : null;
     // The skills come first of what stands, as the block owed names them with what comes back: after the files' news.
     const seedFirst = seedStart ? seedStart.findIndex((b) => b.id !== "file-news") : -1;
     const seedBlocks = !seedStart ? null : !seedSkillsBlock ? seedStart : seedFirst < 0 ? [...seedStart, seedSkillsBlock] : [...seedStart.slice(0, seedFirst), seedSkillsBlock, ...seedStart.slice(seedFirst)];
     /** The first prompt's context, with that list and where it stands. @type {import("../adapters/agents/context.js").AgentContext | null} */
-    let firstContext = { ...context, prompt: [...context.prompt, ...firstBlocks], ...(seedBlocks ? { seeded: [...context.prompt, ...seedBlocks] } : {}) };
+    let firstContext = { ...context, padOver, prompt: [...context.prompt, ...firstBlocks], ...(seedBlocks ? { seeded: [...context.prompt, ...seedBlocks] } : {}) };
     // The prompts after it carry what the turn owes the agent — a sub-agent's report, a relayed note, a letter — never
     // the person's words: what goes with a prompt alone (memory's recall, its errata and quotes, made for those words; a
     // move's note) went with theirs, and on each later prompt it would be the same text again, a memory retired since
@@ -3462,13 +3475,13 @@ export function createAcpTurn(deps) {
     };
     /**
      * A long wait's words reached the agent: the chat keeps them heard (`waitedHeard`), and the record says how, and what
-     * waited: a sub-agent's change (`listed`), an envelope still sealed (`sealed`).
-     * @param {{ keys: string[], waits: string[], sealed: string[], listed: boolean }} w @param {string} how
+     * waited: a sub-agent's change (`listed`), an envelope still sealed (`sealed`), a thread that failed (`threads`).
+     * @param {{ keys: string[], waits: string[], sealed: string[], threads: string[], listed: boolean }} w @param {string} how
      */
     const waitedHeard = (w, how) => {
       if (openFor && memChain) openFor.waitedHeard(memChain, w);
-      const why = [w.listed ? "a sub-agent's change waited long in its turn with nothing said of it" : "", w.sealed.length ? "an envelope waited sealed long in its turn with nothing said of it" : ""].filter(Boolean).join(", and ");
-      (rec.priorChanges ||= []).push(`acp: ${w.listed ? "what is still open" : "the envelopes still sealed"}, said to ${agentName} ${how} — ${why}`);
+      const why = [w.listed ? "a sub-agent's change waited long in its turn with nothing said of it" : "", w.sealed.length ? "an envelope waited sealed long in its turn with nothing said of it" : "", w.threads.length ? "a thread of its chat failed" : ""].filter(Boolean).join(", and ");
+      (rec.priorChanges ||= []).push(`acp: ${w.listed ? "what is still open" : w.sealed.length ? "the envelopes still sealed" : "the threads that failed"}, said to ${agentName} ${how} — ${why}`);
     };
     /** Its session's told subfolder notes (`foldersTold`), by the chat, the run it serves and the session it runs in now. */
     const folderKey = () => `${memChain}\n${host ? String(host.id) : ""}\n${runSession.sessionId || ""}`;
@@ -3804,6 +3817,8 @@ export function createAcpTurn(deps) {
       if ((ev?.type === "plan" && Array.isArray(ev.items)) || ev?.type === "graph") {
         listMovedNow();
       }
+      // A checkpoint it wrote, or was handed back, is its session's: no handover tells it again (task-pad.js `padAnswered`).
+      if (ev?.type === "pad") return void steerNow?.padHeard?.(ev.text);
       if (ev?.type !== "tool") return;
       if (ev.phase === "call" && String(ev.toolName || "").replace(/^mcp__filament__/, "") === CODER_CHECKLIST_TOOL.name) planKept = true;
       const id = String(ev.id || "");
@@ -4664,8 +4679,11 @@ export function createAcpTurn(deps) {
         const opened = openRun({ ...ev, callsUnnamed: ev.rawMessages === false });
         // A sub-agent's run says its window and its line, now that it is there (`openRun` made it before its first wait).
         sideSaid(ev.facts);
+        // What the prompt tells its agent, by block: said with it, or in its session already — the seed it went with says it
+        // (context.js `notHeldIn`), or a try of it that failed (`askedAgain`).
+        const given = [...(ev.facts?.given?.recall || []), ...(ev.facts?.given?.held || [])];
         // The envelopes still sealed went with the first prompt: said on the run, now it is there, and on the record.
-        if (sealedAtStart.length && ev.facts?.given?.recall?.includes(ENVELOPES_BLOCK)) {
+        if (sealedAtStart.length && given.includes(ENVELOPES_BLOCK)) {
           (rec.priorChanges ||= []).push(`acp: ${sealedAtStart.length} envelope${sealedAtStart.length === 1 ? "" : "s"} still sealed, listed with ${agentName}'s first prompt of the turn`);
           // `openRun` made the run's agent: the check above it said none yet.
           const round = /** @type {any} */ (run).agent?.round() ?? 0;
@@ -4677,18 +4695,20 @@ export function createAcpTurn(deps) {
           if (again.length) events.publish(topic, { type: "envelope-list", round, envelopes: again, at: "start" });
         }
         // The files read or written in the chat that changed since went with it (c-news) — not with the agent's own command.
-        newsGiven = !!newsFact && !!ev.facts?.given?.recall?.includes("file-news");
+        newsGiven = !!newsFact && given.includes("file-news");
         if (newsGiven) (rec.priorChanges ||= []).push(`acp: files read or written in this chat changed since — named with ${agentName}'s first prompt of the turn`);
         // The prompt that was to say the compaction opened a new session from Filament's copy of the chat instead, with
         // the blocks made for one (`seedBlocks`): its seed holds what the compaction left, so nothing of it is owed any more.
         seededStart = !!seedBlocks && ev.facts?.seeded === true;
         // What is still open goes with it too — not with the agent's own command, which carries nothing of Filament's.
-        openInPrompt = !!openAtStart && !ev.facts?.omitted?.includes(OPEN_BLOCK) && (seededStart || !!ev.facts?.given?.recall?.includes(OPEN_BLOCK));
+        openInPrompt = !!openAtStart && !ev.facts?.omitted?.includes(OPEN_BLOCK) && (seededStart || given.includes(OPEN_BLOCK));
         movedOmitted = !!ev.facts?.omitted?.includes(MOVED_BLOCK);
-        if (openInPrompt && openAtStart && openFor && memChain) openFor.startSaid(memChain, openAtStart.keys);
-        // And where it stands — said with it, held by the seed it went with (context.js `notHeldIn`), in what a move
-        // handed over (sw-quiet), or in the task graph of the block its compaction owed, which says it as this start does.
-        const given = [...(ev.facts?.given?.recall || []), ...(ev.facts?.given?.held || [])];
+        // Or the block at the head of its seed says it, as it stands: heard with that. Either way once the prompt reached it.
+        const openInSeed = !openAtStart && ev.facts?.seeded === true && !!openFor && !!memChain && openHeardIn(Array.isArray(body.messages) ? body.messages : []) === openIn(openSaid(seedBlock({ open: openFor.lines(memChain) })));
+        openGiven = openInSeed || (openInPrompt && openAtStart) ? openAtStart?.keys ?? openFor?.keys(String(memChain)) ?? null : null;
+        if (foldShort && ev.facts?.seeded === true && ev.sessionId && memChain) memory.archive?.mergeMeta?.(memChain, { foldShort: { upstream: upstream.id, session: String(ev.sessionId) } });
+        // And where it stands — by itself, in what a move handed over (sw-quiet), or in the task graph of the block its
+        // compaction owed, which says it as this start does.
         whereGiven = !!whereAtStart && (given.includes(WHERE_BLOCK) || ((switched || (owes && !seededStart && !!owedBack?.graph)) && given.includes(OPEN_BLOCK)));
         if (chatTurn && mem?.prep?.turn && ev.sessionId && (attached === ev.sessionId || (resumeSessionId && ev.facts?.resumed))) {
           const agent = agentKey(upstream);
@@ -5039,6 +5059,8 @@ export function createAcpTurn(deps) {
     const wakeIds = new WeakMap();
     /** Whether the turn's first prompt carries what is still open (`openAtStart`). */
     let openInPrompt = false;
+    /** What of it that prompt, or the seed it goes with, says: heard once it reached the agent (`reachedNow`). @type {readonly string[] | null} */
+    let openGiven = null;
     let movedOmitted = false;
     /** Whether that prompt opened a new session from Filament's copy of the chat, with the blocks made for one in place of what it was to say of the compaction (`seedBlocks`). */
     let seededStart = false;
@@ -5073,6 +5095,9 @@ export function createAcpTurn(deps) {
         whereOpening?.count();
         keepOnceSure(() => whereOpening?.heard());
       }
+      const open = openGiven;
+      openGiven = null;
+      if (open && openFor && memChain) keepOnceSure(() => openFor.startSaid(memChain, open));
       // And what changed in the files it read: their sightings move (c-news).
       if (newsGiven) {
         newsGiven = false;
@@ -5184,6 +5209,7 @@ export function createAcpTurn(deps) {
           // one may have lost is still to say — at its next step, or its next turn's start (the re-review of 11-11).
           const stale = of !== compactedTimes;
           if (!stale) again?.mark();
+          if (!stale) (steer || steerNow)?.padHeard?.(b.text);
           if (!stale && skillsOf) skillsBack.heard(skillsOf.chain, skillsOf.who);
           if (!stale) workMap?.clear();
           if (!stale && openFor && chain && b.told) {
@@ -5248,7 +5274,7 @@ export function createAcpTurn(deps) {
             : openAtStart.why === "switched"
             ? `acp: what stands, handed to ${agentName} with its first prompt of the turn as the chat moved from ${handedOver?.from}`
             : openAtStart.keys.length || openAtStart.why !== "lost"
-            ? `acp: what is still open, listed with ${agentName}'s first prompt of the turn — ${openAtStart.why === "lost" ? "it compacted its context since it was last told" : openAtStart.why === "folded" ? "Filament folded the chat's turns since it was last told" : openAtStart.why === "failed" ? "its last turn failed while sub-agents of its worked" : openAtStart.why === "waits" ? `a sub-agent's change still waits for it, unsaid for ${WAITS_AGAIN} turns` : openAtStart.why === "more" ? "an answer of its last turn counted what else is open and named only a part" : "a change it was told waits for it was applied or dropped since"}`
+            ? `acp: what is still open, listed with ${agentName}'s first prompt of the turn — ${openAtStart.why === "lost" ? "it compacted its context since it was last told" : openAtStart.why === "failed" ? "its last turn failed while sub-agents of its worked" : openAtStart.why === "waits" ? `a sub-agent's change still waits for it, unsaid for ${WAITS_AGAIN} turns` : openAtStart.why === "more" ? "an answer of its last turn counted what else is open and named only a part" : "a change it was told waits for it was applied or dropped since"}`
             : `acp: recall's list of the turns, named with ${agentName}'s first prompt of the turn — it compacted its context since, with nothing open`,
         );
       openFor.ended(memChain, told && !compactedUnsaid);
@@ -6375,9 +6401,7 @@ export function createAcpTurn(deps) {
           // The harness chat the turn runs in: the agent's own turns show there (AC3-9).
           chain: chatTurn ? chainRef : null,
           toolsAt,
-          reseed,
           recoverFold,
-          toolsStale,
           // A window the agent names as it refuses a prompt for size is its model's from now on, as one named at a
           // turn's end is (HarnessV4_Tasks C33).
           windowSaid: (/** @type {number} */ tokens) => deps.noteAgentWindow?.(upstream.id, windowName, tokens),
@@ -6410,6 +6434,9 @@ export function createAcpTurn(deps) {
           // and one that failed, which leaves what it carried to be said again (`reachedNow`).
           promptSaid.text = "";
           promptSaid.worked = false;
+          // The turn of the chat the prompt is of: the agent's session stands there once it goes (acp/prompt.js `placed`).
+          const asking = b.messages?.at(-1), turnN = Number(mem?.prep?.turnN) || null;
+          if (turnN && asking?.role === "user") asking[TURN] = { n: turnN };
           const sent = bodyWithDismiss(b, dismissOk);
           // Codex can reroute even after output starts. Its first word confirms the prompt reached the thread,
           // but only the completed prompt can confirm that the selected model received these notes.
@@ -6418,7 +6445,21 @@ export function createAcpTurn(deps) {
           if (pending) promptNotes = null;
           const authored = follow || authoredParts(sent.messages?.at(-1)?.content, !!beganBy, personBlocks);
           if (authored && !follow && agentDelivery?.ids) Object.assign(authored, { ids: agentDelivery.ids });
-          const p = orForced(bridge.run({ ...prompted, modelId, effort: effortSent, reserved, signal: AbortSignal.any([signal, step.signal]), tasksHeldMs, context: { ...(firstContext || laterContext), authored, ...(firstContext && switching?.agentPrompt && { agentPrompt: switching.agentPrompt, personBlocks }) }, body: sent, ...(ownTurns ? { ownTurns } : {}) })).then(
+          /** @type {import("../adapters/agents/context.js").AgentContext} */
+          const told = { ...(firstContext || laterContext), authored, ...(firstContext && switching?.agentPrompt && { agentPrompt: switching.agentPrompt, personBlocks }) };
+          // The copy composed again for a new session has its hand-over made again with it: what that copy holds now, the
+          // block of a summary written meanwhile, is not said beside it.
+          const remade = (/** @type {any} */ made) => {
+            if (!made?.handover) return made;
+            const move = made.handover.parts?.length ? [moveBlock(made.handover)] : [];
+            const moved = (/** @type {import("../adapters/agents/context.js").ContextBlock[]} */ blocks) => [...blocks.filter((b) => b.id !== OPEN_BLOCK), ...move];
+            return { ...made, context: { ...told, prompt: moved(told.prompt), ...(told.seeded ? { seeded: moved(told.seeded) } : {}) } };
+          };
+          const again = {
+            reseed: typeof reseed === "function" ? (/** @type {Parameters<typeof reseed>[0]} */ said) => reseed(said).then(remade) : reseed,
+            toolsStale: toolsStale && ((/** @type {Parameters<typeof toolsStale>[0]} */ o) => toolsStale(o).then(remade)),
+          };
+          const p = orForced(bridge.run({ ...prompted, ...again, modelId, effort: effortSent, reserved, signal: AbortSignal.any([signal, step.signal]), tasksHeldMs, context: told, body: sent, ...(ownTurns ? { ownTurns } : {}) })).then(
             (r) => {
               // Its one reply the agent's notice that its account's limit stops it, its prompt ended well with no call
               // made (agy 1.5's "⚠ Individual quota reached. … Resets in 86h36m34s.", the owner's of 12-09): the
@@ -6481,6 +6522,7 @@ export function createAcpTurn(deps) {
               // Where the cycle sits in the chat's history: past the turns the chat had with another model since, which
               // its session still owes.
               place: ownCycle.place ?? null,
+              turnN: Number(mem?.prep?.turnN) || null,
             }),
           );
           if (doorTurn) void pumpReports(doorTurn, p);
@@ -6724,9 +6766,9 @@ export function createAcpTurn(deps) {
               if (!byStop) accountRecovery = paused;
               if (own.work.length) {
                 if (memory.archive?.putMessages) await memory.archive.putMessages(own.work).catch(() => {});
-                memory.archive?.addWork?.(mem.prep.turn, own.work);
+                memory.archive?.addWork?.(mem.prep.turn, own.work, { by: upstream.id });
               }
-              memory.archive?.mergeTurnMeta?.(mem.prep.turn, { failed: { at: Date.now(), cause: String(failed), ...(closing ? { text: closing } : {}) } });
+              memory.archive?.mergeTurnMeta?.(mem.prep.turn, { failed: { at: Date.now(), cause: String(failed), upstream: upstream.id, ...(closing ? { text: closing } : {}) } });
               followCompaction(own, mem.prep);
             } else if (own.compacted || own.left) {
               // It did nothing but compact in its agent's session: the session left the turns before it all the same,

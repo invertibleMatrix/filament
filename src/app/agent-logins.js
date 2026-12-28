@@ -17,13 +17,12 @@
 // only while someone is (the owner's of 10-30). Where nothing says who, someone signed in is kept as that, and a sign-in
 // or a sign-out that ended well is the word where nothing else can tell (the owner's of 11-11: Antigravity's row read
 // as not signed in after each sign-in that worked).
-import { removeEmptyDirSync, removeTree } from "../files/remove-tree.js";
+import { removeTree } from "../files/remove-tree.js";
 import { existsSync, mkdirSync } from "node:fs";
-import { isDeepStrictEqual } from "node:util";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative } from "node:path";
 import { CURSOR_SDK_OFF, KNOWN_AGENTS, accountId, accountStyle, agentKey, agentName, agentTitle, commandLine, cursorSdkHeld, lineVars, signInLine } from "../core/catalogues.js";
-import { CANNOT_TELL, notSignedIn, sameIdentity } from "../core/agent-limits.js";
+import { CANNOT_TELL, notSignedIn } from "../core/agent-limits.js";
 import { placeAgentRoute, withoutUpstreams } from "../core/routing.js";
 import { accountIsOff, isAgentUpstream } from "../core/schema.js";
 import { providerForBaseUrl, providersOfKeyVar } from "../core/providers.js";
@@ -118,14 +117,15 @@ const unsaid = (words, key) => (key ? words.split(key).join("••••") : wo
  *   log: (level: string, msg: string) => void,
  *   signInOf: (u: any) => Promise<SignInReading>,
  *   saysWho: (u: any) => boolean | null,
+ *   wentOn?: (id: string) => boolean,
  *   platform?: string,
  * }} o
  *   `publish`: an account's sign-in changed (the bus tells the open pages); `adoptModels`: the model cache's adopt;
  *   `askModels`: an agent's models asked for now (its `askAgent`); `signInOf`: an agent upstream's sign-in read without a
  *   turn (detect.js `upstreamLogin`); `saysWho`: whether its agent says who it runs as itself (null: not known before it
- *   first starts)
+ *   first starts); `wentOn`: whether an id is that of an account that went, its threads and folder another's now
  */
-export function createAgentLogins({ config, destinationFor, terminal, accounts, dataDir, adoptModels, askModels, firstModels, publish, log, signInOf, saysWho, platform = process.platform }) {
+export function createAgentLogins({ config, destinationFor, terminal, accounts, dataDir, adoptModels, askModels, firstModels, publish, log, signInOf, saysWho, wentOn = () => false, platform = process.platform }) {
   /** Where the added accounts' folders are made. */
   const root = join(dataDir, "accounts");
   /** @type {Map<string, SignIn & { stop: () => Promise<void> }>} upstream id -> its sign-in under way */
@@ -151,12 +151,6 @@ export function createAgentLogins({ config, destinationFor, terminal, accounts, 
   const upstreamOf = (id) => (config.get().upstreams || []).find((/** @type {any} */ u) => u.id === id && isAgentUpstream(u)) || null;
   /** The bridge that runs an upstream's agent. @param {any} u @returns {import("../core/ports.js").AgentBridge} */
   const bridgeOf = (u) => destinationFor(u).agent;
-  /** @param {any} u */
-  const workerReady = (u) => {
-    const seen = accounts.view(u.id);
-    const owner = accounts.view(u.acp.workerFor)?.identity;
-    return !!seen?.identity && !seen.signedOut && (!owner || sameIdentity(owner, seen.identity));
-  };
   /**
    * Cursor's SDK while its Experimental switch is off, refused in the switch's words before anything reaches Cursor
    * (catalogues.js `cursorSdkHeld`; the bug hunt of 5d57bbe8a: a sign-in, an account added and a sign-out reached it).
@@ -204,11 +198,64 @@ export function createAgentLogins({ config, destinationFor, terminal, accounts, 
    * @param {any} u @returns {Record<string, string>}
    */
   const homeVars = (u) => lineVars(u);
+  /** The account other than `id` that runs in a folder. @param {string} home @param {string} id */
+  const runsIn = (home, id) => (config.get().upstreams || []).find((/** @type {any} */ x) => x.id !== id && homeOf(x) && !relative(homeOf(x), home));
   /** A folder Filament made: inside `<data dir>/accounts`. @param {string} home */
   const madeHere = (home) => {
     const r = relative(root, home);
     return !!home && !!r && !r.startsWith("..") && !isAbsolute(r);
   };
+
+  /**
+   * The account as its sign-in runs: as it is, or, for the agent's own account where its agent takes a folder of
+   * Filament's (the bridge's `ownFolder`, app/codex-moved.js) and it has none yet, in that folder, by a name and an agent
+   * process of its own: the person's app and command line stay signed in as they are, and turns go on meanwhile. Once
+   * signed in, the account takes the folder (`takesFolder`). One pointed at a folder by hand keeps it.
+   * @param {any} u
+   */
+  const signsInAt = (u) => (!bridgeOf(u).ownFolder?.(u) ? u : { ...u, id: `${u.id}~own`, acp: { ...(u.acp || {}), home: join(root, String(u.id)) } });
+  /**
+   * An account signed in in Filament's folder for it (`signsInAt`) goes on there: its next turn starts there, a turn
+   * under way ends where it is. @param {any} at
+   * @returns {boolean}  false where the account went, or was given a folder, meanwhile
+   */
+  function takesFolder(at) {
+    const id = String(at.id).replace(/~own$/, "");
+    if (id === at.id) return true;
+    const next = structuredClone(config.get());
+    const t = (next.upstreams || []).find((/** @type {any} */ x) => x.id === id);
+    if (t && bridgeOf(t).ownFolder?.(t)) {
+      t.acp = { ...(t.acp || {}), home: homeOf(at) };
+      delete t.acp.shareWorkerHistory;
+      changeConfig(config, next);
+      log("info", `accounts: ${agentTitle(t)} runs in Filament's own folder for it now (${homeOf(at)}): its threads stay out of the agent's own app`);
+    }
+    bridgeOf(at).letGo?.(at.id);
+    bridgeOf(at).letGo?.(id);
+    return !!t && homeOf(t) === homeOf(at);
+  }
+
+  /**
+   * An account signed in in Filament's folder for it (`signsInAt`) by the line a sign-in shows, run in a terminal of the
+   * person's, where nothing here hears it end: it goes on there, and its sign-in under way ends so. @param {any} u
+   * @returns {Promise<boolean>}  whether it was
+   */
+  async function signedInApart(u) {
+    const at = signsInAt(u), bridge = bridgeOf(u);
+    if (at === u || !bridge.signedIn || !existsSync(homeOf(at))) return false;
+    // Asked by a name of its own: the agent process a sign-in under way runs on read the folder as it stood.
+    if (!(await bridge.signedIn({ ...at, id: `${u.id}~seen` }).catch(() => false))) return false;
+    // Its sign-in ended meanwhile, and took the folder itself.
+    const now = upstreamOf(u.id);
+    if (!now || !bridge.ownFolder?.(now)) return !!now;
+    const p = pending.get(u.id);
+    pending.delete(u.id);
+    await p?.stop().catch(() => {});
+    const took = takesFolder(at);
+    if (p && took) await settled(u.id);
+    else if (p) end(u.id, "failed", "the account changed before its sign-in ended");
+    return took;
+  }
 
   /** Those waiting for an account's sign-in to end (`endOf`), by upstream id. @type {Map<string, Set<(e: SignInEnd) => void>>} */
   const waiting = new Map();
@@ -277,10 +324,10 @@ export function createAgentLogins({ config, destinationFor, terminal, accounts, 
    * the second reads of x81f and x89: a copy started signed in as its source). An agent turned off takes none — Connect turns it on
    * first —, and no account takes the name another of its agent's has, its source's included, nor Default. Every check
    * is made on the configuration as it stands after the ways are read, so a rename or a removal meanwhile counts.
-   * @param {{ from: string, name: string, workers?: boolean }} o
+   * @param {{ from: string, name: string }} o
    * @returns {Promise<any>}  the new upstream
    */
-  async function add({ from, name, workers = false }) {
+  async function add({ from, name }) {
     const first = upstreamOf(String(from || ""));
     if (!first) throw failure(404, "no such coding agent");
     mustRun(first);
@@ -291,34 +338,16 @@ export function createAgentLogins({ config, destinationFor, terminal, accounts, 
     const why = oneAccount(base);
     if (why) throw failure(400, why);
     if (base.enabled === false && !accountIsOff(base)) throw Object.assign(failure(409, `${agentName(base)} is off: Connect turns it on, then add an account`), { off: true });
-    if (workers) {
-      if (!bridgeOf(base).workerHistory || accountStyle(base) !== "folder" || base.acp?.account || base.enabled === false)
-        throw failure(400, "Choose an active Default Codex account to set up private workers.");
-      const all = config.get().upstreams;
-      const linked = all.filter((/** @type {any} */ u) => isAgentUpstream(u) && agentKey(u) === agentKey(base) && u.acp?.workerFor === base.id);
-      if (linked.length > 1) throw failure(409, "Check the duplicate worker profiles in Coding agents.");
-      const [existing] = linked;
-      if (existing) {
-        if (existing.enabled === false) throw failure(409, "The private worker profile is off. Turn it on in Coding agents first.");
-        if (!existing.acp.account || existing.acp.shareWorkerHistory || await bridgeOf(existing).workerHistory?.(existing) !== "separate" || !isDeepStrictEqual(config.get().upstreams, all))
-          throw failure(409, "Check the separate Codex worker profile in Coding agents.");
-        if (base.acp?.shareWorkerHistory) setWorkerHistory(base.id, false);
-        return existing;
-      }
-      // A label, a renamed account's id or an old folder alone never designates a worker login.
-      for (let n = 1; ; n++) {
-        name = n === 1 ? "Workers" : `Workers ${n}`;
-        const id = accountId(base, slugOf(name));
-        if (!all.some((/** @type {any} */ u) => u.id === id || (isAgentUpstream(u) && agentKey(u) === agentKey(base) && u.acp?.account?.toLowerCase() === name.toLowerCase())) && !existsSync(join(root, id))) break;
-      }
-    }
     const label = labelOf(base, name);
     const slug = slugOf(label);
     if (!slug) throw failure(400, "name the account with a letter or a number in it");
     const style = accountStyle(base);
-    const id = accountId(base, slug);
     const keys = copyLeaves(base, ways);
     const cfg = config.get();
+    // Never the id of an account whose threads another goes on with, nor a folder another runs in.
+    const taken = (/** @type {string} */ x) => wentOn(x) || !!runsIn(join(root, x), x);
+    let id = accountId(base, slug);
+    for (let n = 2; taken(id); n++) id = accountId(base, `${slug}-${n}`);
     if ((cfg.upstreams || []).some((/** @type {any} */ u) => u.id === id))
       throw failure(409, `there is already an upstream with the id ${id}: name the account another way`);
     const home = style === "folder" ? join(root, id) : "";
@@ -336,12 +365,6 @@ export function createAgentLogins({ config, destinationFor, terminal, accounts, 
     // Made from an account turned off (the Default set aside): the new one is on, with no mark of being turned off.
     delete copy.acp.accountOff;
     delete copy.acp.shareWorkerHistory;
-    delete copy.acp.workerFor;
-    if (workers) {
-      copy.acp.workerFor = base.id;
-      const source = next.upstreams.find((/** @type {any} */ u) => u.id === base.id);
-      if (source.acp) delete source.acp.shareWorkerHistory;
-    }
     delete copy.acp.turnedOff;
     if (home) copy.acp.home = home;
     next.upstreams.push(copy);
@@ -350,18 +373,8 @@ export function createAgentLogins({ config, destinationFor, terminal, accounts, 
     const own = (next.routes || []).find((/** @type {any} */ rt) => rt.upstream === base.id && rt.enabled !== false && rt.listed !== false);
     const route = { fallbacks: [], discoverPrefixes: [], rules: {}, format: "auto", upstreamModel: "{1}", ...structuredClone(own || {}), match: `${id}/*`, upstream: id, enabled: true, listed: true };
     const moved = placeAgentRoute((next.routes ||= []), id, id, route);
-    if (workers) {
-      mkdirSync(root, { recursive: true });
-      mkdirSync(home);
-    } else if (home) mkdirSync(home, { recursive: true });
-    try {
-      changeConfig(config, next);
-    } catch (error) {
-      if (workers && !upstreamOf(id)) {
-        try { removeEmptyDirSync(home); } catch { /* Keep anything written meanwhile. */ }
-      }
-      throw error;
-    }
+    if (home) mkdirSync(home, { recursive: true });
+    changeConfig(config, next);
     if (moved) log("info", `route ${moved.moved} moved above ${moved.above}, which was catching its names`);
     adoptModels(base.id, id);
     log("info", `accounts: ${copy.name} added (${id}${home ? `, its folder ${home}` : ""})`);
@@ -468,7 +481,9 @@ export function createAgentLogins({ config, destinationFor, terminal, accounts, 
     const home = homeOf(u);
     let folder = null;
     let kept = null;
-    if (home && madeHere(home)) {
+    const sharer = home ? runsIn(home, id) : null;
+    if (sharer) kept = `its folder ${home} is ${agentTitle(sharer)}'s too, so it stays`;
+    else if (home && madeHere(home)) {
       // Its agent's process lets go of the folder's files as it ends: Windows refuses to delete them until then.
       try {
         await removeTree(home, { tries: 10, delayMs: 300 });
@@ -632,10 +647,10 @@ export function createAgentLogins({ config, destinationFor, terminal, accounts, 
   /**
    * A sign-in program run in a terminal, in the account's folder: when it ends well, the account's agent processes are
    * let go of — the next turn starts in the new login — and the account is checked afresh; its terminal closed (the
-   * Terminal pane's ×) stops it as Cancel does.
-   * @param {any} u @param {SignInWay & { kind: "terminal" }} w
+   * Terminal pane's ×) stops it as Cancel does. `at`: the account where it signs in (`signsInAt`).
+   * @param {any} u @param {SignInWay & { kind: "terminal" }} w @param {any} [at]
    */
-  function inTerminal(u, w) {
+  function inTerminal(u, w, at = u) {
     const { env } = agentEnv(w.env, u.acp?.envRemove);
     /** @type {{ file: string, args: string[] }} */
     let spec;
@@ -644,9 +659,10 @@ export function createAgentLogins({ config, destinationFor, terminal, accounts, 
     } catch (/** @type {any} */ e) {
       throw failure(400, e.message);
     }
-    const home = homeOf(u);
+    const home = homeOf(at);
     if (home) mkdirSync(home, { recursive: true });
-    const line = commandLine([w.command, ...w.args], homeVars(u), platform);
+    if (at !== u) bridgeOf(u).carry?.(at);
+    const line = commandLine([w.command, ...w.args], homeVars(at), platform);
     let tid = "";
     try {
       tid = terminal.create({
@@ -656,7 +672,7 @@ export function createAgentLogins({ config, destinationFor, terminal, accounts, 
         title: `Sign in · ${agentTitle(u)}`,
         program: { file: spec.file, args: spec.args, env },
         onExit: (/** @type {number | null} */ code, /** @type {boolean} */ closed) =>
-          void terminalEnded(u.id, tid, code, closed).catch((e) => end(u.id, "failed", `the sign-in's end could not be read (${String(e?.message || e).slice(0, 160)})`)),
+          void terminalEnded(u.id, tid, code, closed, at).catch((e) => end(u.id, "failed", `the sign-in's end could not be read (${String(e?.message || e).slice(0, 160)})`)),
       }).id;
     } catch (/** @type {any} */ e) {
       log("warn", `accounts: no terminal for ${agentTitle(u)}'s sign-in (${String(e?.message || e).slice(0, 160)}); the line to run instead`);
@@ -678,13 +694,14 @@ export function createAgentLogins({ config, destinationFor, terminal, accounts, 
     return { signIn: s };
   }
 
-  /** @param {string} id @param {string} tid @param {number | null} code @param {boolean} closed */
-  async function terminalEnded(id, tid, code, closed) {
+  /** @param {string} id @param {string} tid @param {number | null} code @param {boolean} closed @param {any} at */
+  async function terminalEnded(id, tid, code, closed, at) {
     const p = pending.get(id);
     if (!p || p.kind !== "terminal" || p.terminal !== tid) return;
     pending.delete(id);
     if (closed) return end(id, "cancelled", null);
     if (code !== 0) return end(id, "failed", code == null ? "the sign-in stopped" : `the sign-in ended with code ${code}`);
+    if (!takesFolder(at)) return end(id, "failed", "the account changed before its sign-in ended");
     await settled(id, { outside: true });
   }
 
@@ -765,12 +782,13 @@ export function createAgentLogins({ config, destinationFor, terminal, accounts, 
    * Check now: the account asked afresh (`askAfresh`: for an agent that keeps who it runs as to itself, its sign-in read
    * first); then, for every agent, the account's models asked for again, nobody waiting on them (the owner's of 11-10: a
    * model released since the list was last asked — Fable 5.2 — showed nowhere until the agent's own Refresh; the
-   * account's ↻ is where people look for it). → what the check came to, as `askAfresh` says it.
-   * @param {any} u
+   * account's ↻ is where people look for it). → what the check came to, as `askAfresh` says it. `pressed`: by the person,
+   * and not on the way to a turn, whose account stands as it was read: one signed in apart is looked for (`signedInApart`).
+   * @param {any} u @param {{ pressed?: boolean }} [o]
    */
-  async function check(u) {
+  async function check(u, { pressed = false } = {}) {
     if (cursorSdkHeld(config.get(), u)) return { reading: null, checked: undefined, unasked: null };
-    const asked = await askAfresh(u);
+    const asked = await askAfresh(pressed && (await signedInApart(u)) ? upstreamOf(u.id) ?? u : u);
     void askModels(u.id).catch((/** @type {any} */ e) => log("warn", `accounts: ${agentTitle(u)}'s models could not be asked for (${String(e?.message || e).slice(0, 160)})`));
     return asked;
   }
@@ -873,33 +891,42 @@ export function createAgentLogins({ config, destinationFor, terminal, accounts, 
    * @param {any} u @param {SignInWay} w @param {string} [key]
    */
   async function inBrowser(u, w, key = "") {
-    const bridge = bridgeOf(u);
+    const bridge = bridgeOf(u), at = signsInAt(u);
+    if (at !== u) mkdirSync(homeOf(at), { recursive: true });
+    // Its process apart, once its sign-in ended without the account taking its folder.
+    const apart = () => {
+      if (at !== u) bridge.letGo?.(at.id);
+    };
     const ac = new AbortController();
     /** @type {any} */
     let r;
     try {
       if (!bridge.signIn) throw failure(400, `${agentTitle(u)} has no sign-in of its own`);
-      r = await bridge.signIn(u, { way: w.id, name: `Filament · ${u.acp?.account || agentTitle(u)}`, signal: ac.signal, ...(key ? { key } : {}) });
+      r = await bridge.signIn(at, { way: w.id, name: `Filament · ${u.acp?.account || agentTitle(u)}`, signal: ac.signal, ...(key ? { key } : {}) });
     } catch (/** @type {any} */ e) {
-      if (e?.instead) return inTerminal(u, e.instead);
+      apart();
+      if (e?.instead) return inTerminal(u, e.instead, at);
       throw e?.status ? e : failure(502, unsaid(String(e?.message || e), key));
     }
     /** @type {SignIn} */
     const s =
       w.kind === "key"
         ? { kind: "key", way: w.id, name: w.name, at: Date.now() }
-        : { kind: "browser", way: w.id, name: w.name, url: r.url || null, code: r.code || null, line: signInLine(u, platform), at: Date.now() };
+        : { kind: "browser", way: w.id, name: w.name, url: r.url || null, code: r.code || null, line: signInLine(at, platform), at: Date.now() };
     const mine = {
       ...s,
       stop: async () => {
         clearTimeout(timer);
         ac.abort();
-        await bridge.cancelSignIn?.(u).catch(() => false);
+        await bridge.cancelSignIn?.(at).catch(() => false);
+        apart();
       },
     };
     // Its own 15 minutes: they end this sign-in, never one that waits in its place by then.
     const timer = setTimeout(() => {
-      if (pending.get(u.id) === mine) void cancelSignIn(u.id, "nobody finished the sign-in within 15 minutes");
+      void signedInApart(u).catch(() => false).then(() => {
+        if (pending.get(u.id) === mine) void cancelSignIn(u.id, "nobody finished the sign-in within 15 minutes");
+      });
     }, BROWSER_WAIT_MS);
     timer.unref?.();
     pending.set(u.id, mine);
@@ -908,10 +935,17 @@ export function createAgentLogins({ config, destinationFor, terminal, accounts, 
       if (pending.get(u.id) !== mine) return; // stopped meanwhile
       pending.delete(u.id);
       clearTimeout(timer);
-      if (!out.ok) return end(u.id, out.error ? "failed" : "cancelled", out.error ? unsaid(out.error, key) : null);
+      if (!out.ok) {
+        apart();
+        return end(u.id, out.error ? "failed" : "cancelled", out.error ? unsaid(out.error, key) : null);
+      }
+      if (!takesFolder(at)) return end(u.id, "failed", "the account changed before its sign-in ended");
       if (out.key && !keepKey(u.id, out.key)) return end(u.id, "failed", "the account was removed before its key came back");
       await settled(u.id);
-    }).catch((/** @type {any} */ e) => end(u.id, "failed", `the sign-in's end could not be kept (${unsaid(String(e?.message || e), key).slice(0, 160)})`));
+    }).catch((/** @type {any} */ e) => {
+      apart();
+      end(u.id, "failed", `the sign-in's end could not be kept (${unsaid(String(e?.message || e), key).slice(0, 160)})`);
+    });
     log("info", `accounts: ${agentTitle(u)} signs in ${w.kind === "key" ? `with ${w.name}` : `through ${w.name} in the browser`}`);
     publish(u.id);
     return { signIn: s };
@@ -1010,7 +1044,6 @@ export function createAgentLogins({ config, destinationFor, terminal, accounts, 
       added: !!u.acp?.account,
       home: homeOf(u) || null,
       workerHistory: await bridgeOf(u).workerHistory?.(u),
-      ...(u.acp?.workerFor ? { workerFor: u.acp.workerFor, workerReady: workerReady(u) } : {}),
       style: accountStyle(u),
       oneAccount: oneAccount(u),
       ways: ways.map(offered),
@@ -1033,5 +1066,5 @@ export function createAgentLogins({ config, destinationFor, terminal, accounts, 
     }
   }
 
-  return { add, rename, remove, setOff, setWorkerHistory, workerReady, signIn, cancelSignIn, signOut, state, signingIn, stopAll, refresh, check, turnSaid, endOf, keyWays };
+  return { add, rename, remove, setOff, setWorkerHistory, signIn, cancelSignIn, signOut, state, signingIn, stopAll, refresh, check, turnSaid, endOf, keyWays };
 }

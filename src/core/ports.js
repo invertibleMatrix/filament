@@ -96,13 +96,16 @@
  * terminal (an ACP agent's own, else its CLI's), a page in the browser (`signIn`: Codex's app-server, Cursor's SDK,
  * which makes a key; an ACP agent's `authenticate`, whose page it opens itself: no `url`), or a key the person pastes,
  * which `signIn` takes as `key`; a page that can't open names a program instead (its error's `instead`). `signsOut` says whether
- * it has a sign-out of its own; `signOut` may ask for the upstream's key to be forgotten. `letGo` stops an upstream's
+ * it has a sign-out of its own; `ownFolder`, whether an account signs in in a folder Filament makes for it
+ * (app/codex-moved.js): `carry` then brings what the person set the agent up with, before it starts there, and
+ * `signedIn` says whether someone is signed in there; `signOut` may ask for the upstream's key to be forgotten. `letGo` stops an upstream's
  * agent processes, so its next turn starts in its login as it now stands; `lastUsedOf` says when an upstream's agent was
  * last used (ms; 0 where it knows of no use), an update of its program waiting an hour past it (app/agent-updates.js). `listen` shows a cycle the agent began by
  * itself as a turn of the harness chat its session belongs to (HarnessV3-ACP AC3-9): no prompt goes out. `holds` says
  * whether the bridge keeps a session for a harness chat, the one its next turn goes on in (HarnessV4_Tasks C26).
  * `record` says where the agent keeps its own record of that session, for Filament to read: its id and the folder its
- * files are under (Codex's rollouts), and whether the session holds less than the chat for good; or null. `staleTools`
+ * files are under (Codex's rollouts; `former`, those it may still stand in until it is next opened), and whether the
+ * session holds less than the chat for good; or null. `staleTools`
  * says, in words, what of the tool definitions that session first read went stale since, where its agent keeps them.
  * `summarizes` says how the agent can write Filament's summary of a harness chat from the session it holds open — in a fork of it,
  * or in the session itself — or that it can't (null); `summarize` has it write one (HarnessV3-ACP AC5-4). `compacts`
@@ -155,13 +158,16 @@
  *     done: Promise<{ ok: boolean, error: string | null, key?: string, expiresAt?: number | null }> }>,
  *   cancelSignIn?: (upstream: any) => Promise<boolean>,
  *   signsOut?: (upstream: any) => boolean,
+ *   ownFolder?: (upstream: any) => boolean,
+ *   carry?: (upstream: any) => void,
+ *   signedIn?: (upstream: any) => Promise<boolean>,
  *   workerProblem?: (upstream: any) => string | null,
  *   workerHistory?: (upstream: any) => Promise<"separate" | "shared" | "blocked">,
  *   signOut?: (upstream: any) => Promise<{ forgetKey?: boolean } | void>,
  *   letGo?: (upstreamId: string) => void,
  *   lastUsedOf?: (upstreamId: string) => number,
  *   holds?: (where: AgentChat) => boolean,
- *   record?: (where: AgentChat) => { session: string, folder: string, partial: boolean } | null,
+ *   record?: (where: AgentChat) => { session: string, folder: string, former?: string[], partial: boolean } | null,
  *   session?: (where: AgentChat) => string | null,
  *   staleTools?: (where: AgentChat) => Promise<string | null>,
  *   summarizes?: (where: AgentChat) => "fork" | "session" | null,

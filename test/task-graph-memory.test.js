@@ -25,14 +25,17 @@ import { CODER_TASKS_TOOL, TASKS_TOOL, toolSetFor } from "../src/app/agent/tools
 import { POINTER_ACK, summaryHead, summaryLead } from "../src/app/sessions/compaction.js";
 import { pointerLine } from "../src/core/pointer.js";
 import { backAfterSummary } from "../src/app/sessions/reattach.js";
-import { TASK_ACTIONS, TASK_CALLS, WHERE_ROOM, applyTasks, asMeant, endHeard, graphView, onTaskText, ownWorkText, turnBegun, whereNudges, whereText } from "../src/core/task-graph.js";
+import { CHECKPOINT_ROOM, TASK_ACTIONS, TASK_CALLS, applyTasks, asMeant, endHeard, graphView, onTaskText, ownWorkText, turnBegun, whereNudges, whereText } from "../src/core/task-graph.js";
 import { cardOf } from "../src/core/tool-vocab.js";
 import { createTaskNotes } from "../src/services/task-notes.js";
 import { FAKE_ACP_AGENT, anthropicReply, fakeUpstream, startApp } from "./helpers/app.js";
 import { NODE } from "./helpers/runtime.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";
+import { LEFT_END, LEFT_HEAD, PAD_END, PAD_HEAD } from "../src/core/task-pad.js";
 
 const T0 = Date.UTC(2026, 9, 25, 9, 30);
+/** A day as the pad gives it. @param {number} at */
+const day = (at) => [new Date(at).getMonth() + 1, new Date(at).getDate()].map((n) => String(n).padStart(2, "0")).join("-");
 /** A time as Filament's words give it: the hour and minute, on this machine's clock. @param {number} at */
 const hhmm = (at) => {
   const d = new Date(at);
@@ -146,18 +149,19 @@ describe("where you are (cases 1–3)", () => {
     assert.equal(
       words,
       [
-        `[Filament: where you are — your task graph "Fix the parser": 0 of 4 done.`,
-        `- On it: t3 "Write the docs" — running, since ${hhmm(T0 + 3 * 60_000)}`,
-        `- Paused: t1 "Find the bug" — checkpoint 1 (${hhmm(T0 + 2 * 60_000)})`,
-        `  Its checkpoint 1 (${hhmm(T0 + 2 * 60_000)}):`,
-        "    Read parse.js to line 80: the tokenizer drops a quote.",
-        "    Next: the tokenizer's tests. Re-read test/parse.test.js first.",
-        "- Waiting: t2 on t1; t4 on t2, t3",
-        "tasks show reads the whole graph.]",
+        PAD_HEAD,
+        "The aim: Fix the parser",
+        "Done: 0 of 4 tasks",
+        "Working on now:",
+        `- Write the docs (t3), since ${day(T0 + 3 * 60_000)} ${hhmm(T0 + 3 * 60_000)}`,
+        "Set aside, to come back to:",
+        "- Find the bug (t1). You left off: Read parse.js to line 80: the tokenizer drops a quote.",
+        "Waiting on other tasks: t2, until t1 is done; t4, until t2, t3 are done",
+        PAD_END,
       ].join("\n"),
     );
     const fresh = walk([ADD]);
-    assert.equal(whereText(fresh), `[Filament: where you are — your task graph "Fix the parser": 0 of 4 done.\n- Ready next: t1 "Find the bug", t3 "Write the docs"\n- Waiting: t2 on t1; t4 on t2, t3\n- Nothing is running: start what is ready, or re-plan.\ntasks show reads the whole graph.]`);
+    assert.equal(whereText(fresh), `${PAD_HEAD}\nThe aim: Fix the parser\nDone: 0 of 4 tasks\nWorking on now: nothing. Start what is ready, or plan again\nCan start now: Find the bug (t1); Write the docs (t3)\nWaiting on other tasks: t2, until t1 is done; t4, until t2, t3 are done\n${PAD_END}`);
   });
 
   // (fails before: yes — there was no block to keep out)
@@ -171,21 +175,21 @@ describe("where you are (cases 1–3)", () => {
   });
 
   // (fails before: yes — nothing gave a checkpoint back)
-  test("a turn's start gives a few lines of each checkpoint, a compaction's return more; past either the rest is named, to be read", () => {
+  test("a turn's start gives where a checkpoint left off in a line, a compaction's return its words; past the room the rest is named, to be read", () => {
     const long = "word ".repeat(2000).trim();
     const g = walk([ADD, { action: "start", ids: ["t1"] }, { action: "pause", id: "t1", checkpoint: long }]);
-    const turn = /** @type {string} */ (whereText(g, { checkpoints: { t1: long }, room: WHERE_ROOM.turn }));
-    const back = /** @type {string} */ (whereText(g, { checkpoints: { t1: long }, room: WHERE_ROOM.back }));
-    assert.ok(turn.length < back.length && back.length < long.length + 1000, `${turn.length} < ${back.length}`);
-    assert.ok(turn.includes(`(9,999 characters in all: tasks read with id t1 and title "Checkpoint 1 · ${hhmm(T0 + 2 * 60_000)}" reads it whole)`), turn);
-    assert.ok(!/wor …|wo …|w …/.test(turn), "cut at a word");
+    const turn = /** @type {string} */ (whereText(g, { checkpoints: { t1: long } }));
+    const back = /** @type {string} */ (whereText(g, { checkpoints: { t1: long }, again: true }));
+    assert.ok(back.startsWith(turn) && back.length < turn.length + CHECKPOINT_ROOM + 500, `${turn.length} < ${back.length}`);
+    assert.ok(back.includes(`(9,999 characters in all: tasks read with id t1 and title "Checkpoint 1 · ${hhmm(T0 + 2 * 60_000)}" reads it whole)`), back);
+    assert.ok(!/wor …|wo …|w …/.test(back), "cut at a word");
   });
 
   // (fails before: yes — the graph came back after a summary without where the planner stood)
   test("after Filament's own compaction the graph comes back with where its planner stands (case 3)", () => {
     const g = walk([ADD, { action: "start", ids: ["t1"] }]);
     const back = (/** @type {any} */ where) => backAfterSummary({ doc: {}, turns: [], toTurn: 0, root: "", window: 200_000, graph: g, where }).text;
-    assert.ok(back(() => "WHERE").endsWith("\n\nWHERE\n</tasks>"), back(() => "x"));
+    assert.ok(back(() => "WHERE").endsWith("\n\n<tasks>\nWHERE\n</tasks>"), back(() => "x"));
     assert.ok(!back(null).includes("WHERE"));
   });
 });
@@ -232,8 +236,10 @@ describe("through the runner: the checkpoint kept, handed back, and said", () =>
     assert.deepEqual(paused.view.tasks[0].kept, { notes: 1, files: 0, bytes: WORDS.length, titles: [title] }, "the page marks what it keeps");
     assert.equal(ok(r.runner.apply("c1", { action: "read", id: "t1", title })).text.includes(WORDS), true);
     const where = String(r.runner.where("c1"));
-    assert.ok(where.includes(`- Paused: t1 "Find the bug" — checkpoint 1 (${hhmm(T0 + 4 * 60_000)})\n  Its checkpoint 1 (${hhmm(T0 + 4 * 60_000)}):\n    Read parse.js to line 80`), where);
-    assert.ok(String(r.runner.open("c1")).endsWith(String(r.runner.where("c1", { back: true }))), "the graph after a summary ends with it");
+    assert.ok(where.includes("\nSet aside, to come back to:\n- Find the bug (t1). You left off: Read parse.js to line 80: the tokenizer drops a quote.\n"), where);
+    const again = String(r.runner.open("c1"));
+    assert.equal(again, String(r.runner.where("c1", { back: true })));
+    assert.equal(again, `${where}\n\n${LEFT_HEAD}\n- t1, checkpoint 1 (${hhmm(T0 + 4 * 60_000)}):\n${WORDS.split("\n").map((l) => `    ${l}`).join("\n")}\n${LEFT_END}`, "after a summary its words come behind the pad, whole");
     r.clock.t = T0 + 9 * 60_000;
     const back = ok(r.runner.apply("c1", { action: "start", ids: ["t1"] }));
     assert.ok(back.text.startsWith(`Started t1 again, from its checkpoint 1 (${hhmm(T0 + 4 * 60_000)}).`), back.text);
@@ -318,15 +324,15 @@ describe("what lands while a task runs names it (case 7)", () => {
     const all = { ...helped, tasks: helped.tasks.map((/** @type {any} */ t) => (t.id === "t3" ? { ...t, helper: { agent: "sa_2", model: "m", copy: false, at: T0 } } : t)) };
     assert.deepEqual([onTaskText(all), ownWorkText(all), turnBegun(all)], [null, null, null], "every running task a helper's: nothing of the planner's runs");
     const loud = { ...all, tasks: all.tasks.map((/** @type {any} */ t) => (t.helper ? { ...t, quiet: 5 } : t)) };
-    assert.doesNotMatch(String(whereText(loud)), /turns with no checkpoint/, "a helper's quiet turns are not the planner's to keep");
+    assert.equal(whereNudges(loud), null, "a helper's quiet turns are not the planner's to keep");
     // (fails before: yes — the review of d81fdac5e: a task whose helper had ended stayed out of the planner's work for
     // good, its wait saying "Nothing to wait for") Its helper ended, it is the planner's again, said so.
     const ended = (/** @type {string} */ a) => a !== "sa_1";
     assert.match(String(onTaskText(all, ended)), /^\[Filament: this came while you are on t1 "Find the bug"\. /);
     assert.equal(ownWorkText(all, ended), `t1 "Find the bug" runs on, and its helper sa_1 has ended: weigh its report, apply its change where one waits, and mark t1 done — or do the rest yourself.`);
     assert.deepEqual(/** @type {any} */ (turnBegun(all, ended)).tasks.filter((/** @type {any} */ t) => t.quiet).map((/** @type {any} */ t) => t.id), ["t1"]);
-    assert.match(String(whereText(loud, { helping: ended })), /t1 has run 5 turns with no checkpoint/);
-    assert.doesNotMatch(String(whereText(loud, { helping: ended })), /t3 has run 5 turns/);
+    assert.match(String(whereNudges(loud, { helping: ended })), /t1 has run 5 turns with no checkpoint/);
+    assert.doesNotMatch(String(whereNudges(loud, { helping: ended })), /t3 has run 5 turns/);
     // (fails before: yes — FabeleHelper's of 11-10: a done's Next and a start's at-once warning still took a task whose
     // helper had ended for the helper's, where the words above say it is the planner's to finish)
     const five = walk([{ ...ADD, tasks: [...ADD.tasks, { id: "t5", name: "Bench it" }] }, { action: "start", ids: ["t1", "t3"] }]);
@@ -454,13 +460,12 @@ describe("what lands while a task runs names it (case 7)", () => {
 
   // (fails before: yes — the brief of 11-26: a turn's start had no words for what of where it stands asks something of
   // the turn alone)
-  test("whereNudges: a task gone quiet and one left idle, in the words where it stands says them; a graph left open with all done until weighed; none otherwise", () => {
+  test("whereNudges: a task gone quiet and one left idle, which the pad says nothing of; a graph left open with all done until weighed; none otherwise", () => {
     const g = walk([ADD, { action: "start", ids: ["t1", "t3"] }]);
     const loud = { ...g, tasks: g.tasks.map((/** @type {any} */ t) => (t.id === "t1" ? { ...t, quiet: 4 } : t.id === "t3" ? { ...t, idle: true } : t)) };
     const nudges = String(whereNudges(loud));
     assert.equal(nudges, `[Filament: your task graph "Fix the parser", as this turn starts:\n- t1 has run 4 turns with no checkpoint — keep one (tasks keep, or pause) before a compaction can lose where it stands\n- t3 was left running as your last turn ended, with nothing at work on it — go on with it now, or pause it with a checkpoint (tasks pause) where it waits on something]`);
-    const where = String(whereText(loud));
-    for (const line of nudges.slice(nudges.indexOf("\n") + 1, -1).split("\n")) assert.ok(where.includes(`\n  ${line.slice(2)}`), `where it stands says it too: ${line}`);
+    assert.equal(whereText(loud), whereText(g), "a pad moves with the work alone, so a session that holds it is told nothing anew");
     assert.equal(whereNudges(g), null, "nothing asks: none");
     assert.equal(whereNudges(null), null);
     const done = walk([{ action: "add", goal: "Fix the parser", tasks: [{ id: "t1", name: "Find the bug" }] }, { action: "start", ids: ["t1"] }, { action: "done", id: "t1", summary: "Found." }]);
@@ -588,13 +593,13 @@ describe("through the app, on a coding agent over the bridge", () => {
       const promptWith = (/** @type {string} */ marker) => prompts().find((p) => p.includes(marker)) || "";
       const added = await say(`~mcpcall tasks ${JSON.stringify(ADD)}`);
       assert.match(added, /mcp:Added t1, t2, t3, t4/);
-      assert.ok(!promptWith("~mcpcall tasks").includes("where you are"), "nothing open before the add");
+      assert.ok(!promptWith("~mcpcall tasks").includes(PAD_HEAD), "nothing open before the add");
       await say(`~mcpcall tasks {"action":"start","ids":["t1"]}`);
-      assert.ok(promptWith(`"ids":["t1"]`).includes(`[Filament: where you are — your task graph "Fix the parser": 0 of 4 done.\n- Ready next: t1 "Find the bug", t3 "Write the docs"`), promptWith(`"ids":["t1"]`));
+      assert.ok(promptWith(`"ids":["t1"]`).includes(`${PAD_HEAD}\nThe aim: Fix the parser\nDone: 0 of 4 tasks\nWorking on now: nothing. Start what is ready, or plan again\nCan start now: Find the bug (t1); Write the docs (t3)\n`), promptWith(`"ids":["t1"]`));
       const paused = await say(`~mcpcall tasks ${JSON.stringify({ action: "pause", id: "t1", checkpoint: WORDS })}`);
       assert.match(paused, /mcp:Paused t1 with its checkpoint 1, kept behind it as the note "Checkpoint 1 · \d\d:\d\d"/);
       await say("and now?");
-      assert.match(promptWith("and now?"), /- Paused: t1 "Find the bug" — checkpoint 1 \(\d\d:\d\d\)\n {2}Its checkpoint 1 \(\d\d:\d\d\):\n {4}Read parse\.js to line 80: the tokenizer drops a quote\.\n {4}Next: the tokenizer's tests\./);
+      assert.match(promptWith("and now?"), /^and now\?\n\n\[Filament: your scratch pad for this chat's work changed since you last read it\. Only what changed:\nSet aside, to come back to:\n- Find the bug \(t1\)\. You left off: Read parse\.js to line 80: the tokenizer drops a quote\.\nWorking on now: nothing now\n/);
       const resumed = await say(`~mcpcall tasks {"action":"start","ids":["t1"]}`);
       assert.match(resumed, /Started t1 again, from its checkpoint 1 \(\d\d:\d\d\)\./);
       assert.ok(resumed.includes(`as you left it:\n${WORDS}`), resumed);

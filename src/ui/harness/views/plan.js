@@ -325,7 +325,7 @@ const openPlacesIn = (id) => {
 /**
  * One thing open as the card draws it: its key, the agent's line, whether the agent dismissed it, and its view in the
  * person's words (still-open.js `OpenView`).
- * @typedef {{ key: string, line: string, dismissed: boolean, view: { group: "waiting" | "running" | "left", tone: string, title: string, detail: string, act?: string, agent?: string, what?: string, count?: number, size?: string } }} OpenItem
+ * @typedef {{ key: string, line: string, dismissed: boolean, view: { group: "waiting" | "running" | "left", tone: string, title: string, detail: string, act?: string, agent?: string, chat?: string, what?: string, count?: number, size?: string } }} OpenItem
  */
 /**
  * The things open as the card draws them: the answer's items, each with its view — an item with none (a server from
@@ -547,7 +547,7 @@ function keepScroll(e) {
  *   sideRun?: { model: () => string, models: () => any[], families?: () => any[], accounts?: () => any[] } | null,
  *   carry?: ((tasks: number) => void) | null, openChain?: ((chainId: string) => void) | null, stay?: boolean }} ctx  `carry`:
  *   Continue in a new chat, the plan carried into a fork of the chat (the owner's plan mode of 11-06, piece E);
- *   `openChain` opens the chat a closed plan went on in; `stay`: a task just done stays in sight for as long as the view
+ *   `openChain` opens the chat a closed plan went on in, or a thread Still open lists; `stay`: a task just done stays in sight for as long as the view
  *   is up, the work it moved on to beside it where both fit — the peek's, whose title names it (the owner's of 11-07)
  * @param {{ h?: typeof h, api?: (path: string, init?: any) => Promise<any>, now?: () => number, modelSelect?: typeof createModelSelect,
  *   sideSheet?: typeof openSideRunSheet, popover?: typeof popover, later?: (fn: () => void, ms: number) => void,
@@ -1324,9 +1324,10 @@ export function renderPlan(body, ctx, o = {}) {
     // What the agent hears again after its compaction: what waits and runs, and what was left behind it did not dismiss
     // (the reviewer's of 11-10).
     const heard = live > 0 || left.some((i) => !i.dismissed);
-    /** Its one button: Review its change in Changes, or its sub-agent's thread — Answer where it asks. @param {OpenItem} it */
+    /** Its one button: Review its change in Changes, its sub-agent's thread, or the thread's own chat — Answer where it asks. @param {OpenItem} it */
     const actOf = (it) => {
       const v = it.view;
+      if (v.act === "chat" && v.chat && ctx.openChain) return mk("button", { class: "pv-open-act", type: "button", title: "Opens the thread", onclick: () => ctx.openChain?.(String(v.chat)) }, v.tone === "ask" ? "Answer" : "Open");
       if (!v.agent) return null;
       if (v.act === "review" && ctx.reviewAgent) return mk("button", { class: "pv-open-act", type: "button", title: "Opens its change in Changes, where Apply brings it into your folder", onclick: () => ctx.reviewAgent?.(String(v.agent)) }, "Review");
       if (v.act === "thread" && ctx.openAgent) return mk("button", { class: "pv-open-act", type: "button", title: "Opens the sub-agent's thread", onclick: () => ctx.openAgent?.(String(v.agent)) }, v.tone === "ask" ? "Answer" : "Open");

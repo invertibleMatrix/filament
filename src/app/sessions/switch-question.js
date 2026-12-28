@@ -29,8 +29,8 @@ import { CARRY_WORDS, nameIn } from "../../core/context-words.js";
  */
 
 /**
- * The instant fold a switch into Filament's loop can make first: Filament's copy folded, every turn to your words, one
- * line per tool call and the reply, with no model call. `after` what the copy weighs then, `now` what it weighs as it
+ * The instant fold a switch into Filament's loop can make first: Filament's copy folded to the last summary, the
+ * newest turns' own words and a line for each older one (instant-fold.js), with no model call. `after` what the copy weighs then, `now` what it weighs as it
  * stands, on the same measure, `turns` how many it folds; `instant`, what it leaves of the earlier turns is within the
  * instant line (`context.compaction.instantTokens`), the one fold Filament chooses for the person.
  * @typedef {{ after: number, turns: number, now: number, instant: boolean }} FoldFirst
@@ -78,12 +78,13 @@ import { CARRY_WORDS, nameIn } from "../../core/context-words.js";
 
 /**
  * A part of what the model the chat moves to is handed (sessions/reattach.js `handoverFor`).
- * @typedef {"files" | "plan" | "graph" | "open" | "letters" | "skills"} Handed
+ * @typedef {"files" | "work" | "plan" | "graph" | "open" | "letters" | "skills"} Handed
  */
 
 /** Each part in the card's words, in the handover's order. @type {Record<Handed, string>} */
 const HANDED_WORDS = {
   files: "the files the work used most recently",
+  work: "where the work was in its files",
   plan: "the plan",
   graph: "the task graph",
   open: "what is still open",
@@ -94,12 +95,12 @@ const HANDED_WORDS = {
 /**
  * What a handover carries (`handoverFor`'s), part by part: the card says that, and nothing it does not (the bug hunt of
  * 11-09: it said the plan, the task graph and what is still open whatever the handover held, and never its files or skills).
- * @param {{ files: readonly unknown[], plan: boolean, graph: boolean, open: number, letters: number, skills: number }} h
+ * @param {{ files: readonly unknown[], worked: boolean, plan: boolean, graph: boolean, open: number, letters: number, skills: number }} h
  * @returns {Handed[]}
  */
 export const handedOf = (h) => {
   /** @type {[Handed, unknown][]} */
-  const parts = [["files", h.files.length], ["plan", h.plan], ["graph", h.graph], ["open", h.open], ["letters", h.letters], ["skills", h.skills]];
+  const parts = [["files", h.files.length], ["work", h.worked], ["plan", h.plan], ["graph", h.graph], ["open", h.open], ["letters", h.letters], ["skills", h.skills]];
   return parts.filter(([, on]) => !!on).map(([part]) => part);
 };
 
@@ -112,7 +113,7 @@ export const handedOf = (h) => {
 export const handedNote = (h) => {
   const many = (/** @type {number} */ n, /** @type {string} */ what) => `${n} ${what}${n === 1 ? "" : "s"}`;
   /** @type {Record<Handed, string>} */
-  const said = { files: many(h.files.length, "file"), plan: "the plan", graph: "the task graph", open: `${h.open} open`, letters: many(h.letters, "letter"), skills: many(h.skills, "skill") };
+  const said = { files: many(h.files.length, "file"), work: "where the work was in its files", plan: "the plan", graph: "the task graph", open: `${h.open} open`, letters: many(h.letters, "letter"), skills: many(h.skills, "skill") };
   return handedOf(h).map((p) => said[p]).join(", ");
 };
 
@@ -140,7 +141,7 @@ export function switchWords(q) {
   const handoff = (h ? ` ${h.by} can write a summary of it first${h.holds ? ", the turns only its session holds among them" : h.cache?.state === "warm" ? ", from its cache while it is still warm" : ""}, for ${to} to start from.${h.holds && sealed ? ` Without it, ${sealed}` : ""}` : "")
     + (s ? h ? ` Or ${s.by}, the side model, can write it from Filament's copy.` : ` ${s.by}, the side model, can write a summary of it first from Filament's copy, for ${to} to start from.` : "")
     // Into a coding agent the fold is a form its fresh session carries (`AgentFold`), listed with the others.
-    + (q.loop && q.fold ? h || s ? ` Or Filament can fold its copy first, every tool call to one line, with no model call.` : ` Filament can fold its copy first, every tool call to one line, with no model call, for ${to} to start from.` : "");
+    + (q.loop && q.fold ? h || s ? ` Or Filament can fold its copy first, to the newest turns' words and a line for each older one, with no model call.` : ` Filament can fold its copy first, to the newest turns' words and a line for each older one, with no model call, for ${to} to start from.` : "");
   if (q.loop) {
     // Filament's loop builds its instructions and tools for the model; a model it calls without its loop takes none, and
     // a coding agent's calls reach it with their results, in whatever form its request carries them.

@@ -479,6 +479,14 @@ export function createUpdateReader({ out, conv, turn, onEvent, notes, own = fals
   let mainModel = "";
   /** The turn's own agent wrote a message, a thought or a call: never a sub-agent's, nor an API error's words. */
   let spoke = false;
+  /** How often the turn's own agent was heard: what it wrote, a message of its model's, Claude's word for an error. */
+  let timesHeard = 0;
+  /** @param {unknown} sub  a sub-agent's words, which are none of its own */
+  const speaks = (sub) => {
+    if (sub) return;
+    spoke = true;
+    timesHeard++;
+  };
   /** Claude's words for an API error it met: a top-level `<synthetic>` message naming its `error`. */
   let apiError = "";
   /** The ids that message's chunks carry: its words are the failure's, not the reply's. @type {Set<string>} */
@@ -577,13 +585,13 @@ export function createUpdateReader({ out, conv, turn, onEvent, notes, own = fals
     if (k === "agent_message_chunk") {
       const t = u.content?.type === "text" ? u.content.text || "" : "";
       if (t && !apiErrorIds.has(u.messageId)) {
-        spoke ||= !sub;
+        speaks(sub);
         emit({ type: "text", text: t, ...msg });
       }
     } else if (k === "agent_thought_chunk") {
       const t = u.content?.type === "text" ? u.content.text || "" : "";
       if (t) {
-        spoke ||= !sub;
+        speaks(sub);
         emit({ type: "thought", text: t, ...msg });
       }
     } else if (compacting) {
@@ -593,7 +601,7 @@ export function createUpdateReader({ out, conv, turn, onEvent, notes, own = fals
       if (!rec) {
         rec = { id: u.toolCallId, title: u.title || "", kind: u.kind || "", status: u.status || "pending" };
         out.tools.push(rec);
-        spoke ||= !sub;
+        speaks(sub);
         // When it began, on the agent's process: what a stop reads to know what its command started (B13).
         turn?.proc?.callBegan?.(turn, rec.id);
       } else {
@@ -846,17 +854,23 @@ export function createUpdateReader({ out, conv, turn, onEvent, notes, own = fals
   read.mainModel = () => mainModel;
   /** Whether the turn's own agent wrote anything: a message, a thought or a call. */
   read.spoke = () => spoke;
+  /** How often it was heard so far, Claude's word for an error among it: what came since a prompt went out is told by it. */
+  read.timesHeard = () => timesHeard;
   /** One of Claude's raw SDK messages (AC1-2): the model's own message, a tool's result, the turn's result. @param {any} message */
   read.raw = (message) => {
     heardNow();
     if (!message || typeof message !== "object") return;
     if (message.type === "assistant" || message.type === "user") rawFrom = message.parent_tool_use_id ? String(message.parent_tool_use_id) : null;
     const model = message.type === "assistant" && !rawFrom ? message.message?.model : null;
-    if (typeof model === "string" && model && model !== "<synthetic>") mainModel = model;
+    if (typeof model === "string" && model && model !== "<synthetic>") {
+      mainModel = model;
+      timesHeard++;
+    }
     const met = apiErrorOf(message);
     if (met) {
       if (met.id) apiErrorIds.add(met.id);
       apiError = met.words;
+      timesHeard++;
     }
     for (const ev of compactions.raw(message)) compaction(ev, onEvent, false);
     // A housekeeping task is not the model's to answer (the SDK's `skip_transcript`, `ambient`). Each of Claude's model

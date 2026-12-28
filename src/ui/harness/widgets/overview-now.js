@@ -10,7 +10,7 @@ import { menu } from "../lib/ui.js";
 import { askingRows, elapsed, nowWords, planAround } from "../conversation/working.js";
 import { agentsNow, lastSaid, turnNow, TURN_STATES } from "../lib/overview.js";
 import { rowWords, statusWord, statusTone } from "../lib/subagents.js";
-import { poolLine, poolRows } from "../lib/pool.js";
+import { listOf, poolLine, poolRows } from "../lib/pool.js";
 import { ago, group, hero, kids, link, note, row, spanWords } from "./kit.js";
 import { mayAskRow } from "./may-ask.js";
 
@@ -139,7 +139,7 @@ export function turnWidget(ctx) {
  * @param {import("./registry.js").WidgetContext} ctx
  */
 export function seatsNow(ctx) {
-  const list = poolRows(ctx.view()?.settings?.flat?.["subagents.pool"]);
+  const list = poolRows(listOf(ctx.view()?.settings).rows);
   const inUse = (ctx.subagents?.rows() || []).filter((r) => r.status === "running").length;
   return { line: poolLine(list, ctx.subagents?.sessionModel() || ""), inUse };
 }

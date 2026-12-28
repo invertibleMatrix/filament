@@ -86,17 +86,17 @@ describe("tasks ignored on a card, and the switch turned on since", () => {
     ok(suggest(r, ["api", "ui"]));
     const card = /** @type {any} */ (r.runner.offered("c1"));
     ok(r.runner.ignoreOffer("c1", card.at));
-    assert.equal(String(r.runner.where("c1")).includes("Side by side now"), false, "off: held back, as before");
+    assert.equal(String(r.runner.where("c1")).includes("Can be done side by side"), false, "off: held back, as before");
     s.on = true;
-    assert.match(String(r.runner.where("c1")), /\n- Side by side now: api, ui\n/, "where-you-are");
+    assert.match(String(r.runner.where("c1")), /\nCan be done side by side: api, ui\n/, "where-you-are");
     const said = ok(r.runner.apply("c1", { action: "add", tasks: [{ id: "more", name: "More", writes: ["src/more.js"], steps: ["Write it"] }] }));
     assert.match(said.text, /\nThe graph lets api, ui and more run side by side: none needs another's work\. Whether they should is your call[^\n]* If so, Parallelize tasks is on, so run them at once now/, "the answer");
     assert.equal(said.view?.offer, undefined, "no card");
     s.on = false;
-    assert.equal(String(r.runner.where("c1")).includes("Side by side now"), false, "off again: more alone beside the ignored");
+    assert.equal(String(r.runner.where("c1")).includes("Can be done side by side"), false, "off again: more alone beside the ignored");
     ok(suggest(r, ["api", "ui", "more"]));
     assert.deepEqual(ignoredMarks(r.g()), [], "suggested again: ignored no more");
-    assert.match(String(r.runner.where("c1")), /\n- Side by side now: api, ui, more\n/);
+    assert.match(String(r.runner.where("c1")), /\nCan be done side by side: api, ui, more\n/);
   });
 
   // (fails before: yes — the review of 11-09: an Ignore pressed with the switch on marked the tasks, which then held them
@@ -110,7 +110,7 @@ describe("tasks ignored on a card, and the switch turned on since", () => {
     const out = ok(r.runner.ignoreOffer("c1", card.at));
     assert.deepEqual([out.view.offer, r.runner.offered("c1"), ignoredMarks(r.g())], [undefined, null, []]);
     s.on = false;
-    assert.match(String(r.runner.where("c1")), /\n- Side by side now: api, ui\n/);
+    assert.match(String(r.runner.where("c1")), /\nCan be done side by side: api, ui\n/);
     assert.deepEqual(r.runner.ignoreOffer("c1", card.at), { ok: false, error: "that card is gone: its tasks were started, changed or ignored since, or another card took its place — nothing ignored; the Plan shows them as they are now" }, "cleared: gone");
   });
 });
@@ -122,7 +122,7 @@ describe("where the session's sub-agents share its folder", () => {
     const guard = { id: "api2", name: "The route's guard", writes: ["src/http/a.js"], steps: ["Guard it"] };
     const r = rig({ on: false, shared: true });
     ok(r.runner.apply("c1", { action: "add", tasks: [guard] }));
-    assert.match(String(r.runner.where("c1")), /\n- Side by side now: api, ui\n/, "where-you-are");
+    assert.match(String(r.runner.where("c1")), /\nCan be done side by side: api, ui\n/, "where-you-are");
     const refused = suggest(r, ["api", "ui", "api2"]);
     assert.equal(refused.ok, false);
     assert.match(/** @type {any} */ (refused).error, /^api and api2 both write src\/http\/a\.js, and this chat's sub-agents work in its folder, where they would write it at once: suggest one of them\n/);

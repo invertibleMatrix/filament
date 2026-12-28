@@ -17,7 +17,6 @@
 // written as what Codex did, in the calls Filament's bridge draws for the same items of a Codex turn it runs
 // (core/codex-items.js), so a chat brought in shows the cards a chat run here shows.
 import { closeSync, openSync, readSync, readdirSync, statSync } from "node:fs";
-import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import { commandEnd } from "../../../core/tool-vocab.js";
@@ -26,6 +25,7 @@ import { ownTurnText, textOfMessage } from "../../../core/messages.js";
 import { pointerLine } from "../../../core/pointer.js";
 import { Sink, expandHome, idsOf, noop, parseJson, pct, previewOf, readLines, scrub, shapeTurn, summary, throwIfStopped, toMs, turnFacts, unansweredLine } from "./sink.js";
 import { breather } from "../../../core/breather.js";
+import { rolloutOf } from "../../../files/codex-home.js";
 
 export const CODEX_ROOT = join(homedir(), ".codex", "sessions");
 /** The agent, as Filament names it on a turn it began by itself, on a compaction it made, and in a fork's title (IM-61). */
@@ -689,6 +689,23 @@ export function peekCodex(file) {
 }
 
 /**
+ * The newest threads under the root, sub-agents' own left out, as Codex's own list of its threads says them: for the
+ * threads of a CODEX_HOME no Codex of Filament's runs in. @param {string} root @param {number} [most]
+ */
+export async function codexThreads(root, most = 50) {
+  const breathe = breather();
+  /** @type {{ sessionId: string, cwd: string | null, title: string | null, updatedAt: string }[]} */
+  const out = [];
+  for (const f of listCodexFiles(root).sort((a, b) => b.mtime - a.mtime)) {
+    if (out.length >= most) break;
+    await breathe();
+    const p = peekCodex(f.path);
+    if (!p.subagent) out.push({ sessionId: f.id, cwd: p.cwd, title: p.preview, updatedAt: new Date(f.mtime).toISOString() });
+  }
+  return out;
+}
+
+/**
  * Every chat under the root, for a list: no file is read past its head. A sub-agent's own thread is no chat of the
  * person's and is left out; one Filament ran itself says so (`own`). `mark` is the file's size, the number that grows
  * when the chat does. @param {string} root
@@ -724,39 +741,6 @@ async function turnsBefore(file, ordinal) {
   for await (const { line } of readLines(file)) if (line != null) r.push(line);
   return r.s.turns;
 }
-/**
- * The rollout of a thread under the root, by the id its name ends with: the newest dated folders looked in first, four
- * levels at most. Null where none is there; a folder that cannot be read is passed over, and its error thrown only where
- * the rollout is found nowhere else. @param {string} root @param {string} id
- * @returns {Promise<string | null>}
- */
-export async function rolloutOf(root, id) {
-  const end = `-${id}.jsonl`;
-  /** @type {any} */
-  let failed = null;
-  /** @param {string} dir @param {number} depth @returns {Promise<string | null>} */
-  const walk = async (dir, depth) => {
-    let entries;
-    try {
-      entries = await readdir(dir, { withFileTypes: true });
-    } catch (/** @type {any} */ e) {
-      if (e?.code !== "ENOENT") failed ??= e;
-      return null;
-    }
-    const file = entries.find((e) => e.isFile() && e.name.endsWith(end));
-    if (file) return join(dir, file.name);
-    if (depth >= 4) return null;
-    for (const d of entries.filter((e) => e.isDirectory()).sort((a, b) => b.name.localeCompare(a.name))) {
-      const found = await walk(join(dir, d.name), depth + 1);
-      if (found) return found;
-    }
-    return null;
-  };
-  const found = await walk(root, 0);
-  if (!found && failed) throw failed;
-  return found;
-}
-
 /** Words as they are matched: every run of white space one space. @param {string} text */
 const matched = (text) => String(text).replace(/\s+/g, " ").trim();
 /**

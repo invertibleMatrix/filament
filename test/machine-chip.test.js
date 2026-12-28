@@ -57,7 +57,8 @@ test("hidden until another machine is kept; then its dot, its name, the others' 
   f.tell({ shown: true, name: "DESKTOP-1", status: "online", waiting: 0, open: false, frame: null });
   assert.ok(!el.classList.contains("hidden"));
   assert.ok(el.classList.contains("pbtn") && el.classList.contains("hdr-machine"), "as Changes beside it looks");
-  const [dot, face, name, chev, count] = el.childNodes;
+  const [dot, face, name, chev, over, count] = el.childNodes;
+  assert.equal(over.hidden, true, "no machine is overloaded");
   assert.equal(face.hidden, true, "an app that says no icon: none");
   assert.equal(dot.className, "mc-dot s-online");
   assert.equal(name.textContent, "DESKTOP-1");
@@ -99,6 +100,24 @@ test("its icon in its colour, right of its state's dot, as the app says them; on
   assert.match(css, /\.mc-ic\[hidden\] \{ display: none; \}/);
 });
 
+// (fails before: yes — the owner's of 12-27: a card in the left bar said it)
+test("a machine overloaded: a gauge on the button, this one's words and how many others are in its hover, and gone as it is over", () => {
+  const f = fakeBridge();
+  const chip = /** @type {NonNullable<ReturnType<typeof machineChip>>} */ (machineChip({ bridge: f.bridge }));
+  const el = /** @type {any} */ (chip.el);
+  const mark = el.querySelector(".mc-over");
+  const tell = (/** @type {any} */ o) => f.tell({ shown: true, name: "This computer", status: "online", waiting: 0, ...o });
+  tell({ over: { here: "at full load", others: 0 } });
+  assert.deepEqual([mark.hidden, mark.innerHTML, el.title], [false, ICONS.gauge, "This computer — connected · at full load. Switch machine"]);
+  assert.equal(el.getAttribute("aria-label"), "Machine: This computer, connected · at full load");
+  tell({ over: { here: "", others: 1 }, waiting: 2 });
+  assert.equal(el.title, "This computer — connected · another machine is overloaded · 2 chats wait on you on another machine. Switch machine");
+  tell({ over: { here: "almost out of memory", others: 2 } });
+  assert.equal(el.title, "This computer — connected · almost out of memory · 2 other machines are overloaded. Switch machine");
+  tell({});
+  assert.deepEqual([mark.hidden, el.title], [true, "This computer — connected. Switch machine"]);
+});
+
 test("pressed: the app's popover at its rectangle, the press its alone", () => {
   const f = fakeBridge();
   const chip = /** @type {NonNullable<ReturnType<typeof machineChip>>} */ (machineChip({ bridge: f.bridge }));
@@ -120,5 +139,5 @@ test("the header mounts it left of Changes; it looks as the pane buttons do, its
   assert.match(css, /\.hdr-machine \{ gap: 7px; max-width: 200px; \}/);
   assert.match(css, /\.mc-dot\.s-online \{ background: var\(--color-sys-green\); \}/);
   assert.match(css, /\.mc-dot\.s-offline \{ background: var\(--color-sys-red\); \}/);
-  assert.match(css, /\.mc-count\[hidden\] \{ display: none; \}/);
+  assert.match(css, /:is\(\.mc-count, \.mc-over\)\[hidden\] \{ display: none; \}/);
 });

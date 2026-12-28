@@ -16,10 +16,12 @@ import { ownCompactionKey } from "../../core/pointer.js";
 import { TURN_BY, byOfTurn } from "../../core/turn-by.js";
 import { authoredParts, stripReminders, textOf } from "../../core/wire/flatten.js";
 import { claudeCodeReader, CLAUDE_CODE_ROOT } from "../../services/memory/import/claude-code.js";
-import { codexReader, CODEX_ROOT, rolloutOf, threadShows } from "../../services/memory/import/codex.js";
+import { codexReader, CODEX_ROOT, threadShows } from "../../services/memory/import/codex.js";
+import { rolloutOf } from "../../files/codex-home.js";
 import { readLines } from "../../services/memory/import/sink.js";
 import { ownAfter, sessionSince } from "./agent-line.js";
 import { activeCompactions, afterOwnCompaction, compactionHead, ofCopyAlone, ownStart, pointerLine, turnTranscript, windowFrom } from "./compaction.js";
+import { standsShort } from "./instant-fold.js";
 import { personBlocksOf } from "./shapes.js";
 import { modelTurnsOf } from "./shapes.js";
 
@@ -178,6 +180,7 @@ export function ownCompactionRow({ archive, chainId, during, by, upstream = null
     ...(kept ? { kept: { turn: kept.turn, cutAfter: kept.cutAfter, ...(kept.placed ? {} : { placed: false }) } } : {}),
     ...(compacted.compactionId ? { compactionId: String(compacted.compactionId) } : {}), ...(session ? { session: String(session) } : {}),
     ...(start.pointed ? { pointed: start.pointed } : {}),
+    ...(summary && standsShort(head, archive.metaOf?.(chainId, ["foldShort"])?.foldShort, upstream, session) ? { short: true } : {}),
   };
   return {
     fromTurn: start.fromTurn,
@@ -211,7 +214,7 @@ export const markUnkept = (turns) => turns.findLast((t) => !t.meta?.command && !
  * the earlier conversation a new thread is seeded with is given to it whole, and read as the turns it was given. Why
  * not where the thread holds less than the chat for good (compactions.js `owes`' `partial`); one that may read another
  * time (`again`) where the bridge names none, no rollout of it is there, or it cannot be read — never a guess.
- * @param {{ session: string, folder: string, partial?: boolean } | null} at  where the bridge says the record is
+ * @param {{ session: string, folder: string, former?: string[], partial?: boolean } | null} at  where the bridge says the record is
  *   (agent-self.js `record`) @param {ThreadAsk} ask
  * @returns {Promise<ThreadShows | { why: string, again?: true }>}
  */
@@ -219,7 +222,11 @@ export async function readThread(at, ask) {
   if (!at) return { why: "the agent keeps no record of its session that Filament can read", again: true };
   if (at.partial) return { why: "the thread Codex holds now holds less than the chat" };
   try {
-    return (await threadShows(at.folder, at.session, { ...ask, seeds: [EARLIER_WORDS], message: MESSAGE_HEAD })) ?? { why: `Codex keeps no record of thread ${at.session} under ${at.folder}`, again: true };
+    for (const folder of [at.folder, ...(at.former ?? [])]) {
+      const shows = await threadShows(folder, at.session, { ...ask, seeds: [EARLIER_WORDS], message: MESSAGE_HEAD });
+      if (shows) return shows;
+    }
+    return { why: `Codex keeps no record of thread ${at.session} under ${at.folder}`, again: true };
   } catch (/** @type {any} */ e) {
     return { why: `Codex's record of thread ${at.session} could not be read: ${e?.message || e}`, again: true };
   }

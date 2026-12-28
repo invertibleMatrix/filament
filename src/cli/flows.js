@@ -313,18 +313,12 @@ export async function runAccount(client, r) {
   const called = `${row.name}`;
   if (what === "workers") {
     if (words.length !== 1 || !["private", "share", "block"].includes(words[0]) || row.type !== "codex") throw new CliError(usage, EXIT.usage);
-    if (row.workerHistory === "separate") return [`${called} already keeps worker threads in its separate Codex profile.`];
-    if (!row.workerHistory) throw new CliError("Update Filament on this machine to choose Codex worker history.", EXIT.usage);
-    if (words[0] === "private") {
-      const { agent } = await client.post("/agent-accounts", { from: row.upstream, workers: true });
-      if (agent?.workerFor !== row.upstream || agent.workerHistory !== "separate")
-        throw new CliError("Check the private worker profile in Settings → Coding agents.", EXIT.usage);
-      return [agent.workerReady ? `New workers for ${called} use ${agent.name}.` :
-        `To finish private setup, sign in with the same account using filament agents sign-in codex --account ${agent.upstream}`];
-    }
+    if (row.workerHistory === "separate") return [`${called} has a folder of its own: none of its threads show in the Codex app.`];
+    if (!row.workerHistory) throw new CliError("Update Filament on this machine to choose where Codex's sub-agents show.", EXIT.usage);
+    if (words[0] === "private") return [`Sign in once more to give ${called} a folder of its own, where none of its threads show in the Codex app: filament agents sign-in codex --account ${accountWord(row)}`];
     const shareWorkerHistory = words[0] === "share";
     await client.patch(`/agent-accounts/${enc(row.upstream)}`, { shareWorkerHistory });
-    return [shareWorkerHistory ? `Workers on ${called} can appear in Codex Recents.` : `Shared worker history is blocked on ${called}. Existing threads are unchanged.`];
+    return [shareWorkerHistory ? `Sub-agents on ${called} start with no question, and show in the Codex app.` : `A sub-agent on ${called} asks before it starts now. Threads already in the Codex app stay there.`];
   }
   if (what === "rename") {
     const name = words.join(" ").trim();
@@ -358,7 +352,6 @@ export function signedInOf(entry, rows) {
   const accounts = own.map((r) => ({
     id: String(r.upstream), label: accountLabel(r), off: r.off === true, signedIn: signedInWords(r),
     ...(r.workerHistory ? { workerHistory: r.workerHistory } : {}),
-    ...(r.workerFor ? { workerFor: r.workerFor } : {}),
   }));
   const signedIn = accounts.filter((a) => !a.off && a.signedIn).map((a) => (many ? `${a.label} (${a.signedIn})` : a.signedIn)).join(", ");
   const apart = many ? accounts.filter((a) => a.off || !a.signedIn).map((a) => `${a.label} ${a.off ? "off" : "not signed in"}`) : [];

@@ -10,6 +10,8 @@ import { createHash } from "node:crypto";
 import { estimateTokens } from "../../core/tokens.js";
 import { authoredParts, flattenMessages } from "../../core/wire/flatten.js";
 import { isList } from "../../core/lists.js";
+import { hasPad, padAfter, padGone, padOver, padSince, padStands } from "../../core/task-pad.js";
+import { openIn } from "../../core/open-told.js";
 /** @typedef {import("../../core/catalogues.js").BriefingCursor} BriefingCursor */
 
 /**
@@ -23,15 +25,25 @@ import { isList } from "../../core/lists.js";
  *   says it where the agent's adapter holds it, which the agent declares as it starts, after the turn built its blocks
  * @property {string[]} [sameAs]  a prompt block's: texts that say what it says, so a history that goes with the same
  *   prompt — a fresh session's seed, the turns it catches up on — and holds one says it already (`notHeldIn`)
+ * @property {string} [opens]  a prompt block's that says what is still open, nothing beside it: that list by its key
+ *   (core/open-told.js), so a history whose newest list is the same says it already
  * @property {string[]} [allIn]  a prompt block's: texts that say it between them, so a history that holds every one says
  *   it already — a list whose lines another block of the history names one by one
  * @property {ContextBlock} [kept]  a prompt block's: what of it goes all the same where the history says it already, in
  *   its place — where the agent stands goes once, and what of it asks something of the turn starting now (task-graph.js
  *   `whereNudges`) goes with every turn's start, as the loop's does after a summary's head (loop.js `whereHeld`)
+ * @property {string} [rest]  a prompt block's that hands the scratch pad over: what it says beside it, which goes alone
+ *   to a session that has the pad as it stands (`padsFor`)
+ * @property {BlockPart[]} [parts]  a prompt block's that is made of parts, a hand-over: those a session was told already by
+ *   a try that failed go out of it one by one, a file it holds not sent again for a line that moved (`padsFor`)
+ * @property {(parts: BlockPart[]) => string} [of]  with `parts`: the block's text of the ones given
+ * @property {string[]} [stays]  with `parts`: the kinds that do not come back by themselves after the agent's own compaction,
+ *   as others of the kind do (`againAfter`)
  * @property {boolean} [steers]  a standing block's: it says who the agent runs as or what the chat lets it do (its role,
  *   the chat's mode), so it comes back right after the agent's own compaction took it, in the turn that compacted, not
  *   only with its next prompt (`steeringAgain`)
- * @property {string} [identity]  the standing memory in a seated briefing, independent of its rendering
+ * @property {string} [identity]  a standing block's: what it says, however it is written now — the memory in a seated
+ *   briefing, a changed file told as its lines —, so the same said another way is no change
  * @property {string[]} [memoryIds]  the items the session receives with this briefing
  * @property {BriefingCursor} [memoryCursor]  where changes since this briefing begin
  * @property {boolean} [seated]  a standing block's: the session holds one of it, the one it was last given whole (memory's
@@ -39,6 +51,7 @@ import { isList } from "../../core/lists.js";
  *   the session's system channel is given the context, the first prompt after the agent's own compaction says it once
  *   (`reseat`), or the session has none of it left (`contextUpdate`)
  */
+/** @typedef {{ kind: string, text: string, key: string }} BlockPart  one part of a block (app/sessions/reattach.js `Part`): `key`, what tells it from another */
 /**
  * @typedef {Record<string, { file: string, hash: string }>} OwnPin  the instruction files an agent's own program read,
  *   as it last read them, by full path (lowered where Windows names a file the same in any case): the name each is told
@@ -59,6 +72,7 @@ import { isList } from "../../core/lists.js";
  *   for its prompt alone
  * @property {ContextBlock[]} standing
  * @property {ContextBlock[]} prompt
+ * @property {boolean} [padOver]  nothing of the chat's task graph is open: a scratch pad its session holds is taken back (`padsFor`)
  * @property {boolean} [deferBriefing]  a follow-up reusing the turn's original context, before memory can refresh it
  * @property {(before: object | null, current: object) => number} [agentPrompt]  previous delivery of the same interrupted message in this session
  * @property {import("../../core/wire/flatten.js").PersonBlocks | null} [personBlocks]
@@ -90,6 +104,18 @@ import { isList } from "../../core/lists.js";
  *   none piles up
  * @property {OwnPin} [own]  the instruction files its agent's own program read, as it last read them (`ownRead`)
  * @property {OwnAgain[]} [again]  when that program reads them again besides as a new session opens (`readAgain`)
+ * @property {import("../../core/task-pad.js").Pad} [pad]  the scratch pad of the chat's task graph as the session holds
+ *   it: said whole where it has none, else what changed of it alone (`padsFor`), whichever way it came — a prompt, a
+ *   seed, what comes back after a compaction. Its own compaction takes it
+ * @property {string} [open]  the newest list of what is still open the session was told, by its hash (core/open-told.js):
+ *   a hand-over that would say the same one goes without it (`padsFor`). Its own compaction takes it
+ * @property {Asked} [asked]  what the prompts that failed since its last turn that ended well left in it (`askedAgain`).
+ *   Its own compaction takes it
+ */
+/**
+ * @typedef {object} Asked  what a session holds of prompts that failed
+ * @property {string[]} words  each message, its files' text with it, by its hash
+ * @property {string[]} blocks  each block said with them, by its id and its words' hash
  */
 /** @typedef {{ gone: string, said: boolean, steers?: true }} Left  a block gone from the system channel: its words, and whether they were said since the agent's last compaction */
 /**
@@ -160,7 +186,7 @@ export const PROMPT_AGAIN_HEAD = "Filament's context that went with the message 
 /** @param {string} text */
 const hashOf = (text) => createHash("sha256").update(text).digest("hex").slice(0, 16);
 /** @param {ContextBlock} b */
-const blockHash = (b) => hashOf((b.seated && b.identity) || b.text);
+const blockHash = (b) => hashOf(b.identity || b.text);
 /** @param {ContextBlock} b @returns {Had} */
 export const contextFingerprint = (b) => ({ hash: blockHash(b), gone: String(b.gone || `No longer in force: ${b.id}.`), ...(b.steers ? { steers: /** @type {const} */ (true) } : {}), ...(b.memoryIds ? { memoryIds: b.memoryIds } : {}), ...(b.memoryCursor ? { memoryCursor: b.memoryCursor } : {}) });
 
@@ -183,7 +209,7 @@ export function stateOf(v) {
   );
   const own = v?.own && typeof v.own === "object" ? pinOf(v.own) : null;
   const again = Array.isArray(v?.again) ? v.again.filter((/** @type {unknown} */ m) => m === "load" || m === "compact") : [];
-  return { sys: map(v?.sys), said: map(v?.said), ...(Array.isArray(v?.changes) ? { changes: v.changes } : {}), ...(v?.changeCursor ? { changeCursor: v.changeCursor } : {}), ...(Object.keys(left).length ? { left } : {}), ...(v?.anew === true ? { anew: /** @type {const} */ (true) } : {}), ...(v?.reseat === true ? { reseat: /** @type {const} */ (true) } : {}), ...(own ? { own } : {}), ...(again.length ? { again } : {}) };
+  return { sys: map(v?.sys), said: map(v?.said), ...(Array.isArray(v?.changes) ? { changes: v.changes } : {}), ...(v?.changeCursor ? { changeCursor: v.changeCursor } : {}), ...(v?.pad && typeof v.pad === "object" ? { pad: { ...v.pad } } : {}), ...(typeof v?.open === "string" ? { open: v.open } : {}), ...(isList(v?.asked?.words) && isList(v.asked.blocks) ? { asked: { words: [...v.asked.words], blocks: [...v.asked.blocks] } } : {}), ...(Object.keys(left).length ? { left } : {}), ...(v?.anew === true ? { anew: /** @type {const} */ (true) } : {}), ...(v?.reseat === true ? { reseat: /** @type {const} */ (true) } : {}), ...(own ? { own } : {}), ...(again.length ? { again } : {}) };
 }
 
 /**
@@ -258,10 +284,11 @@ export function readingFor(conv, context) {
  * (`load`). The pin is taken anew where a turn of this Filament's left a way to read them (`readingFor`), else let go:
  * the next turn takes it as it opens (`ownRead`).
  * @param {{ given?: ContextState | null }} conv @param {OwnAgain} moment
+ * @param {readonly OwnAgain[]} [again]  when it does, where the session was kept before Filament knew
  */
-export function readAgain(conv, moment) {
+export function readAgain(conv, moment, again = conv.given?.again) {
   const state = conv.given;
-  if (!state?.own || !state.again?.includes(moment)) return;
+  if (!state?.own || !again?.includes(moment)) return;
   const own = readings.get(conv);
   if (own) state.own = own.now();
   else delete state.own;
@@ -308,15 +335,145 @@ export function promptFor(context, given, seeded = false, turn) {
 /**
  * The prompt's blocks less those the history that goes with it says already (`sameAs`): where the agent stands on its
  * task graph, which a summary's block at the head of a fresh session's seed brought back — said once, as the loop's
- * turn start says it after a summary's head (loop.js `whereHeld`) — and those it says line by line (`allIn`): the
+ * turn start says it after a summary's head (loop.js `whereHeld`) —, the list of what is open where it is the same
+ * (`opens`) — and those it says line by line (`allIn`): the
  * skills a coding agent had loaded, where a summary's block in the seed names every one. A block left out leaves what it
  * keeps (`kept`) in its place. `held`: the ids left out.
  * @param {ContextBlock[]} blocks @param {string} history  the history's text, "" for none
  */
 export const notHeldIn = (blocks, history) => {
-  const holds = (/** @type {ContextBlock} */ b) => !!history && ((b.sameAs || []).some((s) => !!s && history.includes(s)) || (!!b.allIn?.length && b.allIn.every((s) => !!s && history.includes(s))));
+  const holds = (/** @type {ContextBlock} */ b) => !!history && ((b.sameAs || []).some((s) => !!s && history.includes(s)) || (!!b.opens && openIn(history) === b.opens) || (!!b.allIn?.length && b.allIn.every((s) => !!s && history.includes(s))));
   return { blocks: blocks.flatMap((b) => (!holds(b) ? [b] : b.kept ? [b.kept] : [])), held: blocks.filter(holds).map((b) => b.id) };
 };
+
+/** A block's part as a session is kept to hold it (`Asked`). @param {ContextBlock} b @param {BlockPart} p */
+const partHash = (b, p) => `${b.id}:${hashOf(p.key)}`;
+/** The newest list of what is open that `text` says, by its hash; "" where it says none. @param {string} text */
+const openHash = (text) => (openIn(text) ? hashOf(openIn(text)) : "");
+/** What a hand-over says that stands apart from the scratch pad. @param {BlockPart} p */
+const noPad = (p) => p.kind !== "tasks";
+/** A block of parts less those `out` names; null where none is left. @param {ContextBlock} b @param {(p: BlockPart) => boolean} out @returns {ContextBlock | null} */
+function lessParts(b, out) {
+  const parts = (b.parts || []).filter((p) => !out(p)), rest = parts.filter(noPad), of = /** @type {NonNullable<ContextBlock["of"]>} */ (b.of);
+  if (!parts.length) return null;
+  if (parts.length === b.parts?.length) return b;
+  return { ...b, parts, text: of(parts), rest: rest.length ? of(rest) : "" };
+}
+
+/** The word that takes a session's scratch pad back. */
+const PAD_OVER_BLOCK = "pad-over";
+/**
+ * A prompt's blocks for a session that may hold the scratch pad already (`state.pad`), or reads it in the history that
+ * goes with the prompt: whole where neither has it, else what changed of it alone, and nothing of it where nothing did
+ * (task-pad.js `padSince`) — a pad said again unchanged at each turn's start was most of what stood twice in real
+ * windows (12-27).
+ * A block of parts goes first without those a try that failed left in the session (`state.asked`), and without a list of
+ * what is open that is the one it was last told (`state.open`, or the history's).
+ * `gone`: the blocks with nothing left to say, by id: the session holds what they say. `came`: those the history said a
+ * pad for, in full or in part. `over`: nothing of the graph is open now, so a pad the session holds is taken back
+ * (`padOver`).
+ * @param {ContextBlock[]} blocks @param {ContextState | null | undefined} state @param {string} [history] @param {boolean} [over]
+ * @returns {{ said: ContextBlock[], gone: string[], came: string[] }}
+ */
+export function padsFor(blocks, state, history = "", over = false) {
+  let held = padAfter(state?.pad, history);
+  /** @type {string[]} */
+  const gone = [], /** @type {string[]} */ came = [];
+  const told = state?.asked?.blocks || [], openHeld = openHash(history) || state?.open;
+  const holds = (/** @type {ContextBlock} */ b, /** @type {BlockPart} */ p) => noPad(p) && (told.includes(partHash(b, p)) || (p.kind === "open" && !!openHeld && openHash(p.text) === openHeld));
+  const said = blocks.flatMap((block) => {
+    const b = block.parts ? lessParts(block, (p) => holds(block, p)) : block;
+    if (!b) gone.push(block.id);
+    if (!b || !hasPad(b.text)) return b ? [b] : [];
+    const since = padSince(b.text, held), text = b.rest != null && padStands(since) ? b.rest : since;
+    held = padAfter(held, text);
+    if (!text) gone.push(b.id);
+    if (text !== b.text && hasPad(history)) came.push(b.id);
+    return text === b.text ? [b] : text ? [{ ...b, text }] : [];
+  });
+  const empty = over ? padOver(held) : "";
+  return { said: empty ? [...said, { id: PAD_OVER_BLOCK, text: empty }] : said, gone, came };
+}
+/** What comes back by itself after an agent compacted its context (app/acp-turn.js `backText`), as a hand-over names it. */
+const COMES_BACK = new Set(["work", "tasks", "open", "skills"]);
+/**
+ * The blocks to say again to a session whose agent compacted before its model read them: less what comes back by itself
+ * after a compaction (none of a block's `stays`), the scratch pad first. @param {ContextBlock[]} blocks @returns {ContextBlock[]}
+ */
+export const againAfter = (blocks) =>
+  blocks.flatMap((b) => {
+    if (b.parts) return lessParts(b, (p) => COMES_BACK.has(p.kind) && !b.stays?.includes(p.kind)) ?? [];
+    return !hasPad(b.text) ? [b] : padGone(b.text) ? [{ ...b, text: padGone(b.text) }] : [];
+  });
+/** The session read these words: a scratch pad in them is the one it holds, and so is a list of what is open. @param {ContextState | null | undefined} state @param {string} text */
+export function padHeard(state, text) {
+  const pad = state && padAfter(state.pad, text), open = state && openHash(text);
+  if (pad) state.pad = pad;
+  if (open) state.open = open;
+}
+
+/**
+ * What one turn tells its session of the scratch pad: `call`, Filament's words to it as it ran; `prompt`, those of its
+ * prompt, marked as the turn ends and read before them all the same — a graph its own call closed stays closed.
+ * @param {() => ContextState | null | undefined} stateOf
+ */
+export function padOfTurn(stateOf) {
+  /** @type {string[]} */
+  const calls = [];
+  return {
+    call: (/** @type {string} */ text) => {
+      calls.push(text);
+      padHeard(stateOf(), text);
+    },
+    prompt: (/** @type {string} */ text) => {
+      for (const t of [text, ...calls]) padHeard(stateOf(), t);
+    },
+  };
+}
+
+/** From this many characters on, a message its session holds already is pointed at, not said again. */
+const AGAIN_FROM = 1000;
+/** The most of each a session is kept to hold of prompts that failed, the newest. */
+const ASKED_MOST = 200;
+/**
+ * The words that stand for a message its session holds already, from a try that failed. @param {string} text
+ */
+const againWords = (text) => {
+  const head = text.trim().replace(/\s+/g, " ");
+  return `[Filament: the person's message above that begins "${head.length > 80 ? `${head.slice(0, 79)}…` : head}" ended on an error before it was done. It stands there whole: read it there and go on with it.]`;
+};
+/**
+ * A prompt in a session that holds the ones before it, which failed (`state.asked`): a limit or a login refused each
+ * try of a message all night, and each left the message and its blocks in the session once more. A block one of them said
+ * word for word is not said again, and a long message is pointed at (`words`; null where it goes as it is).
+ * `gone`: the blocks left out, by id; `asked`: what the session holds of them all, should this one fail too.
+ * @param {ContextState | null | undefined} state @param {string} text  the message, its files' text with it
+ * @param {ContextBlock[]} blocks
+ */
+export function askedAgain(state, text, blocks) {
+  const held = state?.asked || { words: [], blocks: [] };
+  const keyOf = (/** @type {ContextBlock} */ b) => `${b.id}:${blockHash(b)}`;
+  const had = new Set(blocks.filter((b) => held.blocks.includes(keyOf(b))));
+  const words = hashOf(text);
+  // What stands beside a scratch pad is said without it by the next try, whose session holds the pad (`padsFor`).
+  const keysOf = (/** @type {ContextBlock} */ b) => b.parts ? b.parts.map((p) => partHash(b, p)) : [keyOf(b), ...(hasPad(b.text) && padGone(b.text) ? [keyOf({ ...b, text: padGone(b.text) })] : [])];
+  const add = (/** @type {string[]} */ to, /** @type {string[]} */ more) => [...new Set([...to, ...more])].slice(-ASKED_MOST);
+  return {
+    words: text.length >= AGAIN_FROM && held.words.includes(words) ? againWords(text) : null,
+    blocks: blocks.filter((b) => !had.has(b)),
+    gone: [...had].map((b) => b.id),
+    asked: { words: add(held.words, [words]), blocks: add(held.blocks, blocks.flatMap(keysOf)) },
+  };
+}
+
+/**
+ * The session took these blocks in, whatever becomes of the turn they came with: a try after one that fails says no
+ * part of theirs again (`padsFor`). @param {ContextState | null | undefined} state @param {ContextBlock[]} blocks
+ */
+export function partsHeard(state, blocks) {
+  const parts = blocks.flatMap((b) => (b.parts || []).map((p) => partHash(b, p)));
+  if (state && parts.length) state.asked = { words: state.asked?.words || [], blocks: [...new Set([...(state.asked?.blocks || []), ...parts])].slice(-ASKED_MOST) };
+}
 
 /** The standing context as one text: its head, then each block. "" for none. @param {ContextBlock[]} blocks */
 export const standingText = (blocks) => (blocks.length ? [CONTEXT_HEAD, ...blocks.map((b) => b.text.trim())].join("\n\n") : "");
@@ -325,10 +482,15 @@ export const standingText = (blocks) => (blocks.length ? [CONTEXT_HEAD, ...block
  * A session opened with the standing context in its system channel (`_meta.systemPrompt.append`, Codex's developer
  * instructions): the channel carries all of it now, and nothing said ahead of a prompt is needed any more — but what
  * the channel leaves to the prompts (`heard`: memory's briefing, on Claude's and Antigravity's), which a session opened
- * again with its history holds as a prompt said it.
- * @param {ContextState} state @param {ContextBlock[]} blocks @param {readonly string[]} [heard]
+ * again with its history holds as a prompt said it. `again`: it opened with its history, the scratch pad in it.
+ * @param {ContextState} state @param {ContextBlock[]} blocks @param {readonly string[]} [heard] @param {boolean} [again]
  */
-export function openedWith(state, blocks, heard = []) {
+export function openedWith(state, blocks, heard = [], again = false) {
+  if (!again) {
+    delete state.pad;
+    delete state.open;
+    delete state.asked;
+  }
   state.sys = Object.fromEntries(blocks.map((b) => [b.id, contextFingerprint(b)]));
   state.said = Object.fromEntries(Object.entries(state.said).filter(([id]) => heard.includes(id)));
   delete state.changes;
@@ -346,6 +508,9 @@ export function openedWith(state, blocks, heard = []) {
  */
 export function compacted(state) {
   state.said = {};
+  delete state.pad;
+  delete state.open;
+  delete state.asked;
   delete state.changes;
   delete state.changeCursor;
   state.anew = true;

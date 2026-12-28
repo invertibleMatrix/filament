@@ -13,7 +13,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NOTES_LIMITS, createTaskNotes, fileName } from "../src/services/task-notes.js";
-import { applyTasks, graphView, hold, openGraphText, showText } from "../src/core/task-graph.js";
+import { applyTasks, graphView, hold, showText, wholeGraphText } from "../src/core/task-graph.js";
 import { PART_BYTES, createGraphNotes, graphNoteSources, partOf } from "../src/app/agent/graph-notes.js";
 import { createGraphRunner } from "../src/app/agent/graph-runner.js";
 import { createAgentTools } from "../src/app/agent-tools.js";
@@ -146,7 +146,7 @@ describe("the call, checked as every tasks call is", () => {
     assert.equal(showText(g), showText(g, {}), "nothing kept: the words as they were");
     const one = /** @type {any} */ (applyTasks(g, { action: "show", id: "t1" }, { at: T0, kept })).text;
     assert.ok(one.startsWith('t1 "Read the reviews" — ready · keeps 2 notes, 1 file\nKept behind it: 2 notes, 1 file — tasks read with id t1 lists them'), one);
-    assert.equal(openGraphText(g, kept), shown.split("\n").filter((l) => !/^(Waiting on others|Critical path)/.test(l)).join("\n"), "after a summary too (case 9)");
+    assert.equal(wholeGraphText(g, kept), shown.split("\n").filter((l) => !/^(Waiting on others|Critical path)/.test(l)).join("\n"), "to one who reads the chat's record too (case 9)");
     const view = /** @type {any} */ (graphView(g, kept));
     assert.deepEqual([view.kept, view.tasks[0].kept, "kept" in view.tasks[1]], [{ notes: 1, files: 0 }, { notes: 2, files: 1 }, false]);
     assert.equal("kept" in /** @type {any} */ (graphView(g)), false);
@@ -286,8 +286,9 @@ describe("the runner: keep and read change nothing in the graph, and let go of n
     assert.equal(ok(r.runner.apply("c1", { action: "read", title: "the plan" })).text, 'The note "The plan" behind the graph itself, 46 characters, kept 2026-10-24 12:00 UTC by the agent:\n\nEvery control stays on screen.\nThen the mocks.');
     const show = ok(r.runner.apply("c1", { action: "show" })).text;
     assert.ok(show.includes('Kept behind the graph itself: 1 note.\n- t1 "Read the reviews" — ready · keeps 1 note, 2 files\n'), show);
-    // After a summary, by title (11-09).
-    assert.ok(String(r.runner.open("c1")).includes('keeps "Designer review", "shot.png" and "login_wireframe.html"'), String(r.runner.open("c1")));
+    // After a summary, by title (11-09): the notes of what it works on, and the whole work's.
+    ok(r.runner.apply("c1", { action: "start", ids: ["t1"] }));
+    assert.match(String(r.runner.open("c1")), /\n- Read the reviews \(t1\), since \d\d-\d\d \d\d:\d\d\. Notes: "Designer review"\n[^]*\nNotes on the whole work: "The plan"\n/);
     assert.deepEqual(r.runner.kept("c1"), { "": { notes: 1, files: 0, bytes: 46, titles: ["The plan"] }, t1: { notes: 1, files: 2, bytes: 150_000 + PNG.length + 16, titles: ["Designer review", "shot.png", "login_wireframe.html"] } });
     // Forget; a file not there is said, and a keep that did nothing is refused, saying what the task keeps.
     assert.equal(ok(r.runner.apply("c1", { action: "keep", id: "t1", forget: ["shot.png"] })).text, "Behind t1:\n- forgot the file shot.png\nTask t1 keeps 1 note, 1 file now: tasks read with id t1 lists them.");

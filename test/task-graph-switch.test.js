@@ -17,6 +17,7 @@ import { TASK_ACTIONS, applyTasks, graphView, openGraphText } from "../src/core/
 import { graphCommandReply } from "../src/app/commands/graph.js";
 import { reattachBlock } from "../src/app/sessions/reattach.js";
 import { asPartsRecallTools, asV141Prompt, asV144Prompt, asV109Tools, asV86Prompt, asOldRoster, asOldRosterTools, asV54Prompt, asV37, asV38, asV42, asV43, asV52, asV52Prompt, asV67Tools, asV72Tools, asV73Tools, asV95Tools, asV96Prompt, asV97Prompt, asV98Prompt, asV96Tools, asV98Tools, asV99Tools, asV101Tools, asV102Tools, asV75Tools, asV79Tools, asV83WebSearch, asV94Tools, asV111Tools, asV116Tools, asV116Prompt } from "./helpers/words-then.js";
+import { PAD_HEAD, PAD_OVER } from "../src/core/task-pad.js";
 
 const sha = (/** @type {string} */ s) => createHash("sha256").update(s).digest("hex");
 const names = (/** @type {readonly any[]} */ set) => set.map((t) => t.name).join(",");
@@ -393,10 +394,60 @@ describe("the loop runs tasks against the session's graph", () => {
     assert.equal(out.status, "done");
     assert.equal(opened.length, 1, "the fold asked for the graph once");
     const text = /** @type {string} */ (opened[0]);
-    assert.match(text, /^The task graph — Ship it\n/);
+    assert.ok(text.startsWith(`${PAD_HEAD}\nThe aim: Ship it\n`), text);
     const head = bodies[2].messages.find((/** @type {any} */ m) => m.role === "user" && /^\[Filament compacted round/.test(String(m.content?.[0]?.text || "")));
     assert.equal(head?.content?.[1]?.text, `[Filament brought these back after the summary: the task graph as it stood.]\n\n<tasks>\n${text}\n</tasks>`);
     const comp = events.find((e) => e.type === "compaction");
     assert.deepEqual(comp?.attached, { shown: 0, named: 0, plan: false, graph: true });
+  });
+
+  // (fails before: yes — the hunt of 12-27: the call that closed the graph was folded, and the scratch pad an earlier turn
+  // holds stood as if it still held)
+  test("a fold of the rounds that closed the graph takes back the scratch pad an earlier turn holds", async () => {
+    /** How often the request after the fold says the pad is over, an earlier turn holding it or not. @param {boolean} holds */
+    const saidOver = async (holds) => {
+      const g = store();
+      g.apply({ action: "add", goal: "Ship it", tasks: [{ id: "t1", name: "Map it" }] });
+      const pad = String(openGraphText(g.get()));
+      assert.ok(pad.startsWith(PAD_HEAD), pad);
+      /** @type {any[]} */
+      const bodies = [];
+      let n = 0, asked = false;
+      const replies = [[toolUse("a1", "tasks", { action: "close", reason: "The rest is not needed." })], [toolUse("a2", "tasks", { action: "show" })]];
+      const out = await runAgentTurn(/** @type {any} */ ({
+        model: "m",
+        messages: [{ role: "user", content: ["plan it", ...(holds ? [pad] : [])].map((text) => ({ type: "text", text })) }, { role: "assistant", content: "On it." }, { role: "user", content: "close it" }],
+        system: "s",
+        tools: loopToolArgs({ graph: true }),
+        modeNow: () => "edit",
+        root: tmpdir(),
+        readerModel: "",
+        maxTokens: 100,
+        call: async (/** @type {any} */ { body }) => {
+          bodies.push(structuredClone(body));
+          return answer(replies[n++] || [{ type: "text", text: "Closed." }]);
+        },
+        costOf: () => 0,
+        compact: {
+          usable: 1e9, target: 0, window: 1e9, source: null, fixed: 0,
+          summarize: async () => ({ text: "SUMMARY OF ROUND 1", by: "m" }),
+          reattach: (/** @type {any} */ o) => reattachBlock({ ...o, root: "", rules: [], redact: null, window: 200_000 }),
+        },
+        graph: { apply: g.apply, check: g.check, open: () => openGraphText(g.get()) },
+        mailbox: { read: () => (n === 2 && !asked ? ((asked = true), [{ kind: "compact", text: "", from: "harness" }]) : []) },
+        permissions: null,
+        tree: null,
+        onEvent: () => {},
+        previewChars: 0,
+        sink,
+        signal: null,
+        resume: null,
+      }));
+      assert.equal(out.status, "done");
+      const words = JSON.stringify(bodies[2].messages);
+      assert.ok(words.includes("SUMMARY OF ROUND 1") && !words.includes('"a1"'), "the round that closed it is folded");
+      return words.split(JSON.stringify(PAD_OVER).slice(1, -1)).length - 1;
+    };
+    assert.deepEqual([await saidOver(true), await saidOver(false)], [1, 0]);
   });
 });

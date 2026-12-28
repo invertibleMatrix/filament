@@ -98,14 +98,14 @@ test("the session's sub-agents sharing its folder: the graph is kept with it, an
   assert.equal(r.chains.get("c1").meta.graph.shared, true);
   const view = r.views.at(-1).graph;
   assert.deepEqual(view.tasks.map((/** @type {any} */ t) => t.mergesWith), [[{ task: "t2", files: ["src/a.js"], folder: true }], [{ task: "t1", files: ["src/a.js"], folder: true }]]);
-  assert.ok(String(r.runner.open("c1")).includes(`\n${FOLDER}\n`));
+  assert.doesNotMatch(String(r.runner.open("c1")), /side by side: t1, t2/, "the scratch pad offers no two that write one file at once");
   const memory = { archive: { getChain: (/** @type {string} */ id) => r.chains.get(id) }, docFor: () => ({ effective: {} }), archiveWhy: () => "" };
   assert.ok(graphCommandReply(memory, "c1", { arg: "" }).text.includes(`\n${FOLDER}\n`));
   // The setting turned back: the next keep of the graph takes it away.
   r.state.worktree = true;
   ok(r.runner.apply("c1", { action: "change", tasks: [{ id: "t1", name: "A, again" }] }));
   assert.equal(r.chains.get("c1").meta.graph.shared, undefined);
-  assert.match(String(r.runner.open("c1")), /\nt1 and t2 both write src\/a\.js: whichever lands second merges three-way at its apply\.\n/);
+  assert.match(String(r.runner.open("c1")), /\nCan start now: A, again \(t1\); B \(t2\)\n/);
 });
 
 // (fails before: yes — the registry read subagents.worktree alone: a chat whose workspace is its folder read as in worktrees)

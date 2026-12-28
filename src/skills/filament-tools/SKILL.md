@@ -96,7 +96,8 @@ folder from its last commit), unless it may only read, its folder is named, or n
   at most, before it reports.
 - The person sees "Working · 1 command"; the capsule's **Commands** lists each with **Stop**.
 - An agent idle while its command runs gets a check-in after 5 minutes (`sessions.idleWakeMinutes`, Settings › Agent
-  loop › **Check in on an idle agent after**; 0 turns it off), then 10, 20, 40, hourly.
+  loop › **Check in on an idle agent after**; 0 turns it off), then 10, 20, 40, hourly. None goes while the chat's
+  plan is spent or its login refused.
 
 ## Coming back later
 
@@ -202,7 +203,7 @@ library connectors` and `filament library plugins`: the skill **filament-connect
 - What a turn made (artifacts and drawings, its helpers' too) is a **Made** chip at its footer's end. One line over
   the message box sums up the whole chat, *Made 4 · Looked at 12*: **Made** lists it all, newest change first (open
   it, or **Show in chat**), **Looked at** the pictures the agent saw, under each message. × takes a thing off the
-  list alone (**Undo**, **Show closed**). CLI: `filament chats made <id> --json`.
+  list alone (**Undo**); its ⋯ has **Clear the list** and **Show cleared**; **Close** folds it. CLI: `filament chats made <id> --json`.
 - **The browser**: `browser` with `action` (navigate, back, forward, reload, snapshot, click, type, press, select,
   hover, scroll, screenshot, text, console, network, evaluate, wait, tabs, resize, batch; 8 tabs, 20 steps a batch).
   Looking runs; acting (click, type, press, select, evaluate) asks once per site in Edit automatically and in Ask

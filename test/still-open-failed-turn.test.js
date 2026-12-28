@@ -124,10 +124,10 @@ describe("what the chat keeps of a failed turn", () => {
     assert.doesNotMatch(open.lines("c1").join("\n"), /where your last turn failed|your last turn failed/);
   });
 
-  // (fails before: yes — the review of 11-28: a compaction of the agent's own, Filament's fold or a summary before the
+  // (fails before: yes — the review of 11-28: a compaction of the agent's own or a summary before the
   // next turn said the list without the failure, and let it go)
   test("whatever says the list says the failure — a compaction's list, the block after a summary — and once it is heard it goes", () => {
-    for (const how of ["lost", "folded", "summary", "dismissed"]) {
+    for (const how of ["lost", "summary", "dismissed"]) {
       const { meta, open } = rig();
       open.failed("c1", { said: SAID, where: onM([]).where });
       if (how === "summary") {
@@ -144,8 +144,7 @@ describe("what the chat keeps of a failed turn", () => {
         assert.equal(meta.openFailed, undefined, `${how}: let go`);
         continue;
       }
-      if (how === "lost") open.lost("c1");
-      else open.folded("c1");
+      open.lost("c1");
       const due = open.due("c1");
       assert.equal(due?.why, how, how);
       assert.ok(String(due?.text).includes(`\n<open>\n- ${FAILED} [failed:${NOW}]\n- ${GRAPH} [failed:${NOW}:sa_3]\n`), `${how}: ${due?.text}`);

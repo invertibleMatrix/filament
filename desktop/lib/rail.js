@@ -21,6 +21,7 @@ import { COLOR_HEX, ICON_WORDS, LOCAL_ID, LOCAL_NAME, MACHINE_COLORS, MACHINE_IC
 import { glyphOf } from "../../src/ui/harness/lib/icons.js";
 import { CLAIM_FROM, checkMachine, claimOutcome, claimScript, deviceNameHere, pairOverSsh } from "./add-machine.js";
 import { cleanName } from "../../src/services/machine.js";
+import { overloadOf } from "../../src/services/machines/gauges.js";
 import { isNewer } from "../../src/services/updates.js";
 import { nameRenderer } from "./renderer-names.js";
 import { RELOAD_AFTER_MS, watchRenderer } from "./renderer-watch.js";
@@ -136,8 +137,8 @@ export const zoomRows = ({ page, zoomed }) => {
 };
 
 /**
- * @typedef {{ id: string, name: string, status: import("./machines.js").MachineStatus, why: string | null, active: boolean, slot: number | null, local: boolean, waiting: number, color: string, icon: string, note?: string, working?: number }} RailRow
- *   `working`: how many of its turns are at work, where that is known
+ * @typedef {{ id: string, name: string, status: import("./machines.js").MachineStatus, why: string | null, active: boolean, slot: number | null, local: boolean, waiting: number, color: string, icon: string, note?: string, working?: number, over?: NonNullable<ReturnType<typeof overloadOf>> }} RailRow
+ *   `working`: how many of its turns are at work, where that is known; `over`: what it is overloaded in, where it is
  * @typedef {"new" | "bar" | "update" | "cancel" | "off" | "on"} RailAct  what a machine's buttons in the popover do
  * @typedef {{ label: string, click?: () => void, type?: "radio" | "checkbox", checked?: boolean, enabled?: boolean, swatch?: string, submenu?: MenuRow[] } | { type: "separator" }} MenuRow
  *   a row of a machine's own menu, as Electron's menu takes it; `swatch`: a colour's dot beside it (#rrggbb), which the app draws
@@ -152,15 +153,18 @@ export const zoomRows = ({ page, zoomed }) => {
  * @param {(id: string) => number} [waiting]  its chats that wait on you, as the app's watch last saw them
  * @param {(id: string) => string | null} [noteOf]  what its row says of an update of its Filament under way, or failed
  * @param {(id: string) => number | null} [working]  how many of its turns are at work; null where that is not known
+ * @param {(id: string) => readonly import("../../src/services/machine-overload.js").Spell[]} [spells]  what it says it is overloaded in
  * @returns {RailRow[]}
  */
-export function railRows(machines, watched, active, waiting = () => 0, noteOf = () => null, working = () => null) {
+export function railRows(machines, watched, active, waiting = () => 0, noteOf = () => null, working = () => null, spells = () => []) {
   return machines.map((m, i) => {
     const w = watched(m.id);
     const n = Math.max(0, Math.floor(Number(waiting(m.id)) || 0));
     const note = noteOf(m.id);
     const at = working(m.id);
-    return { id: m.id, name: m.name, status: w?.status ?? "reconnecting", why: w?.why ?? null, active: m.id === active, slot: i < 9 ? i + 1 : null, local: !!m.local, waiting: n, color: colorOf(m), icon: iconOf(m), ...(note ? { note } : {}), ...(at == null ? {} : { working: at }) };
+    // One that does not answer said it before: it is not known now.
+    const over = w?.status === "online" ? overloadOf(spells(m.id)) : null;
+    return { id: m.id, name: m.name, status: w?.status ?? "reconnecting", why: w?.why ?? null, active: m.id === active, slot: i < 9 ? i + 1 : null, local: !!m.local, waiting: n, color: colorOf(m), icon: iconOf(m), ...(note ? { note } : {}), ...(at == null ? {} : { working: at }), ...(over ? { over } : {}) };
   });
 }
 
@@ -202,7 +206,7 @@ const doingWords = (r) => (r.working ? `${r.working} running` : r.waiting ? "nee
 
 /**
  * The app's page's state: the popover's rows — the way to Settings › Machines first; then each machine, a menu item with its state's dot, its icon in its colour,
- * its name, what it does now — why, where it is not connected —, its count of chats that wait
+ * its name, what it does now — why, where it is not connected —, what it is overloaded in, its count of chats that wait
  * on you, a tick on the one showing and its key; its own More beside it (its Colour and Icon; another machine's
  * Disconnect or Connect, and Remove too); under it, connected, the place of its gauges, which the page fills as they come
  * (rail-page.js `drawLoads`), and its buttons (`actsOf`) — and Add a machine; where the chip pressed stands (`at`, in the page's pixels); and whether
@@ -229,13 +233,14 @@ export function railState(rows, { dark, colors = null, mod = "Ctrl+", bar = 0, a
         // An update's note follows what is not connected — its restart, a machine gone —, and its hover says why still.
         const online = r.status === "online";
         const why = online ? (r.note ?? doingWords(r)) : off ? words : r.note ? `${words} — ${r.note}` : r.why ? `${words} — ${r.why}` : words;
-        const tip = `${r.name} — ${words}${r.slot ? ` · ${mod}${r.slot}` : ""}${off ? `\n${PICK_TO_CONNECT[0].toUpperCase()}${PICK_TO_CONNECT.slice(1)}.` : r.why && r.status !== "online" ? `\n${r.why}` : ""}`;
-        const label = `${r.name}, ${words}${r.waiting ? `, ${r.waiting} waiting on you` : ""}`;
+        const tip = `${r.name} — ${words}${r.slot ? ` · ${mod}${r.slot}` : ""}${off ? `\n${PICK_TO_CONNECT[0].toUpperCase()}${PICK_TO_CONNECT.slice(1)}.` : r.why && r.status !== "online" ? `\n${r.why}` : ""}${r.over ? `\n${r.over.why.join("\n")}` : ""}`;
+        const label = `${r.name}, ${words}${r.over ? `, ${r.over.says}` : ""}${r.waiting ? `, ${r.waiting} waiting on you` : ""}`;
         const acts = actsOf(r, { bar: r.local || !out ? null : !out.has(r.id), update: updateOf(r.id) });
         return (
           `<div class="machine" role="none"><div class="row s-${r.status}${r.active ? " on" : ""}" role="none">` +
           `<button type="button" class="pick" role="menuitemradio" aria-checked="${r.active}" data-machine="${esc(r.id)}" title="${esc(tip)}" aria-label="${esc(label)}"${online ? ` aria-describedby="load-${esc(r.id)}"` : ""}>` +
           `<i class="dot"></i><span class="mi c-${esc(r.color)}">${glyphOf(r.icon)}</span><span class="nm"><b>${esc(r.name)}</b><small>${online ? `<span data-system="${esc(r.id)}"></span><span>${esc(why)}</span>` : esc(why)}</small></span>` +
+          (r.over ? `<span class="over">${esc(r.over.label)}</span>` : "") +
           (r.waiting ? `<span class="ct">${countWords(r.waiting)}</span>` : "") +
           `<span class="tick">${r.active ? TICK_SVG : ""}</span>${r.slot ? `<kbd>${esc(`${mod}${r.slot}`)}</kbd>` : "<kbd></kbd>"}</button>` +
           `<button type="button" class="more" data-more="${esc(r.id)}" title="${esc(`${r.name}: Colour, Icon${r.local ? "" : `${leftBar ? ", Show chats in the left bar" : ""}, ${off ? "Connect" : "Disconnect"}, Remove…`}`)}" aria-label="${esc(`More for ${r.name}`)}">${MORE_SVG}</button>` +
@@ -256,15 +261,17 @@ export function railState(rows, { dark, colors = null, mod = "Ctrl+", bar = 0, a
 /**
  * What a harness page of the window hears for its chip: shown once another machine is kept, the machine the page is —
  * its name, its state, its colour and icon —, how many chats wait on you on the others, whether its popover is open,
- * and — another machine's page — the room the window's controls take over its top row (`lentFrame`). Nothing of any
- * other machine but that count.
+ * — another machine's page — the room the window's controls take over its top row (`lentFrame`), and `over`, where a
+ * machine is overloaded: what this one is in (`here`), and how many others are. Nothing of any other machine but those
+ * counts.
  * @param {readonly RailRow[]} rows @param {string} id  the page's machine
  * @param {{ open?: boolean, frame?: { left: number, right: number } | null }} [o]
  */
 export function pageState(rows, id, { open = false, frame = null } = {}) {
   const me = rows.find((r) => r.id === id);
   const waiting = rows.reduce((n, r) => n + (r.id === id ? 0 : r.waiting), 0);
-  return { shown: rows.length > 1, name: me?.name ?? "", status: me?.status ?? "reconnecting", color: me?.color ?? "", icon: me?.icon ?? "", waiting, open: !!open, frame };
+  const over = { here: me?.over?.says ?? "", others: rows.filter((r) => r.id !== id && r.over).length };
+  return { shown: rows.length > 1, name: me?.name ?? "", status: me?.status ?? "reconnecting", color: me?.color ?? "", icon: me?.icon ?? "", waiting, open: !!open, frame, ...(over.here || over.others ? { over } : {}) };
 }
 
 /**
@@ -539,7 +546,7 @@ export function pageKept(said) {
  *     look?: (id: string, look: { color?: string | null, icon?: string | null }) => unknown },
  *   check?: typeof checkMachine, linkAgents?: (id: string) => void, onPaired?: (id: string) => void, letAgentsGo?: (id: string) => Promise<unknown>, deviceName?: () => string, claimMs?: number, menu?: (rows: MenuRow[]) => void, confirm?: (q: { title: string, detail: string, yes: string }) => Promise<boolean>,
  *   ownId?: () => string | null | Promise<string | null>, peers?: () => Promise<import("./tailnet-peers.js").TailnetLook>,
- *   waiting?: (id: string) => number, working?: (id: string) => number | null, busy?: (id: string) => boolean,
+ *   waiting?: (id: string) => number, working?: (id: string) => number | null, spells?: (id: string) => readonly import("../../src/services/machine-overload.js").Spell[], busy?: (id: string) => boolean,
  *   loads?: Pick<ReturnType<typeof import("./loads.js").createLoads>, "of" | "watch"> | null, openHere?: (hash: string) => void, tint?: (colors: { color: string, symbolColor: string } | null) => void,
  *   browserOf?: (id: string) => { lift: (win: any) => void, parkAll: (win: any) => void } | null, onGuest?: (g: { id: string, hash: string | null }) => void,
  *   updateHere?: () => void, updateFailed?: (detail: string) => void, appVersion?: string, updateThere?: ReturnType<typeof import("./update-there.js").createUpdateThere> | null, sshPair?: typeof pairOverSsh,
@@ -549,7 +556,7 @@ export function pageKept(said) {
  *   (lib/machines.js over the app's file); `menu`: a machine's own menu, at the pointer; `confirm`: the app's question before a machine goes; `ownId`: this computer's own Filament's id, which
  *   is never added as another machine; `peers`: the tailnet's machines that answer as a Filament; `waiting`: each
  *   machine's chats that wait on you, as the app's watch last saw them; `working`: its turns at work, null where that is
- *   not known; `loads`: how loaded each machine is (lib/loads.js), asked while the popover is open; `openHere`: This
+ *   not known; `spells`: what each says it is overloaded in now; `loads`: how loaded each machine is (lib/loads.js), asked while the popover is open; `openHere`: This
  *   computer's page shown at an address of its own; `busy`: a machine where a turn is at work, or
  *   not known — its page not moved to a better way meanwhile; `tint`: the window's controls dressed in the
  *   colours of the machine's page that shows — null, This computer's; `browserOf`: a machine's chats' pages this app
@@ -566,7 +573,7 @@ export function pageKept(said) {
  *   one of them goes from all of them, null where the person did not say so; `warn`: something of it said
  *   that is still theirs to do, or that did not go
  */
-export function createRail({ win, View, sessionOf, railPage, railPreload, machinePreload = "", machines, localWatched, asleep = () => false, look, guard, grants, pick = pickRoute, log = () => {}, now = Date.now, every = setInterval, stopEvery = clearInterval, platform = process.platform, keep = { add: () => { throw new Error("no machines file"); }, remove: () => false, off: () => null }, check = checkMachine, onPaired = () => {}, letAgentsGo = async () => {}, linkAgents, deviceName = deviceNameHere, claimMs = 20_000, menu = () => {}, confirm = async () => false, ownId = () => null, peers = () => tailnetFilaments(), waiting = () => 0, working = () => null, loads = null, openHere = () => {}, busy = () => false, tint = () => {}, browserOf = () => null, onGuest = () => {}, updateHere = () => {}, updateFailed = () => {}, appVersion = "", updateThere = null, sshPair = pairOverSsh, leftBar = null, menuWaitMs = 1500, group = null, askRemove = async () => null, warn = () => {} }) {
+export function createRail({ win, View, sessionOf, railPage, railPreload, machinePreload = "", machines, localWatched, asleep = () => false, look, guard, grants, pick = pickRoute, log = () => {}, now = Date.now, every = setInterval, stopEvery = clearInterval, platform = process.platform, keep = { add: () => { throw new Error("no machines file"); }, remove: () => false, off: () => null }, check = checkMachine, onPaired = () => {}, letAgentsGo = async () => {}, linkAgents, deviceName = deviceNameHere, claimMs = 20_000, menu = () => {}, confirm = async () => false, ownId = () => null, peers = () => tailnetFilaments(), waiting = () => 0, working = () => null, spells = () => [], loads = null, openHere = () => {}, busy = () => false, tint = () => {}, browserOf = () => null, onGuest = () => {}, updateHere = () => {}, updateFailed = () => {}, appVersion = "", updateThere = null, sshPair = pairOverSsh, leftBar = null, menuWaitMs = 1500, group = null, askRemove = async () => null, warn = () => {} }) {
   const wc = win.webContents;
   /** @type {Machine[]} */
   let list = [];
@@ -643,7 +650,7 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     return w && w.status !== "online" && asleep(id) ? { ...w, status: /** @type {const} */ ("offline"), why: "asleep" } : w;
   };
   const alive = (/** @type {any} */ v) => !!v && !v.webContents.isDestroyed();
-  const rowsNow = () => railRows(list, statusOf, active, waiting, (id) => updates.get(id)?.note ?? null, working);
+  const rowsNow = () => railRows(list, statusOf, active, waiting, (id) => updates.get(id)?.note ?? null, working, spells);
   /** Whether a machine's Filament is older than this app's, as it last answered: one this app may update. @param {Machine} m */
   const older = (m) => !m.local && !m.off && !!appVersion && !!versions.get(m.id) && isNewer(appVersion, String(versions.get(m.id)));
   /** Whether this app updates a machine now: one asked and not failed. @param {string} id */
