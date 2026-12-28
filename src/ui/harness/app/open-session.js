@@ -4,7 +4,7 @@
 import { api } from "../lib/api.js";
 import { state, chatOf, putChat, newChatId, draftFor, saveDraft, draftFilesFor, startFolder } from "../state.js";
 import { GUEST } from "../lib/visit.js";
-import { openedIdle } from "../composer/queue.js";
+import { openedIdle } from "../lib/queue-rules.js";
 import { chatReleased, chatsToLet, keptOf, readsOnShow } from "../lib/release.js";
 import { hostFolder } from "../lib/host-profile.js";
 import { heldInRow } from "../conversation/history.js";

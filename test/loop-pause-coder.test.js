@@ -10,7 +10,7 @@ import { createDecisions } from "../src/ui/harness/conversation/decisions.js";
 import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
 import { lift } from "./helpers/app-lift.js";
 import { newestOnRecord } from "../src/ui/harness/conversation/history.js";
-import { switchAnswer } from "../src/ui/harness/composer/mode.js";
+import { switchAnswer } from "../src/ui/harness/lib/modes.js";
 import { pauseOf } from "../src/ui/harness/lib/labels.js";
 
 /** @param {any} p @param {any[]} k */

@@ -14,7 +14,7 @@ import * as page from "../src/ui/lib/cache-facts.js";
 import { usageFromAnthropic, usageFromOpenAI, usageFromResponses } from "../src/core/wire/usage.js";
 import { usageAndCost } from "../src/core/usage-cost.js";
 import { clientUsageOf, totalUsageOf } from "../src/app/memory-tools.js";
-import { spendSplit } from "../src/ui/harness/widgets/spend.js";
+import { spendSplit } from "../src/ui/lib/cost.js";
 import { readUsage, turnUsage, readResultUsage } from "../src/adapters/agents/acp/updates.js";
 import { readProfile } from "../src/adapters/agents/acp/profile.js";
 import { confirmedOf, KNOWN_AGENTS } from "../src/core/catalogues.js";

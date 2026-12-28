@@ -14,7 +14,7 @@ import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
 import { permissionBlock } from "../src/ui/harness/conversation/interaction.js";
 import { answerControls, questionChoices, questionOf } from "../src/ui/harness/conversation/decisions.js";
 import { askWords } from "../src/ui/harness/lib/agent-words.js";
-import { queueState, queueAdd, queuedAnswer } from "../src/ui/harness/composer/queue.js";
+import { queueState, queueAdd, queuedAnswer } from "../src/ui/harness/lib/queue-rules.js";
 import { keptQueues } from "../src/ui/harness/composer/kept-queue.js";
 import { removeDirs } from "./helpers/wait.js";
 

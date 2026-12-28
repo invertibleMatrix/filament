@@ -9,7 +9,7 @@ import { deskRoute } from "../lib/desk.js";
 import { compactionParts } from "../widgets/compaction.js";
 import { isClientView } from "../lib/room-ways.js";
 import { NOT_STARTED } from "../lib/setting-intents.js";
-import { lineWindowOf } from "../widgets/context.js";
+import { lineWindowOf } from "../lib/context-figures.js";
 import { NO_SESSION_YET } from "../lib/side.js";
 import { canCycleTerminal, cycleTerminal } from "../panes/terminal.js";
 import { onScreen, routeFor } from "../lib/router.js";

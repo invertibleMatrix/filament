@@ -4,7 +4,7 @@
 import { api } from "../lib/api.js";
 import { state, chatOf } from "../state.js";
 import { GUEST } from "../lib/visit.js";
-import { switchWords } from "../composer/mode.js";
+import { switchWords } from "../lib/modes.js";
 import { yourAsk } from "../lib/agent-words.js";
 import { keptToast } from "../lib/labels.js";
 import { newestOnRecord } from "../conversation/history.js";

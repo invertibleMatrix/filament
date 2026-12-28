@@ -17,13 +17,16 @@ import { applySessionView, onSessionView, ledgerOnly } from "../src/ui/harness/s
 import { holderFromView } from "../src/ui/harness/waiting.js";
 import { sessionStartBody } from "../src/ui/harness/session-start.js";
 import { LEVELS } from "../src/ui/harness/composer/effort.js";
-import { MODES, createModeSwitch } from "../src/ui/harness/composer/mode.js";
+import { MODES } from "../src/ui/harness/lib/modes.js";
+import { createModeSwitch } from "../src/ui/harness/composer/mode.js";
 import { sourceOfKnob, sourceWords, workingWords } from "../src/ui/harness/lib/labels.js";
 import { featureWidget } from "../src/ui/harness/widgets/frame.js";
 import { memoryWidget } from "../src/ui/harness/widgets/memory.js";
-import { spendWidget, spendSplit } from "../src/ui/harness/widgets/spend.js";
+import { spendWidget } from "../src/ui/harness/widgets/spend.js";
+import { spendSplit } from "../src/ui/lib/cost.js";
 import { viewSettingsOf } from "../src/ui/harness/view-settings.js";
-import { cacheWidget, predictNextRead, warmthOf, hitOf, carriedOf, callOf } from "../src/ui/harness/widgets/cache.js";
+import { cacheWidget, hitOf, carriedOf } from "../src/ui/harness/widgets/cache.js";
+import { predictNextRead, warmthOf, callOf } from "../src/ui/harness/lib/cache-words.js";
 import { KNOBS } from "../src/services/session-settings.js";
 import { fakeH, fakeDrawIn, textOf, buttonsOf, recordingPopover } from "./helpers/fake-dom.js";
 import { mockTimers } from "./helpers/clock.js";
@@ -536,7 +539,7 @@ test("holderFromView: the view's null sends the message; the captured holder nev
 // --- the review's fixes: the meter after a reload, the model chip, the lines under a turn ---
 
 test("the meter's figure: the record's, else the newest turn's facts, else the typed estimate", async () => {
-  const { heldFigure } = await import("../src/ui/harness/widgets/context.js");
+  const { heldFigure } = await import("../src/ui/harness/lib/context-figures.js");
   const rec = { tokens: { input: 100, cacheRead: 900, cacheWrite: 0 } };
   assert.deepEqual(heldFigure({ rec, facts: { held: 5 }, estimate: 7 }), { tokens: 1000, known: true }, "the record wins while the ring has it");
   assert.deepEqual(heldFigure({ rec, usage: { input_tokens: 10, cache_read_input_tokens: 20 }, liveOut: 3 }), { tokens: 33, known: true }, "the reply's usage, with the streamed output");
@@ -547,7 +550,7 @@ test("the meter's figure: the record's, else the newest turn's facts, else the t
 });
 
 test("an agent turn's meter reads where the turn ended — its newest round — with sub-agents' share as a row of its own", async () => {
-  const { heldFigure, contextSources, sourceTint } = await import("../src/ui/harness/widgets/context.js");
+  const { heldFigure, contextSources, sourceTint } = await import("../src/ui/harness/lib/context-figures.js");
   // Round one sent 1,000 tokens; the turn ended at 9,000 after a sub-agent's call and report joined the conversation.
   const comp = { userText: 400, assistantText: 400, toolUse: 400, toolResult: 8000, thinking: 0, subagents: 4000, system: 12000, tools: 8000, messages: 6, toolCalls: 3, subagentCalls: 1 };
   const rec = { tokens: { input: 100, cacheRead: 900, cacheWrite: 0 }, view: { historyTokens: 500, shapedTokens: 500, composition: { userText: 400, system: 12000, tools: 8000 } }, context: { window: 200000, last: { held: 9000, rounds: 3, composition: comp } } };

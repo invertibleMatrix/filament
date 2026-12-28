@@ -9,14 +9,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as history from "../src/ui/harness/conversation/history.js";
-import * as context from "../src/ui/harness/widgets/context.js";
+import { contextWidget } from "../src/ui/harness/widgets/context.js";
+import * as figuresOf from "../src/ui/harness/lib/context-figures.js";
 import { lift } from "./helpers/app-lift.js";
 import { chatCommandOf } from "../src/app/commands/recognize.js";
 import { fakeH, fakeDrawIn, textOf } from "./helpers/fake-dom.js";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { appSource } from "./helpers/page-source.js";
 
-const { heldFigure, recordHeld, factsHeld, factsAfterCompaction, windowFacts, contextWidget } = context;
+const { heldFigure, recordHeld, factsHeld, factsAfterCompaction, windowFacts } = figuresOf;
 const { lastReplySpeed, meterTurnOf } = history;
 
 // (fails before: yes — a record that measured nothing was the figure: 0, "known")
@@ -127,7 +128,7 @@ test("the Compact response wins before a queued turn starts and a late preview c
     "paintMeter", "meterRecords", "meterBack", "compactAsk", "placeCompaction", "undoOnlyOn", "compactionUndone",
     "previewKeyOf", "previewCache", "previewEpoch", "bustPreview",
   ], {
-    ...history, ...context, composer, state: { currentId: "c" }, chatOf: () => chat, sessionChat: () => chat,
+    ...history, ...figuresOf, composer, state: { currentId: "c" }, chatOf: () => chat, sessionChat: () => chat,
     opening: new WeakSet(), POPPED: "", plainPreview: () => new Promise(resolve => previews.push(resolve)),
     api: async () => ({ boundary: row, compaction: row }), widgets: { paint() {} }, transcript: { drawBoundaries() {} },
     compactionFacts: () => "", compactionWords: () => "", toast() {}, repaintContextHow() {},
@@ -176,7 +177,7 @@ test("a move to another reader waits beside the meter: its window held until the
   /** @type {(r: any) => void} */
   let answer = () => {};
   const { paintMeter } = lift(["paintMeter", "meterRecords", "meterBack", "weighMove", "previewKeyOf", "previewCache", "previewEpoch"], {
-    ...history, ...context, composer, state: { currentId: "c" }, chatOf: () => chat, sessionChat: () => chat,
+    ...history, ...figuresOf, composer, state: { currentId: "c" }, chatOf: () => chat, sessionChat: () => chat,
     opening: new WeakSet(), POPPED: "", plainPreview: () => new Promise(resolve => previews.push(resolve)),
     api: (/** @type {string} */ path) => (asked.push(path), new Promise(resolve => { answer = resolve; })),
   });
@@ -221,7 +222,7 @@ test("a move weighed again after a settings change keeps what it knew at the sam
   /** @type {((r: any) => void)[]} */
   const answers = [];
   const { paintMeter } = lift(["paintMeter", "meterRecords", "meterBack", "weighMove", "moveKnown", "previewKeyOf", "previewCache", "previewEpoch"], {
-    ...history, ...context, composer, state: { currentId: "c" }, chatOf: () => chat, sessionChat: () => chat,
+    ...history, ...figuresOf, composer, state: { currentId: "c" }, chatOf: () => chat, sessionChat: () => chat,
     opening: new WeakSet(), POPPED: "", plainPreview: () => new Promise(resolve => previews.push(resolve)),
     api: () => new Promise(resolve => answers.push(resolve)),
   });

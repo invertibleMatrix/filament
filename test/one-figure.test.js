@@ -8,7 +8,7 @@
 // from before — keeps the old rule.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { contextSources } from "../src/ui/harness/widgets/context.js";
+import { contextSources } from "../src/ui/harness/lib/context-figures.js";
 import { startApp, anthropicReply } from "./helpers/app.js";
 import { countedUpstream } from "./helpers/counted-upstream.js";
 

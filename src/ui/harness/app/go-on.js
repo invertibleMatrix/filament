@@ -4,10 +4,10 @@
 import { api, VIEW_ONLY_REFUSED } from "../lib/api.js";
 import { state, chatOf } from "../state.js";
 import { askOf, askQuestion, withoutAsked } from "../lib/room-ask.js";
-import { messageContent } from "../composer/attachments.js";
-import { queuedAnswer } from "../composer/queue.js";
+import { messageContent } from "../lib/attached.js";
+import { queuedAnswer } from "../lib/queue-rules.js";
 import { choiceCompaction, isClientView } from "../lib/room-ways.js";
-import { windowFace } from "../widgets/context.js";
+import { windowFace } from "../lib/context-figures.js";
 import { asksYou } from "../lib/agent-words.js";
 import { againOf, sentOnce } from "../lib/labels.js";
 import { forkable, newestOnRecord } from "../conversation/history.js";

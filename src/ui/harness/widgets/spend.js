@@ -13,31 +13,12 @@
 // and nothing said what — has no pill and no "$0.00", and the cache's share and savings are said where its requests'
 // usage said their cache numbers (lib/cache-facts.js) and their models had a price.
 import { h, morphChildren } from "../../lib/dom.js";
-import { listDiffers, byModelRows } from "../../lib/cost.js";
+import { listDiffers, byModelRows, spendSplit } from "../../lib/cost.js";
 import { planTag } from "../../lib/accounts.js";
-import { cacheWriteCost, hitOf, promptOf, seenPrompt } from "../../lib/cache-facts.js";
+import { hitOf, promptOf, seenPrompt } from "../../lib/cache-facts.js";
 import { prettyModel } from "../lib/families.js";
 import { forecastNext } from "../panes/pane-data.js";
 import { head, hero, barStrip, stackBar, legend, versus, group, row, section, note, link, kids, tok, usd, pct, chartTurns } from "./kit.js";
-
-/**
- * The session's dollars split by what they bought: as each request's own rates split them, over the requests whose
- * were kept (`splitCalls`); where none were, from its token totals and the model's price card (USD per million tokens),
- * an estimate. With neither there is no split.
- * @param {any} u  the usage ledger @param {any} price  `{ input, output, cacheRead, cacheWrite }` or null
- * @returns {{ key: string, label: string, usd: number, color: string }[] | null}
- */
-export function spendSplit(u, price) {
-  if (!u || (!u.parts && !price)) return null;
-  const at = (/** @type {number} */ tokens, /** @type {any} */ perM) => ((Number(tokens) || 0) * (Number(perM) || 0)) / 1e6;
-  const parts = [
-    { key: "output", label: "Output", usd: u.parts?.output ?? at(u.output, price.output), color: "var(--color-sys-orange)" },
-    { key: "write", label: "Cache writes", usd: u.parts?.write ?? cacheWriteCost(u, price), color: "var(--color-sys-teal)" },
-    { key: "read", label: "Cache reads", usd: u.parts?.read ?? at(u.cacheRead, price.cacheRead), color: "var(--color-sys-green)" },
-    { key: "input", label: "New input", usd: u.parts?.input ?? at(u.input, price.input), color: "var(--color-sys-blue)" },
-  ];
-  return parts.some((p) => p.usd > 0) ? parts : null;
-}
 
 /** The turns the By turn chart draws. */
 const TURNS_DRAWN = 24;

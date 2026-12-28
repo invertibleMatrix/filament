@@ -284,15 +284,15 @@ describe("the @# list, the chip, the file opened at its lines", () => {
     await panel.open("@", "#par");
     await settle();
     assert.deepEqual(asked, ["/api/lsp/symbols?cwd=H%3A%5Cp&q=par&chain=c1"], "names alone: no chat or file asked");
-    assert.deepEqual(/** @type {any[]} */ (panel.el.querySelectorAll(".slash-section")).map((s) => s.textContent), ["Symbols"]);
+    assert.deepEqual(/** @type {any[]} */ (Array.from(panel.el.querySelectorAll(".slash-section"))).map((s) => s.textContent), ["Symbols"]);
     assert.deepEqual(labels(panel.el), ["parseThing", "Parser", "parsed"]);
-    assert.deepEqual(/** @type {any[]} */ (panel.el.querySelectorAll(".slash-detail")).map((s) => s.textContent), ["function · src/b.ts:10", "class · lib/my file.ts:3", "variable in Parser · src/x.ts"]);
+    assert.deepEqual(/** @type {any[]} */ (Array.from(panel.el.querySelectorAll(".slash-detail"))).map((s) => s.textContent), ["function · src/b.ts:10", "class · lib/my file.ts:3", "variable in Parser · src/x.ts"]);
     // (fails before: yes — the drive of 11-04: the mark looked for "#par" in the names, and marked none)
-    assert.deepEqual(/** @type {any[]} */ (panel.el.querySelectorAll(".slash-mark")).map((s) => s.textContent), ["par", "Par", "par"], "the name typed, marked in each");
+    assert.deepEqual(/** @type {any[]} */ (Array.from(panel.el.querySelectorAll(".slash-mark"))).map((s) => s.textContent), ["par", "Par", "par"], "the name typed, marked in each");
     for (const i of [0, 1, 2]) {
       await panel.open("@", "#par");
       await settle();
-      /** @type {any[]} */ (panel.el.querySelectorAll(".slash-row"))[i].dispatch("click");
+      /** @type {any[]} */ (Array.from(panel.el.querySelectorAll(".slash-row")))[i].dispatch("click");
     }
     assert.deepEqual(put, ["@src/b.ts#L10-40 ", '@"lib/my file.ts"#L3 ', "@src/x.ts "]);
     asked.length = 0;

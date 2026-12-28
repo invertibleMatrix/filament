@@ -152,13 +152,13 @@ describe("the page", () => {
     await panel.open("@", "", { use: true });
     await settle();
     assert.equal(panel.el.querySelector(".slash-head-title")?.textContent, "For your agent to use");
-    assert.deepEqual(/** @type {any[]} */ (panel.el.querySelectorAll(".slash-section")).map((s) => s.textContent), ["Agents"]);
+    assert.deepEqual(/** @type {any[]} */ (Array.from(panel.el.querySelectorAll(".slash-section"))).map((s) => s.textContent), ["Agents"]);
     assert.equal(panel.el.querySelectorAll(".slash-row").length, 1, "Skeptic: no Explainer");
-    /** @type {any[]} */ (panel.el.querySelectorAll(".slash-row"))[0].dispatch("click");
+    /** @type {any[]} */ (Array.from(panel.el.querySelectorAll(".slash-row")))[0].dispatch("click");
     assert.deepEqual(inserted, ["@skeptic "]);
     await panel.open("@", "", { agents: true, use: true });
     await settle();
-    assert.deepEqual(/** @type {any[]} */ (panel.el.querySelectorAll(".slash-section")).map((s) => s.textContent).slice(0, 1), ["Agents"], "at the start, as before");
+    assert.deepEqual(/** @type {any[]} */ (Array.from(panel.el.querySelectorAll(".slash-section"))).map((s) => s.textContent).slice(0, 1), ["Agents"], "at the start, as before");
     panel.close();
   });
 

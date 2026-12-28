@@ -10,7 +10,7 @@ import { prettyModel, levelWords, familyName, locate, memberFor, tuningOf, fitLe
 import { askAfter } from "../lib/agent-cards.js";
 import { listed } from "../../lib/format.js";
 import { markTile } from "../lib/coding-agents.js";
-import { MODES } from "../composer/mode.js";
+import { MODES } from "../lib/modes.js";
 import { lastTuning, rememberEffort } from "../composer/effort.js";
 import { lastModel, newChatModelPref, setNewChatModelPref, state } from "../state.js";
 import { AGENTS_PAGE } from "../../lib/agents-page.js";

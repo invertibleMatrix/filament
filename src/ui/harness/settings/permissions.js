@@ -8,7 +8,7 @@ import { ICONS } from "../lib/icons.js";
 import { keptField, segment } from "../lib/fields.js";
 import { browseFolder, pathExample } from "../lib/folder-browse.js";
 import { state } from "../state.js";
-import { MODES, ruleWords } from "../composer/mode.js";
+import { MODES, ruleWords } from "../lib/modes.js";
 import { mountPlacePage } from "./place-page.js";
 
 /** The waits the row offers, in minutes; 0: until you answer. */

@@ -205,7 +205,7 @@ describe("a thread's brief in its chat", () => {
     const app = appSource();
     assert.match(app, /if \(again\.brief\) return sendMessage\("", \[\], "normal", \{ \.\.\.o, replaces: turn, \.\.\.sendsIn\(chat\), brief: \{ block: again\.brief, view: turn\.brief \} \}\);/, "sent with no words for the page to read");
     assert.match(app, /const content = messageContent\(text, attachments, brief\?\.block \?\? null\);/, "the block is the message");
-    assert.match(readFileSync(new URL("../src/ui/harness/composer/attachments.js", import.meta.url), "utf8"), /if \(brief\) content\.push\(\{ type: "text", text: brief \}\);/);
+    assert.match(readFileSync(new URL("../src/ui/harness/lib/attached.js", import.meta.url), "utf8"), /if \(brief\) content\.push\(\{ type: "text", text: brief \}\);/);
     assert.match(app, /\n      thread: !!brief,\n/, "posted as a thread's brief");
     assert.match(app, /if \(brief && \(chat\.live \|\| chat\.waiting \|\| compactingBetween\(chat\)\)\) return refuse\(BRIEF_AGAIN_LATER, !away\);/, "no note into a turn, and in no queue");
     assert.match(app, /if \(again\.brief && chat\.live\) \{\n    refuse\(BRIEF_AGAIN_LATER, /, "nor queued by a card's answer");

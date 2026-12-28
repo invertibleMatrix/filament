@@ -11,7 +11,7 @@ import { waitsForYou } from "../src/ui/harness/lib/overview.js";
 import { alignEvents, alignOnto, boxSteers, canTakeBack, steerWords } from "../src/ui/harness/lib/labels.js";
 import { steerEl } from "../src/ui/harness/conversation/timeline.js";
 import { newestOnRecord, transcriptTurns, mergedTurns } from "../src/ui/harness/conversation/history.js";
-import { turnEnded } from "../src/ui/harness/composer/queue.js";
+import { turnEnded } from "../src/ui/harness/lib/queue-rules.js";
 import { CARRY_WORDS } from "../src/ui/lib/context-words.js";
 import { stubDocument, stubFocus } from "./helpers/dom-stub.js";
 import { APP_SRC, lift } from "./helpers/app-lift.js";

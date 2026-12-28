@@ -14,7 +14,7 @@ import { usableWindow, roundsHead, roundsLead, ROUNDS_LINE, COMPACTION_SYSTEM } 
 import { turnStateWords, windowSourceWords, verdictWords } from "../src/ui/harness/lib/labels.js";
 import { WIDGETS, DEFAULT_LAYOUT, TILES, widgetsFor } from "../src/ui/harness/widgets/registry.js";
 import { mountWidgets } from "../src/ui/harness/widgets/host.js";
-import { windowFacts, compactionLine, windowParts } from "../src/ui/harness/widgets/context.js";
+import { windowFacts, compactionLine, windowParts } from "../src/ui/harness/lib/context-figures.js";
 import { askOf } from "../src/ui/harness/lib/room-ask.js";
 import { LINE_MIN, LINE_MAX, standing, isClientView } from "../src/ui/harness/lib/room-ways.js";
 import { howSection } from "../src/ui/harness/panes/context-how.js";

@@ -6,7 +6,7 @@ import { state, chatOf } from "../state.js";
 import { switchNowCard } from "../conversation/interaction.js";
 import { waitsForYou } from "../lib/overview.js";
 import { VIEW_ONLY_WORDS } from "../composer/composer.js";
-import { turnEnded } from "../composer/queue.js";
+import { turnEnded } from "../lib/queue-rules.js";
 import { prettyModel } from "../lib/families.js";
 import { takeAccountReceipt, newestOnRecord } from "../conversation/history.js";
 

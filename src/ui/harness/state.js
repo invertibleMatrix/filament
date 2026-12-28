@@ -40,7 +40,7 @@ import { WHO } from "./lib/visit.js";
  * @property {Record<string, any[]>} [reviews]  the turns its watchers reviewed, by their numbers, the whole map as the server last said it (conversation/history.js `reviewsMoved`)
  * @property {number} [reviewsAt]  when the events feed last said that map (app.js `setReviews`): a read of the transcript asked before then keeps it
  * @property {any | null} [waiting]  the harness queue (Step 3 D14): a send waiting while the chat is held (its move, a coding agent's own turn)
- * @property {import("./composer/queue.js").QueueState} [queue]  what waits for this chat's turn to end (Views V3)
+ * @property {import("./lib/queue-rules.js").QueueState} [queue]  what waits for this chat's turn to end (Views V3)
  * @property {(hash: string | null | undefined) => void} [settingsFollow]  reads the settings document again when the events feed says it moved elsewhere (BUG-10 P9; live-topic.js `settingsFollower`)
  * @property {boolean} [hydrateAfterSend]  the end of its running turn reloads the transcript: its turn is drawn from the transcript's copy (a silent reply given up, a connection that dropped), or the events feed came back meanwhile
  * @property {boolean} [compactAfter]  Stop and compact was asked (HarnessV4_Tasks U2): the server compacts the session once its running turn has ended, and this page waits for its answer

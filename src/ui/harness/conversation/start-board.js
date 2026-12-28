@@ -11,7 +11,7 @@
 import { h } from "../../lib/dom.js";
 import { menu } from "../lib/ui.js";
 import { head, hero, group, row, section, note, link, segmented, slider, switchRow, stackBar, tok, kids, icon } from "../widgets/kit.js";
-import { MODES } from "../composer/mode.js";
+import { MODES } from "../lib/modes.js";
 import { createModelSelect } from "../composer/model.js";
 import { MEMORY_SWITCHES } from "../widgets/memory.js";
 import { MAY_ASK_SUB, mayAskRow } from "../widgets/may-ask.js";

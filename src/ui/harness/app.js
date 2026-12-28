@@ -28,8 +28,8 @@ import { createStatusCapsule, createStatusPanel } from "./conversation/status-pa
 import { setTitleLead } from "./notify.js";
 import { createPopped, followSwitch, followable, mainLine, popBridgeOf, popTabOf } from "./panes/pop-out.js";
 import { createComposer, VIEW_ONLY_WORDS } from "./composer/composer.js";
-import { awayBack } from "./composer/queue.js";
-import { switchAnswer } from "./composer/mode.js";
+import { awayBack } from "./lib/queue-rules.js";
+import { switchAnswer } from "./lib/modes.js";
 import { mountWidgets } from "./widgets/host.js";
 import { askChoices, choiceCompaction, sessionKind } from "./lib/room-ways.js";
 import { createModelSelect, machinesOf } from "./composer/model.js";
@@ -97,7 +97,7 @@ import { lastReplySpeed, carryMarks, nextNumber, newestOnRecord } from "./conver
 import { createFind } from "./find.js";
 import { chipActions } from "./conversation/tools/layout.js";
 import { createSubagentStore, subagentRoutes } from "./lib/subagents.js";
-import { FLOW_WORD } from "./lib/flow.js";
+import { FLOW_WORD } from "./lib/flow-words.js";
 import { sideQuestionCard } from "./views/side-question.js";
 import { createFlowStatus } from "./views/flow.js";
 import { routineActions } from "./conversation/routine-card.js";

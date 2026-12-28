@@ -7,15 +7,15 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { queueState, queueAdd, turnEnded, turnSettled, openedIdle, queueRestored, createQueue, queuedText, queuedFiles, queuedOverrules, awayNext, awayBack } from "../src/ui/harness/composer/queue.js";
+import { queueState, queueAdd, turnEnded, turnSettled, openedIdle, queueRestored, queuedText, queuedFiles, queuedOverrules, queuedAnswer, awayNext, awayBack } from "../src/ui/harness/lib/queue-rules.js";
+import { createQueue } from "../src/ui/harness/composer/queue.js";
 import { rowNames } from "../src/ui/harness/lib/fallback-words.js";
-import * as queueModule from "../src/ui/harness/composer/queue.js";
 import { lift } from "./helpers/app-lift.js";
 import { keptQueues } from "../src/ui/harness/composer/kept-queue.js";
 import { agentQueuesWords, alignEvents, steerWords } from "../src/ui/harness/lib/labels.js";
 import { appSource } from "./helpers/page-source.js";
 
-/** @typedef {import("../src/ui/harness/composer/queue.js").QueueState} QueueState */
+/** @typedef {import("../src/ui/harness/lib/queue-rules.js").QueueState} QueueState */
 /**
  * A chat's queue holding `items`, with the fields given.
  * @param {string[]} items @param {Partial<QueueState>} [o] @returns {QueueState}
@@ -837,7 +837,7 @@ describe("the page's wiring", () => {
       queueOf: (/** @type {any} */ c) => c.queue,
       sendMessage: async (/** @type {any[]} */ ...a) => void sent.push(a),
       awayNext, awayBack, queuedText, queuedFiles, queuedOverrules,
-      queuedAnswer: queueModule.queuedAnswer,
+      queuedAnswer,
     };
     await lift(["drainElsewhere", "noRefusal?"], scope).drainElsewhere(away);
     assert.deepEqual(sent, [["go on", [], "normal", { queued: true, overrules: [], sendAsIs: true, carry: "words", chat: away, why: { said: "", again: true } }]]);

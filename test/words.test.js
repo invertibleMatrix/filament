@@ -41,8 +41,8 @@ test("the shared names are written in the words table alone; the pages read them
     for (const s of jsStrings(readFileSync(f, "utf8"))) if (names.has(s.text)) found.push(`${name(f)}:${s.line}: ${s.text}`);
   }
   assert.deepEqual(found, []);
-  for (const page of ["harness/app/commands.js", "harness/sidebar.js", "harness/header.js", "harness/command-center.js", "harness/composer/composer.js", "harness/composer/slash.js", "harness/settings/archived.js"]) {
-    assert.match(readFileSync(join(UI, page), "utf8"), /import \{ WORDS \} from "(\.\/|\.\.\/)lib\/words\.js";/, `${page} reads the table`);
+  for (const page of ["harness/app/commands.js", "harness/sidebar.js", "harness/header.js", "harness/command-center.js", "harness/composer/composer.js", "harness/lib/slash-rows.js", "harness/settings/archived.js"]) {
+    assert.match(readFileSync(join(UI, page), "utf8"), /import \{ WORDS \} from "\.\.?\/(?:lib\/)?words\.js";/, `${page} reads the table`);
   }
   assert.ok(Object.isFrozen(WORDS), "the table is read, never written");
 });

@@ -14,7 +14,7 @@ import { renderPermissions } from "../src/ui/harness/settings/permissions.js";
 import { renderInstructions } from "../src/ui/harness/settings/instructions.js";
 import { renderMemoryChats } from "../src/ui/harness/settings/memory-chats.js";
 import { SECTIONS } from "../src/ui/harness/settings/page.js";
-import { MODES } from "../src/ui/harness/composer/mode.js";
+import { MODES } from "../src/ui/harness/lib/modes.js";
 import { state, startModel, startPickNow, setNewChatModelPref, rememberModel } from "../src/ui/harness/state.js";
 import { MemoryBrain } from "../src/services/memory/brain.js";
 import { Archive } from "../src/services/memory/archive.js";

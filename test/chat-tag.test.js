@@ -29,9 +29,11 @@ g.fetch = async (/** @type {string} */ url) => ({
   json: async () => (String(url).startsWith("/api/memory/sessions") ? { sessions: [{ id: "ih5r5o41", title: "Northwind setup" }, { id: "q1", preview: "fix the login page" }] } : {}),
 });
 const { addressed, usesIn } = await import("../src/ui/harness/lib/agent-cards.js");
-const slash = await import("../src/ui/harness/composer/slash.js");
+const { createSlashPanel } = await import("../src/ui/harness/composer/slash.js");
+const { PASTED_IN } = await import("../src/ui/harness/lib/slash-rows.js");
 const { steerEl } = await import("../src/ui/harness/conversation/timeline.js");
-const { createQueue, queueAdd, queueState } = await import("../src/ui/harness/composer/queue.js");
+const { createQueue } = await import("../src/ui/harness/composer/queue.js");
+const { queueAdd, queueState } = await import("../src/ui/harness/lib/queue-rules.js");
 after(() => { g.fetch = realFetch; });
 
 describe("a chat's tag", () => {
@@ -82,26 +84,26 @@ describe("the panels' chats", () => {
   test("picked, a chat is tagged where it was typed: no first line, nothing pasted in at Send", async () => {
     /** @type {any[]} */
     const inserted = [];
-    const panel = slash.createSlashPanel({ onInsert: (text, o) => inserted.push([text, o?.prefixLine ?? null]) });
+    const panel = createSlashPanel({ onInsert: (text, o) => inserted.push([text, o?.prefixLine ?? null]) });
     await panel.open("#", "play");
     await settle();
-    const rows = /** @type {any[]} */ (panel.el.querySelectorAll(".slash-row"));
+    const rows = /** @type {any[]} */ (Array.from(panel.el.querySelectorAll(".slash-row")));
     assert.equal(rows.length, 2);
     rows[0].dispatch("click");
     await panel.open("@", "");
     await settle();
-    /** @type {any[]} */ (panel.el.querySelectorAll(".slash-row")).find((r) => String(r.textContent).includes("fix the login page")).dispatch("click");
+    /** @type {any[]} */ (Array.from(panel.el.querySelectorAll(".slash-row"))).find((r) => String(r.textContent).includes("fix the login page")).dispatch("click");
     assert.deepEqual(inserted, [["[Northwind setup](chat:ih5r5o41) ", null], ["[fix the login page](chat:q1) ", null]]);
   });
 
   test("where the chat's model has no memory tools: the visible first line pastes it in at Send, and the section says so", async () => {
     /** @type {any[]} */
     const inserted = [];
-    const panel = slash.createSlashPanel({ onInsert: (text, o) => inserted.push([text, o?.prefixLine ?? null]), memoryTools: () => false });
+    const panel = createSlashPanel({ onInsert: (text, o) => inserted.push([text, o?.prefixLine ?? null]), memoryTools: () => false });
     await panel.open("#", "");
     await settle();
-    assert.deepEqual(/** @type {any[]} */ (panel.el.querySelectorAll(".slash-section")).map((s) => s.textContent), [slash.PASTED_IN]);
-    /** @type {any[]} */ (panel.el.querySelectorAll(".slash-row"))[0].dispatch("click");
+    assert.deepEqual(/** @type {any[]} */ (Array.from(panel.el.querySelectorAll(".slash-section"))).map((s) => s.textContent), [PASTED_IN]);
+    /** @type {any[]} */ (Array.from(panel.el.querySelectorAll(".slash-row")))[0].dispatch("click");
     assert.deepEqual(inserted, [["", "@mem load ih5r5o41"]]);
   });
 

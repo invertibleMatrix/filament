@@ -31,7 +31,8 @@ g.fetch = async (/** @type {string} */ url) => ({
     return {};
   },
 });
-const { createSlashPanel, modelRow } = await import("../src/ui/harness/composer/slash.js");
+const { createSlashPanel } = await import("../src/ui/harness/composer/slash.js");
+const { modelRow } = await import("../src/ui/harness/lib/slash-rows.js");
 const { createModelSelect } = await import("../src/ui/harness/composer/model.js");
 after(() => { g.fetch = realFetch; });
 
@@ -63,7 +64,7 @@ describe("the / panel and the box's picker", () => {
     });
     await panel.open("/", "opus");
     await settle();
-    const rows = /** @type {any[]} */ (panel.el.querySelectorAll(".slash-row"));
+    const rows = /** @type {any[]} */ (Array.from(panel.el.querySelectorAll(".slash-row")));
     assert.deepEqual(rows.map((r) => r.querySelector(".slash-label")?.textContent), ["Change the model…"], "no agent/ ids, no model names");
     assert.equal(panel.el.querySelector(".slash-head-title")?.textContent, "opus");
     rows[0].dispatch("click");
@@ -71,7 +72,7 @@ describe("the / panel and the box's picker", () => {
     assert.equal(panel.isOpen(), false);
     await panel.open("/", "");
     await settle();
-    const all = /** @type {any[]} */ (panel.el.querySelectorAll(".slash-row")).map((r) => r.querySelector(".slash-label")?.textContent);
+    const all = /** @type {any[]} */ (Array.from(panel.el.querySelectorAll(".slash-row"))).map((r) => r.querySelector(".slash-label")?.textContent);
     assert.deepEqual(all, ["/status", "/workflow <words>", "Change the model…"], "nothing typed: the commands, then the row, last");
     assert.equal(panel.el.querySelector(".slash-head-title")?.textContent, "Commands");
   });
@@ -81,7 +82,7 @@ describe("the / panel and the box's picker", () => {
     const inserted = [];
     const panel = createSlashPanel({ onInsert: (text) => inserted.push(text), getAgentRun: () => "r1" });
     await panel.open("/", "flow");
-    const rows = /** @type {any[]} */ (panel.el.querySelectorAll(".slash-row"));
+    const rows = /** @type {any[]} */ (Array.from(panel.el.querySelectorAll(".slash-row")));
     assert.deepEqual(rows.map((r) => r.querySelector(".slash-label")?.textContent), ["/workflow-status", "/workflow <words>"]);
     rows[1].dispatch("click");
     assert.deepEqual(inserted, ["/workflow "]);

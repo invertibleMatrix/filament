@@ -4,8 +4,8 @@
 import { createWaitingQueue, waitingStore, holderFromView } from "../waiting.js";
 import { state, chatOf, rememberFolder, lastModel, rememberModel, onSessionView } from "../state.js";
 import { GUEST } from "../lib/visit.js";
-import { messageContent } from "../composer/attachments.js";
-import { queuedAnswer } from "../composer/queue.js";
+import { messageContent } from "../lib/attached.js";
+import { queuedAnswer } from "../lib/queue-rules.js";
 import { keptQueues } from "../composer/kept-queue.js";
 import { nextNumber } from "../conversation/history.js";
 

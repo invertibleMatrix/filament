@@ -7,7 +7,8 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { featureWidget } from "../src/ui/harness/widgets/frame.js";
-import { cacheWidget, callOf } from "../src/ui/harness/widgets/cache.js";
+import { cacheWidget } from "../src/ui/harness/widgets/cache.js";
+import { callOf } from "../src/ui/harness/lib/cache-words.js";
 import { spendWidget } from "../src/ui/harness/widgets/spend.js";
 import { tokensWidget } from "../src/ui/harness/widgets/overview-sofar.js";
 import { factsLine } from "../src/ui/harness/lib/labels.js";

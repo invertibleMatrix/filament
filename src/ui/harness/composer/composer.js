@@ -27,7 +27,8 @@ import { createEffortControl, splitEffortLane, lastTuning } from "./effort.js";
 import { locate, tuningOf, planWrite, planReset, heldFlat, fitLevel, fitToStandard, memberFor, familyName, prettyModel, levelWords } from "../lib/families.js";
 import { createAttachments } from "./attachments.js";
 import { foldToFit, STRIP_FOLDS } from "./bar-fit.js";
-import { createQueue, queuedText, queuedFiles, queuedOverrules, queuedAnswer, queuedVia } from "./queue.js";
+import { createQueue } from "./queue.js";
+import { queuedText, queuedFiles, queuedOverrules, queuedAnswer, queuedVia } from "../lib/queue-rules.js";
 import { createSlashPanel } from "./slash.js";
 import { createRichBox } from "./rich-box.js";
 import { createAskLine } from "./ask-line.js";
@@ -69,9 +70,9 @@ const NO_TUNING = Object.freeze({ effort: null, speed: "standard", thinking: "of
 
 /**
  * @param {HTMLElement} host
- * @param {{ onSend: (text: string, attachments: any[], modifier: "normal" | "interrupt" | "fork", o?: { queued?: boolean, orderAgent?: string, overrules?: import("./overrule-line.js").Overruling[], sendAsIs?: boolean, carry?: string, fallback?: any, modeSwitch?: boolean, via?: import("./queue.js").SendVia, why?: { said: string, again: boolean } }) => (boolean | "queue" | void | Promise<boolean | "queue" | void>), onStop: () => void, onForceStop?: () => void, getChat: () => any, onToast?: (msg: string) => void, onOpenOverview?: () => void,
+ * @param {{ onSend: (text: string, attachments: any[], modifier: "normal" | "interrupt" | "fork", o?: { queued?: boolean, orderAgent?: string, overrules?: import("./overrule-line.js").Overruling[], sendAsIs?: boolean, carry?: string, fallback?: any, modeSwitch?: boolean, via?: import("../lib/queue-rules.js").SendVia, why?: { said: string, again: boolean } }) => (boolean | "queue" | void | Promise<boolean | "queue" | void>), onStop: () => void, onForceStop?: () => void, getChat: () => any, onToast?: (msg: string) => void, onOpenOverview?: () => void,
  *   onSettingChange?: (path: string, value: any | null) => void, onSettingsWrite?: (change: { patch?: any, unset?: string[] }) => void | Promise<boolean>, onLive?: () => void, onDraft?: () => void, onHeldChange?: () => void, newChatEffort?: () => string | null, newChatCodexSpeed?: () => string | undefined, lastSpeed?: (upstream: string) => any, newChatEffortBy?: () => string | null, onTakeOver?: () => void,
- *   onForgetRule?: (rule: import("./mode.js").RuleRow) => void, onModel?: (name: string) => void,
+ *   onForgetRule?: (rule: import("../lib/modes.js").RuleRow) => void, onModel?: (name: string) => void,
  *   onPickMeta?: (card: any) => void, onClearMeta?: () => void, onOpenWorkers?: () => void,
  *   onPlanDetails?: () => void, onRunMoved?: () => void,
  *   agentCards?: () => import("../lib/agent-cards.js").AgentCard[], askFacts?: () => import("./ask-line.js").AskFacts,
@@ -919,7 +920,7 @@ export function createComposer(host, cb) {
     if (own && modifier === "normal" && !weighs && holdsForEnd()) return toQueue(by);
     // While a turn runs, the row it goes by and how it was pressed (the owner's of 11-09): the steer says it to the run,
     // and the turn a message queued here starts says it in its head, so the ways people send mid-turn can be counted.
-    /** @type {import("./queue.js").SendVia | null} */
+    /** @type {import("../lib/queue-rules.js").SendVia | null} */
     const via = live ? { row: weighs ? "aside" : modifier === "interrupt" ? "interrupt" : agentQueues || unfollowed ? "when-done" : "next-step", by } : null;
     // A steer carries words, and pictures where the turn's run says it reads them (`liveReadsPictures`): a message
     // with any other file, or into a run that reads none, waits in the queue, whole, and goes when the turn ends — one
@@ -1030,10 +1031,10 @@ export function createComposer(host, cb) {
    * A message as the queue keeps it: its files, what it overrules and the row it was sent by beside its words, when it
    * has any; its words alone, for most.
    * @param {string} text @param {any[]} files @param {import("./overrule-line.js").Overruling[]} overrules
-   * @param {import("./queue.js").SendVia | null} [via] @param {string | null} [automatic]
+   * @param {import("../lib/queue-rules.js").SendVia | null} [via] @param {string | null} [automatic]
    */
   const asQueued = (text, files, overrules, via = null, automatic = orderAgent()) => (files.length || overrules.length || via || automatic ? { text, files, ...(automatic ? { orderAgent: automatic } : {}), ...(overrules.length ? { overrules } : {}), ...(via ? { via } : {}) } : text);
-  /** The box's message as the queue keeps it, sent by `via`; null when the box is empty. @param {import("./queue.js").SendVia} via */
+  /** The box's message as the queue keeps it, sent by `via`; null when the box is empty. @param {import("../lib/queue-rules.js").SendVia} via */
   const boxMessage = (via) => {
     const text = ta.value.trim();
     const files = atts.list();
@@ -1682,27 +1683,27 @@ export function createComposer(host, cb) {
       if (JSON.stringify(next) !== JSON.stringify(figures.speed)) setFigures({ speed: next });
     },
     /** The shown chat's queue (HarnessV3-Views V3): the panel draws it, and the drain sends from it alone.
-     *  @param {import("./queue.js").QueueState} st */
+     *  @param {import("../lib/queue-rules.js").QueueState} st */
     setQueue(st) {
       queue.bind(st);
       paintQueue();
     },
     /** Messages for after the running turn (held ones no run read): queued in order, sent as its end drains the queue.
-     *  @param {(string | import("./queue.js").QueuedMessage)[]} texts */
+     *  @param {(string | import("../lib/queue-rules.js").QueuedMessage)[]} texts */
     enqueue(texts) {
       queue.add(texts);
       paintQueue();
       if (!live && !queue.paused()) drain();
     },
     /** Notes the turn ended before its agent read them (app.js `unheardNext`): the next messages, whatever ends the
-     *  turn, and the first at once where no turn runs (queue.js `queueUnheard`).
-     *  @param {(string | import("./queue.js").QueuedMessage)[]} texts */
+     *  turn, and the first at once where no turn runs (lib/queue-rules.js `queueUnheard`).
+     *  @param {(string | import("../lib/queue-rules.js").QueuedMessage)[]} texts */
     enqueueUnheard(texts) {
       if (queue.unheard(texts, !live)) drain();
       paintQueue();
     },
     /** A message sent before those the queue holds — a waiting row's that gives way to the queue (app.js
-     *  `armWaiting`): it goes first, ahead of what was sent while it waited. @param {string | import("./queue.js").QueuedMessage} it */
+     *  `armWaiting`): it goes first, ahead of what was sent while it waited. @param {string | import("../lib/queue-rules.js").QueuedMessage} it */
     enqueueFirst(it) {
       queue.putBack(it);
       paintQueue();

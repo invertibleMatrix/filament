@@ -18,14 +18,14 @@ import { APP_SRC, NOOP, lift } from "./helpers/app-lift.js";
 import { readsOnShow, readSince, noteUnseenTurn } from "../src/ui/harness/lib/release.js";
 import { transcriptWhole, writtenSince } from "../src/ui/rules/transcript-since.js";
 import * as waiting from "../src/ui/harness/waiting.js";
-import { flowWordsOf } from "../src/ui/harness/lib/flow.js";
+import { flowWordsOf } from "../src/ui/harness/lib/flow-words.js";
 import { stopReached, forceOutcome } from "../src/ui/harness/lib/stops.js";
 import { withoutAsked } from "../src/ui/harness/lib/room-ask.js";
 import { mergedTurns, placeBoundary, runningOn, endedOn } from "../src/ui/harness/conversation/history.js";
 import { ownLast } from "../src/ui/harness/lib/agent-words.js";
 import * as history from "../src/ui/harness/conversation/history.js";
-import { attachmentBlock, messageContent } from "../src/ui/harness/composer/attachments.js";
-import { awayBack, awayNext, queueAdd, queueState, queuedAnswer, queuedFiles, queuedOverrules, queuedText, queuedVia } from "../src/ui/harness/composer/queue.js";
+import { attachmentBlock, messageContent } from "../src/ui/harness/lib/attached.js";
+import { awayBack, awayNext, queueAdd, queueState, queuedAnswer, queuedFiles, queuedOverrules, queuedText, queuedVia } from "../src/ui/harness/lib/queue-rules.js";
 import { againOf, sentOnce, canResumeLimit, steerForkOf, steerForkRefusal, STEER_FORK_USAGE } from "../src/ui/harness/lib/labels.js";
 import { isClientView } from "../src/ui/harness/lib/room-ways.js";
 import { switchWay } from "../src/ui/lib/card-picks.js";
@@ -1637,7 +1637,7 @@ describe("a message that waits for a running turn", () => {
     const doc = stubDocument();
     try {
       const { createComposer } = await import("../src/ui/harness/composer/composer.js");
-      const { queueState } = await import("../src/ui/harness/composer/queue.js");
+      const { queueState } = await import("../src/ui/harness/lib/queue-rules.js");
       /** @type {string[]} */
       const sent = [];
       const host = /** @type {any} */ (doc.document.createElement("div"));

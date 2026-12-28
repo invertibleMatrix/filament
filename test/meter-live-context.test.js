@@ -12,7 +12,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
-import { heldFigure } from "../src/ui/harness/widgets/context.js";
+import { heldFigure } from "../src/ui/harness/lib/context-figures.js";
 import { removeDirs } from "./helpers/wait.js";
 import { appSource } from "./helpers/page-source.js";
 

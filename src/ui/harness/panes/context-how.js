@@ -21,7 +21,8 @@ import { settingChangeWords, sourceOfKnob } from "../lib/labels.js";
 import { group, section, note, segmented, icon, tok, usd, ago, kids } from "../widgets/kit.js";
 import { compactionParts } from "../widgets/compaction.js";
 import { noSmaller, onPlan, shareLine, shortModel, standing, wayNow } from "../lib/room-ways.js";
-import { TAKES_LATER, agentPointOf, lineControl } from "../widgets/context.js";
+import { TAKES_LATER, agentPointOf } from "../lib/context-figures.js";
+import { lineControl } from "../widgets/context.js";
 import { carryControl } from "../widgets/carry.js";
 
 /** The tool-result policy where none is chosen (`context.results`'s default): the turns sent whole keep their results

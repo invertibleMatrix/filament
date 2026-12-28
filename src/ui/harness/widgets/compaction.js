@@ -22,7 +22,7 @@ import { ICONS } from "../lib/icons.js";
 import { compactionFacts } from "../lib/labels.js";
 import { costWords, foldKeeps, historyLabel, isClientView, METHODS, methodOf, methodThumb, NO_SMALLER, noSmaller, NOT_OFFERED, afterWords, onPlan, percentUnder, readsWords, sessionKind, sessionMethod, shortModel, wayNow, wayReason, WAYS } from "../lib/room-ways.js";
 import { group, row, section, segmented, tok, usd, clock, ago, kids } from "./kit.js";
-import { lineWindowOf, heldFigure } from "./context.js";
+import { lineWindowOf, heldFigure } from "../lib/context-figures.js";
 import { createModelSelect } from "../composer/model.js";
 
 /**

@@ -4,7 +4,7 @@
 import { api } from "../lib/api.js";
 import { waitingOwes } from "../waiting.js";
 import { state, chatOf, applySessionView } from "../state.js";
-import { attachmentBlock } from "../composer/attachments.js";
+import { attachmentBlock } from "../lib/attached.js";
 import { readSince } from "../lib/release.js";
 import { withReadRuns } from "../lib/turn-reads.js";
 import { transcriptWhole, writtenSince } from "../../rules/transcript-since.js";

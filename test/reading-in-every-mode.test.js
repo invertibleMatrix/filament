@@ -14,7 +14,7 @@ import { gate, handsIn, outsideRoot, readOnlyRefusal, ruled, toolSetFor } from "
 import { runAgentTurn } from "../src/app/agent/loop.js";
 import { PROMPT } from "../src/app/agent/prompt.js";
 import { SHELL } from "../src/adapters/tools/shell.js";
-import { MODES } from "../src/ui/harness/composer/mode.js";
+import { MODES } from "../src/ui/harness/lib/modes.js";
 import { removeDirs } from "./helpers/wait.js";
 
 const WHY = "output into a file: only /dev/null reads nothing back";

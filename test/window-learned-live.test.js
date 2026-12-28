@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startApp, anthropicReply, TEST_ENVIRONMENT } from "./helpers/app.js";
 import { until, gate, removeDirs } from "./helpers/wait.js";
-import { windowFacts } from "../src/ui/harness/widgets/context.js";
+import { windowFacts } from "../src/ui/harness/lib/context-figures.js";
 
 /** @param {any} b */
 const sysOf = (b) => (Array.isArray(b?.system) ? b.system.map((/** @type {any} */ x) => x?.text ?? "").join("\n") : String(b?.system || ""));

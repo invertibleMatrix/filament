@@ -11,7 +11,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { howSection, pointLine } from "../src/ui/harness/panes/context-how.js";
-import { lineFromWords, LINE_STOPS } from "../src/ui/harness/widgets/context.js";
+import { lineFromWords, LINE_STOPS } from "../src/ui/harness/lib/context-figures.js";
 import { howLevels, HOW_TITLE } from "../src/ui/harness/how-sheet.js";
 import { fakeH, fakeDrawIn, textOf, buttonsOf } from "./helpers/fake-dom.js";
 import { appSource } from "./helpers/page-source.js";

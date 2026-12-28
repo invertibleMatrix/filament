@@ -4,7 +4,7 @@
 import { api } from "../lib/api.js";
 import { state, chatOf, lastModel, applySessionView } from "../state.js";
 import { settingsRead } from "../view-settings.js";
-import { pdfRefused } from "../composer/attachments.js";
+import { pdfRefused } from "../lib/attached.js";
 import { rowsAhead } from "../widgets/runs-on.js";
 import { asksYou } from "../lib/agent-words.js";
 import { prettyModel } from "../lib/families.js";
