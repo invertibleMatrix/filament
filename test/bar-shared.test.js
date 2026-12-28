@@ -4,32 +4,17 @@
 // (lib/bar-menus.js) — and that none of it reaches the page, so the app takes it as it is.
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { DONE_SHOWN, QUIET_MS } from "../src/ui/harness/lib/now.js";
 import { clearedPlaces, placedRows, settlePlaces, wantedIn } from "../src/ui/harness/lib/now-place.js";
 import { awayLine, factThere, machineUnder, noneThereWords, runsOn, standsWords } from "../src/ui/harness/lib/bar-rows.js";
 import { projectMenuItems } from "../src/ui/harness/lib/bar-menus.js";
 import { byTimeSections } from "../src/ui/harness/lib/labels.js";
 import { STACK_MARKS, foldedMarkOf, markOf, stackOf } from "../src/ui/rules/marks.js";
-
-const LIB = new URL("../src/ui/harness/lib/", import.meta.url);
+import { pageFree } from "./helpers/page-free.js";
 
 // (fails before: yes — now.js and desk.js reached the page's elements, its server and its feed through lib/side.js)
 test("what the phone's app takes of the desktop reaches no element, no server call and no feed of the page", () => {
-  const page = /\/ui\/(?:lib\/dom|harness\/lib\/(?:api|bus|page-shown|ui))\.js$/;
-  for (const f of ["now.js", "now-place.js", "desk.js", "side-row.js", "card-look.js", "agent-words.js", "bar-rows.js", "bar-menus.js", "chat-menu.js", "labels.js", "makers.js", "move-on.js", "icons.js"]) {
-    /** How each file was reached. @type {Map<string, string[]>} */
-    const seen = new Map([[new URL(f, LIB).href, [f]]]);
-    for (const [at, way] of seen) {
-      assert.doesNotMatch(at, page, way.join(" > "));
-      const code = readFileSync(new URL(at), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
-      for (const [, from] of code.matchAll(/^(?:import|export)\b[^;]*?\bfrom\s+"(\.[^"]+)"/gm)) {
-        const to = new URL(from, at).href;
-        if (!seen.has(to)) seen.set(to, [...way, from]);
-      }
-    }
-    assert.ok(seen.size > 0, f);
-  }
+  for (const f of ["now.js", "now-place.js", "desk.js", "side-row.js", "card-look.js", "agent-words.js", "bar-rows.js", "bar-menus.js", "chat-menu.js", "labels.js", "makers.js", "move-on.js", "icons.js"]) pageFree(f);
 });
 
 describe("where the chats stand as Now moves", () => {

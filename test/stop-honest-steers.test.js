@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { until, gate, removeDirs } from "./helpers/wait.js";
 import { steerWords, alignEvents, roundCompactionWords } from "../src/ui/harness/lib/labels.js";
+import { describeAgent } from "../src/ui/harness/lib/tool-row.js";
 import { appSource } from "./helpers/page-source.js";
 
 const toolUse = (id, name, input) => ({ type: "tool_use", id, name, input });
@@ -144,8 +145,9 @@ describe("the settled turn's words", () => {
     const tools = a.byRound.get(1)?.tools;
     assert.equal(tools?.get("a1")?.sub?.state, "stopped");
     assert.equal(tools?.get("a2")?.sub?.state, "failed", "a real failure stays failed");
-    const render = readFileSync("src/ui/harness/conversation/tools/render.js", "utf8");
-    assert.match(render, /s\?\.state === "stopped" \? \{ \.\.\.\(untold \|\| \{ word: "Stopped", title: "stopped — what it finished is its report" \}\), soft: true \}/);
+    const status = (/** @type {string} */ id) => describeAgent(tools?.get(id)).status;
+    assert.deepEqual(status("a1"), { word: "Stopped", title: "stopped — what it finished is its report", soft: true }, "never a red word beside the parent's");
+    assert.deepEqual(status("a2"), { word: "Failed", title: "boom" });
   });
 
   // (fails before: no case for the run's compaction event — the fold left no row)
