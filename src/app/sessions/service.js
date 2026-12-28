@@ -4083,7 +4083,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    *   it (a replay's fresh copy). One made from the person's chat in the copy Run on placed for it works in that copy
    *   too, where its folder lies in it (`adoptCopy`).
    *   `order`: the chat uses the Fallback order (`model.fallbackOrder`, the owner's of 12-19: one order for every chat,
-   *   itself the consent to use its rows) where its settings do not say: one made from a chat takes that chat's choice;
+   *   itself the consent to use its rows) where its settings do not say and there is one: made while there is none, it
+   *   stays on its one account when one is made (the owner's of 12-29). One made from a chat takes that chat's choice;
    *   another machine's agents' chat never runs on this machine's order. False: its settings alone say.
    *   `visitor`: the website's visitor it is made for (services/embed.js), `siteKey` the website's own key for it: kept in
    *   its meta as it is made, so no moment passes where it is a chat of the person's.
@@ -4108,8 +4109,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     // Made from the person's chat in the copy Run on placed for it: that copy is a folder it may work in too.
     const fromCopy = madeFrom && !agents && typeof device !== "string" && !ownCopy ? copyLease?.own?.(String(madeFrom)) || "" : "";
     if (order && !agents && typeof device !== "string" && settings?.model?.fallbackOrder === undefined) {
-      const on = madeFrom ? resolveChainSettings(a, config.get(), String(madeFrom))?.layers.session?.model?.fallbackOrder === true : true;
-      settings = { ...settings, model: { ...settings?.model, fallbackOrder: on } };
+      const on = madeFrom ? resolveChainSettings(a, config.get(), String(madeFrom))?.layers.session?.model?.fallbackOrder === true : fallbackRows(config.get()).length > 0;
+      if (on || madeFrom) settings = { ...settings, model: { ...settings?.model, fallbackOrder: on } };
     }
     const draft = draftOf({ cwd, model, settings, preset, theirs: agents || typeof device === "string", ownCopy: ownCopy || fromCopy });
     const real = draft.cwd;

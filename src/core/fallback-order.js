@@ -107,9 +107,9 @@ export function fallbackOrderFrom(priorities) {
 }
 
 /**
- * How the account level (core/account-priority.js) walks the order: going back to the first login once a fresh reading
- * says it has room again (`goBack`); where the order asks first, a login it cannot use stops the walk there rather than
- * passing over it.
+ * How the account level (core/account-priority.js) walks the order: going back to the chat's own login once a fresh
+ * reading says it has room again (`goBack`); where the order asks first, a login it cannot use stops the walk there
+ * rather than passing over it.
  * @param {any} cfg @returns {OrderRules}
  */
 export function orderRules(cfg) {

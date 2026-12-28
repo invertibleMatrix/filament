@@ -757,7 +757,7 @@ test("edits survive a refresh, keep the previous order for each save and never a
   await press("Move up · Claude Code · Work");
   list[0].label = "Personal";
   page.paint();
-  await press("Go back to the first when it has room");
+  await press("Go back to your pick when it has room");
   await press("Stop and ask me");
   await press("Skip it");
   assert.deepEqual(calls, Array(4).fill(["PUT", "/fallback-order"]));

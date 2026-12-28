@@ -92,6 +92,7 @@ import { declinedOf, declinedSaid, SummaryRefusal } from "../../core/failure.js"
 import { readModelName, turnModelName } from "../../core/model-caps.js";
 import { agentKey } from "../../core/catalogues.js";
 import { isAgentUpstream } from "../../core/schema.js";
+import { fallbackRows } from "../../core/fallback-order.js";
 import { THREAD_LINK } from "../../core/threads.js";
 import { chooseMemoryModel, memoryEffort, plainModelOf, whyNoModelWords } from "./model-choice.js";
 import { replaceFileSync } from "../../files/replace-file.js";
@@ -848,6 +849,7 @@ export class MemoryService {
     archive.visitorsMemory = () => this.visitorsMemory();
     archive.awayWhy = (chainId, o) => this.awayWhy(chainId, o);
     this.#followFeed();
+    this.#unmarkOrder(archive);
     archive.checkpointApart();
     this.#prune();
     archive.packMessages({ delay: PACK_AFTER_MS });
@@ -3692,6 +3694,18 @@ export class MemoryService {
     } catch (e) {
       this.log("warn", `memory: the claims fan-out failed: ${/** @type {any} */ (e)?.message || e}`);
     }
+  }
+  /**
+   * Once, for the chats made up to 0.9.98: each was put on the Fallback order as it was made, there being one or not.
+   * While this machine has none, nobody chose it for them, and they come off, so that the first order made in one chat
+   * takes none of them along (the owner's of 12-29). Where there is one, they have used it: they stay as they are.
+   * Marked in schema_meta (`orderUnmarked`), so it runs once.
+   * @param {Archive} archive
+   */
+  #unmarkOrder(archive) {
+    if (archive.schemaMetaGet("orderUnmarked") === 1) return;
+    if (!fallbackRows(this.getConfig()).length) for (const id of archive.chatsOnOrder()) this.policies.patchSession(id, { unset: ["model.fallbackOrder"] });
+    archive.schemaMetaSet("orderUnmarked", 1);
   }
   /**
    * The claims feed keeps FEED_DAYS (M7-D32) and the outcomes OUTCOME_DAYS (M7-D51), by the clock that stamps their

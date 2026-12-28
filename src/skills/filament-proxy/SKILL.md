@@ -104,7 +104,10 @@ A coding agent's account is under Settings › Coding agents instead, and every 
 - Use **Library › Accounts & limits › Edit order** or **Edit…** next to **Fallback order** in the
   model picker. Each change saves immediately. **Undo** restores the previous order. **Check again**
   updates the preview. Press **Fallback order** to pin one connection for this chat or rejoin the order.
-  Each account has its own tab there: a model picked on one the order would not start on pins the chat to it.
+  Each account has its own tab there. A model picked runs on that account, and the chat keeps the order.
+- A chat on the order stays on its own account while that has room, then takes the first row that has room.
+  Making an order moves no chat already there: put one on it with **Fallback order** in its model picker.
+  New chats use the order once there is one.
   A login keeps the model and tuning. A model row can change both and can use a different provider.
 - `filament fallback show --json` reads the full order. `filament fallback preview <chat> --json` checks
   the next choice without sending a prompt. Preview edits with `filament fallback add <connection> [model] [effort]`,

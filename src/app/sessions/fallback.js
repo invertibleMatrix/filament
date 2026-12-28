@@ -39,9 +39,9 @@ export function createFallback({ read, wall, fresh, refresh, lastSuccess }) {
     const pick = marker?.from || model;
     const place = placeOfName(cfg, inner(pick.name));
     const agent = isAgentUpstream(place?.up) ? agentKey(place?.up) : null;
-    const logins = rows.filter((r) => !r.model && agent && isLogin(cfg, r.upstream, agent)).map((r) => r.upstream);
     const primary = place?.route?.upstream || "";
-    if (agent && !logins.includes(primary)) logins.unshift(primary);
+    // The chat's own login first, as the account level walks them (core/account-priority.js `orderOf`).
+    const logins = agent ? [primary, ...rows.filter((r) => !r.model && r.upstream !== primary && isLogin(cfg, r.upstream, agent)).map((r) => r.upstream)] : [];
     const cache = new Map();
     // Inspect billing independently of the grant so the order can offer a payment question only for a usable row.
     const loginChoices = (name, effort, speed, ids) => {
@@ -89,7 +89,7 @@ export function createFallback({ read, wall, fresh, refresh, lastSuccess }) {
         reason: skip || (why && why !== PAYMENT_REQUIRED ? why : null) };
     }
     const first = (id) => weigh({ upstream: id, model: agent ? null : pick.name }, true);
-    const main = first(logins[0] || primary);
+    const main = first(primary);
     const own = previous && logins.includes(previous) ? first(previous) : main;
     const marked = marker?.row;
     const current = marked ? rows.some((r) => r.upstream === marked.upstream && r.model === marked.model)

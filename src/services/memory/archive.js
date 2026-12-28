@@ -3116,6 +3116,10 @@ export class Archive {
       AND COALESCE(${jsonAt("c.settings_json", "model.fallbackOrder")}, 0) = 0 AND ${jsonAt("c.settings_json", "model.meta")} IS NULL
       ORDER BY c.last_at DESC`).all(...args)).map((r) => ({ id: String(r.id) }));
   }
+  /** The chats whose own settings say they use the Fallback order. @returns {string[]} */
+  chatsOnOrder() {
+    return /** @type {any[]} */ (this.#q(`SELECT c.id FROM chains c WHERE ${jsonAt("c.settings_json", "model.fallbackOrder")} = 1`).all()).map((r) => String(r.id));
+  }
   /**
    * Whether any chat's or project's own settings layer chooses memory's tools (`memory.tools`, nested or dotted), on or
    * off: what a request memory could not read asks before it is given memory's tools by the config alone, its chat not

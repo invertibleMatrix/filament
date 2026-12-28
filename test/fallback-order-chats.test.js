@@ -63,6 +63,44 @@ test("a fallback stays on its connection through the loop even when the route ha
   }
 });
 
+// (fails before: yes — the owner's of 12-29: chats made up to 0.9.98 carried the order's mark with no order made)
+test("chats marked while there was no order come off it once; those of a machine with an order stay on it", async () => {
+  const root = mkdtempSync(join(tmpdir(), "fallback-unmark-"));
+  /** @type {Awaited<ReturnType<typeof startApp>> | null} */
+  let running = null;
+  const start = async (/** @type {any} */ o) => (running = await startApp(o));
+  const stop = async () => { const app = running; running = null; await app?.stop(); };
+  try {
+    for (const rows of [[], [{ upstream: "m", model: "brain-other" }]]) {
+      const configure = (/** @type {any} */ cfg) => {
+        cfg.upstreams = [{ id: "m", name: "m", type: "anthropic", baseUrl: "http://127.0.0.1:9", apiKey: "s", enabled: true }];
+        cfg.routes = [{ match: "brain-*", upstream: "m", upstreamModel: "{model}", enabled: true }];
+        cfg.sessions.fallbackOrder = { rows, then: "next", goBack: true, goOn: false, paid: {} };
+      };
+      const first = await start({ configure, keep: true });
+      const make = (/** @type {any} */ shim, /** @type {boolean} */ fallbackOrder) => String(shim.app.sessions.create({ cwd: root, model: "brain-model", settings: { model: { fallbackOrder, effort: "high" } } }).id);
+      const [on, off] = [make(first, true), make(first, false)];
+      const { dataDir } = first;
+      // As a file of 0.9.98 is: the step not taken yet.
+      first.app.memory.archive?.schemaMetaSet("orderUnmarked", 0);
+      await stop();
+      const second = await start({ configure, dataDir, keep: true });
+      const model = (/** @type {string} */ id) => second.app.memory.archive?.chainSettings(id).model;
+      const kept = { name: "brain-model", effort: "high" };
+      assert.deepEqual(model(on), rows.length ? { ...kept, fallbackOrder: true } : kept);
+      assert.deepEqual(model(off), { ...kept, fallbackOrder: false });
+      const chosen = make(second, true);
+      await stop();
+      const third = await start({ configure, dataDir });
+      assert.equal(third.app.memory.archive?.chainSettings(chosen).model.fallbackOrder, true, "one the person puts on it since stays");
+      await stop();
+    }
+  } finally {
+    await stop();
+    await removeDirs(root);
+  }
+});
+
 describe("the chats that use the Fallback order", () => {
   /** @type {Awaited<ReturnType<typeof startApp>>} */
   let shim;
@@ -93,6 +131,23 @@ describe("the chats that use the Fallback order", () => {
   };
   /** @param {any} args */
   const create = (args) => String(/** @type {any} */ (shim.app).sessions.create({ cwd: root, model: "brain-model", title: "a chat", ...args }).id);
+
+  // (fails before: yes — the owner's of 12-29: an order made in one chat took every chat made since 12-19 with it)
+  test("a chat made while there is no order stays on its one account when an order is made; one made after uses it", async () => {
+    const before = await made();
+    const thread = create({ thread: before });
+    assert.notEqual((await order(before)).from, "session", "nothing is chosen for it");
+    const { config } = await (await shim.api("/api/state")).json();
+    const save = async (/** @type {any[]} */ rows) => {
+      const was = (await (await shim.api("/api/fallback-order")).json()).order;
+      const r = await shim.api("/api/fallback-order", { method: "PUT", body: { was, order: { ...config.sessions.fallbackOrder, rows } } });
+      assert.equal(r.status, 200, await r.clone().text());
+    };
+    await save([{ upstream: "m", model: "brain-other" }]);
+    for (const id of [before, thread, create({ thread: before })]) assert.equal((await order(id)).on, false);
+    assert.deepEqual(await order(await made()), { on: true, from: "session" });
+    await save([]);
+  });
 
   test("confirming a move does not grant paid use of an API key", async () => {
     const up = { id: "paid", type: "anthropic", enabled: true, name: "paid", baseUrl: "https://provider.invalid", discoverModels: false };

@@ -4059,8 +4059,12 @@ Ctrl+B brings the bar back at its previous width. In Ctrl+K, type `pin` to pin o
 
 Use `filament fallback show` to see the order on this machine. Each row names a connection that may
 receive the chat’s history. A login without a model keeps the chat’s model. A row with a model hands
-the chat over to that model, optionally at a chosen effort. A chat on the order keeps its pick while it
-has room. Use `filament fallback preview <chat> --json` to check the next choice without sending a prompt.
+the chat over to that model, optionally at a chosen effort. A chat on the order keeps its pick, account
+included, while it has room, then takes the first row that has. Use `filament fallback preview <chat> --json`
+to check the next choice without sending a prompt.
+
+Making an order moves no chat. The chats you already have stay on their one account until you put them on
+the order, in the model picker or with **Use the order in them**. New chats you start while there is an order use it.
 
 | To do this | Preview the change |
 | --- | --- |
@@ -4091,10 +4095,10 @@ to keep one chat on its own model. A saved agent card with its own list uses tha
 4. Choose **Go to the next** or **Stop and ask me**. The foot says what the next turn would use.
    If Filament asks, review what the next connection will receive before you continue.
    Paid use always needs separate approval.
-5. The model picker has a tab for each account. Picking a model on one the order would not start on
-   pins the chat to that account. Press **Fallback order** there to pin the chat to one connection or
+5. The model picker has a tab for each account. A model you pick runs on that tab's account, and the
+   chat stays on the order. Press **Fallback order** there to pin the chat to one connection or
    return to the order. A turn in progress keeps its account. **Use the order in them** puts the chats
-   pinned to one account back on the order.
+   pinned to one account on the order. Each keeps its account until that runs out.
 
 Filament checks the route, model, effort, Codex Speed,
 permissions and current plan readings before sending. It can skip an unavailable account. It stays on

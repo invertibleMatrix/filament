@@ -43,22 +43,6 @@ export function firstModel(models, accounts) {
 export const shownName = (name) => String(name || "").replace(/^agent\//, "");
 
 /**
- * Where a chat on the Fallback order starts its next turn, the model `f` picked in it: the same model on the first
- * login of the order that offers it, or `f` where the order does not list its login (core/account-priority.js `orderOf`).
- * @param {any} f  a family @param {readonly any[]} families @param {AgentRow[]} accounts
- */
-export function orderStart(f, families, accounts) {
-  const order = accounts.find((r) => r.upstream === f.upstream)?.priority?.policy?.order || [];
-  if (!order.includes(f.upstream)) return f;
-  const sent = (/** @type {any} */ x) => String(x.id).slice(String(x.id).indexOf("/") + 1);
-  for (const id of order) {
-    const same = offered(accounts, id) && families.find((x) => x.upstream === id && sent(x) === sent(f));
-    if (same) return same;
-  }
-  return f;
-}
-
-/**
  * A coding agent's plan on its source tab: its sentence for the tab's title, and a chip where it warns or stops, so a
  * login that is out is seen before it is chosen. Nothing for a source that is no coding agent's.
  * @param {AgentRow | undefined} row @param {number} [now]
@@ -504,9 +488,7 @@ export function createModelSelect(cb = {}) {
     const nav = h("div", { class: "mp-tabs", role: "tablist", "aria-label": "Sources" });
     const list = h("div", { class: "mp-list", id: "mp-list", role: "listbox", "aria-label": "Models" });
     let here = located();
-    /** The model in force where the chat's next turn starts on it. */
-    const starting = () => (here && cb.accountChoice?.()?.onOrder ? orderStart(here.family, listed(), accounts) : here?.family) || null;
-    let start = starting();
+    let start = here?.family || null;
     const meta = activeMeta();
     let active = start ? start.upstream : meta?.meta === false && custom.length ? CUSTOM_SOURCE : meta && orchestrators.length ? ORCH_SOURCE : null;
     // A model its provider does not list opens on that provider's tab, never the first one's, as if it ran there (the
@@ -762,7 +744,7 @@ export function createModelSelect(cb = {}) {
         pending = false;
         if (!d?.el.isConnected) return;
         here = located();
-        start = starting();
+        start = here?.family || null;
         refreshAccount();
         draw(rows[hi]?.id);
       });

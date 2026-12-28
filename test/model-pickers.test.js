@@ -215,16 +215,14 @@ describe("the / panel and the box's picker", () => {
     assert.deepEqual(picked, ["claude-code/sonnet"]);
   });
 
-  test("on the Fallback order it opens on the login the order starts on, that one's model ticked", async () => {
-    const sel = twoLogins("claude-code/opus", { order: ["claude-code-team", "claude-code"], onOrder: true });
-    sel.open();
-    await settle();
-    assert.deepEqual([keyOf(".mp-source.is-on"), keyOf(".mp-row.is-current")], [["claude-code-team"], ["row:claude-code-team:claude-code-team/opus"]]);
-    doc.document.body.replaceChildren();
-    twoLogins("claude-code/opus", { order: ["claude-code-team", "claude-code"] }).open();
-    await settle();
-    assert.deepEqual(keyOf(".mp-row.is-current"), ["row:claude-code:claude-code/opus"], "off the order, its own login");
-    doc.document.body.replaceChildren();
+  // (fails before: yes — the owner's of 12-29: it opened on the order's first login, where the chat was then sent)
+  test("on the Fallback order or off it, it opens on the chat's own login, that one's model ticked", async () => {
+    for (const onOrder of [true, false]) {
+      twoLogins("claude-code/opus", { order: ["claude-code-team", "claude-code"], onOrder }).open();
+      await settle();
+      assert.deepEqual([keyOf(".mp-source.is-on"), keyOf(".mp-row.is-current")], [["claude-code"], ["row:claude-code:claude-code/opus"]]);
+      doc.document.body.replaceChildren();
+    }
   });
 
   // (fails before: yes — with a tab per login, Enter on a searched name moved the chat to the first login)
