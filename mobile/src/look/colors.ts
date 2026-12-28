@@ -14,6 +14,12 @@ export type Colors = {
 };
 export type Tone = keyof Pick<Colors, "blue" | "indigo" | "purple" | "pink" | "red" | "orange" | "yellow" | "green" | "teal" | "gray">;
 
+/** Under white: a tile has one hue in both looks. */
+export const tiles: Record<Tone, string> = {
+  blue: "#0a84ff", indigo: "#5e5ce6", purple: "#bf5af2", pink: "#ff375f", red: "#ff453a", orange: "#ff9f0a",
+  yellow: "#e0b000", green: "#30b852", teal: "#30a8c0", gray: "#8e8e93",
+};
+
 export const dark: Colors = {
   bg: "#161616", bar: "#1a1a1c", panel: "#1f1f22", raised: "#2a2a2e", glass: "rgba(43,43,47,0.94)", sheet: "#212124",
   hair: "rgba(255,255,255,0.09)", hair2: "rgba(255,255,255,0.15)", edge: "rgba(255,255,255,0.07)",

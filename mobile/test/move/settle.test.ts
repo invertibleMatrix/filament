@@ -1,4 +1,4 @@
-import { backFrom, deepGoes, dragged, isFlat, restsOn, sheetGoes } from "../../src/move/settle";
+import { backFrom, deepGoes, dragged, holdsSheet, isFlat, lifted, restsOn, sheetGoes } from "../../src/move/settle";
 
 it("follows the finger one page at a time and stretches past the ends", () => {
   expect(dragged(1, 0.4, 3)).toBe(1.4);
@@ -43,4 +43,26 @@ it("tells a sideways move from a scroll, and knows the way back", () => {
   expect(isFlat(10, 8)).toBe(true);
   expect(isFlat(10, 9)).toBe(false);
   expect([3, 2, 1, 0].map(backFrom)).toEqual([2, 1, null, 1]);
+});
+
+it("shares one pull between a sheet and the list in it", () => {
+  // Down the screen, and how far down the list is at that moment.
+  const pull: [number, number][] = [[0, 30], [20, 10], [35, 0], [60, 0], [90, 0], [50, 0], [30, 0], [10, 20], [25, 5], [40, 0], [55, 0]];
+  let from: number | null = null;
+  let before = 0;
+  const moved = pull.map(([y, scrolled]) => {
+    from = holdsSheet(from, y, before, scrolled);
+    before = y;
+    return from === null ? 0 : y - from;
+  });
+  // It takes over where the list ends, without a step, gives way going back up, and takes over again.
+  expect(moved).toEqual([0, 0, 15, 40, 70, 30, 10, 0, 0, 15, 30]);
+});
+
+it("lifts the composer to just over the keyboard, whatever stands under it at rest", () => {
+  expect(lifted(0, 0, 66, 8)).toBe(0);
+  expect(lifted(300, 1, 66, 8)).toBe(242);
+  expect(lifted(150, 0.5, 66, 8)).toBe(121);
+  // A keyboard lower than what it covers, as a hardware keyboard's bar is.
+  expect(lifted(40, 1, 66, 8)).toBe(0);
 });

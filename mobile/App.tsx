@@ -1,8 +1,10 @@
 import { useCallback, useMemo } from "react";
 import { StatusBar } from "expo-status-bar";
-import { StyleSheet, View } from "react-native";
+import { Keyboard, StyleSheet, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
+import { ChatPage } from "./src/chat/ChatPage";
 import { Bar } from "./src/chats/Bar";
 import { useDesk, useLists } from "./src/chats/desk";
 import { LookProvider, useLook } from "./src/look/Look";
@@ -10,16 +12,20 @@ import { DeepPages } from "./src/move/Deep";
 import { PageRow, PagesProvider, usePages } from "./src/move/Pages";
 import { Dock } from "./src/parts/Dock";
 import { MenuProvider } from "./src/parts/Menu";
+import { SheetProvider } from "./src/parts/Sheet";
 import { ToastProvider } from "./src/parts/Toast";
+import { SampleTalk } from "./src/sample/Open";
 import { Sample } from "./src/sample/Sample";
 
 export default function App({ theme }: { theme?: "dark" | "light" }) {
   return (
     <GestureHandlerRootView style={styles.whole}>
       <SafeAreaProvider>
-        <LookProvider theme={theme}>
-          <Phone />
-        </LookProvider>
+        <KeyboardProvider>
+          <LookProvider theme={theme}>
+            <Phone />
+          </LookProvider>
+        </KeyboardProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );
@@ -32,13 +38,17 @@ function Phone() {
       <StatusBar style={dark ? "light" : "dark"} />
       <ToastProvider>
         <Sample>
-          <PagesProvider>
-            <MenuProvider>
-              <DeepPages>
-                <Pages />
-              </DeepPages>
-            </MenuProvider>
-          </PagesProvider>
+          <SampleTalk>
+            <PagesProvider onLeaveChat={Keyboard.dismiss}>
+              <MenuProvider>
+                <SheetProvider>
+                  <DeepPages>
+                    <Pages />
+                  </DeepPages>
+                </SheetProvider>
+              </MenuProvider>
+            </PagesProvider>
+          </SampleTalk>
         </Sample>
       </ToastProvider>
     </View>
@@ -53,7 +63,7 @@ function Pages() {
     view.set({ chat });
     go(2);
   }, [go, view]);
-  const pages = useMemo(() => [<View key="inbox" />, <Bar key="chats" onOpen={open} />, <View key="chat" />, <View key="panes" />], [open]);
+  const pages = useMemo(() => [<View key="inbox" />, <Bar key="chats" onOpen={open} />, <ChatPage key="chat" />, <View key="panes" />], [open]);
   return <PageRow pages={pages} dock={<Dock needs={needs} onSearch={() => acts.ask("search", "")} onNew={() => acts.ask("new-chat", "")} />} />;
 }
 

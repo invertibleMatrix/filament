@@ -10,6 +10,7 @@ import { Round } from "../parts/Button";
 import { DOCK_ROOM } from "../parts/Dock";
 import { rectOf, useMenu, useMenuOpen } from "../parts/Menu";
 import { Press } from "../parts/Press";
+import { Scroll } from "../parts/Scroll";
 import { Top, TOP_ROOM } from "../parts/Top";
 import { useStore } from "../store/store";
 import { useDesk, useLists, useView } from "./desk";
@@ -54,7 +55,7 @@ export function Bar({ onOpen }: { onOpen: (chat: string) => void }) {
         contentContainerStyle={room}
         maintainVisibleContentPosition={STAY}
         scrollEnabled={!still}
-        showsVerticalScrollIndicator={false}
+        renderScrollComponent={Scroll}
         drawDistance={500}
       />
       <Top over={c.bar}><ListTop /></Top>

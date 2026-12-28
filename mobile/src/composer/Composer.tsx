@@ -1,0 +1,204 @@
+// The desktop's composer on a phone: the box, its bar and its strip, over the keyboard.
+import { useEffect, useRef, useState } from "react";
+import { StyleSheet, TextInput, View, type TextInputInstance } from "react-native";
+import { GestureDetector } from "react-native-gesture-handler";
+import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
+import { soft } from "../look/colors";
+import { Icon } from "../look/Icon";
+import { useColors, useLook } from "../look/Look";
+import { Arc } from "../look/Mark";
+import { Ring } from "../look/Ring";
+import { digits, face, Words } from "../look/Words";
+import { usePages } from "../move/Pages";
+import { SPRING } from "../move/settle";
+import { useTouched } from "../move/touched";
+import { doneTap } from "../parts/feel";
+import { Press } from "../parts/Press";
+import { OnTile } from "./SetupTile";
+import { MODES, type Facts, type Opens, type Setup } from "./types";
+
+/** How high the strip under the box is, with what parts it from the box: what the ride leaves behind. */
+export const STRIP = 42;
+/** The box with one line in it. */
+export const BOX = 96;
+
+export function Composer({ setup, facts, hint, fresh, draft, onDraft, onSend, onStop, onOpen }: {
+  setup: Setup; facts: Facts; hint: string;
+  /** A new chat: nothing used yet, nothing to queue behind. */
+  fresh?: boolean;
+  draft: string; onDraft: (words: string) => void; onSend: (words: string) => void; onStop: () => void; onOpen: (what: Opens) => void;
+}) {
+  const { c, dark } = useLook();
+  const { room } = usePages();
+  const box = useRef<TextInputInstance>(null);
+  const [writing, setWriting] = useState(false);
+  const focus = useSharedValue(0);
+  useEffect(() => {
+    focus.value = withTiming(writing ? 1 : 0, { duration: 220 });
+  }, [focus, writing]);
+  const ring = useAnimatedStyle(() => ({ opacity: focus.value }));
+  // A finger on the words moves the words or the cursor, never the page.
+  const touch = useTouched(() => {
+    "worklet";
+    room.value = { back: true, on: true };
+  });
+  const lit = !!draft.trim();
+  const send = () => {
+    if (!lit) return box.current?.focus();
+    doneTap();
+    onSend(draft);
+  };
+  const mode = MODES.find((m) => m.id === setup.mode) ?? MODES[2];
+  const level = setup.levels.findIndex((l) => l.id === setup.level);
+  return (
+    <View style={[styles.box, { backgroundColor: c.raised, borderColor: c.hair, boxShadow: `inset 0 1px 0 ${c.edge}, ${c.lift}` }]}>
+      <Animated.View pointerEvents="none" style={[styles.ring, { borderColor: soft(c.blue, 0.46), boxShadow: `0 0 0 3.5px ${soft(c.blue, 0.16)}` }, ring]} />
+      <GestureDetector gesture={touch} touchAction="auto">
+        <TextInput
+          ref={box}
+          testID="composer"
+          multiline
+          value={draft}
+          onChangeText={onDraft}
+          onFocus={() => setWriting(true)}
+          onBlur={() => setWriting(false)}
+          placeholder={hint}
+          accessibilityLabel="Message"
+          accessibilityHint={hint}
+          placeholderTextColor={c.l3}
+          selectionColor={c.blue}
+          keyboardAppearance={dark ? "dark" : "light"}
+          maxFontSizeMultiplier={1.4}
+          style={[face(), styles.words, { color: c.l1 }]}
+        />
+      </GestureDetector>
+      <View style={styles.bar}>
+        <Pill round label="Add to the message" onPress={() => onOpen("add")}><Icon name="plus" size={18} color={c.l1} /></Pill>
+        <Pill round label={`${mode.label}. What the agent may do`} onPress={() => onOpen("mode")} back={setup.mode === "auto" ? soft(c.red, 0.14) : undefined}>
+          <Icon name={mode.icon} size={18} color={c[mode.tone]} />
+        </Pill>
+        <View style={styles.gap} />
+        {fresh ? null : (
+          <Pill bare label={`Context, ${facts.used} percent used`} onPress={() => onOpen("context")}>
+            <Ring used={facts.used} />
+            <Words size={13} weight={500} tone="l2" style={digits} maxFontSizeMultiplier={1.15}>{facts.used}%</Words>
+          </Pill>
+        )}
+        <Pill cuts label={`${setup.name}. Pick a model`} onPress={() => onOpen("model")}>
+          <OnTile on={setup.on} size={18} />
+          <Words size={14} weight={500} numberOfLines={1} style={styles.cuts} maxFontSizeMultiplier={1.15}>{setup.short}</Words>
+        </Pill>
+        {setup.levels.length ? (
+          <Pill label={`Effort ${setup.levels[level]?.label ?? ""}`} onPress={() => onOpen("effort")}><Bars of={setup.levels.length - 1} lit={level} fast={setup.fast} /></Pill>
+        ) : null}
+        {facts.live && !lit ? <Stop onPress={onStop} /> : <Send lit={lit} onPress={send} onHold={facts.live && lit ? () => onOpen("send") : undefined} />}
+      </View>
+    </View>
+  );
+}
+
+function Pill({ children, onPress, label, round, bare, cuts, back }: { children: React.ReactNode; onPress: () => void; label: string; round?: boolean; bare?: boolean; cuts?: boolean; back?: string }) {
+  const c = useColors();
+  return (
+    <Press sinks label={label} onPress={onPress} style={[styles.pill, { backgroundColor: back ?? (bare ? "transparent" : c.ctl) }, round ? styles.round : null, bare ? styles.bare : null, cuts ? styles.model : null]}>
+      {children}
+    </Press>
+  );
+}
+
+/** As many bars as the model has levels, lit up to the one in force; none where the model decides. */
+export function Bars({ of, lit, fast }: { of: number; lit: number; fast?: boolean }) {
+  const c = useColors();
+  return (
+    <View style={styles.bars}>
+      {fast ? <Icon name="zap" size={13} color={c.fill} /> : null}
+      {Array.from({ length: of }, (_, i) => (
+        <View key={i} style={[styles.one, { height: 5 + (9 * i) / Math.max(1, of - 1), backgroundColor: i < lit ? c.blue : c.l3, opacity: i < lit ? 1 : 0.5 }]} />
+      ))}
+    </View>
+  );
+}
+
+function Send({ lit, onPress, onHold }: { lit: boolean; onPress: () => void; onHold?: () => void }) {
+  const c = useColors();
+  const at = useSharedValue(lit ? 1 : 0);
+  useEffect(() => {
+    at.value = withSpring(lit ? 1 : 0, SPRING);
+  }, [at, lit]);
+  const fill = useAnimatedStyle(() => ({ opacity: at.value, transform: [{ scale: 0.7 + 0.3 * at.value }] }));
+  return (
+    <Press sinks label="Send" state={{ disabled: !lit }} onPress={onPress} onHold={onHold} lit={lit ? "rgba(0,0,0,0.14)" : undefined} style={[styles.send, { backgroundColor: c.ctl2 }]}>
+      <Animated.View style={[styles.fill, { backgroundColor: c.blue }, fill]} />
+      <View><Icon name="arrowUp" size={20} color={lit ? "#fff" : c.l3} stroke={2.6} /></View>
+    </Press>
+  );
+}
+
+function Stop({ onPress }: { onPress: () => void }) {
+  const c = useColors();
+  return (
+    <View>
+      <View pointerEvents="none" style={styles.turning}><Arc size={46} width={2} color={c.blue} /></View>
+      <Press sinks label="Stop" onPress={onPress} style={[styles.send, { backgroundColor: c.stopBg }]}>
+        <View style={[styles.square, { backgroundColor: c.stopFg }]} />
+      </Press>
+    </View>
+  );
+}
+
+/** Under the box: what is at work, the branch and what changed on it, the cache and the cost. */
+export function Strip({ facts, fresh, onOpen }: { facts: Facts; fresh?: boolean; onOpen: (what: Opens) => void }) {
+  const c = useColors();
+  if (fresh)
+    return (
+      <View style={styles.strip}>
+        <Fact label="Where it works" onPress={() => onOpen("place")}><Icon name="gitFork" size={15} /><Words size={13} tone="l2">In the project's folder</Words></Fact>
+      </View>
+    );
+  return (
+    <View style={styles.strip}>
+      {facts.live ? (
+        <Fact label={`${facts.running} running`} back={soft(c.blue, 0.15)} onPress={() => onOpen("status")}>
+          <Arc size={13} width={2} color={c.blue} />
+          <Words size={13} weight={600} tone="blue" style={digits}>{facts.running} running</Words>
+        </Fact>
+      ) : <Fact label="What runs now" onPress={() => onOpen("status")}><Icon name="activity" size={15} /></Fact>}
+      {facts.branch ? (
+        <Fact label={`Branch ${facts.branch}, ${facts.added ?? 0} lines added`} back={c.ctl} cuts onPress={() => onOpen("changes")}>
+          <Icon name="gitBranch" size={15} />
+          <Words size={13} weight={500} numberOfLines={1} style={styles.cuts}>{facts.branch}</Words>
+          {facts.added ? <Words size={13} weight={600} tone="green" style={digits}>+{facts.added}</Words> : null}
+        </Fact>
+      ) : null}
+      <View style={styles.gap} />
+      {facts.cache ? <Fact label={`Cache ${facts.cache}`} onPress={() => onOpen("so-far")}><Icon name="zap" size={15} color={c.green} /><Words size={13} tone="l2" style={digits}>{facts.cache}</Words></Fact> : null}
+      {facts.cost ? <Fact label={`Cost ${facts.cost}`} onPress={() => onOpen("so-far")}><Words size={13} tone="l2" style={digits}>{facts.cost}</Words></Fact> : null}
+    </View>
+  );
+}
+
+function Fact({ children, label, onPress, back, cuts }: { children: React.ReactNode; label: string; onPress: () => void; back?: string; cuts?: boolean }) {
+  return <Press label={label} slop={2} onPress={onPress} style={[styles.fact, back ? styles.filled : null, cuts ? styles.cuts : null, { backgroundColor: back ?? "transparent" }]}>{children}</Press>;
+}
+
+const styles = StyleSheet.create({
+  box: { marginHorizontal: 10, paddingTop: 12, paddingRight: 9, paddingBottom: 9, paddingLeft: 15, borderRadius: 26, borderWidth: 1 },
+  ring: { ...StyleSheet.absoluteFill, margin: -1, borderRadius: 26, borderWidth: 1 },
+  words: { minHeight: 26, maxHeight: 130, padding: 0, paddingRight: 6, fontSize: 16, lineHeight: 24, textAlignVertical: "top" },
+  bar: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 9, marginLeft: -6 },
+  gap: { flex: 1 },
+  pill: { flexDirection: "row", alignItems: "center", gap: 7, height: 36, paddingHorizontal: 11, borderRadius: 18 },
+  round: { width: 36, paddingHorizontal: 0, justifyContent: "center" },
+  bare: { paddingHorizontal: 4 },
+  model: { flexShrink: 1, minWidth: 0, paddingLeft: 9, paddingRight: 12 },
+  cuts: { flexShrink: 1, minWidth: 0 },
+  bars: { flexDirection: "row", alignItems: "flex-end", gap: 2, height: 14 },
+  one: { width: 3.2, borderRadius: 1.5 },
+  send: { width: 38, height: 38, borderRadius: 19, alignItems: "center", justifyContent: "center" },
+  fill: { ...StyleSheet.absoluteFill, borderRadius: 19 },
+  square: { width: 12, height: 12, borderRadius: 2.5 },
+  turning: { position: "absolute", left: -4, top: -4 },
+  strip: { flexDirection: "row", alignItems: "center", gap: 4, height: STRIP - 6, marginTop: 4, marginBottom: 2, marginHorizontal: 14 },
+  fact: { flexDirection: "row", alignItems: "center", gap: 6, height: 32, paddingHorizontal: 6, borderRadius: 16 },
+  filled: { paddingHorizontal: 10 },
+});

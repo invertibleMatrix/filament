@@ -41,6 +41,6 @@ it("reads every one of the desktop's icons whole", async () => {
 
 it("draws a maker by its mark, and one it does not know by its letter", async () => {
   expect(makerOf({ model: "claude-opus-5-5" })).toMatchObject({ key: "anthropic", paths: MARKS.anthropic });
-  const view = await render(<><Mark maker={makerOf({ model: "zebra-1" })} running badge="needs" /><Tile icon="lock" hue={dark.blue} /></>);
+  const view = await render(<><Mark maker={makerOf({ model: "zebra-1" })} running badge="needs" /><Tile icon="lock" tone="blue" /></>);
   expect(view.getByText("Z")).toBeTruthy();
 });

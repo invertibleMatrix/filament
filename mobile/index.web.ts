@@ -4,6 +4,7 @@ import { loadAsync } from "expo-font";
 import { createElement } from "react";
 import App from "./App";
 
+document.head.insertAdjacentHTML("beforeend", "<style>input:focus,textarea:focus{outline:none}</style>");
 const asked = new URLSearchParams(location.search).get("theme");
 const theme = asked === "light" || asked === "dark" ? asked : undefined;
 

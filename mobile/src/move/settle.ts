@@ -58,3 +58,20 @@ export function sheetGoes(open: number, speed: number) {
 /** Chats is home. Back leads there from the Inbox, and one page back from the rest. From home it leaves the app. */
 export const HOME = 1;
 export const backFrom = (page: number) => (page === HOME ? null : page < HOME ? HOME : page - 1);
+
+/**
+ * A finger on a sheet: where it was, down the screen, when it took hold of the sheet itself, or null while what is under
+ * it scrolls. It takes hold as it pulls down with nothing more to scroll back to, and lets go as it comes back up past
+ * that place: list and sheet share one pull without a lift between.
+ */
+export function holdsSheet(from: number | null, y: number, before: number, scrolled: number): number | null {
+  "worklet";
+  if (from === null) return y > before && scrolled <= 0.5 ? before : null;
+  return y < from ? null : from;
+}
+
+/** How far what stands `rest` above the foot of the screen goes up for a keyboard, to end `gap` over it. */
+export function lifted(keyboard: number, progress: number, rest: number, gap: number) {
+  "worklet";
+  return Math.max(0, keyboard - progress * (rest - gap));
+}

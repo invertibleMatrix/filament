@@ -5,6 +5,7 @@ import { StyleSheet, View } from "react-native";
 import Animated, { Easing, cancelAnimation, makeMutable, useAnimatedStyle, withRepeat, withTiming } from "react-native-reanimated";
 import Svg, { Circle, Path } from "react-native-svg";
 import { makerOf, type Maker, type RanOn } from "../../../src/ui/harness/lib/makers.js";
+import { tiles, type Tone } from "./colors";
 import { useColors } from "./Look";
 import { Icon } from "./Icon";
 import type { IconName } from "./shapes";
@@ -77,11 +78,10 @@ export const Mark = memo(function Mark({ maker, size = 20, running, badge, color
 });
 
 /** A square of one hue with white on it: a maker, or an icon. */
-export const Tile = memo(function Tile({ maker, icon, hue, size = 26 }: { maker?: Maker; icon?: IconName; hue?: string; size?: number }) {
-  const tone = hue ?? maker?.hue ?? "#8e8e93";
+export const Tile = memo(function Tile({ maker, icon, tone = "gray", size = 26 }: { maker?: Maker; icon?: IconName; tone?: Tone; size?: number }) {
   return (
     <View style={[styles.mark, {
-      width: size, height: size, borderRadius: size * 0.265, backgroundColor: tone,
+      width: size, height: size, borderRadius: size * 0.265, backgroundColor: maker?.hue ?? tiles[tone],
       backgroundImage: "linear-gradient(180deg, rgba(255,255,255,0.2), rgba(255,255,255,0) 58%, rgba(0,0,0,0.12))",
       boxShadow: "inset 0 1px 0 rgba(255,255,255,0.26), 0 1px 2px rgba(0,0,0,0.28)",
     }]}>
