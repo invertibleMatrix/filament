@@ -12,8 +12,6 @@ words out of `../src/ui`, and its tests use `../test`.
 | `design/` | The approved design, as a page to open in a browser |
 | `modules/filament-transport/` | The connection: pinned certificates and the device's key, which JavaScript never sees |
 | `src/look/` | Colors, fonts, icons and maker marks. Icons and marks are the desktop's own files |
-| `src/connection/` | What a phone may do to a chat, and how it knows that it was done |
-| `src/model/` | What a computer's answers mean |
 
 ## Check it
 

@@ -11,7 +11,7 @@
     "typecheck": "tsc --noEmit",
     "test": "jest",
     "check": "node scripts/check.mjs",
-    "test:host": "node ../scripts/test.mjs mobile/test/host/pairing.mjs mobile/test/desktop/family.mjs mobile/test/desktop/controls.mjs"
+    "test:host": "node ../scripts/test.mjs mobile/test/host/pairing.mjs"
   },
   "dependencies": {
     "@shopify/flash-list": "~2.3.2",
