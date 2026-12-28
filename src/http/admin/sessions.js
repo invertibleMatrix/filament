@@ -55,6 +55,7 @@ import { THREAD_LIMITS, leadNotice } from "../../core/threads.js";
 import { folderKeyOf, inFolder } from "../../services/copies.js";
 import { AGENTS_PAGE } from "../../core/folded-cards.js";
 import { holdsToReading } from "../../core/meta-words.js";
+import { SEND_ID, SEND_ID_WORDS } from "../../app/sessions/service.js";
 import { heldRuns, stopRuns } from "../../app/sessions/turn-stop.js";
 
 /** The area's one way to answer: the body with every MCP server's credentials masked. @type {typeof send} */
@@ -631,6 +632,33 @@ export function sessionRoutes(a) {
     const stopped = chain?.native && sessionTurns ? stopChat(chain, { from: "filament" }).stopped : null;
     return archiving.archive(id).then(() => stopped);
   };
+  /** The new chats being made by their senders' names for them (`startsOnce`): done once the start answered. @type {Map<string, Promise<void>>} */
+  const starting = new Map();
+  /**
+   * A new chat asked for by its sender's own name for it (`sendId`) is made once: asked for again, its answer never
+   * heard, the chat that start made is the answer (`again`), at the same moment or weeks later; 410 where it was deleted
+   * since. A start that made none is asked for anew.
+   * @param {(r: any, a: any) => any} fn
+   */
+  const startsOnce = (fn) => async (/** @type {any} */ r, /** @type {any} */ ctx) => {
+    const b = await r.json();
+    const start = { ...r, json: async () => b };
+    const name = b?.sendId ?? "";
+    if (!name) return fn(start, ctx);
+    if (!SEND_ID.test(String(name))) return sendJson(r.res, 400, { error: SEND_ID_WORDS });
+    while (starting.has(name)) await starting.get(name);
+    const made = memory.archive?.sentAs("", name);
+    if (made && !memory.archive?.hasChain(made.id)) return sendJson(r.res, 410, { error: "the chat this start made was deleted since", id: made.id });
+    if (made) return sendJson(r.res, 200, { ...made, again: true });
+    let answered = () => {};
+    starting.set(name, new Promise((done) => (answered = done)));
+    try {
+      return await fn(start, ctx);
+    } finally {
+      starting.delete(name);
+      answered();
+    }
+  };
   /**
    * The start keys another machine's agents asked about (`startArchive`), by their device's id and the key, each kept
    * an hour, 1,000 at most: a start whose body reaches this Filament only after that ask — held up in the network while
@@ -707,9 +735,9 @@ export function sessionRoutes(a) {
     [
       "POST",
       "/sessions",
-      guard(async (r) => {
+      guard(startsOnce(async (r) => {
         const b = await r.json();
-        if (!b || typeof b !== "object") return sendJson(r.res, 400, { error: "a JSON object is required: { cwd, model?, title?, autoTitle?, settings?, kind?, worktree?, from? }" });
+        if (!b || typeof b !== "object") return sendJson(r.res, 400, { error: "a JSON object is required: { cwd, model?, title?, autoTitle?, settings?, kind?, worktree?, from?, sendId? }" });
         // `from: { space }`: handed from a Space of your own to run here (HarnessV4_SpacesPlugins_Plan A4); its What
         // happened says when the chat finishes.
         if (b.from != null && !(typeof b.from === "object" && spaceable(b.from.space)))
@@ -819,8 +847,9 @@ export function sessionRoutes(a) {
             return sendJson(r.res, 409, { error: `${b.cwd} is in a copy another launch's chat works in: a launch that names no folder takes a copy of its own` });
           }
         }
+        if (b.sendId) memory.archive?.keepSent("", b.sendId, made);
         return sendJson(r.res, 200, made);
-      }),
+      })),
     ],
     [
       "GET",
@@ -1757,7 +1786,10 @@ export function sessionRoutes(a) {
         const limit = q.has("limit") ? Number(q.get("limit")) : null;
         const work = q.get("work") === "held" ? "held" : q.get("work") !== "0";
         // `written`: the version of the turns the page holds — it is sent the turns written since (`transcript`).
-        const t = native().transcript(r.params.id, { since, limit, work, written: q.get("written") || null });
+        // `page`: a phone's read, that many turns at a time — the newest, those `before` a turn, or what changed `from` one on.
+        const number = (/** @type {string} */ k) => (q.has(k) && Number.isInteger(Number(q.get(k))) ? Number(q.get(k)) : null);
+        const page = q.has("page") ? { size: Number(q.get("page")), before: number("before"), from: number("from") } : null;
+        const t = native().transcript(r.params.id, { since, limit, work, written: q.get("written") || null, page });
         // The artifacts its agent published, by call (HarnessV4_Artifacts_Plan AF-D38): each card after its words; and
         // its helpers', by helper and exchange, for the cards that launched or asked them (AFC-100). The store's list
         // reads every artifact's record off the disk: both read it once.
@@ -1841,6 +1873,17 @@ export function sessionRoutes(a) {
     ["GET", "/sessions/:id/turns/:n/calls/:call/result", guard((r) => sendJson(r.res, 200, native().callResult(r.params.id, Number(r.params.n), idOf(r, "call"))))],
     // One visual the agent drew in a turn, whole (HarnessV4_Visuals_Plan E16, VS-D9); one a helper no turn launched
     // drew, kept on its session (VS-D48).
+    // A picture or a document of a turn's message or answer, by the address a page of the transcript gave it. One of a type
+    // that could run a script in this origin comes as bytes alone.
+    [
+      "GET",
+      "/sessions/:id/turns/:n/files/:name",
+      guard((r) => {
+        const { type, bytes } = native().turnFile(r.params.id, Number(r.params.n), idOf(r, "name"));
+        r.res.writeHead(200, { "content-type": /^(image\/(png|jpeg|gif|webp)|application\/pdf)$/.test(type) ? type : "application/octet-stream", "content-length": bytes.length, "cache-control": "private, max-age=604800, immutable", "x-content-type-options": "nosniff" });
+        r.res.end(bytes);
+      }),
+    ],
     ["GET", "/sessions/:id/turns/:n/visuals/:vid", guard((r) => sendJson(r.res, 200, native().turnVisual(r.params.id, Number(r.params.n), idOf(r, "vid"))))],
     ["GET", "/sessions/:id/visuals/:vid", guard((r) => sendJson(r.res, 200, native().sessionVisual(r.params.id, idOf(r, "vid"))))],
     [

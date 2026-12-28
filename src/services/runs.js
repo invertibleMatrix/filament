@@ -81,6 +81,7 @@ import { join } from "node:path";
  *   forked steer of 11-04): queued, and no read of the loop's takes it, until the fork passes it on (`pass`) — or the
  *   fork answers it or plans it, and it leaves the queue (`settle`)
  * @property {SteerVia} [via]  the way the person sent it, as the page says it (the owner's of 11-09)
+ * @property {string} [sendId]  its sender's own name for it: one that never heard the answer knows its message by it
  */
 /**
  * @typedef {object} SteerVia  the row of the page's ⌄ menu a message went by while the turn ran, and how it was pressed:
@@ -205,7 +206,7 @@ import { join } from "node:path";
  *   subagent-start of each launching call they were left out of saying how many its card counts (`callsApart`), `limit`
  *   counting what comes — a sub-agent's thread reads its work from its own run
  * @property {(runId: string, fn: (evt: RunEvent) => void) => () => void} subscribe
- * @property {(runId: string, msg: { kind?: string, text?: string, from?: string, title?: string, interrupt?: boolean, images?: unknown, overrules?: unknown, weigh?: boolean, straight?: string, via?: unknown }) => { ok: true, message: SteerShown, queued: number } | { ok: false, error: string }} steer
+ * @property {(runId: string, msg: { kind?: string, text?: string, from?: string, title?: string, interrupt?: boolean, images?: unknown, overrules?: unknown, weigh?: boolean, straight?: string, via?: unknown, sendId?: string }) => { ok: true, message: SteerShown, queued: number } | { ok: false, error: string }} steer
  *   `weigh`: the person asked that a fork weigh the note first (the owner's of 11-05: the ⌄ menu's Weigh aside first,
  *   `/steer-fork`), whatever the session's switch says — one no fork can take goes in, saying why; `straight`: why the
  *   note goes straight in, never to a fork aside (the owner's forked steer of 11-04)
@@ -325,7 +326,7 @@ export const RUN_EVENT_FIELDS = Object.freeze({
   snapshot: "round, ref, commit — agent: the working tree after a round in which the hands wrote, on a hidden git ref (refs/filament/snapshots/…); a fork at this turn checks it out (POST /api/sessions/:id/fork { atTurn, worktree })",
   place: "round, id?, place, home — agent: where a chat's own agent works now moved (HarnessV4_Git_Plan §11): the place (a repository's or a worktree's top folder, as git names it) of the folder its call `id` works in — the file or folder it names, or where its command runs (app/now-in.js) — said once per move; home: it is the chat's folder, said only after the agent worked elsewhere. A helper's calls say none",
   hook: "round, on (pre-tool|post-tool|turn-end|pre-compact|subagent-end), tool?, command, ms, exit, verdict (allow|block), note?, rewrote?, timedOut? — agent: a session hook ran (HarnessV2 §5.6); a turn-end block sends the turn back for one more round",
-  steer: "id, kind (note|stop|compact, and veto in runs from before 0.9.98), text, from, at, state (queued), images? ([{ name, mediaType, bytes, ref? }]: the pictures it carries, named, never their bytes; `ref` names one kept beside the run log, GET /api/runs/images/:ref), overrules? ([{ agentId, exchange, name }]: the saved agents' answers a note's words overrule), aside? (true: a fork weighs the note first, and the loop reads it only once its steer-aside passes it), via? ({ row, by }: the row of the page's ⌄ menu it went by — next-step, interrupt, aside — and whether by a key or a click, the owner's of 11-09) — the mailbox, on POST /runs/:id/steer; from lead: a team's lead's message or stop to its worker's run (HarnessV3-AtHome P2). A coding agent's run takes a stop, which cancels the agent's turn, and a note where its run's meta says `steer: live` (HarnessV3-ACP AC3-1: the agent takes words into its running turn)",
+  steer: "id, kind (note|stop|compact, and veto in runs from before 0.9.98), text, from, at, state (queued), images? ([{ name, mediaType, bytes, ref? }]: the pictures it carries, named, never their bytes; `ref` names one kept beside the run log, GET /api/runs/images/:ref), overrules? ([{ agentId, exchange, name }]: the saved agents' answers a note's words overrule), aside? (true: a fork weighs the note first, and the loop reads it only once its steer-aside passes it), via? ({ row, by }: the row of the page's ⌄ menu it went by — next-step, interrupt, aside — and whether by a key or a click, the owner's of 11-09), sendId? (its sender's own name for it) — the mailbox, on POST /runs/:id/steer; from lead: a team's lead's message or stop to its worker's run (HarnessV3-AtHome P2). A coding agent's run takes a stop, which cancels the agent's turn, and a note where its run's meta says `steer: live` (HarnessV3-ACP AC3-1: the agent takes words into its running turn)",
   "steer-target": "ids, destination { id, name } or null, blocked? — queued messages waiting for a switch or released to the same model",
   "steer-return": "ids, uncertain? — held for the person to recover, never automatically resent. With uncertain the handoff was not acknowledged",
   "steer-read": "ids, kinds — the loop read the mailbox at a decision point (with a stop queued, only the stop is taken); a coding agent's run: the agent took the note into its running turn, or — after: true — ran it as its next prompt, its turn having ended first",
@@ -2252,8 +2253,9 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
     // `steer-read` when it weighs the message. A waiting decision window wakes on the first message. `straight`: a note
     // that speaks to the agent's work beyond its words — it overrules answers, names agents to use — goes straight in,
     // never to a fork aside. `via`: the row of the page's menu it went by, and how (the owner's of 11-09), kept on its
-    // `steer` event. `title`: its sender by name (a watcher's), kept on the message in one line.
-    steer(runId, { kind = "note", text = "", from = "chat", title = "", interrupt = false, images = null, overrules = null, weigh = false, straight = "", via = null } = {}) {
+    // `steer` event. `title`: its sender by name (a watcher's), kept on the message in one line. `sendId`: its sender's
+    // own name for it, kept on the message.
+    steer(runId, { kind = "note", text = "", from = "chat", title = "", interrupt = false, images = null, overrules = null, weigh = false, straight = "", via = null, sendId = "" } = {}) {
       const entry = runs.get(runId);
       if (!entry || entry.meta.kind === "unknown") return { ok: false, error: "no loop is running under that id" };
       if (entry.meta.endedAt != null) return { ok: false, error: `the run has ended (${entry.meta.status}); nothing is left to steer` };
@@ -2307,6 +2309,7 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
         ...(pics.images.length ? { images: pics.images } : {}),
         ...(whose.length ? { overrules: whose } : {}),
         ...(way ? { via: way } : {}),
+        ...(sendId ? { sendId } : {}),
       };
       // A note the person typed into a turn that weighs them aside goes to its fork first (the owner's forked steer of
       // 11-04): held out of the loop's reads until the fork passes it on. A picture, a stop, a Compact go in as ever.

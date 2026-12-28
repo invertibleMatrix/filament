@@ -165,6 +165,7 @@ CREATE TRIGGER IF NOT EXISTS turn_legs_gone AFTER DELETE ON turns BEGIN DELETE F
 CREATE TABLE IF NOT EXISTS letters (id TEXT PRIMARY KEY, from_chain TEXT NOT NULL, to_chain TEXT NOT NULL, at INT NOT NULL, words BLOB, chars INT NOT NULL DEFAULT 0) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS letters_from ON letters (from_chain, at);
 CREATE INDEX IF NOT EXISTS letters_to ON letters (to_chain, at);
+CREATE TABLE IF NOT EXISTS sent (chain_id TEXT NOT NULL, name TEXT NOT NULL, at INT NOT NULL, made_json TEXT NOT NULL, PRIMARY KEY (chain_id, name)) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS items_dedup ON items (project_id, kind, text_norm);
 CREATE INDEX IF NOT EXISTS items_slot ON items (project_id, slot);
 CREATE INDEX IF NOT EXISTS chains_kind_last ON chains (kind, last_at);
@@ -1953,6 +1954,7 @@ export class Archive {
       this.#q("DELETE FROM round_changes WHERE chain_id = ?").run(ch.id); // what its turns changed, the same
       this.#dropGoneWrites();
       this.#q("DELETE FROM letters WHERE from_chain = ? OR to_chain = ?").run(ch.id, ch.id); // its thread letters go with its links
+      this.#q("DELETE FROM sent WHERE chain_id = ?").run(ch.id);
       this.#q("DELETE FROM injection_ids WHERE injection_id NOT IN (SELECT id FROM injections)").run();
       this.#q("DELETE FROM fts_text WHERE chain_id = ?").run(ch.id); // the search index would otherwise grow forever on deleted chains
       this.#q("DELETE FROM fts_tri WHERE chain_id = ?").run(ch.id);
@@ -1991,6 +1993,7 @@ export class Archive {
       this.#q(`DELETE FROM round_changes WHERE chain_id ${IN_LIST}`).run(ids); // same reason as deleteChain
       this.#dropGoneWrites();
       this.#q(`DELETE FROM letters WHERE from_chain ${IN_LIST} OR to_chain ${IN_LIST}`).run(ids, ids); // same reason as deleteChain
+      this.#q(`DELETE FROM sent WHERE chain_id ${IN_LIST}`).run(ids);
       this.#q("DELETE FROM injection_ids WHERE injection_id NOT IN (SELECT id FROM injections)").run();
       this.#q(`DELETE FROM fts_text WHERE chain_id ${IN_LIST}`).run(ids); // same reason as deleteChain: the index must not outlive the rows
       this.#q(`DELETE FROM fts_tri WHERE chain_id ${IN_LIST}`).run(ids);
@@ -4381,7 +4384,8 @@ export class Archive {
   // HarnessV3-FailurePoints finding 3). `alongside`: the turn came alongside its window's turn (memory's `alongside`,
   // `alignHistory`) — a turn of its own, built on none of that one (`meta.alongside`). `joinsRunning`: a request of the
   // window with the same message runs now, as memory tells it too. `send`: the page's own name for the send — each the
-  // turn holds is on it (`meta.sends`, the newest `SENDS_KEPT`), a try going on in it adding its own. `apart`: the chat's
+  // turn holds is on it (`meta.sends`, the newest `SENDS_KEPT`), a try going on in it adding its own, and each is kept
+  // with the turn it became (`keepSent`). `apart`: the chat's
   // turns are its own alone as the turn is begun or gone on with, why in words (Memory settings leave the chat out, or
   // turn capture is off in a chat Filament composes) — the turn stays apart for good (`meta.apart`): memory reads it for
   // no other chat or call whatever the settings say later (`apartToo`), and one that names the chat — its preview, or
@@ -4445,6 +4449,7 @@ export class Archive {
         this.#q(
           "UPDATE turns SET request_ids_json = ?, model = COALESCE(?, model), upstream = COALESCE(?, upstream), meta_json = ? WHERE id = ?",
         ).run(JSON.stringify(ids), model, upstream, JSON.stringify(sameMeta), same.id);
+        if (send) this.keepSent(chainId, send, { turn: same.n, requestId });
         return { turnId: same.id, n: same.n, isNew: false };
       }
       const n = (newest?.n || 0) + 1;
@@ -4460,7 +4465,10 @@ export class Archive {
       if (own) meta.own = own;
       if (running) meta.running = startedAt ?? t;
       if (alongside) meta.alongside = true;
-      if (send) meta.sends = [String(send)];
+      if (send) {
+        meta.sends = [String(send)];
+        this.keepSent(chainId, send, { turn: n, requestId });
+      }
       if (apart) meta.apart = String(apart);
       if (brief) meta.brief = true;
       if (by) meta.by = String(by);
@@ -5976,6 +5984,22 @@ export class Archive {
     return this.#q("SELECT src, created_at FROM links WHERE dst = ? AND type = 'thread' ORDER BY created_at, rowid")
       .all(String(id))
       .map((r) => ({ id: String(r.src), at: Number(r.created_at) || 0 }));
+  }
+
+  // ---- what was sent by a name of its sender's -------------------------------------------------------------------
+  /**
+   * What came of something sent by its sender's own name for it (`sendId`), kept with the chat it went to: a message's
+   * turn, a note's run. A new chat's is kept under no chat (""), so its start is known once the chat is deleted. The
+   * first word on a name stands.
+   * @param {string} chainId @param {string} name @param {Record<string, unknown>} made
+   */
+  keepSent(chainId, name, made) {
+    this.#q("INSERT OR IGNORE INTO sent (chain_id, name, at, made_json) VALUES (?, ?, ?, ?)").run(String(chainId), String(name), this.now(), JSON.stringify(made));
+  }
+  /** What came of it, or null where nothing by that name went there (`keepSent`). @param {string} chainId @param {string} name @returns {Record<string, any> | null} */
+  sentAs(chainId, name) {
+    const row = this.#q("SELECT made_json FROM sent WHERE chain_id = ? AND name = ?").get(String(chainId), String(name));
+    return row ? parseJson(row.made_json, null) : null;
   }
 
   // ---- letters between a thread and its lead ---------------------------------------------------------------------

@@ -214,15 +214,18 @@ export const archivedSaid = (why) => (why === ON_ITS_WAY || why === GONE_THERE ?
 export const PLAN_OFFER_WAITS = "[Filament: the plan you offered still waits on its card for the person — Plan first, or Just do it. Change nothing of that work until they choose: answer what came, and end your turn.]";
 /** The characters of one line of what the page said that are kept. */
 const PAGE_LINE_CHARS = 1000;
+/** The turns one page of a transcript holds at most (`pageOf`). */
+const PAGE_TURNS_MOST = 200;
 /** The newest turns a live state's `after` looks in for the turn after a run (`liveState`). */
 const NEXT_LOOKED = 20;
 /** What the page says, by kind: a note (a toast), an error (an error toast, the error it drew on a turn), a status
  *  line. */
 const PAGE_KINDS = Object.freeze(["note", "error", "status"]);
 /** A send's own name, as the page makes it (`sendId`): letters, digits, `-` and `_`. */
-const SEND_ID = /^[A-Za-z0-9_-]{8,64}$/;
+export const SEND_ID = /^[A-Za-z0-9_-]{8,64}$/;
+export const SEND_ID_WORDS = "sendId is your own name for what you send, 8 to 64 letters, digits, - and _: asked again by it, it goes once";
 /** The name of a send that carries on a message its run never read: every window that followed the run sends it by the
- *  same one (ui/harness/lib/api.js `noteSendId`), and a chat takes it once. */
+ *  same one (ui/harness/lib/api.js `noteSendId`). */
 const NOTE_SEND = /^note-/;
 /** The row of the send menu a turn's message went by, as the page's `x-filament-via` head says it (api.js `viaHeader`). */
 const VIA = /^row=([a-z][a-z-]{0,39}); by=(key|click|auto)$/;
@@ -892,11 +895,11 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   /**
    * The request id is minted inside the pipeline and travels out only as a response header; the second tab that
    * follows a harness turn's run needs it while the turn is live, so the head write is watched for it — and the
-   * holder's snapshot renews with it, so a waiting window sees whose request runs.
+   * holder's snapshot renews with it, so a waiting window sees whose request runs. `named` is called once it is known.
    * @param {import("node:http").ServerResponse} res @param {string} chainKey @param {LiveTurn} live
-   * @param {string | null | undefined} lock
+   * @param {string | null | undefined} lock @param {(() => void) | null} [named]
    */
-  const watchHead = (res, chainKey, live, lock) => {
+  const watchHead = (res, chainKey, live, lock, named = null) => {
     /** @type {any} */
     const writeHead = res.writeHead.bind(res);
     /** @type {any} */ (res).writeHead = (/** @type {any[]} */ ...args) => {
@@ -904,6 +907,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       if (h && h["x-filament-request-id"]) {
         live.requestId = String(h["x-filament-request-id"]);
         if (sessionTurns && lock) sessionTurns.renew(chainKey, lock, { requestId: live.requestId });
+        named?.();
       }
       return writeHead(...args);
     };
@@ -4519,6 +4523,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     /** @type {Send} */
     const send = { id: "", since: now() };
     send.ahead = new Promise((r) => (send.arrived = () => r()));
+    send.known = new Promise((r) => (send.tell = () => r()));
+    if (typeof input?.sendId === "string" && SEND_ID.test(input.sendId)) send.name = input.sendId;
     let message = input;
     /** The message is Filament's answer to a question the send asked. */
     let answered = false;
@@ -4531,6 +4537,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const pending = pendingSends.get(id) || new Set();
     pendingSends.set(id, pending.add(send));
     try {
+      await sentOnce(id, send, pending);
       for (;;) {
         try {
           return await turnOnce(id, message, req, res, arrival, { ...o, chose, send, answered });
@@ -4597,10 +4604,37 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       if (sending.get(send.id) === send) sending.delete(send.id);
       pending.delete(send);
       send.arrived?.();
+      send.tell?.();
       if (!pending.size) {
         pendingSends.delete(id);
         if (moveProject.pending(id)) await moveProject.finish(id);
       }
+    }
+  }
+
+  /**
+   * Refuses a message the chat took already, by its sender's own name for it (`sendId`): one asked again as its answer
+   * was never heard, or one another window sent (`NOTE_SEND`). It hears what the first became (`sent`), however late.
+   * While the first is still on its way this one waits until it has a turn, or ended with none, where this one goes.
+   * @param {string} id @param {Send} send @param {Set<Send>} pending  the chat's sends on their way, in the order they came
+   */
+  async function sentOnce(id, send, pending) {
+    const name = send.name;
+    if (!name) return;
+    const chainId = chainOf(id).id;
+    const became = () => {
+      const kept = archive().sentAs(chainId, name);
+      if (kept || !NOTE_SEND.test(name)) return kept;
+      // A note a turn took before the archive kept names apart is on that turn alone.
+      const took = archive().getTurns(chainId, { last: NEXT_LOOKED }).find((t) => t.meta?.sends?.includes(name));
+      return took ? { turn: took.n, requestId: took.requestIds?.at(-1) ?? null } : null;
+    };
+    for (;;) {
+      const was = became();
+      if (was) throw refusal(409, "this message went already", { sent: true, ...was });
+      const first = [...pending].find((s) => s === send || s.name === name);
+      if (!first || first === send) return;
+      await first.known;
     }
   }
 
@@ -4827,8 +4861,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * `send.carried`: what it carries into a switch nobody attends (`carryUnattended`), kept where it starts over.
    * `send.stopped`: the person's Stop came before it held the chat, `send.stop` ends the wait it is in.
    * `send.ahead`: done once it holds the chat or is over (`send.arrived`), for what waits behind it.
+   * `send.name`: its sender's own name for it (`sendId`); `send.known`: done once its turn is kept and its reply's head
+   * goes, or it is over (`send.tell`), for the same message asked again (`sentOnce`).
    * `since`: when it came.
-   * @typedef {{ id: string, since?: number, stopped?: boolean, stop?: () => void, ahead?: Promise<void>, arrived?: () => void, account?: string, transfer?: Transfer, carriedBy?: CarriedBy, roomMade?: boolean, round?: boolean, carried?: { input: any, made: boolean, attempted: boolean } }} Send
+   * @typedef {{ id: string, since?: number, stopped?: boolean, stop?: () => void, ahead?: Promise<void>, arrived?: () => void, name?: string, known?: Promise<void>, tell?: () => void, account?: string, transfer?: Transfer, carriedBy?: CarriedBy, roomMade?: boolean, round?: boolean, carried?: { input: any, made: boolean, attempted: boolean } }} Send
    * @param {{ commands?: boolean, lent?: boolean, unpressed?: string | null, unheld?: (() => import("../../services/session-writers.js").Refused | null) | null, chose?: string[], send?: Send, answered?: boolean }} [o]
    */
   async function turnOnce(id, input, req, res, arrival = null, { commands = true, lent = false, unpressed = null, unheld = null, chose = [], send = { id: "" }, answered = false } = {}) {
@@ -4868,16 +4904,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const moveFirst = by !== "switch" ? movesOwed.get(chain.id) : null;
     if (moveFirst) await moveFirst.claimed;
     send.id = chain.id;
-    /** Whether a turn of the chat has taken this very send. */
-    const tookIt = () => typeof input?.sendId === "string" && archive().getTurns(chain.id, { last: NEXT_LOOKED }).some((t) => t.meta?.sends?.includes(input.sendId));
-    if (NOTE_SEND.test(String(input?.sendId ?? "")) && tookIt()) throw refusal(409, "another window of this chat sent this message already", { sent: true });
-    /**
-     * Refuses a send whose own word on the chat does not hold (`unheld`): asked here, and again as it takes the chat.
-     * One sent again that a turn has taken is told so: what moved since, its own question say, is no reason it did not go.
-     */
+    /** Refuses a send whose own word on the chat does not hold (`unheld`): asked here, and again as it takes the chat. */
     const checkHeld = () => {
       const no = unheld?.();
-      if (no) throw tookIt() ? refusal(409, "this message went already", { sent: true }) : refusal(409, no.error, no);
+      if (no) throw refusal(409, no.error, no);
     };
     checkHeld();
     const held = sessionTurns?.holder(chain.key) || null;
@@ -5243,13 +5273,14 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const { live, gaveBack } = liveTurnFor(res);
     liveTurns.set(chain.id, live);
     send.arrived?.();
+    const kept = () => void (send.name && archive().sentAs(chain.id, send.name) && send.tell?.());
     // The move's turn holds the chat: what waited for it goes on, and meets this turn.
     if (owedMove && movesOwed.get(chain.id) === owedMove) {
       forgetMove(chain.id, owedMove);
       live.receivesFrom = owedMove.sourceTurn;
       owedMove.settle();
     }
-    watchHead(res, chain.key, live, lock);
+    watchHead(res, chain.key, live, lock, kept);
     /** Its copy held again while the turn runs, however long. @type {ReturnType<typeof setInterval> | null} */
     let renew = null;
     /** The move to another engine the turn ended for, with its reply (`SwitchHook.moving`). @type {PendingSwitch | null} */
@@ -9743,6 +9774,60 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   }
 
   /**
+   * The turns a page of a chat's transcript holds (`transcript`'s `page`), out of its outline, and the rows that stand
+   * among them. A row that stands between two turns is the earlier one's, so every page read has each row once, and a
+   * settings row, which names the turn after it, the same. What stands before the chat's first turn goes with that turn.
+   * @param {string} chainId @param {{ n: number }[]} all @param {TranscriptPage} page @param {number | null} past  `turnsWrittenAt` the version held
+   */
+  function pageOf(chainId, all, { size, before = null, from = null }, past) {
+    const most = Math.min(PAGE_TURNS_MOST, Math.max(1, Math.floor(size) || 1));
+    const a = archive();
+    let turns = from != null && past != null ? a.turnBodies(chainId, { from, written: past, last: most + 1, open: "ends" }) : null;
+    // More moved than a page holds: the newest page, as one read for the first time.
+    if (turns && turns.length > most) turns = null;
+    const changed = !!turns;
+    const there = before == null || changed ? all : all.filter((t) => t.n < before);
+    const first = changed ? Number(from) : there.at(-most)?.n ?? there[0]?.n ?? before ?? 0;
+    turns ??= there.length ? a.turnBodies(chainId, { from: first, to: there.at(-1)?.n, open: "ends" }) : [];
+    const earlier = all.filter((t) => t.n < first).length;
+    const end = changed || before == null ? Infinity : before;
+    return {
+      turns, changed, earlier,
+      ids: all.filter((t) => t.n >= first),
+      holds: (/** @type {any} */ row) => {
+        const after = Number(row.type === "settings" ? row.beforeTurn - 1 : row.afterTurn);
+        return Number.isNaN(after) ? end === Infinity : (after >= first || (!earlier && first < end)) && after < end;
+      },
+    };
+  }
+
+  /**
+   * A message as a page carries it: each picture and document by its address (`turnFile`), never its bytes.
+   * @param {string} chainId @param {any} t  the turn (`turnBodies`) @param {any} msg @param {any} hash  the message's
+   */
+  const filesApart = (chainId, t, msg, hash) => {
+    if (!Array.isArray(msg?.content) || !msg.content.some((/** @type {any} */ b) => b?.source?.type === "base64")) return msg;
+    const content = msg.content.map((/** @type {any} */ b, /** @type {number} */ i) => b?.source?.type !== "base64" ? b
+      : { ...b, source: { type: "kept", media_type: b.source.media_type, bytes: Buffer.byteLength(b.source.data, "base64"), path: `/sessions/${encodeURIComponent(chainId)}/turns/${t.n}/files/${hash}-${i}` } });
+    return { ...msg, content };
+  };
+
+  /**
+   * A picture or a document a turn's message or its answer carries, whole, by the name its page gave (`filesApart`): the
+   * message's hash and the block's place in it, so what is at an address never changes.
+   * @param {string} id @param {number} n  the turn's number @param {string} name @returns {{ type: string, bytes: Buffer }}
+   */
+  function turnFile(id, n, name) {
+    const chain = chainOf(id);
+    const a = archive();
+    const [, hash, at] = /^([0-9a-f]+)-(\d+)$/.exec(name) || [];
+    const t = hash && Number.isInteger(n) ? a.getTurns(chain.id, { from: n, to: n })[0] : null;
+    const source = t && [t.user_hash, t.final_hash].includes(hash) ? a.getMessage(hash)?.message?.content?.[Number(at)]?.source : null;
+    if (source?.type !== "base64") throw refusal(404, "no such file in this turn");
+    return { type: String(source.media_type || ""), bytes: Buffer.from(source.data, "base64") };
+  }
+
+  /**
    * The transcript for rendering: turns with their messages, the settings in force, the boundaries (a settings hash
    * that changed between two turns; a compaction; the developer's sub-agent sent off or back between turns), the live
    * turn when one runs, the parked question when one waits.
@@ -9761,19 +9846,27 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * of the answer is whole.
    * A version of no read of this archive's opening — before a restart — is answered whole.
    * `ns`: the turns of those numbers alone.
-   * @param {string} id @param {{ since?: number | null, limit?: number | null, work?: boolean | "held", written?: string | null, ns?: number[] | null }} [o]
+   * `page`: a long chat a page at a time, as a phone reads it (`TranscriptPage`): the newest `size` turns, those
+   * `before` a turn, or, `from` the first turn held and with `written`, those of them that changed and any after — the
+   * newest page instead where more moved than `size`, or the version is of no read here. Each with the boundaries that
+   * stand among its turns alone (`pageOf`), its `ids` and `runs` from `from` on, how many turns stand before it
+   * (`earlier`), and its pictures by address (`filesApart`).
+   * @typedef {{ size: number, before?: number | null, from?: number | null }} TranscriptPage
+   * @param {string} id @param {{ since?: number | null, limit?: number | null, work?: boolean | "held", written?: string | null, ns?: number[] | null, page?: TranscriptPage | null }} [o]
    */
-  function transcript(id, { since = null, limit = null, work = true, written = null, ns = null } = {}) {
+  function transcript(id, { since = null, limit = null, work = true, written = null, ns = null, page = null } = {}) {
     const chain = chainOf(id);
     const a = archive();
     const project = chain.project_id ? a.getProject(chain.project_id) : null;
     // Read before any turn is: a write between the two would be read again next time, never missed.
     const version = a.turnsVersion();
-    const past = written && since == null && limit == null ? a.turnsWrittenAt(written) : null;
+    let past = written && since == null && limit == null ? a.turnsWrittenAt(written) : null;
     // What is read across every turn — the boundaries, what each carried, the rewound lines, each window's newest —
     // comes from the turns in outline: no message opened, no turn's meta parsed whole. The turns the answer carries
     // are read whole below, and only those.
     const all = a.turnOutline(chain.id);
+    const paged = page ? pageOf(chain.id, all, page, past) : null;
+    if (paged && !paged.changed) past = null;
     const compactions = compactionsOf(chain.id);
     /** @type {any[]} */
     const boundaries = settingsRows(chain.id, all);
@@ -9834,13 +9927,14 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     };
     // The turns past `since`, the newest `limit` of them, or those written past the version held, chosen by the
     // archive's query, their messages read in one go: the work too where the answer carries it whole.
-    const turns = a.turnBodies(chain.id, {
+    const turns = paged?.turns ?? a.turnBodies(chain.id, {
       after: since != null && Number.isFinite(Number(since)) ? Number(since) : null,
       last: limit != null && Number(limit) > 0 ? Number(limit) : null,
       written: past,
       ns,
       open: work === true ? "all" : "ends",
     });
+    const held = paged?.ids ?? all;
     // The settings in force as the transcript says them: the resolution, the window and the engine — not the whole
     // settings answer (`settingsOf`), whose catalogues and lists it never carries.
     const { resolved } = settingsBase(chain);
@@ -9931,7 +10025,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         ...(Array.isArray(t.meta?.sends) && t.meta.sends.length ? { sends: t.meta.sends } : {}),
         // Whether the turn's newest request has a run to look up: an agent turn's, not a command's.
         run: !!(runs && t.requestIds?.length && runs.hasRun(t.requestIds[t.requestIds.length - 1])),
-        user: t.user,
+        user: paged ? filesApart(chain.id, t, t.user, t.messageHashes[0]) : t.user,
         // The user message's first `deliveries` text blocks are sub-agents' messages and (the last `shellExits` of
         // them) background shells' exits that rode with it: the page draws the typed text alone, and a note for these.
         ...(Number(t.meta?.deliveries) > 0 ? { deliveries: Number(t.meta.deliveries) } : {}),
@@ -9978,7 +10072,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         ...(work === "held"
           ? { tally: t.meta?.tally || null, ...(t.meta?.resumes && t.workCount ? { opens: saidOf(a.turnWork(t.turnId, { from: 0, to: 1 }).messages[0]) } : {}) }
           : {}),
-        final: t.final,
+        final: paged ? filesApart(chain.id, t, t.final, t.messageHashes.at(-1)) : t.final,
         open: !t.final,
         // The visuals the agent drew in it (HarnessV4_Visuals_Plan E16), each by its id, title and size: the page
         // fetches a visual's code as it draws it (`turnVisual`).
@@ -10086,8 +10180,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       })),
       total: all.length,
       version,
-      ...(past != null ? { written, ids: all.map((t) => t.id), runs: all.filter((t) => runs && t.request != null && runs.hasRun(t.request)).map((t) => t.id) } : {}),
-      boundaries,
+      ...(paged ? { earlier: paged.earlier } : {}),
+      ...(past != null ? { written, ids: held.map((t) => t.id), runs: held.filter((t) => runs && t.request != null && runs.hasRun(t.request)).map((t) => t.id) } : {}),
+      boundaries: paged ? boundaries.filter(paged.holds) : boundaries,
       subagentSent,
       subagentHeld,
       subagentOverruled,
@@ -12335,6 +12430,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     callChange,
     callResult,
     turnVisual,
+    turnFile,
     sessionVisual,
     turnRuns,
     subagentMark,

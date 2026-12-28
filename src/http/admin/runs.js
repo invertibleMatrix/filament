@@ -13,6 +13,7 @@ import { wordsFrames } from "../../services/live-words.js";
 import { writeRefusal } from "../../services/session-writers.js";
 import { useLine } from "../../core/messages.js";
 import { keptAnswers } from "../../core/kept-answers.js";
+import { SEND_ID, SEND_ID_WORDS } from "../../app/sessions/service.js";
 import { ownTurnChat } from "../../app/sessions/turn-stop.js";
 
 const HEARTBEAT_MS = 15_000;
@@ -295,8 +296,10 @@ export function runRoutes(a) {
     // start — Filament asks each of them the note, and the running turn waits for their answers. `interrupt: true` on a coding agent's note interrupts its
     // agent instead of waiting for its next step, where its run says it can (HarnessV3-FailurePoints FP-D8). `via`
     // ({ row, by }): the row of the page's menu it went by, and whether by a key, a click or no press (`auto`, a note
-    // sent again) (the owner's of 11-09) — kept on its steer event. 409 when nothing is running under that id: a message that looked accepted and was never
-    // heard is the failure mode this refuses.
+    // sent again) (the owner's of 11-09) — kept on its steer event. `sendId`: its sender's own name for it — asked again
+    // by it, the answer never heard, it goes in no second time and hears what the first did (`again`), once the run has
+    // ended too; and its words sent as a turn by the same name are refused as sent. 409 when nothing is running under
+    // that id: a message that looked accepted and was never heard is the failure mode this refuses.
     [
       "POST",
       "/runs/:id/steer",
@@ -316,6 +319,11 @@ export function runRoutes(a) {
           if (forced.ok) return sendJson(r.res, 200, { ok: true, forced: true, queued: forced.queued });
           return sendJson(r.res, /no loop is running|has ended/.test(forced.error) ? 409 : 400, { error: forced.error });
         }
+        const sendId = b?.sendId ?? "";
+        if (sendId && !SEND_ID.test(String(sendId))) return sendJson(r.res, 400, { error: SEND_ID_WORDS });
+        const place = String(runs.getRun(id)?.meta?.chain || id);
+        const went = sendId ? memory?.archive?.sentAs(place, sendId) : null;
+        if (went) return sendJson(r.res, 200, { ok: true, again: true, ...went });
         // A note or a compaction steers the session's turn: a harness tab that follows the session, read-only,
         // is refused in words (decision 22). A stop is open to every tab.
         if (b?.kind !== "stop") {
@@ -336,7 +344,8 @@ export function runRoutes(a) {
         // One that overrules answers or names agents to use speaks to the agent's work: it goes straight in, unweighed.
         // `weigh`: the person asked that a fork weigh it first (the ⌄ menu's Weigh aside first, `/steer-fork`).
         const straight = whose.length ? "it overrules what agents answered, which speaks to the agent's work" : uses.length ? "it names agents for the agent to use" : "";
-        const out = runs.steer(id, { kind: b?.kind, text: b?.text, from: b?.from, interrupt: b?.interrupt === true, images: b?.images, overrules: whose, weigh: b?.weigh === true, straight, via: b?.via });
+        const out = runs.steer(id, { kind: b?.kind, text: b?.text, from: b?.from, interrupt: b?.interrupt === true, images: b?.images, sendId: String(sendId), overrules: whose, weigh: b?.weigh === true, straight, via: b?.via });
+        if (out.ok && sendId) memory?.archive?.keepSent(place, sendId, { run: id, message: { id: out.message.id } });
         if (out.ok && stoppedChat) afterStop(stoppedChat, String(b?.from || "harness").slice(0, 40));
         const overruled = out.ok && whose.length ? subagents?.overrule?.(String(chainOf), b.overrules, String(b?.text || "")) || 0 : 0;
         // The developer's note is their next message: the reports they sent "with my next message" go into the turn
