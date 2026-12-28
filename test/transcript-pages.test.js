@@ -13,6 +13,8 @@ import { MemoryService } from "../src/services/memory/index.js";
 import { sidecar } from "../src/adapters/sidecar/index.js";
 import { createSessions } from "../src/app/sessions/service.js";
 import { sessionRoutes } from "../src/http/admin/sessions.js";
+import { viewReads } from "../src/http/admin/remote.js";
+import { pressClass } from "../src/http/admin/press.js";
 import { createRouter } from "../src/http/router.js";
 import { transcriptWhole } from "../src/ui/rules/transcript-since.js";
 import { transcriptTurns } from "../src/ui/harness/conversation/history.js";
@@ -153,6 +155,13 @@ describe("a chat read a page at a time", () => {
     assert.deepEqual([far.written, ns(far)[0], far.turns.length], [undefined, 71, 10], "more moved than a page holds");
     const restarted = await page(id, "page=10&from=41&written=0badc0de.5");
     assert.deepEqual([restarted.written, ns(restarted)[0]], [undefined, 71]);
+  });
+
+  // (fails before: yes — its row was in no list of reads, so a paired phone was refused every picture)
+  test("a paired device reads that address as it reads the turns: a view-only one too, and with no press", () => {
+    const row = "/sessions/:id/turns/:n/files/:name";
+    assert.equal(viewReads("GET", row), true);
+    assert.equal(pressClass(`GET ${row}`), pressClass("GET /sessions/:id/transcript"));
   });
 
   test("a picture and a document come by their address, each read whole there; the whole read keeps them where they were", async () => {

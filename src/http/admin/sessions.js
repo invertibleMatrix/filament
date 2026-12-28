@@ -1871,8 +1871,6 @@ export function sessionRoutes(a) {
     // A call's result whole, for a card whose transcript carried its head alone: read as the card opens, let go of as it
     // closes (the owner's of 11-15).
     ["GET", "/sessions/:id/turns/:n/calls/:call/result", guard((r) => sendJson(r.res, 200, native().callResult(r.params.id, Number(r.params.n), idOf(r, "call"))))],
-    // One visual the agent drew in a turn, whole (HarnessV4_Visuals_Plan E16, VS-D9); one a helper no turn launched
-    // drew, kept on its session (VS-D48).
     // A picture or a document of a turn's message or answer, by the address a page of the transcript gave it. One of a type
     // that could run a script in this origin comes as bytes alone.
     [
@@ -1884,6 +1882,8 @@ export function sessionRoutes(a) {
         r.res.end(bytes);
       }),
     ],
+    // One visual the agent drew in a turn, whole (HarnessV4_Visuals_Plan E16, VS-D9); one a helper no turn launched
+    // drew, kept on its session (VS-D48).
     ["GET", "/sessions/:id/turns/:n/visuals/:vid", guard((r) => sendJson(r.res, 200, native().turnVisual(r.params.id, Number(r.params.n), idOf(r, "vid"))))],
     ["GET", "/sessions/:id/visuals/:vid", guard((r) => sendJson(r.res, 200, native().sessionVisual(r.params.id, idOf(r, "vid"))))],
     [

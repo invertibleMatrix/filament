@@ -411,6 +411,7 @@ export const PRESS_TABLE = [
   ["GET /sessions/:id/turns/:n/work", READS],
   ["GET /sessions/:id/turns/:n/calls/:call/change", READS],
   ["GET /sessions/:id/turns/:n/calls/:call/result", READS],
+  ["GET /sessions/:id/turns/:n/files/:name", READS],
   ["GET /sessions/:id/turns/:n/visuals/:vid", READS],
   ["GET /sessions/:id/visuals/:vid", READS],
   ["GET /sessions/:id/settings", READS],
