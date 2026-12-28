@@ -4,11 +4,11 @@
 // conversation/status-sections.js.
 import { agentFailure } from "../lib/now.js";
 import { failureSeen } from "../lib/failures-seen.js";
-import { waitLine, yourAsk } from "../lib/agent-words.js";
+import { machineWords, waitLine, yourAsk } from "../lib/agent-words.js";
 import { TURN_STATES } from "../lib/overview.js";
 import { prettyModel } from "../lib/families.js";
 import { agoShort } from "../../lib/format.js";
-import { contextGauge, machineWords, rowWords, statusWord } from "../lib/subagents.js";
+import { contextGauge, rowWords, statusWord } from "../lib/subagents.js";
 import { pageOf } from "../views/plan.js";
 import { drawnView } from "../views/task-graph.js";
 import { liveLine } from "./agent-card.js";

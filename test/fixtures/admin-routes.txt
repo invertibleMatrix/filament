@@ -203,6 +203,7 @@ GET /api/sessions/*/threads
 GET /api/sessions/*/transcript
 GET /api/sessions/*/turns/*/calls/*/change
 GET /api/sessions/*/turns/*/calls/*/result
+GET /api/sessions/*/turns/*/files/*
 GET /api/sessions/*/turns/*/visuals/*
 GET /api/sessions/*/turns/*/work
 GET /api/sessions/*/visuals/*

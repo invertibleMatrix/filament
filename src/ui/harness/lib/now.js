@@ -22,7 +22,7 @@
 // group, the threads it waits on after its count ("4 threads · waits on 2", `withThreads`).
 import { NOW_GROUPS, groupAt, nowFamilies } from "../../rules/now.js";
 import { callWords, sessionAge, threadOfWords, turnStateWords, workingWords } from "./labels.js";
-import { isGuest, needsYou, rowIcon, sideRow } from "./side.js";
+import { isGuest, needsYou, rowIcon, sideRow } from "./side-row.js";
 import { checkFact, commandsCount, commandsFact, commandsWaited } from "./commands.js";
 import { comeBackFact, idleWakeFact, wakeAgainFact } from "./come-back.js";
 import { onKey, runOn, subagentOn } from "./makers.js";

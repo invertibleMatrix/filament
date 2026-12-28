@@ -11,7 +11,8 @@
 // mark it was sent off with.
 import { h, morphChildren } from "../../lib/dom.js";
 import { formatWorkedFor, subagentViewFact } from "../lib/labels.js";
-import { machineWords, statusTone } from "../lib/subagents.js";
+import { machineWords } from "../lib/agent-words.js";
+import { statusTone } from "../lib/subagents.js";
 import { handedWords } from "../lib/agent-cards.js";
 import { chipActions } from "./tools/layout.js";
 import { prettyModel } from "../lib/families.js";

@@ -47,7 +47,7 @@ import { pullSheet } from "./pull-sheet.js";
 import { ageEl, moveAges, needRows } from "./needs-rows.js";
 import { pickPlace, placeChoices } from "./pick-place.js";
 import { glanceCard } from "./your-space.js";
-import { chipTone } from "../now-list.js";
+import { chipTone } from "../lib/bar-rows.js";
 import { placesSection, placesWords } from "./places.js";
 import { worktreeSetsDialog } from "../lib/worktree-sets.js";
 import { pageViewOnly } from "../lib/ui.js";

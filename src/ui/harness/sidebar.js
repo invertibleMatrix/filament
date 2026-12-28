@@ -27,15 +27,18 @@ import { onBus } from "./lib/bus.js";
 import { pageShown, whenPageShown } from "./lib/page-shown.js";
 import { atWork, deskHidden, listedProjectName, onConfigMoved, setDeskHidden, state } from "./state.js";
 import { thereLine, thereState } from "./lib/threads-pane.js";
-import { listedSkills, sessionAge, rowMoment, timelineBucket, workingWords, fromAgentsWords, threadOfWords, threadsFolded, finishedWords, firstMessageName, whereLine, apartMark, placeSaid, localProject, chipProject, branchWords, placeName, possessive, sideChatsUnder, projectCountWords } from "./lib/labels.js";
+import { listedSkills, sessionAge, rowMoment, byTimeSections, workingWords, fromAgentsWords, threadOfWords, threadsFolded, projectFoldedWords, finishedWords, firstMessageName, whereLine, apartMark, placeSaid, localProject, chipProject, branchWords, placeName, possessive, sideChatsUnder, projectCountWords } from "./lib/labels.js";
 import { ICONS, glyphOf, icon } from "./lib/icons.js";
 import { menu, confirmDialog, dialog, tooltip, popover, toast, hoverCard } from "./lib/ui.js";
 import { copyText } from "./lib/clipboard.js";
 import { chatMenuItems, thereMenuItems } from "./lib/chat-menu.js";
 import { chatCard, chatCardFacts } from "./lib/chat-card.js";
-import { chipTone, createNow } from "./now-list.js";
+import { createNow } from "./now-list.js";
+import { awayLine, chipTone, factThere, machineNamed, machineUnder, noneThereWords, runsOn, standsWords } from "./lib/bar-rows.js";
+import { projectMenuItems } from "./lib/bar-menus.js";
 import { NO_KIN, NONE_MOVED, isTheirs, kinOf, ledByRow, movedChats, rowFor, thereKey } from "../rules/family.js";
 import { deskProjects, isSettled, joinLists, ownKeysOf, recordStands, stateOf, workedAt } from "../rules/lists.js";
+import { STACK_MARKS, foldedMarkOf, markOf, stackOf } from "../rules/marks.js";
 import { deskGroups, deskMarks } from "../rules/now.js";
 import { THREAD_STEPS, pinnedRows, threadParent, threadPlaces, threadsBelow, threadsByLead, threadsFinished, threadsNested } from "../rules/threads.js";
 import { awayWords, offWords, deskLed, deskListKey, deskRoute, deskShows, readDesk, readDeskChats, shortNames, wornKey } from "./lib/desk.js";
@@ -107,8 +110,6 @@ const LIBRARY = /** @type {const} */ ([
   { id: "artifacts", label: "Artifacts", icon: "shapes", tip: "The pages your agents made" },
   { id: "accounts", label: "Accounts & limits", icon: "gauge", tip: "How much of each coding agent's plan is left, when it resets, and what is spending it" },
 ]);
-/** How many of its chats' marks a folded project's head shows before saying how many more (the owner's answer of 12-01). */
-const STACK_MARKS = 3;
 /** How long the Library's counts stand before a look at the bar reads them again. */
 const LIBRARY_FRESH_MS = 120_000;
 
@@ -2347,24 +2348,12 @@ export function createSidebar(host, cb, rail = null) {
     if (s.there) return { place: s.there.branch || "", rest: thereFact(s.there) };
     if (!st || elsewhere(s)) return { place: "", rest: "" };
     const place = where ? where.text : s.cwd ? branchWords(whereOf(s.cwd)) : "";
-    const doing = st.paused ? now.factOf(s.id) || "waits for you" : st.busy ? "working" : [st.failed ? "failed" : st.unread ? "finished · unread" : "idle", st.again].filter(Boolean).join(" · ");
-    return { place, rest: doing };
+    const as = st.paused ? "needs" : st.busy ? "works" : st.failed ? "failed" : st.unread ? "unread" : "";
+    return { place, rest: [standsWords(as, st.paused ? now.factOf(s.id) : ""), st.paused || st.busy ? "" : st.again].filter(Boolean).join(" · ") };
   }
 
-  /** Which machine has a chat that left this one, or that it is on its way there; and why its word is old, where that machine does not answer. @param {any} s */
-  function awayLine(s) {
-    const at = s.live?.machine;
-    return [awayRowWords(s.live ? s.live.away || { standing: "given", to: at } : s.away), at && at.status !== "online" ? at.status : ""].filter(Boolean).join(" · ");
-  }
-  /** What a chat does on the machine that has it: what its row in that machine's Now says, else how it stands. @param {import("./lib/desk.js").DeskChat} c */
-  function liveFact(c) {
-    const as = deskState(c);
-    if (as === "failed") return "failed";
-    if (as === "unread") return "finished · unread";
-    if (!as) return "idle";
-    const g = deskNow();
-    return [...(g?.needs || []), ...(g?.works || [])].find((r) => r.key === c.key)?.fact || (as === "needs" ? "waits for you" : "working");
-  }
+  /** What a chat does on the machine that has it. @param {import("./lib/desk.js").DeskChat} c */
+  const liveFact = (c) => factThere(c, deskState(c), deskNow());
 
   /** A row's age, said again in place as time goes (`paintAges`): the moment it counts from rides the element. @param {any} when */
   function ageEl(when) {
@@ -2640,21 +2629,13 @@ export function createSidebar(host, cb, rail = null) {
     const threads = threadsBelow(id, threadsUnder);
     const open = leadsOpen.has(id);
     const { shown, said } = threadsFolded(open ? [] : threads.map((t) => {
-      if (t.machine || t.twin) {
-        const as = deskState(t.twin || t);
-        return { on: t.ranOn, run: as === "works", badge: as === "needs" ? /** @type {const} */ ("needs") : as === "failed" ? /** @type {const} */ ("err") : null };
-      }
-      if (elsewhere(t)) {
-        const as = t.live ? deskState(t.live) : "";
-        return { on: t.ranOn, run: as === "works", badge: as === "needs" ? /** @type {const} */ ("needs") : as === "failed" ? /** @type {const} */ ("err") : null };
-      }
+      const as = stateThere(t);
+      if (as !== null) return { on: t.ranOn, ...foldedMarkOf(as) };
       const chat = chatFor(t);
       // A thread on another machine by its state there (`rowFacts`).
       const paused = state.pausedChains.has(t.id) || t.there?.state === "asks";
       const run = !paused && (!!state.holders.get(t.id) || atWork(t.id, chat) || t.there?.state === "works");
-      /** @type {"needs" | "err" | null} */
-      const badge = paused ? "needs" : !run && state.erroredChains?.has(t.id) ? "err" : null;
-      return { on: ranOnNow(t, chat, run || paused), run, badge };
+      return { on: ranOnNow(t, chat, run || paused), ...foldedMarkOf(paused ? "needs" : run ? "works" : state.erroredChains?.has(t.id) ? "failed" : "") };
     }), STACK_MARKS);
     return { open, n: threads.length, marks: shown, said: open ? "" : said };
   }
@@ -2707,22 +2688,18 @@ export function createSidebar(host, cb, rail = null) {
    * @param {any} s  a row's chat, here or there @returns {import("./lib/row-machine.js").RowMachine | null}
    */
   function machineOf(s) {
-    const on = runsOn(s);
-    const up = threadAt.get(String(s.id))?.up;
-    const over = on && up ? chatOfRow(up) : null;
-    return on && over && runsOn(isTheirs(String(up)) ? over : worn(over))?.id === on.id ? { ...on, quiet: true } : on;
+    const on = runsHere(s);
+    const up = on && threadAt.get(String(s.id))?.up;
+    return machineUnder(on, up ? runsRow(up) : null);
   }
   /** …and in Now, under the chat its group has it under. @param {import("./lib/now.js").NowRow} r */
   function machineIn(r) {
     const s = r.chain && !r.space ? chatOfRow(r.chain) : null;
     const m = /** @type {any} */ (r).machine;
-    const on = s ? runsOn(isTheirs(r.chain) ? s : worn(s)) : m ? rowName(m, m.status !== "online" || m.refused) : null;
+    const on = s ? runsHere(isTheirs(r.chain) ? s : worn(s)) : m ? machineNamed(m, namesShort(), m.status !== "online" || m.refused) : null;
     const up = on && r.stepIn ? (theirNow?.led(r.chain) || chatFacts(r.chain))?.threadOf : null;
-    const over = up ? chatOfRow(up) : null;
-    return on && over && runsOn(isTheirs(String(up)) ? over : worn(over))?.id === on.id ? { ...on, quiet: true } : on;
+    return machineUnder(on, up ? runsRow(up) : null);
   }
-  /** A machine as a row names it. @param {{ id: string, name: string, icon: string, color: string }} m @param {boolean} off @param {boolean} [going] @returns {import("./lib/row-machine.js").RowMachine} */
-  const rowName = (m, off, going = false) => ({ id: m.id, name: namesShort().get(m.id) || m.name, icon: m.icon, color: m.color, ...(off ? { off } : {}), ...(going ? { going } : {}) });
   /** @type {{ of: import("./lib/desk.js").Desk | null, by: Map<string, string> }} */
   let namedShort = { of: null, by: new Map() };
   /** The machines' names as rows say them (lib/desk.js `shortNames`). */
@@ -2730,21 +2707,13 @@ export function createSidebar(host, cb, rail = null) {
     if (namedShort.of !== desk) namedShort = { of: desk, by: shortNames(desk ? [...desk.machines, desk.here] : []) };
     return namedShort.by;
   };
-  /** Where a chat runs, whatever it stands under (`machineOf`). @param {any} s @returns {import("./lib/row-machine.js").RowMachine | null} */
-  function runsOn(s) {
-    /** A machine by its id: as the app keeps it, else as the record names it; this one only for what is on its way here. @param {{ id?: string, name?: string }} at @param {boolean} [off] @param {boolean} [going] */
-    const at = (at, off = false, going = false) => {
-      const id = String(at.id || "").toLowerCase();
-      if (desk && id && id === desk.here.machine) return going ? rowName(desk.here, false, true) : null;
-      const m = desk?.machines.find((x) => x.id === id);
-      return m ? rowName(m, off || m.status !== "online" || m.refused, going) : rowName({ id, name: at.name || "another machine", icon: "monitor", color: "" }, off, going);
-    };
-    const away = s.machine ? s.away : s.live ? s.live.away : s.away;
-    if (away) return at(away.to, false, away.standing === "held");
-    if (s.machine) return s.runsOn ? at(s.runsOn.machine, s.runsOn.state === "away" || s.runsOn.state === "ended") : at(s.machine);
-    if (s.live) return at(s.live.machine);
-    return s.there ? at(s.there.machine, s.there.state === "away" || s.there.state === "ended") : null;
-  }
+  /** Where a chat runs, whatever it stands under (lib/bar-rows.js `runsOn`). @param {any} s */
+  const runsHere = (s) => runsOn(s, desk, namesShort());
+  /** …and one by its row's id. @param {string} id */
+  const runsRow = (id) => {
+    const s = chatOfRow(id);
+    return s ? runsHere(isTheirs(id) ? s : worn(s)) : null;
+  };
 
   /**
    * What stands under a row's title, one of another machine's as one here: whose agents started it, whose thread it is
@@ -3364,18 +3333,12 @@ export function createSidebar(host, cb, rail = null) {
    * @param {any[]} home  the project's chats at home, the other machines' among them
    */
   function foldedMark(home) {
-    /** How one another machine has stands there; null for one of this computer's. @param {any} s */
-    const there = (s) => { const c = s.machine ? s : s.twin || s.live; return c ? deskState(c) : elsewhere(s) ? "" : null; };
-    const waiting = (/** @type {any} */ s) => { const as = there(s); return as === null ? state.pausedChains.has(s.id) : as === "needs"; };
-    const waits = home.filter(waiting);
-    const works = home.filter((s) => { const as = there(s); return !waiting(s) && (as === null ? atWork(s.id, chatFor(s)) : as === "works"); });
-    const all = [...waits, ...works];
-    if (!all.length) return null;
-    const said = [waits.length ? `${waits.length === 1 ? "A chat" : `${waits.length} chats`} in it ${waits.length === 1 ? "waits" : "wait"} for you` : "", works.length ? `${works.length} working in it` : ""].filter(Boolean).join(" · ");
-    const more = all.length - STACK_MARKS;
+    const stack = stackOf(home, (s) => stateThere(s) ?? (state.pausedChains.has(s.id) ? "needs" : atWork(s.id, chatFor(s)) ? "works" : ""));
+    if (!stack) return null;
+    const said = projectFoldedWords(stack);
     return h("span", { class: "proj-live proj-stack", role: "img", "aria-label": said, title: said },
-      ...all.slice(0, STACK_MARKS).map((s) => makerMark(h, makerOf(there(s) === null ? ranOnNow(s, chatFor(s), true) : s.ranOn), waiting(s) ? { small: true, badge: "needs", tip: false } : { small: true, run: true, tip: false })),
-      more > 0 ? h("span", { class: "proj-stack-more" }, `+${more}`) : null);
+      ...stack.shown.map((s, i) => makerMark(h, makerOf(stateThere(s) === null ? ranOnNow(s, chatFor(s), true) : s.ranOn), i < stack.waits ? { small: true, badge: "needs", tip: false } : { small: true, run: true, tip: false })),
+      stack.more > 0 ? h("span", { class: "proj-stack-more" }, `+${stack.more}`) : null);
   }
 
   /** What the last draw laid out by: a draw that changes it — the grouping, Now's place, the archive — draws still. */
@@ -3557,18 +3520,9 @@ export function createSidebar(host, cb, rail = null) {
       }
       nodes.push(...projectSpaces());
       nodes.push(projectsHeader());
-      const order = ["Today", "Yesterday", "This week", "Last week", "This month", "Last month", "Older"];
-      /** @type {Map<string, any[]>} */
-      const buckets = new Map(order.map((k) => [k, /** @type {any[]} */ ([])]));
       const top = nestThreads(rest);
-      for (const s of top.slice(0, shownOf("time", top.length))) {
-        const bucket = buckets.get(timelineBucket(s.when)) || buckets.get("Older") || [];
-        bucket.push(s);
-      }
-      for (const k of order) {
-        const rows = buckets.get(k) || [];
-        if (!rows.length) continue;
-        nodes.push(h("div", { class: "sess-group-label", "data-key": `when:${k}`, "data-flip": `when:${k}` }, k));
+      for (const { name, rows } of byTimeSections(top.slice(0, shownOf("time", top.length)), (s) => s.when)) {
+        nodes.push(h("div", { class: "sess-group-label", "data-key": `when:${name}`, "data-flip": `when:${name}` }, name));
         nodes.push(...rows.flatMap((s) => rowsOf(s, { timeline: true })));
       }
       nodes.push(...olderRow("time", top.length));
@@ -3618,9 +3572,7 @@ export function createSidebar(host, cb, rail = null) {
         nodes.push(...groups.map((dg) => deskGroupEl(dg)));
         if (groups.length) continue;
         const pins = theirs?.pinned.some((c) => c.machine?.id === m.id) || pinned.some((s) => s.live?.machine.id === m.id);
-        nodes.push(h("div", { class: "muted pad desk-none", "data-key": `desk-none:${m.id}` }, !m.recent.length ? "No chats there yet"
-          : m.recent.every((c) => moved.gone(m.id, c.there.chain)) ? "Its chats moved to another machine"
-          : pins ? "Its chats stand in Now or under Pinned" : "Its chats stand in Now"));
+        nodes.push(h("div", { class: "muted pad desk-none", "data-key": `desk-none:${m.id}` }, noneThereWords({ chats: m.recent.length, gone: m.recent.every((c) => moved.gone(m.id, c.there.chain)), pinned: pins })));
       }
     }
     return nodes;
@@ -3715,6 +3667,11 @@ export function createSidebar(host, cb, rail = null) {
    * @returns {"needs" | "works" | "failed" | "unread" | ""}
    */
   const deskState = (c) => stateOf(c, deskMarked);
+  /** …of any chat another machine has; null for one of this computer's. @param {any} s */
+  const stateThere = (s) => {
+    const c = s.machine ? s : s.twin || s.live;
+    return c ? deskState(c) : elsewhere(s) ? "" : null;
+  };
 
   /**
    * Another machine's chat under Pinned or a project: as a chat of this computer's, its machine at the end of its
@@ -3760,7 +3717,7 @@ export function createSidebar(host, cb, rail = null) {
       // Its maker's mark as its row under its own machine's projects wears it: waiting on you, at work (Now folded), its
       // last run failed, unread.
       h("span", { class: "row-lead" },
-        makerMark(h, makerOf(c.ranOn), as === "works" ? { run: true } : as === "needs" ? { badge: "needs" } : as === "failed" ? { badge: "err" } : as === "unread" ? { badge: "unr" } : {})),
+        makerMark(h, makerOf(c.ranOn), markOf(as))),
       h("span", { class: "sess-main" },
         h("span", { class: "row-title-line" }, h("span", { class: "sess-title" }, c.title), rowMachine(h, on)),
         ...below.nodes),
@@ -3881,59 +3838,40 @@ export function createSidebar(host, cb, rail = null) {
   }
 
   /**
-   * A project's menu, from its ⋯ or a right-click on its row: its Space — Open, or where it has none (10-29: none until
-   * the person makes one) Open its page, where the first thing added makes it (by need, 11-12), Make a Space and Bring
-   * back; Delete Space… where it has one —, its folders and worktrees, its path, Archive and Delete.
+   * A project's menu (lib/bar-menus.js), from its ⋯ or a right-click on its row.
    * @param {{ id: string, name: string, cwd?: string }} g @param {HTMLElement} anchor
    */
   function projectMenu(g, anchor) {
     const real = !!g.id && g.id !== "none";
-    const has = real && hasSpace(g.id);
-    const back = real && !has ? Number(spaceBack[g.id]) || 0 : 0;
+    const space = real && hasSpace(g.id);
     const name = (g.name || "").split(/[\\/]/).pop() || g.name || "this project";
-    menu([
-      has && cb.onSpace ? { label: "Open its Space", icon: "squareKanban", onClick: () => cb.onSpace?.(g.id) } : null,
-      // Its page, with no Space: its lanes and folders, and where a Space is made by adding to it — or, while its
-      // deleted one waits, brought back.
-      real && !has && cb.onSpace ? { label: "Open its page", icon: "folder", desc: back ? "Its lanes and folders, and its deleted Space, to bring back or make anew" : "Its lanes and folders; the first thing you add there makes its Space", onClick: () => cb.onSpace?.(g.id) } : null,
-      // What a Space is, where it is made (the Designer's walk of 10-29).
-      real && !has && cb.onSpace ? { label: "Make a Space", icon: "squareKanban", desc: "A board of tasks, What happened, and the apps its chats make: every chat in it can see and change it", onClick: () => void makeSpace(g.id, name) } : null,
-      back && cb.onSpace ? { label: "Bring back its Space", icon: "rotateCcw", onClick: () => void bringSpaceBack(g.id, name) } : null,
-      real && cb.onSpacePlaces ? { label: "Folders and worktrees…", icon: "gitFork", onClick: () => cb.onSpacePlaces?.(g.id) } : null,
-      g.cwd ? { label: "Copy path", icon: "copy", onClick: () => void copyText(String(g.cwd), { what: "the path" }) } : null,
-      { type: "separator" },
-      has ? { label: "Delete Space…", icon: "trash2", variant: "destructive", onClick: () => void deleteSpace(g.id, name) } : null,
-      // Archive hides the project from the tree and keeps everything; Delete is the destructive second step. Archived,
-      // nothing in it runs by itself (r-itself, 11-12): its chats take no turn Filament starts, its Space's routines
-      // and watchers stand still, until Unarchive in Settings › Archived.
-      real ? {
-        label: "Archive project", icon: "archive",
-        onClick: async () => {
-          try {
-            await api(`/memory/projects/${encodeURIComponent(g.id)}/archive`, { method: "POST", body: { archived: true } });
-            cb.onToast?.("Project archived: its chats stay in the archive, and nothing in it runs by itself until you bring it back");
-            load(query);
-          } catch (e) { cb.onToast?.(errOf(e), "err"); }
-        },
-      } : null,
-      real ? {
-        label: "Delete project", icon: "trash2", variant: "destructive",
-        onClick: async () => {
-          // Its Space goes with it, said before the press (HarnessV4_SpacesPlugins_Plan A5): nothing when nobody used it.
-          const goes = await api(`/space/${encodeURIComponent(g.id)}/goes`).catch(() => null);
-          const description = ["Every session under it, their turns, learned items and its dossier go with it.", goes?.words, "The folder and its files stay.", goes?.kept, "This cannot be undone."].filter(Boolean).join(" ");
-          const yes = await confirmDialog({ title: "Delete this project?", description, confirmLabel: "Delete", destructive: true });
-          if (!yes) return;
-          try {
-            await api(`/memory/projects/${encodeURIComponent(g.id)}/delete`, { method: "POST" });
-            // The folder stops being a place the next chat points at: the recents and the header chip forget it.
-            if (g.cwd) cb.onProjectGone?.(g.cwd);
-            cb.onToast?.("Project deleted");
-            load(query);
-          } catch (e) { cb.onToast?.(errOf(e), "err"); }
-        },
-      } : { type: "separator" },
-    ], { anchor, side: "bottom", align: "end" });
+    menu(projectMenuItems({ real, space, back: real && !space && Number(spaceBack[g.id]) > 0 }, {
+      ...(cb.onSpace ? { openSpace: () => cb.onSpace?.(g.id), makeSpace: () => void makeSpace(g.id, name), bringBack: () => void bringSpaceBack(g.id, name) } : {}),
+      ...(cb.onSpacePlaces ? { places: () => cb.onSpacePlaces?.(g.id) } : {}),
+      ...(g.cwd ? { copyPath: () => void copyText(String(g.cwd), { what: "the path" }) } : {}),
+      deleteSpace: () => void deleteSpace(g.id, name),
+      archive: async () => {
+        try {
+          await api(`/memory/projects/${encodeURIComponent(g.id)}/archive`, { method: "POST", body: { archived: true } });
+          cb.onToast?.("Project archived: its chats stay in the archive, and nothing in it runs by itself until you bring it back");
+          load(query);
+        } catch (e) { cb.onToast?.(errOf(e), "err"); }
+      },
+      remove: async () => {
+        // Its Space goes with it, said before the press (HarnessV4_SpacesPlugins_Plan A5): nothing when nobody used it.
+        const goes = await api(`/space/${encodeURIComponent(g.id)}/goes`).catch(() => null);
+        const description = ["Every session under it, their turns, learned items and its dossier go with it.", goes?.words, "The folder and its files stay.", goes?.kept, "This cannot be undone."].filter(Boolean).join(" ");
+        const yes = await confirmDialog({ title: "Delete this project?", description, confirmLabel: "Delete", destructive: true });
+        if (!yes) return;
+        try {
+          await api(`/memory/projects/${encodeURIComponent(g.id)}/delete`, { method: "POST" });
+          // The folder stops being a place the next chat points at: the recents and the header chip forget it.
+          if (g.cwd) cb.onProjectGone?.(g.cwd);
+          cb.onToast?.("Project deleted");
+          load(query);
+        } catch (e) { cb.onToast?.(errOf(e), "err"); }
+      },
+    }), { anchor, side: "bottom", align: "end" });
   }
 
   /**

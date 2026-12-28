@@ -21,7 +21,7 @@ import { toast } from "../lib/ui.js";
 import { keepingFocus } from "../lib/keep-focus.js";
 import { needGroups, whenWords } from "../lib/space-view.js";
 import { FILTERS, FILTER_WORDS, filterCounts, glanceWords, headWords, nextByItself, todayRows } from "../lib/your-space.js";
-import { chipTone } from "../now-list.js";
+import { chipTone } from "../lib/bar-rows.js";
 import { ageEl, moveAges, needRows } from "./needs-rows.js";
 import { routinesFailed, routinesPart, routinesShown } from "./routines.js";
 import { watchersFailed, watchersPart, watchersShown } from "./watchers.js";

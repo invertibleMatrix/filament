@@ -113,6 +113,10 @@ export function threadsFolded(marks, max) {
   return { shown, said };
 }
 
+/** A folded project's marks in words (rules/marks.js `stackOf`). @param {{ waits: number, works: number }} n */
+export const projectFoldedWords = ({ waits, works }) =>
+  [waits ? `${waits === 1 ? "A chat" : `${waits} chats`} in it ${waits === 1 ? "waits" : "wait"} for you` : "", works ? `${works} working in it` : ""].filter(Boolean).join(" · ");
+
 /**
  * The chats linked to the one shown by a thread (core/threads.js), as its header's chip names them: the one whose agent
  * started it, and those its own agent started. Read from its transcript (`read`: every one, whatever the list holds) and

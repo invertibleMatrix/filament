@@ -105,12 +105,6 @@ export function startedWords(sa) {
   if (sa.asked) return sa.origin === "owner" ? "asked by you" : sa.origin === "agent" ? "asked by the main agent" : sa.origin === "self" ? "started by itself" : "";
   return ORIGIN_WORDS[sa.origin] || "";
 }
-/**
- * Where one launched on another machine works, as its rows and its head say it (the remote-agents plan's s-ui): "on
- * Workstation"; nothing for one of this machine's.
- * @param {{ machine?: { name?: string } | null } | null | undefined} sa
- */
-export const machineWords = (sa) => (sa?.machine?.name ? `on ${sa.machine.name}` : "");
 /** The level a thread thinks at, after its model in its head: " at max"; nothing where none applies (U12-D8). @param {string | null | undefined} effort */
 export const effortAt = (effort) => (effort && Object.hasOwn(LEVELS, effort) ? ` at ${LEVELS[/** @type {keyof typeof LEVELS} */ (effort)].words.toLowerCase()}` : "");
 

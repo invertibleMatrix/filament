@@ -29,7 +29,7 @@ import { ICONS } from "./lib/icons.js";
 import { button, menu } from "./lib/ui.js";
 import { copyText } from "./lib/clipboard.js";
 import { ringSvg } from "./widgets/kit.js";
-import { ACT_ON_REPORT, answeredOther, exchangeSpeed, applyFailure, contextGauge, deliveryFact, effortAt, freshWords, machineWords, noBoxWhy, sendChoices, sentWords, startedWords, subagentRoutes, statusWord, statusTone, tookOf, roundWords, openingWords } from "./lib/subagents.js";
+import { ACT_ON_REPORT, answeredOther, exchangeSpeed, applyFailure, contextGauge, deliveryFact, effortAt, freshWords, noBoxWhy, sendChoices, sentWords, startedWords, subagentRoutes, statusWord, statusTone, tookOf, roundWords, openingWords } from "./lib/subagents.js";
 import { seesFact, answerFact, askedWords, mayFact, copyFact, modelFact, handedWords, attachedNames, attachedWords } from "./lib/agent-cards.js";
 import { prettyModel } from "./lib/families.js";
 import { seatWords } from "./lib/pool.js";
@@ -37,7 +37,7 @@ import { guestRow, headFigures, rowBadge, rowIcon, sideRow, stateBadge, taskOf }
 import { guestOn, makerMark, makerNamed, makerOf, subagentOn } from "./lib/makers.js";
 import { cap } from "../lib/accounts.js";
 import { guestOf, guestOwner, guestThread, guestWhy } from "./lib/guest-thread.js";
-import { toldWords, waitLine, yourAsk } from "./lib/agent-words.js";
+import { machineWords, toldWords, waitLine, yourAsk } from "./lib/agent-words.js";
 import { applyWords } from "./lib/stream.js";
 import { failureCard, failureWords } from "./lib/failure.js";
 import { cardsEl, keepOutputs, noticesEl } from "./conversation/timeline.js";
