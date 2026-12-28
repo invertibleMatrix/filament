@@ -3,11 +3,11 @@
 // run the page has not learned yet (lib/held-steers.js), wait in the page's memory alone: a reload, or the browser
 // putting the page away and loading it afresh (ui/lib/put-away.js), forgot them without a word. So the page writes
 // them here as it goes away — the tab's own storage, one copy per session — and the chat's queue takes them back the
-// first time it is made (queue.js's `queueRestored`: first, in order, paused for Continue). Taking removes the copy,
+// first time it is made (lib/queue-rules.js's `queueRestored`: first, in order, paused for Continue). Taking removes the copy,
 // and each going-away writes it afresh, so a copy never outlives the queue it was made of.
-import { queuedText, queuedFiles, queuedOverrules, queuedAnswer, queuedVia } from "./queue.js";
+import { queuedText, queuedFiles, queuedOverrules, queuedAnswer, queuedVia } from "../lib/queue-rules.js";
 
-/** @typedef {import("./queue.js").QueuedMessage} QueuedMessage */
+/** @typedef {import("../lib/queue-rules.js").QueuedMessage} QueuedMessage */
 
 const keyOf = (/** @type {string} */ chainId) => `filament.queue:${String(chainId)}`;
 

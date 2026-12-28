@@ -5,7 +5,7 @@ import { fmt } from "../../lib/format.js";
 import { api, VIEW_ONLY_REFUSED } from "../lib/api.js";
 import { state, chatOf } from "../state.js";
 import { VIEW_ONLY_WORDS } from "../composer/composer.js";
-import { sessionMethod } from "../widgets/compaction.js";
+import { sessionMethod } from "../lib/room-ways.js";
 import { repaintContextHow } from "../how-sheet.js";
 import { compactionWords, compactionFacts } from "../lib/labels.js";
 import { holdsRow, afterCompactionUndo, completeCompaction, newerCompaction, withCopy, turnNumbered } from "../conversation/history.js";

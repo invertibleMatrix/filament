@@ -17,7 +17,7 @@ import { guestConversation, subagentConversation } from "../subagent-viewer.js";
  * @param {{ chainId: string, id: string, toast: (msg: string, kind?: string) => void, main: import("../subagent-viewer.js").MainDoor,
  *   held?: import("../lib/held-asks.js").HeldAsks | null, onAskSelf?: ((tag: string) => void) | null,
  *   head?: HTMLElement | null, onOpen?: () => void,
- *   answer?: ((id: string, a: import("../conversation/interaction.js").PermissionAnswer) => Promise<boolean>) | null, always?: ((id: string, offer: any) => Promise<boolean>) | null,
+ *   answer?: ((id: string, a: import("../lib/turn-ask.js").PermissionAnswer) => Promise<boolean>) | null, always?: ((id: string, offer: any) => Promise<boolean>) | null,
  *   again?: ((id: string) => Promise<unknown>) | null, conversation?: typeof subagentConversation, guest?: typeof guestConversation }} o
  *   `head`: the tile's place for its own controls; `onOpen`: the thread in the Sub Agents tab; `answer`, `always`: a
  *   call of its that waits for you, answered in its foot; `again`: a failed thread's Retry, in its foot too;

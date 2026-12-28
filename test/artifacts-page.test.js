@@ -192,7 +192,8 @@ describe("where its card stands in the turn (AF-D34, AF-D38)", () => {
   test("the timeline draws each card once by its call, after its round's box or, read from the archive, after the call that published it (pinned in the source)", () => {
     const tl = read("src/ui/harness/conversation/timeline.js");
     assert.match(tl, /let card = v\.made\.get\(k\.id\);\s+if \(!card\) v\.made\.set\(k\.id, \(card = artifactCard\(k, /);
-    assert.match(tl, /const pages = published\.filter\(\(x\) => p\.tools\.some\(\(\/\*\* @type \{any\} \*\/ t\) => String\(t\.id\) === x\.call\)\);/);
+    // (after the call that published it: test/turn-order.test.js, "a turn read from the archive")
+    assert.match(tl, /published: v \? chat\?\.made \|\| \[\] : \[\],[^]{0,900}?page: \(x\) => artifactSegment\(v, \{ \.\.\.x, id: x\.call \}\),/);
     assert.match(tl, /\.\.\.\(cell\.artifacts \|\| \[\]\)\.map\(\(\/\*\* @type \{any\} \*\/ k\) => artifactSegment\(v, k\)\),/);
     assert.match(appSource(), /chat\.made = Array\.isArray\(tr\.artifacts\) \? tr\.artifacts : \[\];/);
   });

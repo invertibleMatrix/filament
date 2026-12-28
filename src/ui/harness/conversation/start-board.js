@@ -11,7 +11,7 @@
 import { h } from "../../lib/dom.js";
 import { menu } from "../lib/ui.js";
 import { head, hero, group, row, section, note, link, segmented, slider, switchRow, stackBar, tok, kids, icon } from "../widgets/kit.js";
-import { MODES } from "../composer/mode.js";
+import { MODES } from "../lib/modes.js";
 import { createModelSelect } from "../composer/model.js";
 import { MEMORY_SWITCHES } from "../widgets/memory.js";
 import { MAY_ASK_SUB, mayAskRow } from "../widgets/may-ask.js";
@@ -19,7 +19,7 @@ import { createPoolChip } from "../widgets/pool.js";
 import { createRunsOn } from "../widgets/runs-on.js";
 import { isDefaultPool, poolPatch, poolRows } from "../lib/pool.js";
 import { WAYS, methodOf, methodName, roomWords, wayName } from "../../lib/context-words.js";
-import { METHODS, LINE_MIN, LINE_MAX, percentUnder } from "../widgets/compaction.js";
+import { METHODS, LINE_MIN, LINE_MAX, percentUnder } from "../lib/room-ways.js";
 import { cap } from "../../lib/accounts.js";
 import { connectLink } from "../lib/catalogue.js";
 import { prettyModel } from "../lib/families.js";

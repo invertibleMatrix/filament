@@ -6,7 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { renderSkills, HOW_CARDS, HOW_FOOT, NONE_ON } from "../src/ui/harness/library/skills.js";
-import { SKILL_SECTIONS } from "../src/ui/harness/composer/slash.js";
+import { SKILL_SECTIONS } from "../src/ui/harness/lib/slash-rows.js";
 import { fakeDrawIn, fakeH, recordingPopover, textOf, buttonsOf } from "./helpers/fake-dom.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 

@@ -12,12 +12,15 @@
 import { describe, test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { askCard, askFacts, askFlag, askOf, askReason, askSentence, askTitle, asIsLine, carryChoices, errorBanner, switchCard, switchChoices, wayDoes, withoutAsked } from "../src/ui/harness/conversation/interaction.js";
+import { askCard, errorBanner, switchCard } from "../src/ui/harness/conversation/interaction.js";
+import { askFacts, askFlag, askOf, askReason, askSentence, askTitle, asIsLine, wayDoes, withoutAsked } from "../src/ui/harness/lib/room-ask.js";
+import { carryChoices, switchChoices } from "../src/ui/harness/lib/switch-ask.js";
 import { stoppedToAsk } from "../src/ui/harness/conversation/history.js";
 import { spanWords } from "../src/ui/harness/widgets/kit.js";
 import { stubDocument, stubFocus } from "./helpers/dom-stub.js";
 import { lift } from "./helpers/app-lift.js";
-import { choiceCompaction } from "../src/ui/harness/widgets/compaction.js";
+import { choiceCompaction } from "../src/ui/harness/lib/room-ways.js";
+import { footSaid } from "../src/ui/harness/lib/turn-foot.js";
 import { appSource, harnessCss } from "./helpers/page-source.js";
 
 const QUESTION = "This session has been idle 2 h 10 m, and Claude Code holds ≈180,000 tokens of its 200,000-token window: a coding agent's cache lasts 1 h at the most, so going on pays for all of it again at the full price. Send it as it is, or make room first?";
@@ -25,14 +28,14 @@ const COLD = Object.freeze({ kind: "cold", reads: { kind: "agent", name: "Claude
 /** The owner's card of 10-17: Claude Code past a 400K line. */
 const FULL = Object.freeze({ kind: "size", why: "the agent's context holds 408,244 of its 1,000,000-token window, past the 400,000-token compaction line", reads: { kind: "agent", name: "Claude Code · Northwind", from: "session" }, cache: { state: "warm", idleMs: 60_000, ttlMs: 3_600_000, leftMs: 480_000 }, tokens: 408_244, estimated: false, usable: 400_000, window: 1_000_000 });
 /** A Claude Code chat's ways, as askChoices lists them: its own two, then the side model and the instant fold.
- *  @type {import("../src/ui/harness/widgets/compaction.js").WayChoice[]} */
+ *  @type {import("../src/ui/harness/lib/room-ask.js").WayChoice[]} */
 const WAYS = [
   { id: "way:own", label: "Claude Code makes room its own way", sub: "Reads ≈180K again · forked first, so Undo brings its session back", recommended: true, disabled: false, title: "It compacts its own session, as its /compact does.", writes: false, main: true, after: "", cost: "", pace: "", note: "Reads ≈180K again · forked first, so Undo brings its session back", tag: "Recommended", folds: false },
   { id: "way:self", label: "Claude Code writes the summary", sub: "Not offered: no session of this chat to go on in, or it writes no summary", recommended: false, disabled: true, title: "It keeps no session of this chat that your next message goes on in, or writes no summary", writes: false, main: false, after: "", cost: "", pace: "", note: "", tag: "", folds: false },
   { id: "side", label: "Side model", sub: "≈ $0.12 · 8 calls · house-cheap · one after another · about 4 min", recommended: false, disabled: false, title: "A side model writes one summary of everything; turns too big for it whole go with their tool calls folded.", writes: true, main: true, after: "", cost: "≈ $0.12 · 8 calls · house-cheap", pace: "one after another · about 4 min", note: "Reads the folded turns in 8 calls: too big for one", tag: "", folds: false },
   { id: "fold", label: "Instant fold", sub: "30K after · Free · no model call", recommended: false, disabled: false, title: "Your words and the answers stay; each tool call becomes one line. No summary, no model call.", writes: false, main: true, after: "30K after", cost: "Free · no model call", pace: "instant", note: "Leaves 12K of the earlier turns", tag: "", folds: true },
 ];
-/** The same model's summary, as the card lists it on Filament's loop. @type {import("../src/ui/harness/widgets/compaction.js").WayChoice} */
+/** The same model's summary, as the card lists it on Filament's loop. @type {import("../src/ui/harness/lib/room-ask.js").WayChoice} */
 const SAME = { id: "same", label: "Same model", sub: "≈ $0.29 · 1 call · glm-5.3 · from the cache", recommended: false, disabled: false, title: "The chat's own model writes one summary of everything, from its warm cache while it lasts.", writes: false, main: true, after: "", cost: "≈ $0.29 · 1 call · glm-5.3 · from the cache", pace: "", note: "From its warm cache", tag: "", folds: false };
 const tick = () => new Promise((r) => setImmediate(r));
 /** The card's own buttons, the ways and a running compaction's Stop aside. @param {any} el @returns {any[]} */
@@ -649,8 +652,8 @@ describe("the card that asks before a message is sent", () => {
     const timeline = readFileSync("src/ui/harness/conversation/timeline.js", "utf8");
     assert.equal(timeline.split("asked = flagOf(turn, ask);").length - 1, 2, "a history turn and a turn just ended");
     assert.match(timeline, /const flagOf = \(turn, ask\) => \(ask && ask\.kind !== "refused" \? \(turn\.cardKept\?\.ask\?\.work \? "waits for room" : askFlag\(ask\)\) : false\);/);
-    const turn = readFileSync("src/ui/harness/conversation/turn.js", "utf8");
-    assert.match(turn, /failed \? h\("span", \{ class: `a-flag \$\{asked \? "ask" : "err"\}`/);
+    const flags = (/** @type {string | false} */ asked) => footSaid({ status: "error" }, { asked }).status.map((f) => [f.tone, f.words]);
+    assert.deepEqual([flags("waits for room"), flags(false)], [[["ask", "waits for room"]], [["err", "failed"]]]);
     assert.match(harnessCss(), /\.a-flag\.ask \{ color: var\(--color-sys-teal-text\); \}/);
   });
 
@@ -758,7 +761,7 @@ describe("the card a switch asks with", () => {
   });
   const SWEEP = { forms: { plain: { tokens: 120_000 }, "fold+2": { tokens: 40_000 }, fold: { tokens: 20_000 }, words: { tokens: 15_000 } } };
   const WORDS = "You switched accounts: Claude Code · Northwind takes over from Claude Code, on the same model (opus-xhigh). It starts a new session of this chat now, …";
-  /** Each row: its name, what it says, and whether it is the one marked. @param {import("../src/ui/harness/conversation/interaction.js").AskOptions} o */
+  /** Each row: its name, what it says, and whether it is the one marked. @param {import("../src/ui/harness/lib/room-ask.js").AskOptions} o */
   const rowsOf = (o) => o.ways.map((w) => [w.id, w.label, w.sub, w.recommended]);
 
   // (fails before: yes — no switch asked)
@@ -1166,7 +1169,7 @@ describe("the card a switch asks with", () => {
   // an answer on its way pressable a second time, a switch's forms weighed again from the start)
   test("drawn again from what its turn keeps, each card stands as the person left it", async () => {
     // The ask card: the way picked, the side model, More ways open; an answer on its way held, and given back on both.
-    /** @type {import("../src/ui/harness/conversation/interaction.js").AskKept} */
+    /** @type {import("../src/ui/harness/lib/room-ask.js").AskKept} */
     const askKept = {};
     /** @type {any[]} */
     const asked = [];
@@ -1202,7 +1205,7 @@ describe("the card a switch asks with", () => {
     assert.deepEqual([third.querySelector(".ix-ask-act").disabled, askKept.going], [false, undefined], "given back: it stands again");
 
     // The switch card: the form picked, its forms weighed once for the turn, Switch and send held while it goes.
-    /** @type {import("../src/ui/harness/conversation/interaction.js").SwitchKept} */
+    /** @type {import("../src/ui/harness/lib/switch-ask.js").SwitchKept} */
     const swKept = {};
     let weighs = 0;
     const switching = settle();

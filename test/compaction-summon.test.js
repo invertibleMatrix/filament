@@ -9,12 +9,13 @@
 import { describe, test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { askCard, askFacts, askReason, askSentence, wayDoes } from "../src/ui/harness/conversation/interaction.js";
+import { askCard } from "../src/ui/harness/conversation/interaction.js";
+import { askFacts, askReason, askSentence, wayDoes } from "../src/ui/harness/lib/room-ask.js";
 import { compactionCardOf } from "../src/ui/harness/lib/labels.js";
 import { commandCatalog } from "../src/app/commands/registry.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { APP_SRC, lift } from "./helpers/app-lift.js";
-import { isClientView } from "../src/ui/harness/widgets/compaction.js";
+import { isClientView } from "../src/ui/harness/lib/room-ways.js";
 import { asksYou } from "../src/ui/harness/lib/agent-words.js";
 import { newestOnRecord } from "../src/ui/harness/conversation/history.js";
 import { appSource } from "./helpers/page-source.js";
@@ -31,7 +32,7 @@ const faceOf = (el) => {
 };
 /** A Claude Code chat at 212K of its 1M window, its line at 400K: the ring's figures. */
 const HELD = Object.freeze({ kind: "summoned", tokens: 212_000, estimated: true, window: 1_000_000, usable: 400_000 });
-/** @type {import("../src/ui/harness/widgets/compaction.js").WayChoice[]} */
+/** @type {import("../src/ui/harness/lib/room-ask.js").WayChoice[]} */
 const WAYS = [
   { id: "way:own", label: "Claude Code makes room its own way", sub: "Reads ≈212K again", recommended: true, disabled: false, title: "It compacts its own session, as its /compact does.", writes: false, main: true, after: "", cost: "", pace: "", note: "Reads ≈212K again", tag: "", folds: false },
   { id: "fold", label: "Instant fold", sub: "30K after · Free · no model call", recommended: false, disabled: false, title: "Your words and the answers stay; each tool call becomes one line. No summary, no model call.", writes: false, main: true, after: "30K after", cost: "Free · no model call", pace: "instant", note: "Leaves 12K of the earlier turns", tag: "", folds: true },

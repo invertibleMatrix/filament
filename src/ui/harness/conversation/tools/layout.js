@@ -6,7 +6,7 @@
 import { h } from "../../../lib/dom.js";
 import { ICONS } from "../../lib/icons.js";
 import { copyText } from "../../lib/clipboard.js";
-import { callTook } from "../../lib/labels.js";
+export { factsOf, refusedWhy, statusOf } from "../../lib/tool-calls.js";
 
 /** The ⌘ press, holding what it shows alone: one made in `toolRow` held the row's options, its body with them, and the
  *  row a drawing patched onto the one on the page kept that drawing whole (Fable 5.2's review of 11-17).
@@ -185,55 +185,4 @@ export function fileChip(path, there = null) {
       else void copyText(path, { what: "the path" });
     },
   }, leaf);
-}
-
-/** The honest facts a finished call may carry: chars and ms, never invented output. A call that never ran (refused,
- *  declined, vetoed, or one a stop came before) has neither: its chars would count the refusal's own words, its time
- *  the wait for an answer. A small result's size says nothing a reader needs: only one over 4,000 characters is
- *  said, or every one where the host asks for them (`all`: an agent's thread, how each command ended).
- *  @param {any} t @param {{ all?: boolean }} [o] */
-export function factsOf(t, { all = false } = {}) {
-  if (t?.state === "refused" || t?.state === "declined" || t?.state === "vetoed" || t?.notRun) return "";
-  const parts = [];
-  if (t?.chars != null && (all || t.chars > 4000)) parts.push(t.chars > 4000 ? `${Math.round(t.chars / 100) / 10}k chars` : `${t.chars} chars`);
-  parts.push(callTook(t?.ms));
-  return parts.filter(Boolean).join(" · ");
-}
-
-/** Why a refused call did not run, for a card's facts line: the session rule, the pre-tool hook, or the loop's own
- *  reason (a refused `sleep`: HarnessV3-FixRound F1 item 2); "" for any other call. @param {any} t */
-export function refusedWhy(t) {
-  if (t?.state !== "refused") return "";
-  return t.rule ? `rule ${t.rule}` : t.hook ? `hook ${t.hook}` : t.reason || "";
-}
-
-/** @param {any} t */
-export function displayState(t) {
-  if (t?.state !== "failed" || !t.commandNote) return t?.state;
-  if (["declined", "stopped", "refused", "vetoed"].includes(t.commandNote)) return t.commandNote;
-  if (t.exitCode === 1 && (t.commandNote === "limited" || t.commandNote === "no-match")) return t.commandNote;
-  return t.state;
-}
-
-/** @param {any} t */
-export function statusOf(t) {
-  const state = displayState(t);
-  if (state === "no-match") return { word: "No matches", title: "The search returned no matches (exit 1).", soft: true };
-  if (state === "limited") return { word: "Results limited", title: "The requested number of results was shown. PowerShell reported exit 1.", soft: true };
-  if (state === "failed") return t.exitCode ? { word: `Exit ${t.exitCode}`, title: `It failed: it exited with ${t.exitCode}` } : { word: "Failed", title: t.error || "the call failed" };
-  if (state === "refused") return { word: "Refused", title: t.rule ? `refused by the session rule ${t.rule}` : t.hook ? `blocked by the pre-tool hook ${t.hook}` : t.reason ? `not run: ${t.reason}` : "refused by the permission mode", soft: true };
-  if (state === "declined") return { word: "Denied", title: t.commandNote === "declined" ? "The call was denied before it ran." : "the developer declined", soft: true };
-  if (state === "vetoed") return { word: "Stopped", title: "vetoed by the developer", soft: true };
-  if (state === "stopped") return { word: "Stopped", title: t.notRun ? "not run: the turn was stopped before it started" : "stopped with the turn — its output so far is below", soft: true };
-  // What its run's end left running (lib/labels.js alignEvents, HarnessV4_Tasks U1).
-  if (state === "cut") return { word: "Cut off", title: "Filament stopped while this call ran: its run ended without it, and its result was never recorded", soft: true };
-  // The developer sent the running command to the background (HarnessV4_Four_Plan E21): it runs on as that shell.
-  if (t?.background)
-    return {
-      word: "In the background",
-      title: t.movedBy === "timeout" ? `It ran past its timeout, so Filament sent it to the background: it runs on as ${t.background}, and the agent is told when it ends` : `You sent it to the background: it runs on as ${t.background}, and the agent is told when it ends`,
-      soft: true,
-    };
-  if (state === "unfollowed") return { word: "Not followed", title: "this call was running when its turn's run ended, and the run heard no more of it: what followed is in the agent's own conversation, where Filament still holds one", soft: true };
-  return null;
 }

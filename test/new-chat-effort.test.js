@@ -18,6 +18,9 @@ const doc = stubDocument();
 if (typeof g.window.setTimeout !== "function") g.window.setTimeout = () => 0;
 const { createComposer } = await import("../src/ui/harness/composer/composer.js");
 const { h } = await import("../src/ui/lib/dom.js");
+const { state } = await import("../src/ui/harness/state.js");
+/** The page's copy of the configuration, its Fallback order of these logins. @param {string[]} ids */
+const ordered = (...ids) => { /** @type {any} */ (state).config = { sessions: { fallbackOrder: { rows: ids.map((upstream) => ({ upstream, model: null })) } } }; };
 
 after(() => {
   doc.restore();
@@ -27,6 +30,7 @@ after(() => {
 beforeEach(() => {
   doc.document.body.replaceChildren();
   kept.clear();
+  ordered("a", "b");
 });
 
 const FAMILIES = [{ id: "a/opus", upstream: "a", effort: { levels: ["low", "medium", "high", "max"], via: "setting" }, members: [{ id: "a/opus" }] }];
@@ -107,8 +111,8 @@ test("a new chat starts on the Fallback order, keeps it through a model pick, an
   assert.equal(page.querySelector(".mp-account"), null);
 });
 
-// (fails before: yes — the order ran the chat on its first login whatever login the model was picked on)
-test("a model picked on a login the order would not start on sets the chat to that login alone, and says so", async (t) => {
+// (fails before: yes — the owner's of 12-29: only a model on the order's first login kept the order, as any other's was run there)
+test("a model picked on any login keeps the Fallback order: the chat runs on the login picked", async (t) => {
   const element = g.HTMLElement;
   const fetch = g.fetch;
   g.fetch = async url => ({ ok: true, status: 200, json: async () => listedOrder(url) || ({ chosen: { upstream: "a" }, rows: [{ upstream: "a", billing: "plan" }] }) });
@@ -135,28 +139,37 @@ test("a model picked on a login the order would not start on sets the chat to th
   };
 
   const fresh = made({ id: "new-1", turns: [] });
-  fresh.pick("a/sonnet");
-  assert.equal(fresh.held()?.fallbackOrder, undefined, "the login the order starts on: the chat keeps the order");
-  fresh.pick("b/sonnet");
-  assert.equal(fresh.held()?.fallbackOrder, false);
-  await settledOrder();
-  assert.deepEqual(fresh.said.toasts, ["This chat runs on Claude Code · Office alone"]);
-  fresh.pick("b/opus");
-  await settledOrder();
-  assert.equal(fresh.said.toasts.length, 1, "said once");
+  for (const id of ["a/sonnet", "b/sonnet"]) {
+    fresh.pick(id);
+    assert.deepEqual([fresh.c.modelName(), fresh.held()?.fallbackOrder], [id, undefined]);
+  }
 
   const view = (/** @type {boolean} */ fallbackOrder) => ({ effective: { model: { name: "a/opus", fallbackOrder } }, orderAgent: fallbackOrder ? "claude-code" : null, layers: { session: {} }, sources: {} });
   const started = made({ id: "c1", chainId: "c1", turns: [] }, view(true));
   started.pick("b/sonnet");
-  assert.equal(started.said.writes.length, 1, "one write, the model and its login together");
-  assert.equal(started.said.writes[0].patch.model.name, "b/sonnet");
-  assert.equal(started.said.writes[0].patch.model.fallbackOrder, false);
-  assert.deepEqual(started.said.writes[0].unset, ["model.accountRecovery"]);
-  const alone = made({ id: "c2", chainId: "c2", turns: [] }, view(false));
-  alone.pick("b/sonnet");
+  assert.deepEqual(started.said.writes.map((/** @type {any} */ w) => [w.patch.model.name, "fallbackOrder" in w.patch.model, w.unset]), [["b/sonnet", false, undefined]]);
   await settledOrder();
-  assert.equal("fallbackOrder" in alone.said.writes[0].patch.model, false, "a chat on one login alone only changes its model");
-  assert.deepEqual(alone.said.toasts, []);
+  assert.deepEqual([...fresh.said.toasts, ...started.said.toasts], []);
+});
+
+// (fails before: yes — the owner's of 12-29: every new chat said it used the order, and was marked so, with none made)
+test("a new chat says it uses the Fallback order only where there is one", (t) => {
+  const element = g.HTMLElement;
+  const fetch = g.fetch;
+  const page = /** @type {any} */ (doc.document.body);
+  g.HTMLElement = page.constructor;
+  g.fetch = async url => ({ ok: true, status: 200, json: async () => listedOrder(url) || ({ chosen: null, rows: [] }) });
+  t.after(() => { g.fetch = fetch; if (element === undefined) delete g.HTMLElement; else g.HTMLElement = element; });
+  for (const rows of [[], ["a"]]) {
+    ordered(...rows);
+    page.replaceChildren();
+    const b = box({ effort: "high" });
+    b.c.setFamilies([{ ...FAMILIES[0], codingAgent: true }]);
+    b.c.setAccounts(/** @type {any} */ ([{ upstream: "a", agent: "claude-code", agentName: "Claude Code", label: "Home", added: true, account: null,
+      priority: { policy: rows.length ? { order: rows } : null, askHandoff: false } }]));
+    b.c.openModel();
+    assert.equal(page.querySelector(".mp-account-name").textContent, rows.length ? "Fallback order" : "Only Home");
+  }
 });
 
 test("an exhausted order can be saved for later, but a stale preview cannot change the chat", async (t) => {

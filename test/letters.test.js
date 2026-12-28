@@ -28,7 +28,8 @@ import * as wakeLines from "../src/app/sessions/wake.js";
 import { alignEvents, envelopeOpenedWords, envelopeWords, STEER_FROM_WORDS } from "../src/ui/harness/lib/labels.js";
 import { roundRows } from "../src/ui/harness/conversation/tools/render.js";
 import { transcriptTurns } from "../src/ui/harness/conversation/history.js";
-import { deliveredWords, wokeRow } from "../src/ui/harness/conversation/turn.js";
+import { capsuleRow } from "../src/ui/harness/conversation/turn.js";
+import { deliveredWords } from "../src/ui/harness/lib/turn-words.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { MemoryService } from "../src/services/memory/index.js";
 import { sidecar } from "../src/adapters/sidecar/index.js";
@@ -568,7 +569,7 @@ describe("the page", () => {
         const content = [...Array.from({ length: ahead }, (_, i) => ({ type: "text", text: `[Filament: envelope ${i + 1}, opened — from the chat "B"]\nLetter ${i + 1}.` })), ...lines.map((text) => ({ type: "text", text }))];
         return transcriptTurns({ turns: [{ n: 2, turnId: 9, requestIds: ["r9"], ...(woke ? { woke: true } : {}), ...(ahead ? { deliveries: ahead } : {}), ...(letters ? { letters } : {}), user: { role: "user", content }, work: [], final: { role: "assistant", content: [{ type: "text", text: "Answered." }] } }] })[0];
       };
-      const label = (/** @type {any} */ t) => wokeRow(t).querySelector(".boundary-label").textContent;
+      const label = (/** @type {any} */ t) => /** @type {any} */ (capsuleRow({ ...t, woke: true })).querySelector(".boundary-label").textContent;
       assert.equal(label(turn([LETTER_WAKE_LINE], 1, 1)), "Filament went on by itself — a letter came");
       assert.equal(label(turn([wakeLines.LETTERS_WAKE_LINE], 2, 2)), "Filament went on by itself — 2 letters came");
       assert.equal(label(turn([wakeLines.REPORT_WAKE_LINE, wakeLines.LETTERS_WAKE_LINE], 3, 2)), "Filament went on by itself — what the agent waited on came", "a report beside them");
@@ -591,7 +592,7 @@ describe("the page", () => {
       for (const line of [LETTER_WAKE_LINE, wakeLines.LETTERS_WAKE_LINE]) {
         const t = turn(line);
         assert.equal(/** @type {any} */ (t).wakeLetter, true, line);
-        assert.equal(wokeRow(t).querySelector(".boundary-label").textContent, "Filament went on by itself — a letter came", line);
+        assert.equal(/** @type {any} */ (capsuleRow({ ...t, woke: true })).querySelector(".boundary-label").textContent, "Filament went on by itself — a letter came", line);
       }
     } finally {
       dom.restore();

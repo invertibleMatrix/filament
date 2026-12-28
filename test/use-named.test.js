@@ -17,7 +17,8 @@ import { askDraft, unknownTagsPast, usesIn } from "../src/ui/harness/lib/agent-c
 import { createAskLine, useLineWords } from "../src/ui/harness/composer/ask-line.js";
 import { createComposer } from "../src/ui/harness/composer/composer.js";
 import { createSlashPanel } from "../src/ui/harness/composer/slash.js";
-import { deliveredWords, markNamed, unusedEl, useEl, userRow } from "../src/ui/harness/conversation/turn.js";
+import { markNamed, unusedEl, userRow } from "../src/ui/harness/conversation/turn.js";
+import { deliveredWords, messageMarks } from "../src/ui/harness/lib/turn-words.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { fakeUpstream, anthropicReply, startApp } from "./helpers/app.js";
 import { until, removeDirs } from "./helpers/wait.js";
@@ -151,13 +152,13 @@ describe("the page", () => {
     await panel.open("@", "", { use: true });
     await settle();
     assert.equal(panel.el.querySelector(".slash-head-title")?.textContent, "For your agent to use");
-    assert.deepEqual(/** @type {any[]} */ (panel.el.querySelectorAll(".slash-section")).map((s) => s.textContent), ["Agents"]);
+    assert.deepEqual(/** @type {any[]} */ (Array.from(panel.el.querySelectorAll(".slash-section"))).map((s) => s.textContent), ["Agents"]);
     assert.equal(panel.el.querySelectorAll(".slash-row").length, 1, "Skeptic: no Explainer");
-    /** @type {any[]} */ (panel.el.querySelectorAll(".slash-row"))[0].dispatch("click");
+    /** @type {any[]} */ (Array.from(panel.el.querySelectorAll(".slash-row")))[0].dispatch("click");
     assert.deepEqual(inserted, ["@skeptic "]);
     await panel.open("@", "", { agents: true, use: true });
     await settle();
-    assert.deepEqual(/** @type {any[]} */ (panel.el.querySelectorAll(".slash-section")).map((s) => s.textContent).slice(0, 1), ["Agents"], "at the start, as before");
+    assert.deepEqual(/** @type {any[]} */ (Array.from(panel.el.querySelectorAll(".slash-section"))).map((s) => s.textContent).slice(0, 1), ["Agents"], "at the start, as before");
     panel.close();
   });
 
@@ -166,8 +167,8 @@ describe("the page", () => {
   test("the message's row says whom, for your agent; the turn says whom it did not use; the line that named them is no agent's message", () => {
     assert.equal(deliveredWords({ deliveries: 2, asking: 1, use: [SKEPTIC] }), "");
     assert.equal(deliveredWords({ deliveries: 3, use: [SKEPTIC] }), "with 2 messages from agents");
-    assert.equal(useEl({ use: [SKEPTIC, HUNTER] })?.textContent, "Your agent will use Skeptic and the BugHunters team");
-    assert.equal(useEl({}), null);
+    assert.equal(messageMarks({ use: [SKEPTIC, HUNTER] })[0]?.words, "Your agent will use Skeptic and the BugHunters team");
+    assert.deepEqual(messageMarks({}), []);
     assert.equal(unusedEl({ unused: [SKEPTIC] })?.textContent, "FilamentYou named @skeptic; it was not used");
     assert.equal(unusedEl({ unused: [SKEPTIC, { tag: "pm", name: "PM" }, HUNTER] })?.textContent, "FilamentYou named @skeptic, @pm and @bughunters; they were not used");
     assert.equal(unusedEl({ unused: [] }), null);
@@ -386,7 +387,7 @@ describe("through the app", () => {
     try {
       await until(() => mainSince(mark).some((/** @type {any} */ c) => allIn(c).includes("toolu_hold")), "the turn's second round to be in flight");
       const { runs } = await (await shim.api("/api/runs?limit=50")).json();
-      const live = runs.find((/** @type {any} */ x) => x.status === "running" && x.kind !== "subagent");
+      const live = runs.find((/** @type {any} */ x) => x.status === "running" && x.meta?.chain === id);
       assert.ok(live, JSON.stringify(runs.map((/** @type {any} */ x) => [x.id, x.kind, x.status])));
       const steer = await shim.api(`/api/runs/${encodeURIComponent(live.id)}/steer`, { method: "POST", body: { kind: "note", text: "and @skeptic, is it sound?", from: "harness", use: ["skeptic"] } });
       assert.equal(steer.status, 200, await steer.clone().text());

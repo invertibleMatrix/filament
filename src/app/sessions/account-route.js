@@ -173,16 +173,18 @@ export function createAccountRoutes({ read, fresh, refresh, payments }) {
       receipt() {
         const upstream = picked.upstream;
         const from = tried.at(-1)?.upstream || request.from || request.previous?.upstream || first.rows[0].upstream;
-        const previous = first.rows.find((r) => r.upstream === from);
+        // A login the person picked in the chat since is no move of the order's: nothing to say of the one before.
+        const own = !tried.length && !request.previous && upstream === place.route.upstream;
+        const at = first.rows.findIndex((r) => r.upstream === from);
         const reason = tried.length ? "Plan limit reached." :
-          !request.previous && request.from && !previous?.reason ? "Selected by account order." :
-          !previous ? "The account order changed." :
-          !previous.reason ? "The preferred plan has room again." :
-          previous.reason === "The plan is used up for this model." ? "Plan limit reached." :
+          at < 0 ? "The account order changed." :
+          // One the walk never came to was not refused, whatever its row says of a reading gone old.
+          at > first.rows.indexOf(picked) ? (request.previous ? "The preferred plan has room again." : "Selected by account order.") :
+          first.rows[at].reason === "The plan is used up for this model." ? "Plan limit reached." :
           "The earlier account was ineligible for this model. Check the account preview.";
         return { agent: request.automatic, model: request.model, destination: picked.model, upstream, at: read().now, billing: picked.billing,
           ...(plan ? { plan } : {}),
-          ...(from !== upstream ? { from, reason } : {}) };
+          ...(from !== upstream && !own ? { from, reason } : {}) };
       },
       get interrupted() { return interrupted; },
       get work() { return work; },

@@ -34,7 +34,8 @@ g.fetch = async (/** @type {string} */ url) => {
   if (net.down) return { ok: false, status: 500, json: async () => ({ error: "down" }), text: async () => "down" };
   return { ok: true, status: 200, json: async () => (String(url).startsWith("/api/skills") ? SKILLS : {}) };
 };
-const { createSlashPanel, skillRows, SKILL_SECTIONS } = await import("../src/ui/harness/composer/slash.js");
+const { createSlashPanel } = await import("../src/ui/harness/composer/slash.js");
+const { skillRows, SKILL_SECTIONS } = await import("../src/ui/harness/lib/slash-rows.js");
 const { referenceChips } = await import("../src/ui/harness/lib/labels.js");
 after(() => { g.fetch = realFetch; });
 
@@ -88,7 +89,7 @@ describe("the $ panel", () => {
     assert.equal(asked[0], "/api/skills?place=chat%3Ac1", "at the chat's place: on and off as it has them");
     assert.equal(panel.isOpen(), true);
     assert.equal(panel.el.querySelector(".slash-head-title")?.textContent, "Skills");
-    const rows = /** @type {any[]} */ (panel.el.querySelectorAll(".slash-row"));
+    const rows = /** @type {any[]} */ (Array.from(panel.el.querySelectorAll(".slash-row")));
     assert.deepEqual(rows.map((r) => r.querySelector(".slash-label")?.textContent), ["$tilemaps", "$pdf", "$linear:triage"]);
     rows[1].dispatch("click");
     assert.deepEqual(inserted, ["$pdf "]);

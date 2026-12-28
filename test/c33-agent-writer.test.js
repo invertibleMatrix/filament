@@ -11,7 +11,7 @@ import { FAKE_ACP_AGENT, startApp, parseSse } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
 import { houseAuth } from "../src/services/house.js";
 import { asOneMessage, OWN_CALL_WORDS } from "../src/app/acp-turn.js";
-import { costWords } from "../src/ui/harness/widgets/compaction.js";
+import { costWords } from "../src/ui/harness/lib/room-ways.js";
 import { NODE } from "./helpers/runtime.js";
 
 // (fails before: yes — an agent's session reads the newest message alone, and a call's brief went nowhere)

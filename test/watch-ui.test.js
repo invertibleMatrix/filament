@@ -1398,7 +1398,7 @@ describe("what a watcher wrote, read and woke, where it lands in the chat (the p
   // (fails before: yes — a guidance turn was a capsule, "A watcher that reviews this chat sent guidance — Filament passed
   // it on", over a fold of Filament's whole block: the reviewer's words were read inside it or not at all)
   test("a guidance turn: its capsule names the watcher, and under it a card — whose words they are and how to weigh them, Open its chat and Pause, the reviewer's words —, what the agent read folded below", async () => {
-    const { guidedRow } = await import(TURN);
+    const { capsuleRow } = await import(TURN);
     const { transcriptTurns } = await import("../src/ui/harness/conversation/history.js");
     const hd = await hands([cw()]);
     try {
@@ -1408,7 +1408,7 @@ describe("what a watcher wrote, read and woke, where it lands in the chat (the p
         { n: 2, turnId: 2, guided: true, by: "guide", guide: GUIDE, user: { role: "user", content: [{ type: "text", text: BLOCK }] }, final: { role: "assistant", content: "Understood." }, requestIds: ["b"] },
       ] });
       assert.deepEqual([turn.guided, turn.guide, turn.guideText], [true, GUIDE, BLOCK]);
-      const row = /** @type {any} */ (guidedRow(turn));
+      const row = /** @type {any} */ (capsuleRow(turn));
       doc.document.body.append(row);
       assert.deepEqual([row.getAttribute("class"), row.children.map((/** @type {any} */ c) => c.getAttribute("class"))], ["own-turn is-sync is-guided", ["boundary-row is-own is-sync", "guide-card", "sync-read"]]);
       const capsule = row.querySelector(".boundary-row");
@@ -1447,18 +1447,18 @@ describe("what a watcher wrote, read and woke, where it lands in the chat (the p
 
   // (fails before: yes — no card: a guidance turn's words were inside the fold alone)
   test("a guidance turn its Space keeps no record of: the reviewer's words alone, as the server split them from its message — nothing to open or pause; a page with no parts at all draws the capsule over its fold", async () => {
-    const { guidedRow } = await import(TURN);
+    const { capsuleRow } = await import(TURN);
     const { GUIDED_WORDS } = await import("../src/ui/harness/lib/labels.js");
     // A watcher of that title watches the chat, and is not taken for the one that wrote it.
     const hd = await hands([cw()]);
     try {
-      const row = /** @type {any} */ (guidedRow({ guided: true, guideText: BLOCK, guide: { title: "Supervisor", text: TEXT } }));
+      const row = /** @type {any} */ (capsuleRow({ guided: true, guideText: BLOCK, guide: { title: "Supervisor", text: TEXT } }));
       const card = row.querySelector(".guide-card");
       assert.deepEqual([row.querySelector(".boundary-label").textContent, card.querySelector(".guide-title").textContent, card.querySelector(".guide-sub").textContent, card.querySelector(".guide-text").innerHTML],
         ["Guidance from “Supervisor”", "Supervisor", SUB, DRAWN]);
       assert.deepEqual(shownButtons(card), [], "words only");
       assert.equal(row.querySelector(".sync-text").textContent, BLOCK, "its fold stays");
-      const bare = /** @type {any} */ (guidedRow({ guided: true, guideText: BLOCK }));
+      const bare = /** @type {any} */ (capsuleRow({ guided: true, guideText: BLOCK }));
       assert.deepEqual([bare.querySelector(".boundary-label").textContent, bare.querySelector(".guide-card"), bare.querySelector(".sync-text").textContent], [GUIDED_WORDS, null, BLOCK]);
     } finally {
       hd.off();
@@ -1467,8 +1467,8 @@ describe("what a watcher wrote, read and woke, where it lands in the chat (the p
 
   // (fails before: yes — no card)
   test("a long guidance shows a dozen lines and Show all, measured once its card nears the screen; a short one has no button", async () => {
-    const { guidedRow } = await import(TURN);
-    const row = /** @type {any} */ (guidedRow({ guided: true, guideText: BLOCK, guide: { title: "Supervisor", text: TEXT } }));
+    const { capsuleRow } = await import(TURN);
+    const row = /** @type {any} */ (capsuleRow({ guided: true, guideText: BLOCK, guide: { title: "Supervisor", text: TEXT } }));
     doc.document.body.append(row);
     const text = row.querySelector(".guide-text");
     const more = row.querySelector(".guide-more");
@@ -1481,7 +1481,7 @@ describe("what a watcher wrote, read and woke, where it lands in the chat (the p
     assert.deepEqual([text.classList.contains("open"), more.textContent, more.getAttribute("aria-expanded")], [true, "Show less", "true"]);
     more.dispatch("click");
     assert.deepEqual([text.classList.contains("open"), more.textContent, more.getAttribute("aria-expanded")], [false, "Show all", "false"]);
-    const short = /** @type {any} */ (guidedRow({ guided: true, guideText: BLOCK, guide: { title: "Supervisor", text: "Stop." } }));
+    const short = /** @type {any} */ (capsuleRow({ guided: true, guideText: BLOCK, guide: { title: "Supervisor", text: "Stop." } }));
     doc.document.body.append(short);
     Object.assign(short.querySelector(".guide-text"), { scrollHeight: 22, clientHeight: 22 });
     near(short.querySelector(".guide-text"));
@@ -1493,9 +1493,9 @@ describe("what a watcher wrote, read and woke, where it lands in the chat (the p
   // MIT` as its very first line." stood on the card with its backticks).
   // (fails before: yes — the card held the words as plain text: no list, no code, the marks themselves)
   test("a guidance's words read as a reply's do: its code as code and its list as a list, never the marks; what it clamps is its height", async () => {
-    const { guidedRow } = await import(TURN);
+    const { capsuleRow } = await import(TURN);
     const said = "The route is `/signin`, not `/login`.\n\n- rename the route\n- move its test";
-    const row = /** @type {any} */ (guidedRow({ guided: true, guideText: BLOCK, guide: { title: "Supervisor", text: said } }));
+    const row = /** @type {any} */ (capsuleRow({ guided: true, guideText: BLOCK, guide: { title: "Supervisor", text: said } }));
     const text = row.querySelector(".guide-text");
     assert.equal(text.getAttribute("class"), "guide-text a-md");
     const html = String(text.innerHTML);
@@ -1503,7 +1503,7 @@ describe("what a watcher wrote, read and woke, where it lands in the chat (the p
     assert.match(html, /<li>rename the route<\/li>\s*<li>move its test<\/li>/);
     assert.doesNotMatch(html, /`/);
     // Words that would be markup are text, as in a reply.
-    const sly = /** @type {any} */ (guidedRow({ guided: true, guideText: BLOCK, guide: { title: "Supervisor", text: "Stop <img src=x onerror=alert(1)> now" } }));
+    const sly = /** @type {any} */ (capsuleRow({ guided: true, guideText: BLOCK, guide: { title: "Supervisor", text: "Stop <img src=x onerror=alert(1)> now" } }));
     assert.doesNotMatch(String(sly.querySelector(".guide-text").innerHTML), /<img/);
     const aqua = readFileSync("src/ui/harness/aqua.css", "utf8");
     assert.match(aqua, /\n\.guide-text \{[^}]*max-height: calc\(1\.72em \* 12\); overflow: hidden;/, "a dozen lines of height: a list or a block of code clamps as words do");
@@ -1643,14 +1643,14 @@ describe("what a watcher wrote, read and woke, where it lands in the chat (the p
   // (fails before: yes — "A watcher woke this chat — Filament sent what it heard", of every watcher; its tip said "A
   // watcher this chat proposed", untrue where the person asked for it, and sent the person to Routines)
   test("a wake's capsule says which watcher woke the chat and what it heard, in the server's words, the chat it names a link; what the agent read stays folded", async () => {
-    const { watchedRow } = await import(TURN);
+    const { capsuleRow } = await import(TURN);
     const { transcriptTurns } = await import("../src/ui/harness/conversation/history.js");
     const { WATCHED_WORDS } = await import("../src/ui/harness/lib/labels.js");
     const words = watchersCore.wokeParts("Supervisor", { kind: "turn", chat: "c2", turns: "all", every: 1 }, { events: [{ id: "e1", kind: "turn", at: at(9, 30), chain: "c2", summary: "Turn 4 ended" }], more: 0 }, { nameOf });
     const WOKE = `${watchersCore.WAKE_HEAD} “Supervisor” heard what it watches. ${watchersCore.WAKE_END}`;
     const [turn] = transcriptTurns({ turns: [{ n: 1, turnId: 1, watched: true, by: "watch", watch: { id: "r1", project: "p1", title: "Supervisor", words }, user: { role: "user", content: [{ type: "text", text: WOKE }] }, final: { role: "assistant", content: "Looked." }, requestIds: ["a"] }] });
     assert.deepEqual([turn.watched, turn.watch, turn.watchText], [true, { id: "r1", project: "p1", title: "Supervisor", words }, WOKE]);
-    const row = /** @type {any} */ (watchedRow(turn));
+    const row = /** @type {any} */ (capsuleRow(turn));
     assert.deepEqual([row.getAttribute("class"), row.querySelector(".boundary-row").getAttribute("class")], ["own-turn is-sync is-watched", "boundary-row is-own is-sync"]);
     const label = row.querySelector(".boundary-label");
     assert.equal(label.textContent, "“Supervisor” woke this chat · a turn of Build the login flow ended");
@@ -1665,7 +1665,7 @@ describe("what a watcher wrote, read and woke, where it lands in the chat (the p
     const fold = row.querySelector("details.sync-read");
     assert.deepEqual([fold.hasAttribute("open"), fold.querySelector(".sync-text").textContent], [false, WOKE]);
     // A wake whose turn keeps no word of its watcher: the capsule's own words.
-    const bare = /** @type {any} */ (watchedRow({ watched: true, watchText: WOKE }));
+    const bare = /** @type {any} */ (capsuleRow({ watched: true, watchText: WOKE }));
     assert.deepEqual([bare.querySelector(".boundary-label").textContent, bare.querySelector("a")], [WATCHED_WORDS, null]);
   });
 

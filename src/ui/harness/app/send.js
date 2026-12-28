@@ -7,10 +7,10 @@ import { state, chatOf, applySessionView, draftFor, saveDraft } from "../state.j
 import { picturesSent } from "../lib/site-talk.js";
 import { GUEST } from "../lib/visit.js";
 import { LIVE_LOST_WORDS } from "../conversation/timeline.js";
-import { withoutAsked } from "../conversation/interaction.js";
+import { withoutAsked } from "../lib/room-ask.js";
 import { VIEW_ONLY_WORDS } from "../composer/composer.js";
-import { messageContent } from "../composer/attachments.js";
-import { queueState, queueAdd, turnEnded, turnSettled, queueRestored, awayNext, awayBack, queuedText, queuedFiles, queuedOverrules, queuedAnswer, queuedVia } from "../composer/queue.js";
+import { messageContent } from "../lib/attached.js";
+import { queueState, queueAdd, turnEnded, turnSettled, queueRestored, awayNext, awayBack, queuedText, queuedFiles, queuedOverrules, queuedAnswer, queuedVia } from "../lib/queue-rules.js";
 import { keptLostWords } from "../composer/kept-queue.js";
 import { offeredId, prettyModel } from "../lib/families.js";
 import { noteUnseenTurn } from "../lib/release.js";
@@ -20,14 +20,14 @@ import { watchLive, LIVE_QUIET_MS } from "../lib/live-watch.js";
 import { pageSaid } from "../lib/page-said.js";
 import { createRunDraw } from "../lib/run-draw.js";
 import { createHeldSteers } from "../lib/held-steers.js";
-import { SENT_TYPES } from "../lib/picture-view.js";
+import { SENT_TYPES } from "../lib/turn-words.js";
 import { routeFor } from "../lib/router.js";
 import { takeAccountReceipt, placeBoundary, holdsRow, newerCompaction, runningOn, endedOn, unsent, stoppedToAsk, nextNumber, renumbered, turnNumbered, newestOnRecord } from "../conversation/history.js";
-import { FLOW_USAGE, flowWordsOf } from "../lib/flow.js";
+import { FLOW_USAGE, flowWordsOf } from "../lib/flow-words.js";
 import { planWordsOf } from "../lib/plan-ask.js";
 import { holdWhileShown } from "../../lib/put-away.js";
 import { usesIn } from "../lib/agent-cards.js";
-import { overrulesSent } from "../composer/overrule-line.js";
+import { overrulesSent } from "../lib/overrules.js";
 
 /** @param {import("../app.js").Page} page */
 export function createSend(page) {
@@ -41,7 +41,7 @@ export function createSend(page) {
 
   /**
    * @param {string} text @param {any[]} attachments @param {string} [modifier]
-   * @param {{ allow?: boolean | null, card?: string | null, modeSwitch?: boolean, sendAsIs?: boolean, queued?: boolean, orderAgent?: string, overrules?: import("../composer/overrule-line.js").Overruling[], carry?: string | null, fallback?: any, replaces?: any, chat?: any, goes?: (() => void) | null, went?: (() => void) | null, boxed?: boolean, ours?: boolean, fresh?: boolean, via?: import("../composer/queue.js").SendVia | null, brief?: { block: string, view?: any } | null, continues?: number | null, why?: import("./waiting.js").Refusal }} [o]  `allow`:
+   * @param {{ allow?: boolean | null, card?: string | null, modeSwitch?: boolean, sendAsIs?: boolean, queued?: boolean, orderAgent?: string, overrules?: import("../composer/overrule-line.js").Overruling[], carry?: string | null, fallback?: any, replaces?: any, chat?: any, goes?: (() => void) | null, went?: (() => void) | null, boxed?: boolean, ours?: boolean, fresh?: boolean, via?: import("../lib/queue-rules.js").SendVia | null, brief?: { block: string, view?: any } | null, continues?: number | null, why?: import("./waiting.js").Refusal }} [o]  `allow`:
    *   the person's press on the card of the call the turn waits on — Allow (true) or Deny (false), none for words; `card`:
    *   the call that card waits on, which the press answers or nothing (sessions/service.js); `modeSwitch`:
    *   the message is the permission switch answering a waiting call; `sendAsIs`: it goes past the cold-cache question, the card's answer (HarnessV4_Tasks C26); `queued`: the queue
@@ -932,7 +932,7 @@ export function createSend(page) {
    *  telling it to use them, and the answer names them (`use`).
    *  `weigh`: the person asked that a fork of the turn weigh the note first (the ⌄ menu's Weigh aside first, `/steer-fork`).
    *  `via`: the row of the ⌄ menu it went by, and whether by a key or a click (the owner's of 11-09): its steer event keeps it.
-   *  @param {string} runId @param {{ kind: string, text: string, interrupt?: boolean, images?: { name: string, mediaType: string, data: string }[], overrules?: import("../composer/overrule-line.js").Overruling[], use?: string[], weigh?: boolean, via?: import("../composer/queue.js").SendVia }} m */
+   *  @param {string} runId @param {{ kind: string, text: string, interrupt?: boolean, images?: { name: string, mediaType: string, data: string }[], overrules?: import("../composer/overrule-line.js").Overruling[], use?: string[], weigh?: boolean, via?: import("../lib/queue-rules.js").SendVia }} m */
   const steerPost = (runId, m) =>
     api(`/runs/${encodeURIComponent(runId)}/steer`, { method: "POST", body: { kind: m.kind, text: m.text, from: "harness", ...(m.interrupt ? { interrupt: true } : {}), ...(m.images?.length ? { images: m.images } : {}), ...(m.overrules?.length ? { overrules: overrulesSent(m.overrules) } : {}), ...(m.use?.length ? { use: m.use } : {}), ...(m.weigh ? { weigh: true } : {}), ...(m.via ? { via: m.via } : {}) } });
 
@@ -969,7 +969,7 @@ export function createSend(page) {
   /**
    * Held messages no run will read: off the turn, into the chat's queue (`queueNext`), so the next turn sends them, and
    * says so. No run heard the row one was sent by (`via`, the owner's of 11-09): the turn it starts says it.
-   * @param {any} chat @param {any} live @param {{ id: string, text: string, overrules?: any[], via?: import("../composer/queue.js").SendVia }[]} list
+   * @param {any} chat @param {any} live @param {{ id: string, text: string, overrules?: any[], via?: import("../lib/queue-rules.js").SendVia }[]} list
    * @param {string} [said]  why, for the toast: by default, the turn ended before its run read them
    */
   function requeueHeld(chat, live, list, said) {
@@ -985,7 +985,7 @@ export function createSend(page) {
    * Messages for the next turn, into the chat's queue: sent as the next message when the turn ends, or kept there while
    * a stop or an error has paused the queue. Another chat shown, they wait in their own chat's queue, which says so when
    * it is opened again.
-   * @param {any} chat @param {(string | import("../composer/queue.js").QueuedMessage)[]} texts @param {string} said  why, for the toast
+   * @param {any} chat @param {(string | import("../lib/queue-rules.js").QueuedMessage)[]} texts @param {string} said  why, for the toast
    */
   function queueNext(chat, texts, said) {
     if (chatOf(state.currentId) !== chat) return queueAdd(queueOf(chat), texts);
@@ -996,7 +996,7 @@ export function createSend(page) {
   /**
    * The chat's own queue (HarnessV3-Views V3), made the first time it is asked for — and taking back, then, what it held
    * when the page last went away (HarnessV4_Tasks U4): first, in order, paused for Continue.
-   * @param {any} chat @returns {import("../composer/queue.js").QueueState}
+   * @param {any} chat @returns {import("../lib/queue-rules.js").QueueState}
    */
   /**
    * A chat not shown whose own turn ended done sends its next queued message (the owner's of 10-30: one queued in a chat

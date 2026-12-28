@@ -11,7 +11,7 @@ import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { until, readEvents, removeDirs } from "./helpers/wait.js";
 import { ledgerEntry } from "../src/app/finish.js";
 import { usageOf } from "../src/services/spend.js";
-import { spendSplit } from "../src/ui/harness/widgets/spend.js";
+import { spendSplit } from "../src/ui/lib/cost.js";
 import { appSource } from "./helpers/page-source.js";
 
 const reply = (/** @type {any[]} */ blocks, stop = "end_turn") =>

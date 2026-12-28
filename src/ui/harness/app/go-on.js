@@ -3,11 +3,11 @@
 // before a switch, a compaction asked for with what comes after it, a sign-in, an agent installed.
 import { api, VIEW_ONLY_REFUSED } from "../lib/api.js";
 import { state, chatOf } from "../state.js";
-import { askOf, askQuestion, withoutAsked } from "../conversation/interaction.js";
-import { messageContent } from "../composer/attachments.js";
-import { queuedAnswer } from "../composer/queue.js";
-import { choiceCompaction, isClientView } from "../widgets/compaction.js";
-import { windowFace } from "../widgets/context.js";
+import { askOf, askQuestion, withoutAsked } from "../lib/room-ask.js";
+import { messageContent } from "../lib/attached.js";
+import { queuedAnswer } from "../lib/queue-rules.js";
+import { choiceCompaction, isClientView } from "../lib/room-ways.js";
+import { windowFace } from "../lib/context-figures.js";
 import { asksYou } from "../lib/agent-words.js";
 import { againOf, sentOnce } from "../lib/labels.js";
 import { forkable, newestOnRecord } from "../conversation/history.js";
@@ -312,7 +312,7 @@ export function createGoOn(page) {
    * summary of Filament's copy (`side`, the owner's of 11-27: the compaction `once: { writer: "model" }`), by the side
    * model picked on the card for this once where one was (`sideModel`, the owner's of 12-07); or into Filament's loop the
    * instant fold, with no model call (`fold`, the owner's of 12-07).
-   * @param {import("../conversation/interaction.js").Handoff | { way: "fold" }} first @param {string | null} [sideModel]
+   * @param {import("../lib/switch-ask.js").Handoff | { way: "fold" }} first @param {string | null} [sideModel]
    * @returns {{ method?: "summary" | "fold", way?: "self", once?: { writer: "model" | "session", model?: string }, by?: "last" }}
    */
   function switchRoom(first, sideModel = null) {

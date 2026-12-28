@@ -17,7 +17,7 @@ import { removeDirs, until } from "./helpers/wait.js";
 import { ANY_WAKE_LINE, IDLE_WAKE_LINE, WAKE_LINE } from "../src/app/sessions/wake.js";
 import { endChatShells, startCommandShell } from "../src/adapters/tools/hands.js";
 import { transcriptTurns } from "../src/ui/harness/conversation/history.js";
-import { deliveredWords } from "../src/ui/harness/conversation/turn.js";
+import { deliveredWords } from "../src/ui/harness/lib/turn-words.js";
 import { NODE } from "./helpers/runtime.js";
 
 const MINUTE_MS = 400;

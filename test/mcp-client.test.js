@@ -1069,6 +1069,34 @@ describe("MCP client — stdio and streamable HTTP against the scripted server",
       await removeDirs(dir);
     }
   });
+
+  // (fails before: yes — the owner's of 12-29: an IDE closed read as a connector that failed)
+  test("a steady server at whose address nothing listens is closed, and its calls say so, held back too; one that answers wrongly and one not steady failed", async () => {
+    const srv = createServer((_req, res) => void res.writeHead(500).end());
+    await new Promise((done) => srv.listen(0, "127.0.0.1", () => done(null)));
+    const ide = { name: "ide", url: `http://127.0.0.1:${/** @type {any} */ (srv.address()).port}/stream`, steady: true };
+    const kept = { get: () => /** @type {any} */ ({ name: "ide", tools: [{ name: "mcp__ide__problems", tool: "problems", server: "ide" }], transport: "http", serverInfo: null }), set() {} };
+    /** Asked twice: as it fails, and held back after. @param {any} spec */
+    const ask = async (spec) => {
+      const pool = createMcpPool({ failedWaitMs: 30_000, keepListed: true, kept });
+      try {
+        return [(await pool.servers("s", [spec]))[0], (await pool.servers("s", [spec]))[0]];
+      } finally {
+        pool.closeAll();
+      }
+    };
+    const called = (/** @type {any} */ s) => s.conn.call("problems", {}).then(() => "", (/** @type {any} */ e) => String(e.message));
+    const wrong = await ask(ide);
+    assert.match(String(wrong[0].problem), /500/);
+    assert.deepEqual(wrong.map((s) => s.closed), [undefined, undefined]);
+    assert.match(await called(wrong[0]), /did not answer this turn/);
+    await new Promise((done) => srv.close(() => done(null)));
+    const closed = await ask(ide);
+    assert.match(String(closed[0].problem), /could not be reached \(ECONNREFUSED\)/);
+    assert.deepEqual(closed.map((s) => s.closed), [true, true]);
+    for (const s of closed) assert.match(await called(s), /^MCP server ide is closed now \(.*ECONNREFUSED.*\): .* once the app it belongs to is open/);
+    assert.deepEqual((await ask({ name: ide.name, url: ide.url })).map((s) => s.closed), [undefined, undefined]);
+  });
 });
 
 describe("MCP tools through the loop", () => {

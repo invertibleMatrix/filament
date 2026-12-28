@@ -5,7 +5,8 @@
 // tool's words are flow-tool.test.js's.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { flowEl, flowOfferEl } from "../src/ui/harness/conversation/turn.js";
+import { flowOfferEl } from "../src/ui/harness/conversation/turn.js";
+import { messageMarks } from "../src/ui/harness/lib/turn-words.js";
 import { transcriptTurns } from "../src/ui/harness/conversation/history.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 
@@ -37,8 +38,8 @@ describe("Run as a flow on the page", () => {
     const user = { role: "user", content: [{ type: "text", text: "[Filament: the developer typed /flow: …]" }, { type: "text", text: words }] };
     const [turn] = transcriptTurns({ turns: [{ n: 1, turnId: 1, requestIds: [], user, work: [], deliveries: 1, flow: true }] });
     assert.equal(turn.userText, words);
-    assert.equal(flowEl(turn)?.textContent, "Workflow draft requested");
-    assert.equal(flowEl({}), null);
+    assert.equal(messageMarks(turn, ["flow"])[0]?.words, "Workflow draft requested");
+    assert.deepEqual(messageMarks({}), []);
   });
 
   test("a reload draws it from the transcript's row", () => {

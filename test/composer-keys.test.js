@@ -19,7 +19,8 @@ import { notifyRunEnded, ensureNotificationPermission, notifies } from "../src/u
 import { renderGeneral, NOTIFY_ROWS, BLOCKED_WORDS, SEARCH_ROWS, APP_WORDS, APP_SWITCH, APP_SILENT, appSwitch, appNotify } from "../src/ui/harness/settings/general.js";
 import * as drafts from "../src/ui/harness/state.js";
 import { heldInRow } from "../src/ui/harness/conversation/history.js";
-import * as attachments from "../src/ui/harness/composer/attachments.js";
+import { createAttachments } from "../src/ui/harness/composer/attachments.js";
+import { attachmentBlock, fitPicture, PICTURE_MAX_BYTES, pdfRefused } from "../src/ui/harness/lib/attached.js";
 import { lift, NOOP } from "./helpers/app-lift.js";
 import { until } from "./helpers/wait.js";
 import { appSource } from "./helpers/page-source.js";
@@ -944,11 +945,11 @@ describe("what the box takes in", () => {
       assert.deepEqual(files.map((f) => [f.name, f.kind]), [["report.pdf", "pdf"], ["scan.PDF", "pdf"], ["untitled", "pdf"], ["notes.txt", "text"]]);
       assert.deepEqual(files.slice(0, 3).map((f) => Buffer.from(f.data, "base64").toString()), pdfs, "each PDF's bytes whole");
       // The message carries each as a document, its bytes as they are; the text file fenced under its name.
-      assert.deepEqual(attachments.attachmentBlock(files[0]), { type: "document", title: "report.pdf", source: { type: "base64", media_type: "application/pdf", data: files[0].data } });
-      assert.equal(attachments.attachmentBlock(files[3]).type, "text");
+      assert.deepEqual(attachmentBlock(files[0]), { type: "document", title: "report.pdf", source: { type: "base64", media_type: "application/pdf", data: files[0].data } });
+      assert.equal(attachmentBlock(files[3]).type, "text");
       const composer = readFileSync(new URL("../src/ui/harness/composer/composer.js", import.meta.url), "utf8");
       assert.match(composer, /label: "Attach files…", [^\n]*desc: "Images, PDFs and text, 20 MB each"/);
-      assert.match(String(attachments.createAttachments().input.getAttribute("accept")), /\.pdf,application\/pdf$/);
+      assert.match(String(createAttachments().input.getAttribute("accept")), /\.pdf,application\/pdf$/);
     } finally {
       if (had) g.FileReader = had;
       else delete g.FileReader;
@@ -960,14 +961,14 @@ describe("what the box takes in", () => {
   test("a box that hands agents pictures alone refuses a PDF in words, by its type, its name or its first bytes, and offers none", async () => {
     /** @type {string[]} */
     const said = [];
-    const a = attachments.createAttachments({ onReject: (m) => said.push(m) }, { pdfs: false });
+    const a = createAttachments({ onReject: (m) => said.push(m) }, { pdfs: false });
     await a.add([
       new File(["%PDF-1.7 binary"], "report.pdf", { type: "application/pdf" }),
       new File(["%PDF-1.5 binary"], "untitled", { type: "" }),
       new File(["plain words"], "notes.txt", { type: "text/plain" }),
     ]);
     assert.deepEqual(a.list().map((f) => f.name), ["notes.txt"]);
-    assert.deepEqual(said, ["report.pdf", "untitled"].map((n) => attachments.pdfRefused(n)));
+    assert.deepEqual(said, ["report.pdf", "untitled"].map((n) => pdfRefused(n)));
     assert.doesNotMatch(String(a.input.getAttribute("accept")), /pdf/);
   });
 
@@ -991,9 +992,9 @@ describe("what the box takes in", () => {
         asked.push([f.size, most]);
         return { blob: new Blob([new Uint8Array(2_000_000)], { type: "image/jpeg" }), type: "image/jpeg" };
       };
-      const a = attachments.createAttachments({ onReject: (m) => said.push(m) }, { shrink });
+      const a = createAttachments({ onReject: (m) => said.push(m) }, { shrink });
       await a.add([new File([new Uint8Array(5 * 1024 * 1024)], "photo.jpg", { type: "image/jpeg" }), new File([new Uint8Array(1000)], "small.png", { type: "image/png" })]);
-      assert.deepEqual(asked, [[5 * 1024 * 1024, attachments.PICTURE_MAX_BYTES]], "only the big one is drawn smaller");
+      assert.deepEqual(asked, [[5 * 1024 * 1024, PICTURE_MAX_BYTES]], "only the big one is drawn smaller");
       const [photo, small] = a.list();
       assert.deepEqual([photo.size, photo.type, Buffer.from(photo.data, "base64").length, photo.smaller], [2_000_000, "image/jpeg", 2_000_000, { from: 5 * 1024 * 1024, type: "image/jpeg" }]);
       assert.equal(small.smaller, undefined);
@@ -1001,7 +1002,7 @@ describe("what the box takes in", () => {
       assert.deepEqual(el.querySelectorAll(".att-size").map((/** @type {any} */ n) => n.textContent), ["JPG · 1.9 MB · made smaller", "PNG · 1000 bytes"]);
       assert.match(String(el.querySelectorAll(".att")[0].getAttribute("title")), /made smaller from 5 MB, to fit the 3\.75 MB a picture may be/);
       assert.equal(said.length, 0, said.join("\n"));
-      const refused = attachments.createAttachments({ onReject: (m) => said.push(m) }, { shrink: async () => null });
+      const refused = createAttachments({ onReject: (m) => said.push(m) }, { shrink: async () => null });
       await refused.add([new File([new Uint8Array(5 * 1024 * 1024)], "huge.heic", { type: "image/heic" })]);
       assert.equal(refused.list().length, 0);
       assert.deepEqual(said, ["huge.heic is a picture of 5 MB, past the 3.75 MB a picture may be, and this browser could not draw it smaller"]);
@@ -1012,13 +1013,13 @@ describe("what the box takes in", () => {
         drawn.push([w, h, type]);
         return new Blob([new Uint8Array(Math.round(w * h * 0.6))], { type });
       };
-      const fit = await attachments.fitPicture({ width: 4000, height: 3000, type: "image/jpeg", size: 7_200_000 }, draw);
-      assert.ok(fit && fit.blob.size <= attachments.PICTURE_MAX_BYTES, `${fit?.blob.size} bytes`);
+      const fit = await fitPicture({ width: 4000, height: 3000, type: "image/jpeg", size: 7_200_000 }, draw);
+      assert.ok(fit && fit.blob.size <= PICTURE_MAX_BYTES, `${fit?.blob.size} bytes`);
       assert.deepEqual([fit?.type, drawn.every(([, , t]) => t === "image/jpeg")], ["image/jpeg", true], "a JPEG stays a JPEG");
       assert.ok(fit && fit.width < 4000 && Math.abs(fit.width / fit.height - 4 / 3) < 0.01, "its shape kept");
-      const gif = await attachments.fitPicture({ width: 4000, height: 3000, type: "image/gif", size: 7_200_000 }, draw);
+      const gif = await fitPicture({ width: 4000, height: 3000, type: "image/gif", size: 7_200_000 }, draw);
       assert.equal(gif?.type, "image/png", "a GIF, which a canvas does not write, is drawn as a PNG");
-      assert.equal(await attachments.fitPicture({ width: 10, height: 10, type: "image/png", size: 9_000_000 }, async () => null), null, "a picture that cannot be drawn");
+      assert.equal(await fitPicture({ width: 10, height: 10, type: "image/png", size: 9_000_000 }, async () => null), null, "a picture that cannot be drawn");
     } finally {
       if (had) g.FileReader = had;
       else delete g.FileReader;
@@ -1030,7 +1031,7 @@ describe("what the box takes in", () => {
   test("attachments that together pass what Filament takes in one request are refused in the box in words: the one that would pass it as it comes, the message at Send", async () => {
     /** @type {string[]} */
     const said = [];
-    const a = attachments.createAttachments({ onReject: (m) => said.push(m) }, { most: () => 10_000 });
+    const a = createAttachments({ onReject: (m) => said.push(m) }, { most: () => 10_000 });
     await a.add([new File(["a".repeat(6000)], "a.txt", { type: "text/plain" }), new File(["b".repeat(6000)], "b.txt", { type: "text/plain" })]);
     assert.deepEqual(a.list().map((f) => f.name), ["a.txt"]);
     assert.deepEqual(said, ["b.txt would take this message to 12 KB, past the 10 KB Filament takes in one request (server.maxBodyBytes)"]);

@@ -19,8 +19,7 @@ import { prefs } from "../src/ui/harness/prefs.js";
 import { contextWidget } from "../src/ui/harness/widgets/context.js";
 import { steerWords } from "../src/ui/harness/lib/labels.js";
 import { noteSendId, postTurn, viaHeader } from "../src/ui/harness/lib/api.js";
-import { queuedVia } from "../src/ui/harness/composer/queue.js";
-import * as queueRules from "../src/ui/harness/composer/queue.js";
+import * as queueRules from "../src/ui/harness/lib/queue-rules.js";
 import { keptQueues } from "../src/ui/harness/composer/kept-queue.js";
 import { createEventBus } from "../src/services/events.js";
 import { createRunLog } from "../src/services/runs.js";
@@ -398,7 +397,7 @@ describe("the row a message went by (via)", () => {
       transcript: { markSteers: () => {} },
       composer: { enqueue: (/** @type {any[]} */ list) => void queued.push(...list) },
       toast: () => {},
-      queuedVia,
+      queuedVia: queueRules.queuedVia,
     });
     const live = { turn: { steers: [{ id: "h1" }, { id: "h2" }] } };
     requeueHeld(chat, live, [{ id: "h1", text: "look at f", via: { row: "next-step", by: "key" } }, { id: "h2", text: "plain" }]);

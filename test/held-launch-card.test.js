@@ -9,7 +9,8 @@
 // (fails before: yes — there was no card: a writing launch started at once, whatever the switch said)
 import { test, describe, before, after, mock } from "node:test";
 import assert from "node:assert/strict";
-import { ALWAYS_LINE, heldActions, heldRound, heldAnsweredWords, heldClockWords, heldGone, heldLaunchRow, heldLaunchSub, heldTitle, clockWords } from "../src/ui/harness/conversation/held-launch.js";
+import { heldRound } from "../src/ui/harness/lib/turn-order.js";
+import { ALWAYS_LINE, heldActions, heldAnsweredWords, heldClockWords, heldGone, heldLaunchRow, heldLaunchSub, heldTitle, clockWords } from "../src/ui/harness/conversation/held-launch.js";
 import { CHAT_PARALLEL, chatParallelRow } from "../src/ui/harness/widgets/may-ask.js";
 import { h } from "../src/ui/lib/dom.js";
 import { placeBoundary } from "../src/ui/harness/conversation/history.js";

@@ -165,8 +165,9 @@ function statusProblem(request, book, sent, row, policy) {
 
 /**
  * The coding agent whose logins a chat on the Fallback order (`model.fallbackOrder`) walks on model `name`, with the
- * logins in order: the order's own, the login the model's route leads to first where the order does not list it. Null
- * where the order lists no login of that agent, or the model leads to none: the chat runs on its route.
+ * logins in order: the login the model's route leads to — the chat's own, which it keeps while that has room and goes
+ * back to —, then the others as the order lists them. Null where the order lists no login of that agent, or the model
+ * leads to none: the chat runs on its route.
  * @param {any} cfg @param {string} name @returns {{ agent: string, order: string[] } | null}
  */
 export function orderOf(cfg, name) {
@@ -176,7 +177,7 @@ export function orderOf(cfg, name) {
   const agent = agentKey(up);
   const listed = loginOrder(cfg, agent)?.order;
   if (!listed) return null;
-  return { agent, order: listed.includes(up.id) || !isLogin(cfg, up.id, agent) ? listed : [up.id, ...listed] };
+  return { agent, order: isLogin(cfg, up.id, agent) ? [up.id, ...listed.filter((id) => id !== up.id)] : listed };
 }
 
 /** `orderOf` for a chat whose settings are `eff`, where it uses the order. @param {any} cfg @param {any} eff @param {string} name */

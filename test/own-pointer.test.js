@@ -15,7 +15,7 @@ import { removeDirs, until } from "./helpers/wait.js";
 import { ownCompactionKey, ownRangeWords, pointedLine, pointerLeadOf, pointerLine, sealedWords } from "../src/core/pointer.js";
 import { resumeWords } from "../src/app/sessions/cache-clock.js";
 import { switchWords } from "../src/app/sessions/switch-question.js";
-import { askFacts, askOf } from "../src/ui/harness/conversation/interaction.js";
+import { askFacts, askOf } from "../src/ui/harness/lib/room-ask.js";
 import { MISSING_SUMMARY, POINTER_ACK, ROUNDS_LINE, SUMMARY_ACK, activeCompactions, afterOwnCompaction, compactionBases, compactionHead, compactionsInForce, earlierOf, isPointer, leadOf, ownCompactionMark, ownWriter, sessionsWentOn, summaryStart } from "../src/app/sessions/compaction.js";
 import { adoptOwnMark, readThread } from "../src/app/sessions/agent-copy.js";
 import { sessionSince } from "../src/app/sessions/agent-line.js";

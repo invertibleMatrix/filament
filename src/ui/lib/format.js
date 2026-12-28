@@ -30,6 +30,12 @@ export const hourMinute = (d) => /** @type {Intl.DateTimeFormat} */ (datesNow().
 /** `Nov 30`, as this page's language says it. @param {Date} d */
 export const monthDay = (d) => /** @type {Intl.DateTimeFormat} */ (datesNow().monthDay).format(d);
 
+/** Names joined as a sentence lists them: "Product", "Product and Builder", "Product, Builder and End user". @param {readonly string[]} names */
+export function listed(names) {
+  if (names.length < 3) return names.join(" and ");
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
 export const fmt = {
   /** @param {any} v */
   n: (v) => (v == null ? "–" : numberHere(Number(v))),

@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { lift } from "./helpers/app-lift.js";
-import { wokeRow, ownRow } from "../src/ui/harness/conversation/turn.js";
+import { capsuleRow } from "../src/ui/harness/conversation/turn.js";
 import { ICONS } from "../src/ui/harness/lib/icons.js";
 import { transcriptTurns, withReadWork, mergedTurns } from "../src/ui/harness/conversation/history.js";
 import { withReadRuns } from "../src/ui/harness/lib/turn-reads.js";
@@ -58,7 +58,7 @@ describe("the lines under a turn's capsule fold to one row (woke-fold)", () => {
 
   // (fails before: yes — the notice drew as one plain line that wrapped over every line of the output: no fold, no chevron)
   test("a command's end with its output draws folded: one row, its words whole in it, the chevron at its right, a button not expanded", () => {
-    const [line] = linesOf(wokeRow({ wakeExits: [ENDED] }));
+    const [line] = linesOf(capsuleRow({ woke: true, wakeExits: [ENDED] }));
     assert.deepEqual([line.className, line.getAttribute("role"), line.getAttribute("tabindex"), line.getAttribute("aria-expanded")], ["own-task tone-warn is-fold", "button", "0", "false"]);
     assert.deepEqual(line.children.map((/** @type {any} */ k) => k.className), ["own-task-ic", "own-task-words", "own-task-chev"], "the glyph at its left, the chevron at its right");
     assert.equal(chevOf(line).innerHTML, ICONS.chevronRight, "the page's own chevron, as its other folds have");
@@ -73,7 +73,7 @@ describe("the lines under a turn's capsule fold to one row (woke-fold)", () => {
 
   // (fails before: yes — the line heard no press: nothing to open, nothing to fold)
   test("a press opens it whole, its line breaks kept; another folds it; Enter and Space do the same; a press that ends a selection does not fold it", () => {
-    const [line] = linesOf(wokeRow({ wakeExits: [ENDED] }));
+    const [line] = linesOf(capsuleRow({ woke: true, wakeExits: [ENDED] }));
     line.dispatch("click");
     assert.deepEqual([line.className, line.getAttribute("aria-expanded")], ["own-task tone-warn is-fold open", "true"]);
     assert.match(line.querySelector(".own-task-words").textContent, /20 s\.\]\nThe last 3 lines of its output:\nnot ok 6 - the fold keeps its line breaks\n# tests 6\n/, "the output's lines stay lines");
@@ -97,7 +97,7 @@ describe("the lines under a turn's capsule fold to one row (woke-fold)", () => {
 
   // (fails before: yes — a line of one row past 100 characters drew no fold either)
   test("a short line has no chevron and no fold; one past 100 characters, or holding a line break, has both", () => {
-    const [note, code, crossed, broken] = linesOf(wokeRow({ wakeExits: [NOTE, "[Filament: background shell bg_1 (npm test) exited with code 0.]", `[Filament: ${"x".repeat(101)}]`, "[Filament: a watch caught:\nready]"] }));
+    const [note, code, crossed, broken] = linesOf(capsuleRow({ woke: true, wakeExits: [NOTE, "[Filament: background shell bg_1 (npm test) exited with code 0.]", `[Filament: ${"x".repeat(101)}]`, "[Filament: a watch caught:\nready]"] }));
     for (const line of [note, code]) {
       assert.equal(chevOf(line), null, line.textContent);
       assert.deepEqual([line.getAttribute("role"), line.getAttribute("tabindex"), line.getAttribute("aria-expanded"), line.classList.contains("is-fold")], [null, null, null, false]);
@@ -112,7 +112,7 @@ describe("the lines under a turn's capsule fold to one row (woke-fold)", () => {
   test("a coding agent's own task line folds the same way", () => {
     const summary = "The suite failed:\nnot ok 6 - the fold keeps its line breaks\n# fail 1";
     const turn = { own: { agent: "Claude Code", tasks: [{ status: "failed", summary }, { status: "completed", summary: "The tests pass." }] } };
-    const [long, short] = linesOf(ownRow(turn));
+    const [long, short] = linesOf(capsuleRow(turn));
     assert.deepEqual([long.className, long.getAttribute("role"), long.getAttribute("aria-expanded"), long.getAttribute("title")], ["own-task tone-error is-fold", "button", "false", "The task failed"]);
     assert.equal(chevOf(long).innerHTML, ICONS.chevronRight);
     long.dispatch("click");
@@ -123,25 +123,25 @@ describe("the lines under a turn's capsule fold to one row (woke-fold)", () => {
   // (fails before: yes — the timeline draws a turn's row anew on each render, and every line came back folded)
   test("a redraw keeps an open line open: the turn keeps it by its place, and a fresh reading of the session carries it", () => {
     const turn = { woke: true, wakeExits: [ENDED, ENDED, NOTE] };
-    linesOf(wokeRow(turn))[1].dispatch("click");
-    const again = linesOf(wokeRow(turn));
+    linesOf(capsuleRow(turn))[1].dispatch("click");
+    const again = linesOf(capsuleRow(turn));
     assert.deepEqual(again.map((/** @type {any} */ l) => l.getAttribute("aria-expanded")), ["false", "true", null], "the second line, open; the first, folded");
     assert.ok(again[1].classList.contains("open"));
     again[1].dispatch("click");
-    assert.deepEqual(linesOf(wokeRow(turn)).map((/** @type {any} */ l) => l.getAttribute("aria-expanded")), ["false", "false", null], "folded again, it is drawn folded");
+    assert.deepEqual(linesOf(capsuleRow(turn)).map((/** @type {any} */ l) => l.getAttribute("aria-expanded")), ["false", "false", null], "folded again, it is drawn folded");
     const own = { own: { agent: "Claude Code", tasks: [{ status: "failed", summary: "a\nb" }] } };
-    linesOf(ownRow(own))[0].dispatch("click");
-    assert.equal(linesOf(ownRow(own))[0].getAttribute("aria-expanded"), "true", "a coding agent's own turn's too");
+    linesOf(capsuleRow(own))[0].dispatch("click");
+    assert.equal(linesOf(capsuleRow(own))[0].getAttribute("aria-expanded"), "true", "a coding agent's own turn's too");
     // A hydrate makes every turn anew (app.js `hydrate`, lib/turn-reads.js `withReadRuns`): what the page keeps of a turn
     // goes onto its fresh copy — an ended one's here.
     const app = appSource();
     assert.match(app, /const turns = withReadRuns\(withReadWork\(transcriptTurns\(tr, chat\.turns\), chat\.turns\), chat\.turns, keptOfTurn\);/);
     const ended = { agent: "Claude Code", tasks: [{ status: "failed", summary: "a\nb" }] };
     const drawn = transcriptTurns(ownTranscript(ended, false));
-    linesOf(ownRow(drawn[0]))[0].dispatch("click");
+    linesOf(capsuleRow(drawn[0]))[0].dispatch("click");
     const read = readAgain(ownTranscript(ended, false), drawn);
     assert.notEqual(read[0], drawn[0], "the reading's copy of the turn");
-    assert.equal(linesOf(ownRow(read[0]))[0].getAttribute("aria-expanded"), "true", "an ended turn's line, open through a reading");
+    assert.equal(linesOf(capsuleRow(read[0]))[0].getAttribute("aria-expanded"), "true", "an ended turn's line, open through a reading");
   });
 
   // (fails before: yes — the hand-over to a reading's copy of a turn waited for its end, so a line opened while a coding
@@ -150,13 +150,13 @@ describe("the lines under a turn's capsule fold to one row (woke-fold)", () => {
     const own = { agent: "Claude Code", tasks: [{ status: "failed", summary: "The suite failed:\nnot ok 6 - the fold keeps its line breaks\n# fail 1" }] };
     const drawn = transcriptTurns(ownTranscript(own, true));
     assert.equal(drawn[0].status, "open", "the turn runs");
-    linesOf(ownRow(drawn[0]))[0].dispatch("click");
+    linesOf(capsuleRow(drawn[0]))[0].dispatch("click");
     const running = readAgain(ownTranscript(own, true), drawn);
     assert.deepEqual([running[0] !== drawn[0], running[0].status], [true, "open"], "the reading made the running turn anew");
-    assert.equal(linesOf(ownRow(running[0]))[0].getAttribute("aria-expanded"), "true", "drawn open while it runs");
+    assert.equal(linesOf(capsuleRow(running[0]))[0].getAttribute("aria-expanded"), "true", "drawn open while it runs");
     const done = readAgain(ownTranscript(own, false), running);
-    assert.deepEqual([done[0].status, linesOf(ownRow(done[0]))[0].getAttribute("aria-expanded")], ["done", "true"], "and once it has ended");
-    linesOf(ownRow(done[0]))[0].dispatch("click");
-    assert.equal(linesOf(ownRow(readAgain(ownTranscript(own, false), done)[0]))[0].getAttribute("aria-expanded"), "false", "folded again, a reading draws it folded");
+    assert.deepEqual([done[0].status, linesOf(capsuleRow(done[0]))[0].getAttribute("aria-expanded")], ["done", "true"], "and once it has ended");
+    linesOf(capsuleRow(done[0]))[0].dispatch("click");
+    assert.equal(linesOf(capsuleRow(readAgain(ownTranscript(own, false), done)[0]))[0].getAttribute("aria-expanded"), "false", "folded again, a reading draws it folded");
   });
 });

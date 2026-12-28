@@ -17,7 +17,7 @@ import { compactedShapeOf, renderTurn, shapePlan } from "../src/app/sessions/sha
 import { resolveSettings } from "../src/services/session-settings.js";
 import { Archive } from "../src/services/memory/archive.js";
 import { compactionWords } from "../src/ui/harness/lib/labels.js";
-import { askChoices, historyLabel } from "../src/ui/harness/widgets/compaction.js";
+import { askChoices, historyLabel } from "../src/ui/harness/lib/room-ways.js";
 import { removeDirs } from "./helpers/wait.js";
 
 /** A finished turn of `rounds` tool rounds, each a reply that thinks, says a word and reads a file, then its result. */

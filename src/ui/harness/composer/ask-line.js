@@ -13,9 +13,9 @@
 // message") says whom Filament asks too, and that their answers come back to the main agent by themselves — "Also to
 // Product · GLM-5.3 · its answer comes back to your agent, which waits for it".
 import { h } from "../../lib/dom.js";
-import { fmt } from "../../lib/format.js";
+import { fmt, listed } from "../../lib/format.js";
 import { prettyModel } from "../lib/families.js";
-import { addressed, handedWords, listed, nearestCards, usesIn } from "../lib/agent-cards.js";
+import { addressed, handedWords, nearestCards, usesIn } from "../lib/agent-cards.js";
 
 /**
  * What the line says of the open session, as the app keeps it.

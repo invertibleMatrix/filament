@@ -74,7 +74,7 @@ test("the Side tab's own words: none of the launcher's (spawn, view, aggressive,
 test("the words where both kinds are in view say which: a sub-agent, the main agent's", async () => {
   const { turnStateWords, settingChangeWords } = await import("../src/ui/harness/lib/labels.js");
   const { whoOfTask, carryOnWords } = await import("../src/ui/harness/lib/agent-words.js");
-  const { deliveredWords } = await import("../src/ui/harness/conversation/turn.js");
+  const { deliveredWords } = await import("../src/ui/harness/lib/turn-words.js");
   const { OUTCOME_FILTERS } = await import("../src/ui/lib/outcomes.js");
   const { SECTIONS } = await import("../src/ui/lib/settings/knobs.js");
   assert.deepEqual([turnStateWords({ to: "waiting", why: "its background agents" }), turnStateWords({ to: "waiting", why: "the developer's" })],

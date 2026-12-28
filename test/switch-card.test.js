@@ -4,13 +4,14 @@
 // could not follow it, and a move under way, which holds what is sent until the turn Filament starts there has ended.
 import { describe, test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { moveChoices, switchedWhat, switchNowCard, switchWaitsWords, whenChoices } from "../src/ui/harness/conversation/interaction.js";
+import { moveChoices, switchedWhat, switchWaitsWords, whenChoices } from "../src/ui/harness/lib/switch-ask.js";
+import { switchNowCard } from "../src/ui/harness/conversation/interaction.js";
 import { prettyModel } from "../src/ui/harness/lib/families.js";
 import { waitsForYou } from "../src/ui/harness/lib/overview.js";
 import { alignEvents, alignOnto, boxSteers, canTakeBack, steerWords } from "../src/ui/harness/lib/labels.js";
 import { steerEl } from "../src/ui/harness/conversation/timeline.js";
 import { newestOnRecord, transcriptTurns, mergedTurns } from "../src/ui/harness/conversation/history.js";
-import { turnEnded } from "../src/ui/harness/composer/queue.js";
+import { turnEnded } from "../src/ui/harness/lib/queue-rules.js";
 import { CARRY_WORDS } from "../src/ui/lib/context-words.js";
 import { stubDocument, stubFocus } from "./helpers/dom-stub.js";
 import { APP_SRC, lift } from "./helpers/app-lift.js";
@@ -389,7 +390,7 @@ describe("the card over the running turn", () => {
     actOf(step, "Wait for its next turn").dispatch("click");
     assert.deepEqual(said, [["next", null]]);
 
-    /** @type {import("../src/ui/harness/conversation/interaction.js").SwitchNowKept} */
+    /** @type {import("../src/ui/harness/lib/switch-ask.js").SwitchNowKept} */
     const kept = {};
     const change = /** @type {any} */ (switchNowCard({ on: ON, pending: { ...EFFORT, follows: true }, move: null }, { onAnswer, kept }));
     actOf(change, "Change").dispatch("click");
@@ -451,7 +452,7 @@ describe("the card over the running turn", () => {
   test("an answer that could not go gives the card back with why; one on its way is held across a draw", async () => {
     /** @type {(v: unknown) => void} */
     let went = () => {};
-    /** @type {import("../src/ui/harness/conversation/interaction.js").SwitchNowKept} */
+    /** @type {import("../src/ui/harness/lib/switch-ask.js").SwitchNowKept} */
     const kept = {};
     const el = /** @type {any} */ (switchNowCard({ on: ON, pending: EFFORT, move: null }, { onAnswer: () => new Promise((r) => (went = r)), kept }));
     actOf(el, "Switch at its next step").dispatch("click");
@@ -478,7 +479,7 @@ describe("the card over the running turn", () => {
     let went = () => {};
     /** @type {any[]} */
     const said = [];
-    /** @type {import("../src/ui/harness/conversation/interaction.js").SwitchNowKept} */
+    /** @type {import("../src/ui/harness/lib/switch-ask.js").SwitchNowKept} */
     const kept = {};
     const el = /** @type {any} */ (switchNowCard({ on: ON, pending: EFFORT, move: null }, { onAnswer: (when) => (said.push(when), new Promise((r) => (went = r))), kept }));
     actOf(el, "Switch at its next step").dispatch("click");

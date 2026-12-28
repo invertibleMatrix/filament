@@ -105,22 +105,6 @@ const heardOf = (m, chainId) => {
 /** Whether the card was answered, by the page's newest word of it. @param {HeldMark | HoldView} m @param {string} chainId */
 export const heldAnswered = (m, chainId) => (heardOf(m, chainId)?.hold || m).state !== "waiting";
 
-/**
- * The round a card was asked in: the newest of the run's rounds with a call begun by the card's `at` — the call that
- * asked, or the one running when a graph's task waited on it. Null where no call carries a time.
- * @param {ReadonlyMap<number, { tools?: Map<string, { at?: number }> }>} byRound  the aligned run's rounds @param {number} at
- * @returns {number | null}
- */
-export function heldRound(byRound, at) {
-  /** @type {number | null} */
-  let found = null;
-  for (const [r, c] of byRound) {
-    if (found != null && r <= found) continue;
-    for (const t of c.tools?.values() || []) if (Number(t.at) > 0 && Number(t.at) <= at) { found = r; break; }
-  }
-  return found;
-}
-
 /** What a card answered Always accept in this chat says besides. */
 export const ALWAYS_LINE = "From now on in this chat, sub-agents start without this card; the gear on its Agents tab turns that off.";
 

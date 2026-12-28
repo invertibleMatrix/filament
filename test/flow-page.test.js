@@ -13,16 +13,14 @@ import assert from "node:assert/strict";
 import { keptOf } from "../src/ui/harness/lib/release.js";
 import { SHIPPED_FLOWS } from "../src/services/saved-flows.js";
 import { commandCatalog } from "../src/app/commands/registry.js";
-import { commandRows } from "../src/ui/harness/composer/slash.js";
-import {
-  BOX_BADGE, DRAWN_WORDS, FLOW_HOME, FLOW_USAGE, MOMENT_MS, backOffers, boxBadge, boxLine, changesOf, createFlowList, endWords, flowFig, flowItem, flowOfItem, flowRow, flowRoutes,
-  flowWordsOf, moveBox, needsWords, needsYou, placeNote, statusOf, stepBar, stepsBody, sumLine, worksWords, writeTip,
-} from "../src/ui/harness/lib/flow.js";
+import { commandRows } from "../src/ui/harness/lib/slash-rows.js";
+import { BOX_BADGE, DRAWN_WORDS, FLOW_HOME, MOMENT_MS, backOffers, boxBadge, boxLine, changesOf, createFlowList, endWords, flowFig, flowItem, flowOfItem, flowRow, flowRoutes, moveBox, needsWords, needsYou, placeNote, statusOf, stepBar, stepsBody, sumLine, worksWords, writeTip } from "../src/ui/harness/lib/flow.js";
+import { FLOW_USAGE, flowWordsOf } from "../src/ui/harness/lib/flow-words.js";
 import * as flowViews from "../src/ui/harness/views/flow.js";
 import { newBox, openBoxSheet, openSaveSheet, withBox, withoutBox } from "../src/ui/harness/views/flow-sheet.js";
 import { agentsBadge, mineAtWork, withTeams } from "../src/ui/harness/lib/side.js";
 import { FLOW_GO_ON as PAGE_GO_ON, transcriptTurns } from "../src/ui/harness/conversation/history.js";
-import { deliveredWords } from "../src/ui/harness/conversation/turn.js";
+import { deliveredWords } from "../src/ui/harness/lib/turn-words.js";
 import { FLOW_BACK_HEAD, FLOW_GO_ON, FLOW_NOTE_HEAD, backAsk, isFlowSaid } from "../src/core/flow.js";
 import { FLOW_BACK_WORDS, FLOW_ON_WORDS } from "../src/ui/harness/lib/labels.js";
 import { createViews } from "../src/ui/harness/views/host.js";

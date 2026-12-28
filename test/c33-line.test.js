@@ -12,7 +12,7 @@ import { removeDirs } from "./helpers/wait.js";
 import { compactionSettingsOf } from "../src/app/sessions/compactor.js";
 import { linePercentOf, usableWindow, LINE_MIN as LOWEST, LINE_MAX as HIGHEST } from "../src/app/sessions/compaction.js";
 import { compactPointOf, parseAgentCommand } from "../src/app/commands/acp.js";
-import { LINE_MIN, LINE_MAX } from "../src/ui/harness/widgets/compaction.js";
+import { LINE_MIN, LINE_MAX } from "../src/ui/harness/lib/room-ways.js";
 import { claudeCompactWindow } from "../src/adapters/agents/acp/toolset.js";
 import { NODE } from "./helpers/runtime.js";
 

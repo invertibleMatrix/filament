@@ -10,6 +10,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { alignEvents } from "../src/ui/harness/lib/labels.js";
+import { roundsToDraw } from "../src/ui/harness/lib/turn-order.js";
 import { appSource } from "./helpers/page-source.js";
 
 const read = (/** @type {string} */ p) => readFileSync(p, "utf8");
@@ -33,7 +34,7 @@ test("a detach is a row of its own at the launching round, saying where the repo
   assert.match(timeline, /You sent \$\{who\} to the background — it keeps running; its report joins the conversation when it finishes/);
   assert.match(timeline, /You sent \$\{who\} to the background — it keeps running; its report comes to you/);
   assert.doesNotMatch(timeline, /You detached/);
-  assert.match(timeline, /cell\.compactions\?\.length \|\| cell\.detaches\?\.length/, "a round with only such a row is still drawn");
+  assert.deepEqual(roundsToDraw(new Map([[2, { ...a.byRound.get(2), order: [] }]]), false), [2], "a round with only such a row is still drawn");
 });
 
 test("the window's Run in background buttons say who gets the report, and its head says it runs in the background", () => {

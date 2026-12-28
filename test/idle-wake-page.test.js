@@ -11,7 +11,7 @@ import { IDLE_TOLD, IDLE_WOKE_WORDS, WOKE_WORDS, messageTimeLabel, wokeWords } f
 import { idleWakeFact, idleWakeRow } from "../src/ui/harness/lib/come-back.js";
 import { nowRows } from "../src/ui/harness/lib/now.js";
 import { capsuleWords } from "../src/ui/harness/conversation/status-panel.js";
-import { deliveredWords, wokeLine } from "../src/ui/harness/conversation/turn.js";
+import { deliveredWords, wokeLine } from "../src/ui/harness/lib/turn-words.js";
 import { SEARCH_ROWS } from "../src/ui/harness/settings/agent-loop.js";
 import { CONFIG_SCHEMA } from "../src/core/schema.js";
 

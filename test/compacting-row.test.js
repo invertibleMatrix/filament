@@ -6,7 +6,8 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { compactingParts, compactingRow, ranFor, QUIET_MS } from "../src/ui/harness/conversation/compacting.js";
+import { compactingParts, ranFor, QUIET_MS } from "../src/ui/harness/lib/compacting-words.js";
+import { compactingRow } from "../src/ui/harness/conversation/compacting.js";
 import { compactionWords, compactionFacts, compactionCostWords, undoWords } from "../src/ui/harness/lib/labels.js";
 import { afterCompactionCost } from "../src/ui/harness/conversation/history.js";
 import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";

@@ -6,7 +6,7 @@ import { h } from "../lib/dom.js";
 import { api } from "./lib/api.js";
 import { browseFolder } from "./lib/folder-browse.js";
 import { ICONS } from "./lib/icons.js";
-import { MODES } from "./composer/mode.js";
+import { MODES } from "./lib/modes.js";
 import { dialog, toast } from "./lib/ui.js";
 import { state } from "./state.js";
 

@@ -116,19 +116,6 @@ export const DRAWN_WORDS = Object.freeze({
   saved: "from a saved workflow",
 });
 
-/** The command that asks your main agent for a flow (HarnessV4_OneAgent_Plan OA3, OA-D6). */
-export const FLOW_WORD = "/workflow";
-/** Shown when either spelling is sent without a request. */
-export const FLOW_USAGE = "/workflow needs your words after it: what the workflow is for. Your agent designs it from them";
-/**
- * Read /workflow or its /flow alias. An empty request returns "", any other message returns null.
- * @param {string} text
- */
-export function flowWordsOf(text) {
-  const m = /^\/(?:work)?flow(?:\s+([\s\S]*))?$/i.exec(String(text || "").trim());
-  return m ? String(m[1] || "").trim() : null;
-}
-
 /** Dollars as a card says them: cents from a dime up, more places below. @param {number} v */
 export function money(v) {
   const n = Number(v) || 0;

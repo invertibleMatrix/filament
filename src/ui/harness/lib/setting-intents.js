@@ -5,9 +5,9 @@
 // already, or one it cannot take, is a line saying why, never a row. Pure: the chat comes in as facts (app.js
 // `settingFacts`), and a row's `change` is what the app runs — a settings write, the tune popover's choice, the model
 // chip's pick, the Your agent may use list, or the compaction card.
-import { lineFromWords, windowTokensOf, LINE_STOPS } from "../widgets/context.js";
+import { lineFromWords, windowTokensOf, LINE_STOPS } from "./context-figures.js";
 import { tok } from "../widgets/kit.js";
-import { MODES, readingWords } from "../composer/mode.js";
+import { MODES, readingWords } from "./modes.js";
 import { LEVEL_ORDER, levelWords, windowWords } from "./families.js";
 
 /**
@@ -17,7 +17,7 @@ import { LEVEL_ORDER, levelWords, windowWords } from "./families.js";
  * @typedef {{
  *   chat: boolean, client?: boolean,
  *   line?: { percent: number, window: number | null } | null,
- *   permission?: string, reading?: import("../composer/mode.js").Reading | null,
+ *   permission?: string, reading?: import("./modes.js").Reading | null,
  *   effort?: { levels: string[], now: string | null, auto: boolean } | null,
  *   window?: { options: number[], now: number, standard: number } | null,
  *   model?: string, modelId?: string, families?: { id: string, name: string }[],

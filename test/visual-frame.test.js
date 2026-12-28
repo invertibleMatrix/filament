@@ -417,9 +417,8 @@ describe("where a visual stands in its turn (VC-41, VC-42)", () => {
   test("the timeline lays it out by these rules: its round's visuals right after its box, its card made once (pinned in the page's source)", () => {
     const tl = read("src/ui/harness/conversation/timeline.js");
     assert.match(tl, /const pics = rounds\.flatMap\(\(r\) => visualSegments\(turn, v, al\.byRound\.get\(r\)\)\);/);
-    assert.match(tl, /while \(turn\.segments\[idx\]\?\.kind === "cards" \|\| turn\.segments\[idx\]\?\.kind === "visual" \|\| turn\.segments\[idx\]\?\.kind === "artifact" \|\| turn\.segments\[idx\]\?\.kind === "compacted"\) idx\+\+;/, "past a box, its pictures and an agent's compaction placed already");
     assert.match(tl, /let pic = v\.pictures\.get\(id\);\s+if \(!pic\) v\.pictures\.set\(id, \(pic = visualCard\(/, "a frame is never made twice");
-    assert.match(tl, /const drew = v \? \(turn\.visuals \|\| \[\]\)\.filter\(\(\/\*\* @type \{any\} \*\/ x\) => !x\.by\) : \[\];/, "a reloaded turn's own visuals, a sub-agent's not on it (VC-52)");
+    assert.match(tl, /drew: v \? \(turn\.visuals \|\| \[\]\)\.filter\(\(\/\*\* @type \{any\} \*\/ x\) => !x\.by\) : \[\],/, "a reloaded turn's own visuals, a sub-agent's not on it (VC-52)");
   });
 
   test("a reloaded turn keeps its visuals from the transcript", () => {

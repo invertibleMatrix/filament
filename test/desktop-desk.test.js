@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { CALLS_MOST, DESK_MODES, DESK_OPS, createDesk, frameOf } from "../desktop/lib/desk.js";
 import { createFleet, signInSent, storeSignIn } from "../desktop/lib/watch.js";
-import { MODES } from "../src/ui/harness/composer/mode.js";
+import { MODES } from "../src/ui/harness/lib/modes.js";
 
 const PRINT = "AB".repeat(32);
 /** A machine the window keeps. @param {Record<string, any>} [o] @returns {import("../desktop/lib/machines.js").Machine} */

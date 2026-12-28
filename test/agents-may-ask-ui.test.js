@@ -16,11 +16,14 @@ import { h } from "../src/ui/lib/dom.js";
 import { alignEvents, cardsApart, foldSplit, settingChangeWords } from "../src/ui/harness/lib/labels.js";
 import { chipActions } from "../src/ui/harness/conversation/tools/layout.js";
 import { apartCall, apartRows, roundRows } from "../src/ui/harness/conversation/tools/render.js";
-import { deliveredWords, overrulesEl, userRow } from "../src/ui/harness/conversation/turn.js";
+import { userRow } from "../src/ui/harness/conversation/turn.js";
+import { deliveredWords, messageMarks } from "../src/ui/harness/lib/turn-words.js";
 import { transcriptTurns } from "../src/ui/harness/conversation/history.js";
 import { steerEl } from "../src/ui/harness/conversation/timeline.js";
-import { MAX_OVERRULED, createOverruleLine, overruleMark, overruleWords, overrulesSent, withOverruled } from "../src/ui/harness/composer/overrule-line.js";
-import { queueState, queueAdd, queuedOverrules, queuedText, createQueue } from "../src/ui/harness/composer/queue.js";
+import { createOverruleLine } from "../src/ui/harness/composer/overrule-line.js";
+import { MAX_OVERRULED, overruleMark, overruleWords, overrulesSent, withOverruled } from "../src/ui/harness/lib/overrules.js";
+import { queueState, queueAdd, queuedOverrules, queuedText } from "../src/ui/harness/lib/queue-rules.js";
+import { createQueue } from "../src/ui/harness/composer/queue.js";
 import { keptQueues } from "../src/ui/harness/composer/kept-queue.js";
 import { createHeldSteers } from "../src/ui/harness/lib/held-steers.js";
 import { askAfter, askNamed, askedWords, createAgentCardList, mayAskWords, withAlways } from "../src/ui/harness/lib/agent-cards.js";
@@ -30,6 +33,7 @@ import { createStartBoard } from "../src/ui/harness/conversation/start-board.js"
 import { createSideView } from "../src/ui/harness/views/side.js";
 import { sideIO, sideSeams } from "./helpers/side-view.js";
 import { OWN_WORKERS, createAgentCardStore } from "../src/services/agent-cards.js";
+import { underWork, unplaced } from "../src/ui/harness/lib/turn-order.js";
 import { saveOwnCards } from "./helpers/flow-cards.js";
 import { appSource, harnessCss } from "./helpers/page-source.js";
 
@@ -195,16 +199,15 @@ describe("a saved agent the main agent launches is drawn as one that ships", () 
     // (the owner's of 12-04: `outcomes` rides along too, which only an agent's thread passes)
     assert.match(timeline, /drawn = null, asksApart = !live, steers = true, ownChat = true, outcomes = false \}\) \{\n\s*const rows = roundRows\(cell, \{ onPrompt, runId, turnAt, asksApart, drawn, live, outcomes \}\);/, "a settled turn's rounds leave them out");
     assert.match(timeline, /const standing = live \? \[\] : apartRows\(drawn\.map\(\(r\) => al\.byRound\.get\(r\)\), \{ onPrompt, runId: turn\.runId, turnAt \}\);/);
-    assert.match(timeline, /if \(!rows\.length && !folded && !pics\.length && !own\.length\) \{\n\s+apart\.push\(\.\.\.rounds\);\n\s+continue;\n\s+\}/, "no empty box for the fold to count");
+    // (what a round that drew nothing here leaves, the segments its box makes and what is placed anew each time: test/turn-order.test.js)
+    assert.match(timeline, /if \(!rows\.length && !folded && !pics\.length && !own\.length\) return null;/, "no empty box for the fold to count");
     assert.match(timeline, /const box = rows\.length \|\| folded \? keptBox\(v\.boxes, rounds\[0\], rows\) : null;/, "a round that only drew has no box; one a closed fold let go keeps its own, empty");
-    assert.match(timeline, /turn\.segments\.splice\(idx, 0, \.\.\.\(box \? \[\{ kind: "cards", round: rounds\[0\], last: rounds\.at\(-1\), rounds: rounds\.length, calls: [^\n]+, el: box, \.\.\.\(records \? \{ records \} : \{\}\) \}\] : \[\]\), \.\.\.pics, \.\.\.here\);/);
     assert.match(timeline, /if \(standing\.length\) turn\.segments\.push\(\{ kind: "apart", round: Infinity, el: h\("div", \{ class: "cards apart-cards" \}, \.\.\.standing\) \}\);/);
     assert.match(timeline, /if \(!turn\.segments\.some\(\(s\) => s\.kind === "cards" \|\| s\.kind === "compacted"\) && !standing\.length\) archiveCards\(turn\);/, "the archived stubs do not stand in for cards drawn apart");
     // (changed with the owner's of 12-03 — fails before: yes, no card of the chat's threads stood in a turn's work, so
     // none was among what is drawn anew)
-    assert.match(timeline, /s\.kind !== "cards" && s\.kind !== "files" && s\.kind !== "apart" && s\.kind !== "visual" && s\.kind !== "artifact" && s\.kind !== "compacted" && s\.kind !== "hold" && s\.kind !== "thread"\);/, "drawn anew each time the turn's cards are placed");
-    assert.match(timeline, /const \{ apart, rest \} = cardsApart\(segmentsShown\(turn\)\);\s+const \{ lastText, earlier, lead, fold, after, closing \} = foldSplit\(rest, \{ live, note: turn\.note \}\);/);
-    assert.match(timeline, /\.\.\.lead\.map\(\(s\) => s\.el\), \.\.\.pictures\.map\(\(s\) => s\.el\), \.\.\.apart\.map\(\(\/\*\* @type \{any\} \*\/ s\) => s\.el\), \.\.\.earlier\.map\(\(s\) => s\.el\), lastText \? lastText\.el : null,/, "over the answer");
+    assert.deepEqual(unplaced(["cards", "files", "apart", "visual", "artifact", "compacted", "hold", "thread", "block", "web"].map((kind) => ({ kind }))).map((s) => s.kind), ["block", "web"], "drawn anew each time the turn's cards are placed");
+    assert.deepEqual(underWork(false).slice(2, 7), ["lead", "pictures", "apart", "earlier", "answer"], "over the answer");
   });
 });
 
@@ -297,8 +300,8 @@ describe("a message that overrules says so", () => {
     assert.equal(deliveredWords({ deliveries: 1, overrules: [{ name: "PM" }] }), "");
     assert.equal(deliveredWords({ deliveries: 3, shellExits: 1, overrules: [{ name: "PM" }] }), "with 1 message from agents and 1 background shell exit");
     assert.equal(deliveredWords({ deliveries: 2 }), "with 2 messages from agents");
-    assert.equal(overrulesEl({}), null);
-    assert.equal(/** @type {any} */ (overrulesEl({ overrules: [{ name: "PM" }, { name: "Designer" }] })).textContent, "overrules the answers of PM and Designer");
+    assert.deepEqual(messageMarks({}), []);
+    assert.equal(messageMarks({ overrules: [{ name: "PM" }, { name: "Designer" }] })[0].words, "overrules the answers of PM and Designer");
     const row = /** @type {any} */ (userRow({ userText: "no: queue it", userContent: [{ type: "text", text: "no: queue it" }], deliveries: 1, overrules: [{ name: "PM" }] }, { onCopy: () => {} }));
     assert.equal(row.querySelector(".u-overrules").textContent, "overrules PM's answer");
     assert.equal(row.querySelector(".u-delivered"), null);

@@ -134,15 +134,16 @@ export const appRowsOf = (list, now) =>
   });
 
 /**
- * Plugins & Connectors' count: the plugins installed, and the connectors of all chats that are no plugin's — a plugin's
- * come with it, so each thing counts once (the owner's of 11-09); a switch left for a server that is gone (`orphan`) is
- * no connector. Null where a list was not read.
+ * Plugins & Connectors' count: the plugins installed, and the connectors its page lists that are no plugin's, those of
+ * all chats and those only some Spaces and projects hold — a plugin's come with it, so each thing counts once (the
+ * owner's of 11-09); a switch left for a server that is gone (`orphan`) is no connector. Null where a list was not read.
  * @param {any} plugins  `GET /api/plugins/installed` @param {any} connectors  `GET /api/mcp-servers?scope=all`
+ * @param {any} where  `GET /api/mcp-servers/where`
  * @returns {number | null}
  */
-export const pluginsCount = (plugins, connectors) =>
-  plugins && connectors
-    ? (Array.isArray(plugins.plugins) ? plugins.plugins.length : 0) + (Array.isArray(connectors.servers) ? connectors.servers.filter((/** @type {any} */ s) => s && !s.plugin && !s.orphan).length : 0)
+export const pluginsCount = (plugins, connectors, where) =>
+  plugins && connectors && where
+    ? (Array.isArray(plugins.plugins) ? plugins.plugins.length : 0) + (Array.isArray(connectors.servers) ? connectors.servers.filter((/** @type {any} */ s) => s && !s.plugin && !s.orphan).length : 0) + (Array.isArray(where.held) ? where.held.length : 0)
     : null;
 
 /** The empty left bar of a view-only device's page (p4-view-ui): it starts nothing, so it offers no folder nor Space. */
@@ -1278,12 +1279,13 @@ export function createSidebar(host, cb, rail = null) {
   /** Plugins & Connectors' count, read and drawn (`pluginsCount`): with the others, and again when the feed says one moved. */
   async function readPluginsCount() {
     const mine = ++pluginsAsked;
-    const [plugins, connectors] = await Promise.all([
+    const [plugins, connectors, where] = await Promise.all([
       api("/plugins/installed").catch(() => null),
       // The connectors' rows its page opens on: all chats', yours and the plugins' on everywhere (the Designer's of 10-26).
       api("/mcp-servers?scope=all").catch(() => null),
+      api("/mcp-servers/where").catch(() => null),
     ]);
-    if (mine === pluginsAsked) paintCount("plugins", pluginsCount(plugins, connectors));
+    if (mine === pluginsAsked) paintCount("plugins", pluginsCount(plugins, connectors, where));
   }
   /** The reads of the agents' count asked: an answer to one asked before the last is let go. */
   let agentsAsked = 0;

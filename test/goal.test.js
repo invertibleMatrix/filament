@@ -7,7 +7,7 @@
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
-import { contextSources } from "../src/ui/harness/widgets/context.js";
+import { contextSources } from "../src/ui/harness/lib/context-figures.js";
 import { parseGoalCommand as parseGoal } from "../src/app/commands/parse.js";
 
 /** The grammar, typed loosely for the assertions. @param {string} t @returns {any} */

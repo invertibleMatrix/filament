@@ -53,7 +53,7 @@ describe("the dock's decisions", () => {
       id: "w1",
       who: "the builder",
       offer: { itemId: 7, tool: "bash", shape: "npm test" },
-      answer: (/** @type {string} */ id, /** @type {import("../src/ui/harness/conversation/interaction.js").PermissionAnswer} */ w) => { sent.push(["answer", id, w]); return new Promise((r) => { land = r; }); },
+      answer: (/** @type {string} */ id, /** @type {import("../src/ui/harness/lib/turn-ask.js").PermissionAnswer} */ w) => { sent.push(["answer", id, w]); return new Promise((r) => { land = r; }); },
       always: (/** @type {string} */ id, /** @type {any} */ offer) => { sent.push(["always", id, offer]); return Promise.resolve(true); },
       place,
     };

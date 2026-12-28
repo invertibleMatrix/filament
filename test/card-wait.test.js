@@ -19,7 +19,7 @@ import { answeredByPerson, answerWords, lapsedAnswer } from "../src/adapters/age
 import { thereReply } from "../src/app/agent/remote-commands.js";
 import { remoteAsked } from "../src/app/agent/subagents.js";
 import { pauseOf } from "../src/ui/harness/lib/labels.js";
-import { queuedAnswer } from "../src/ui/harness/composer/queue.js";
+import { queuedAnswer } from "../src/ui/harness/lib/queue-rules.js";
 import { TURN_BY } from "../src/core/turn-by.js";
 import { blankFold, foldEvents, nowRows, unansweredWords } from "../src/ui/harness/lib/now.js";
 import { startApp, fakeUpstream, anthropicReply, parseSse } from "./helpers/app.js";

@@ -40,7 +40,7 @@ import { WHO } from "./lib/visit.js";
  * @property {Record<string, any[]>} [reviews]  the turns its watchers reviewed, by their numbers, the whole map as the server last said it (conversation/history.js `reviewsMoved`)
  * @property {number} [reviewsAt]  when the events feed last said that map (app.js `setReviews`): a read of the transcript asked before then keeps it
  * @property {any | null} [waiting]  the harness queue (Step 3 D14): a send waiting while the chat is held (its move, a coding agent's own turn)
- * @property {import("./composer/queue.js").QueueState} [queue]  what waits for this chat's turn to end (Views V3)
+ * @property {import("./lib/queue-rules.js").QueueState} [queue]  what waits for this chat's turn to end (Views V3)
  * @property {(hash: string | null | undefined) => void} [settingsFollow]  reads the settings document again when the events feed says it moved elsewhere (BUG-10 P9; live-topic.js `settingsFollower`)
  * @property {boolean} [hydrateAfterSend]  the end of its running turn reloads the transcript: its turn is drawn from the transcript's copy (a silent reply given up, a connection that dropped), or the events feed came back meanwhile
  * @property {boolean} [compactAfter]  Stop and compact was asked (HarnessV4_Tasks U2): the server compacts the session once its running turn has ended, and this page waits for its answer
@@ -48,7 +48,7 @@ import { WHO } from "./lib/visit.js";
  * @property {boolean} [roomWait]  what was sent while a compaction was written waits in its queue for the room (app.js `sendMessage`): it goes once the room is made (`roomMade`), or waits paused where none was (`roomNotMade`)
  * @property {any} [switching]  a change of its model or effort made while its turn runs, and a move to another engine that turn ends for (app.js `ChatSwitch`, the owner's of 12-05)
  * @property {boolean} [moveWait]  what was sent while it moved to another engine waits in its queue for the turn there (app.js `sendMessage`): it goes once that turn has ended (`moveMade`), or waits paused where none went on (`moveNotMade`)
- * @property {{ message: string, files: any[], ask: import("./conversation/interaction.js").Ask, work: import("./conversation/interaction.js").AskWork | null } | null} [summoned]  the compaction card `/compaction` brought up (the owner's words of 10-18), after the last turn: the chat's figures when it came, the message it holds, and its Compact while it runs
+ * @property {{ message: string, files: any[], ask: import("./lib/room-ask.js").Ask, work: import("./lib/room-ask.js").AskWork | null } | null} [summoned]  the compaction card `/compaction` brought up (the owner's words of 10-18), after the last turn: the chat's figures when it came, the message it holds, and its Compact while it runs
  * @property {ReturnType<typeof setTimeout>} [forceTimer]  the Force stop offer after a stop sent through the session, where no turn of this page's carries it
  * @property {Set<string>} [subagentSent]  the kept sub-agent reports the developer sent on (`<id>:<exchange>`), as the session records them — what an arrival row reads once the registry has forgotten the sub-agent
  * @property {any} [graphLive]  the session's task graph as the page's feed last brought it (HarnessV3-TaskGraph G2-10): the newest by its rev

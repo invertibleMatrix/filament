@@ -48,7 +48,7 @@ test("an early Compact says why it can't yet, without blaming the turn", () => {
 // (fails before: no — a guard: the face's words moved into windowFace, shared with the Team view, and are read from
 // what it returns)
 test("the live context figure is hedged on every surface: the ring's face, its hover title and the popover", async () => {
-  const { windowFace } = await import("../src/ui/harness/widgets/context.js");
+  const { windowFace } = await import("../src/ui/harness/lib/context-figures.js");
   const src = read("src/ui/harness/widgets/context.js");
   const view = { settings: { window: { tokens: 100_000 } } };
   const live = { rec: null, usage: null, facts: null, liveOut: 0, estimate: 0, liveHeld: 40_000 };

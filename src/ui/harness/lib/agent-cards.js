@@ -9,6 +9,7 @@
 import { api } from "./api.js";
 import { onBus } from "./bus.js";
 import { CHAT_LINK } from "./labels.js";
+import { listed } from "../../lib/format.js";
 import { listOf } from "../../lib/lists.js";
 export { cardIcon, cardTone } from "./card-look.js";
 
@@ -386,12 +387,6 @@ export function cardMarksKept(chat) {
     take(t.boundariesAfter);
   }
   return (id, exchange) => pairs.get(`${id}\u0000${exchange}`) || {};
-}
-
-/** Names joined as a sentence lists them: "Product", "Product and Builder", "Product, Builder and End user". @param {readonly string[]} names */
-export function listed(names) {
-  if (names.length < 3) return names.join(" and ");
-  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
 /** A card's tag as the server reads one written anywhere (`@BugHunter` is `bughunter`). @param {unknown} t */

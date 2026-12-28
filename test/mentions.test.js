@@ -48,7 +48,8 @@ g.fetch = async (/** @type {string} */ url) => {
                 : {},
   };
 };
-const { createSlashPanel, mentionParts } = await import("../src/ui/harness/composer/slash.js");
+const { createSlashPanel } = await import("../src/ui/harness/composer/slash.js");
+const { mentionParts } = await import("../src/ui/harness/lib/slash-rows.js");
 const { createRichBox } = await import("../src/ui/harness/composer/rich-box.js");
 const { createComposer } = await import("../src/ui/harness/composer/composer.js");
 const { FILE_MENTION, fileTag, fileOfTag, referenceChips } = await import("../src/ui/harness/lib/labels.js");
@@ -145,21 +146,21 @@ describe("the @ panel and the words it writes", () => {
     await panel.open("@", "loop#L10-40");
     await settle();
     assert.ok(asked.some((u) => u.startsWith("/api/files/mentions?cwd=H%3A%5Cp&q=loop&")), asked.join("\n"));
-    assert.deepEqual(/** @type {any[]} */ (panel.el.querySelectorAll(".slash-section")).map((s) => s.textContent), ["Files", "Folders"]);
-    const rows = /** @type {any[]} */ (panel.el.querySelectorAll(".slash-row"));
+    assert.deepEqual(/** @type {any[]} */ (Array.from(panel.el.querySelectorAll(".slash-section"))).map((s) => s.textContent), ["Files", "Folders"]);
+    const rows = /** @type {any[]} */ (Array.from(panel.el.querySelectorAll(".slash-row")));
     rows[0].dispatch("click");
     assert.deepEqual(put, ["@src/app/agent/loop.js#L10-40 "], "the path alone, the lines with it");
     await panel.open("@", "ap");
     await settle();
-    /** @type {any[]} */ (panel.el.querySelectorAll(".slash-row"))[1].dispatch("click");
+    /** @type {any[]} */ (Array.from(panel.el.querySelectorAll(".slash-row")))[1].dispatch("click");
     // (fails before: yes — the hunt of 11-04 on f-files: the folder's pick kept the last search's rows on screen, a
     // click or an Enter on one picking the old search's file, until the folder's list landed)
     assert.deepEqual([panel.el.querySelectorAll(".slash-row").length, panel.el.querySelector(".slash-empty")?.textContent], [0, "Searching…"], "the last search's rows go at once");
     await settle();
     assert.equal(put.at(-1), "@src/app/", "typed in, no space after it");
     assert.equal(panel.el.querySelector(".slash-head-title")?.textContent, "src/app/", "the panel opens on it");
-    assert.deepEqual(/** @type {any[]} */ (panel.el.querySelectorAll(".slash-section")).map((s) => s.textContent), ["In src/app/"]);
-    assert.deepEqual(/** @type {any[]} */ (panel.el.querySelectorAll(".slash-label")).map((s) => s.textContent), ["agent/", "turn.js"]);
+    assert.deepEqual(/** @type {any[]} */ (Array.from(panel.el.querySelectorAll(".slash-section"))).map((s) => s.textContent), ["In src/app/"]);
+    assert.deepEqual(/** @type {any[]} */ (Array.from(panel.el.querySelectorAll(".slash-label"))).map((s) => s.textContent), ["agent/", "turn.js"]);
     panel.close();
   });
 

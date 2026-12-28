@@ -3,7 +3,7 @@
 // and what turns one off.
 import { api } from "../lib/api.js";
 import { state, chatOf, recentFolders, configMoved } from "../state.js";
-import { windowFace } from "../widgets/context.js";
+import { windowFace } from "../lib/context-figures.js";
 import { hostFolder } from "../lib/host-profile.js";
 import { sheet } from "../lib/ui.js";
 import { leaving } from "../lib/leave-guard.js";

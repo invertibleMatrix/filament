@@ -9,8 +9,9 @@
 import { h } from "../../lib/dom.js";
 import { ICONS } from "../lib/icons.js";
 import { menu } from "../lib/ui.js";
-import { compactionLine, contextSources, lineWindowOf, roomChoices, LINE_STOPS } from "./context.js";
-import { compactionParts, isClientView } from "./compaction.js";
+import { compactionLine, contextSources, lineWindowOf, roomChoices, LINE_STOPS } from "../lib/context-figures.js";
+import { compactionParts } from "./compaction.js";
+import { isClientView } from "../lib/room-ways.js";
 import { prettyModel } from "../lib/families.js";
 import { settingChangeWords, sourceOfKnob } from "../lib/labels.js";
 import { drawnParts } from "../lib/agent-window.js";

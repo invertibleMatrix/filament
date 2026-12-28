@@ -34,3 +34,21 @@ export const WORDS = Object.freeze({
 
 /** A name's possessive as English writes it: Northwind's, recipes' (the Designer's walk of 10-29). @param {string} name */
 export const whose = (name) => (/s$/i.test(name) ? `${name}'` : `${name}'s`);
+
+/**
+ * A model's words by their inline marks — `code` and **bold** —, in order: each part's text, and what it is drawn as.
+ * @param {string} text
+ * @returns {{ text: string, as: "" | "code" | "b" }[]}
+ */
+export function markedParts(text) {
+  const s = String(text || "");
+  /** @type {{ text: string, as: "" | "code" | "b" }[]} */
+  const out = [];
+  let at = 0;
+  for (const m of s.matchAll(/`([^`\n]+)`|\*\*([^*\n]+)\*\*/g)) {
+    out.push({ text: s.slice(at, m.index), as: "" }, m[1] != null ? { text: m[1], as: "code" } : { text: m[2], as: "b" });
+    at = m.index + m[0].length;
+  }
+  out.push({ text: s.slice(at), as: "" });
+  return out.filter((p) => p.text);
+}

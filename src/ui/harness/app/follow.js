@@ -8,7 +8,7 @@ import { settingsFollower } from "../live-topic.js";
 import { state, chatOf, draftFor, saveDraft, draftFilesFor, saveDraftFiles } from "../state.js";
 import { LIVE_LOST_WORDS } from "../conversation/timeline.js";
 import { notifyRunEnded, ensureNotificationPermission } from "../notify.js";
-import { queueUnheard } from "../composer/queue.js";
+import { queueUnheard } from "../lib/queue-rules.js";
 import { noteUnseenTurn } from "../lib/release.js";
 import { pageShown, whenPageShown } from "../lib/page-shown.js";
 import { watchLive } from "../lib/live-watch.js";
@@ -261,11 +261,11 @@ export function createFollow(page) {
   }
 
   /**
-   * Notes the turn ended before its agent read them, into the chat's queue as its next messages (queue.js `queueUnheard`):
+   * Notes the turn ended before its agent read them, into the chat's queue as its next messages (lib/queue-rules.js `queueUnheard`):
    * they go whatever ended the turn, a stop's too — they were sent into it, and their toast says they go (the hunt of
    * 11-09: a stop's pause held them for Continue) —, and at once where the run said so only after the turn's end. Another
    * chat shown, they wait in their own chat's queue, which sends them as `endedElsewhere` would.
-   * @param {any} chat @param {import("../composer/queue.js").QueuedMessage[]} texts @param {string} said  why, for the toast
+   * @param {any} chat @param {import("../lib/queue-rules.js").QueuedMessage[]} texts @param {string} said  why, for the toast
    */
   function unheardNext(chat, texts, said) {
     if (chatOf(state.currentId) !== chat) {

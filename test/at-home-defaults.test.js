@@ -21,7 +21,8 @@ import { normalizeConfig, loadConfig, saveConfig } from "../src/services/config/
 import { defaultConfig } from "../src/config.js";
 import { createLearnedPermissions } from "../src/services/memory/permissions.js";
 import { mirrorLearnedRule } from "../src/app/agent/rules.js";
-import { createModeSwitch as createModeSwitchTyped, ruleWords } from "../src/ui/harness/composer/mode.js";
+import { createModeSwitch as createModeSwitchTyped } from "../src/ui/harness/composer/mode.js";
+import { ruleWords } from "../src/ui/harness/lib/modes.js";
 import { viewSettingsOf } from "../src/ui/harness/view-settings.js";
 import { knobRow } from "../src/ui/lib/settings/editor.js";
 import { placeSettings } from "../src/ui/harness/lib/place-settings.js";

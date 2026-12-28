@@ -13,7 +13,8 @@ import { PLAN_NOTE, planAskLine, planReadyOf } from "../src/core/task-graph.js";
 import { PROMPT } from "../src/app/agent/prompt.js";
 import { CODER_GRAPH_TEXT } from "../src/app/agent-context.js";
 import { PLAN_WORD, planReadyWords, planWordsOf } from "../src/ui/harness/lib/plan-ask.js";
-import { deliveredCounts, planEl, planReadyEl } from "../src/ui/harness/conversation/turn.js";
+import { planReadyEl } from "../src/ui/harness/conversation/turn.js";
+import { deliveredCounts, messageMarks } from "../src/ui/harness/lib/turn-words.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { removeDirs } from "./helpers/wait.js";
@@ -94,8 +95,8 @@ describe("the words", () => {
   test("the row's mark and the card: View the plan opens the Plan; none where the turn stopped or left nothing", () => {
     const doc = stubDocument();
     try {
-      assert.equal(/** @type {any} */ (planEl({ plan: true }))?.textContent, "/plan · for your agent to plan");
-      assert.equal(planEl({}), null);
+      assert.equal(messageMarks({ plan: true })[0]?.words, "/plan · for your agent to plan");
+      assert.deepEqual(messageMarks({}), []);
       let opened = 0;
       const card = /** @type {any} */ (planReadyEl({ planReady: { tasks: 4, steps: 0, goal: "Ship the parser" }, status: "done" }, () => opened++));
       assert.ok(card);

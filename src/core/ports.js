@@ -302,8 +302,9 @@
  * the tools the server lists (`tools`), those in the agent's own list (`direct`), those it reaches through Filament's
  * lookup alone (`door`, the mcp tool) and those it reaches no way (`left`); `problem`, why the server could not be
  * reached, the same words while it stays down, and `stale` where the agent was given the tools it last listed
- * meanwhile. One that names no `tools` (a request that met the server down, or up again) leaves the counts as they were.
- * @typedef {{ server: string, tools?: number, direct?: number, door?: number, left?: number, problem: string | null, stale?: boolean, identity?: string, signIn?: boolean }} McpReach
+ * meanwhile; `closed` where it is an app's own server and the app is closed (mcp-client.js `isClosed`), which is no
+ * fault. One that names no `tools` (a request that met the server down, or up again) leaves the counts as they were.
+ * @typedef {{ server: string, tools?: number, direct?: number, door?: number, left?: number, problem: string | null, stale?: boolean, closed?: boolean, identity?: string, signIn?: boolean }} McpReach
  */
 /**
  * What Filament keeps whole of the tool answers a reader took only a head of, and the binary parts its program would

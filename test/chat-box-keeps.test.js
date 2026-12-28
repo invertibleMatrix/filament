@@ -9,7 +9,7 @@ import { lift } from "./helpers/app-lift.js";
 import { createComposer } from "../src/ui/harness/composer/composer.js";
 import { createAttachments } from "../src/ui/harness/composer/attachments.js";
 import { createHeader } from "../src/ui/harness/header.js";
-import { queueState } from "../src/ui/harness/composer/queue.js";
+import { queueState } from "../src/ui/harness/lib/queue-rules.js";
 
 const g = /** @type {any} */ (globalThis);
 /** @type {ReturnType<typeof stubDocument>} */

@@ -95,6 +95,61 @@ export const yourAsk = (progress) => progress?.asking || null;
 export const waitLine = (row) => (row?.status === "running" && row.waiting?.words ? `Waits for ${row.waiting.words}` : "");
 
 /**
+ * How a sub-agent's exchange ended, for the card of the call that launched it, where that call's run stopped hearing of
+ * it (HarnessV4_Tasks U1; the bug report's L10): a sub-agent's events ride the turn that launched it only while that
+ * turn runs — a turn that paused, or a background launch whose turn ended, left its card at "running" for good. Where
+ * the session's list knows the exchange and it has ended, the end is the list's, in the fields the run's own
+ * `subagent-end` gives. Null while the events' word stands: they told its end, it still runs, or the list knows no more.
+ *
+ * One the list holds no longer (the S5 gap): Filament keeps a session's newest sub-agents, and none across a restart,
+ * so a card whose run ended and left it running (`left`, lib/labels.js alignEvents) read "running" for good. Where
+ * the list was answered (`known`) and has no row of it, it runs no longer, and its own run's log is asked how it
+ * ended (`logged`: the run its turn's log named, `sub.run`): that end is drawn as the list's would be, marked
+ * `gone` — there is no conversation left to open. Where that log says nothing either it is `forgotten`, with what
+ * the events had told of it left as it stands.
+ * @param {{ state?: string, exchange?: number, left?: boolean, run?: string, agentId?: string } | null | undefined} sub  the call's sub-agent, from its run's events
+ * @param {import("./subagents.js").SubagentRow | null | undefined} row  the session's row of it
+ * @param {boolean} [known]  the session's list was answered: a sub-agent with no row is one it holds no longer
+ * @param {((sub: any) => import("./subagents.js").LoggedEnd | null | undefined) | null} [logged]  what its own run's log says (the store's
+ *   `logged`): undefined while it is read, null where the turn named no run of it
+ * @returns {{ state: "done" | "stopped" | "failed", status: string, asking: null, ms?: number, rounds?: number, tokens?: number, report?: string, error?: string | null, failure?: { head?: string, more?: string } | null, gone?: boolean, unread?: string } | null}
+ */
+export function endFromList(sub, row, known = false, logged = null) {
+  if (!sub || sub.state !== "running") return null;
+  if (!row) {
+    if (!known || !sub.left) return null;
+    const read = logged ? logged(sub) : null;
+    if (read === undefined) return null;
+    return read?.end ? { ...endOf(read.end), gone: true } : { state: "stopped", status: "forgotten", asking: null, gone: true, ...(read?.unread ? { unread: read.unread } : {}) };
+  }
+  if (!Number.isInteger(sub.exchange)) return null;
+  const x = row.exchanges[/** @type {number} */ (sub.exchange)];
+  // Its status says it ended, whether or not its time is known: a restart that cut it left none.
+  return !x || x.status === "running" ? null : endOf(x);
+}
+
+/**
+ * What a call's running sub-agent waits for before it begins, as the session's list says it (`waitLine`); "" once the
+ * events told its end, or where the list's row is at another exchange of it.
+ * @param {{ state?: string, exchange?: number } | null | undefined} sub  the call's sub-agent, from its run's events
+ * @param {import("./subagents.js").SubagentRow | null | undefined} row  the session's row of it
+ */
+export const waitsFor = (sub, row) => (sub?.state === "running" && row && (sub.exchange ?? 0) === row.exchanges.length - 1 ? waitLine(row) : "");
+
+/** An ended exchange in the fields a card takes (`endFromList`). @param {any} x */
+const endOf = (x) => ({
+  state: /** @type {"done" | "stopped" | "failed"} */ (x.status === "done" ? "done" : x.status === "stopped" ? "stopped" : "failed"),
+  status: String(x.status),
+  ms: x.ms ?? (x.endedAt != null ? Math.max(0, x.endedAt - x.startedAt) : 0),
+  rounds: x.rounds,
+  tokens: (Number(x.tokensIn) || 0) + (Number(x.tokensOut) || 0),
+  report: x.report,
+  error: x.error,
+  failure: x.failure || null,
+  asking: null,
+});
+
+/**
  * Where a sub-agent's card stands: asking (its call waits for you), running, or how its newest exchange ended — a budget's stop reads as a stop, a cut-off as a failure. A graph task's worker, once
  * it ended, wears its task's state while a reviewer reads its change and once the task failed (HarnessV3-TaskGraph
  * G3-7): its card bears the task's name, so it says what the Plan view says of it.

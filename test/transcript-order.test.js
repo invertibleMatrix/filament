@@ -11,6 +11,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { alignEvents, foldSplit, boxSteers, heardRounds, steerWords } from "../src/ui/harness/lib/labels.js";
+import { turnFiles } from "../src/ui/harness/lib/turn-order.js";
 
 test("a steer the loop read is anchored at the round whose results carried it", () => {
   const al = alignEvents([
@@ -159,7 +160,9 @@ test("the files-changed summary stays outside the fold once the turn settles, af
 test("the timeline adds the summary only when the turn has settled, anchors read steers while live, and re-places the cards at the end", () => {
   const src = readFileSync("src/ui/harness/conversation/timeline.js", "utf8");
   assert.match(src, /kind: "files"/, "the summary is its own segment kind");
-  assert.match(src, /if \(!live && \(files\.length \|\| \(snapped && turn\.runId\)\)\)/, "no summary while the turn streams");
+  const { byRound } = alignEvents([{ type: "tool-start", round: 0, id: "e", name: "edit", args: { path: "a.js" } }, { type: "tool-end", round: 0, id: "e", ok: true }]);
+  assert.deepEqual([turnFiles({ runId: "r" }, { byRound }, true), turnFiles({ runId: "r" }, { byRound }, false)], [null, ["a.js"]], "no summary while the turn streams");
+  assert.match(src, /const files = turnFiles\(turn, al, live\);\s+if \(files\) \{/);
   assert.match(src, /boxSteers\(\/\*\* @type \{any\[\]\} \*\/ \(turn\.steers\), live, turn\.steerMove\)/, "the bottom box holds pending messages while live and shows the transfer receipt");
   const from = src.indexOf("async finish(live, status)");
   const fin = src.slice(from, src.indexOf("enrich(); // the reply's last fence", from));

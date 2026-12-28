@@ -22,16 +22,18 @@ import { ICONS } from "../lib/icons.js";
 import { menu } from "../lib/ui.js";
 import { repositoryRefusal } from "../session-start.js";
 import { createModeSwitch } from "./mode.js";
-import { createModelSelect, orderStart, shownName } from "./model.js";
+import { createModelSelect, shownName } from "./model.js";
 import { createEffortControl, splitEffortLane, lastTuning } from "./effort.js";
 import { locate, tuningOf, planWrite, planReset, heldFlat, fitLevel, fitToStandard, memberFor, familyName, prettyModel, levelWords } from "../lib/families.js";
 import { createAttachments } from "./attachments.js";
 import { foldToFit, STRIP_FOLDS } from "./bar-fit.js";
-import { createQueue, queuedText, queuedFiles, queuedOverrules, queuedAnswer, queuedVia } from "./queue.js";
+import { createQueue } from "./queue.js";
+import { queuedText, queuedFiles, queuedOverrules, queuedAnswer, queuedVia } from "../lib/queue-rules.js";
 import { createSlashPanel } from "./slash.js";
 import { createRichBox } from "./rich-box.js";
 import { createAskLine } from "./ask-line.js";
-import { createOverruleLine, withOverruled } from "./overrule-line.js";
+import { createOverruleLine } from "./overrule-line.js";
+import { withOverruled } from "../lib/overrules.js";
 import { addressed, askDraft, leadingTags, unknownTagsPast } from "../lib/agent-cards.js";
 import { BTW_USAGE, btwOf } from "../lib/side.js";
 import { CRAFT_USAGE, craftOf } from "../lib/craft.js";
@@ -68,9 +70,9 @@ const NO_TUNING = Object.freeze({ effort: null, speed: "standard", thinking: "of
 
 /**
  * @param {HTMLElement} host
- * @param {{ onSend: (text: string, attachments: any[], modifier: "normal" | "interrupt" | "fork", o?: { queued?: boolean, orderAgent?: string, overrules?: import("./overrule-line.js").Overruling[], sendAsIs?: boolean, carry?: string, fallback?: any, modeSwitch?: boolean, via?: import("./queue.js").SendVia, why?: { said: string, again: boolean } }) => (boolean | "queue" | void | Promise<boolean | "queue" | void>), onStop: () => void, onForceStop?: () => void, getChat: () => any, onToast?: (msg: string) => void, onOpenOverview?: () => void,
+ * @param {{ onSend: (text: string, attachments: any[], modifier: "normal" | "interrupt" | "fork", o?: { queued?: boolean, orderAgent?: string, overrules?: import("./overrule-line.js").Overruling[], sendAsIs?: boolean, carry?: string, fallback?: any, modeSwitch?: boolean, via?: import("../lib/queue-rules.js").SendVia, why?: { said: string, again: boolean } }) => (boolean | "queue" | void | Promise<boolean | "queue" | void>), onStop: () => void, onForceStop?: () => void, getChat: () => any, onToast?: (msg: string) => void, onOpenOverview?: () => void,
  *   onSettingChange?: (path: string, value: any | null) => void, onSettingsWrite?: (change: { patch?: any, unset?: string[] }) => void | Promise<boolean>, onLive?: () => void, onDraft?: () => void, onHeldChange?: () => void, newChatEffort?: () => string | null, newChatCodexSpeed?: () => string | undefined, lastSpeed?: (upstream: string) => any, newChatEffortBy?: () => string | null, onTakeOver?: () => void,
- *   onForgetRule?: (rule: import("./mode.js").RuleRow) => void, onModel?: (name: string) => void,
+ *   onForgetRule?: (rule: import("../lib/modes.js").RuleRow) => void, onModel?: (name: string) => void,
  *   onPickMeta?: (card: any) => void, onClearMeta?: () => void, onOpenWorkers?: () => void,
  *   onPlanDetails?: () => void, onRunMoved?: () => void,
  *   agentCards?: () => import("../lib/agent-cards.js").AgentCard[], askFacts?: () => import("./ask-line.js").AskFacts,
@@ -369,7 +371,8 @@ export function createComposer(host, cb) {
     if (session && (!eff || !cb.onSettingsWrite)) return null;
     const name = model.name();
     const automatic = orderAgent();
-    const onOrder = session ? eff?.fallbackOrder === true : chat.held?.["model.fallbackOrder"] !== false;
+    // One not yet started is put on the order as it is made, where there is one (sessions `create`).
+    const onOrder = session ? eff?.fallbackOrder === true : chat.held?.["model.fallbackOrder"] ?? !!(/** @type {any} */ (state.config)?.sessions?.fallbackOrder?.rows?.length);
     const recovery = session ? eff?.accountRecovery : chat.held?.["model.accountRecovery"];
     const tune = session ? null : tuningNow()?.tuning;
     const order = () => {
@@ -423,9 +426,8 @@ export function createComposer(host, cb) {
    * A tuning (or a model) chosen: a session writes the name and every setting that moves as one change; a new chat
    * holds them — the name on the chip, the tuning in the control — for the create call.
    * @param {any} f @param {import("../lib/families.js").Tuning} want @param {keyof import("../lib/families.js").Tuning | null} changed
-   * @param {boolean} [alone]  the chat leaves the Fallback order for the login `f` is of
    */
-  const writeTuning = (f, want, changed, alone = false) => {
+  const writeTuning = (f, want, changed) => {
     if (!viewSettings || !cb.onSettingsWrite) {
       if (!viewSettings) {
         if (!changed) model.set(model.name());
@@ -442,11 +444,6 @@ export function createComposer(host, cb) {
         }
         effort.setNote(newChatNote());
       }
-      const held = alone && currentChat();
-      if (held) {
-        held.held = { ...held.held, "model.fallbackOrder": false };
-        delete held.held["model.accountRecovery"];
-      }
       const member = memberFor(f, want, changed);
       if (member.id !== shownName(model.name().trim())) { model.set(member.id); markModel(); cb.onSettingChange?.("model.name", member.id); }
       repaintTuning();
@@ -456,30 +453,26 @@ export function createComposer(host, cb) {
     // The session's document may still be loading: then the choice is written whole, pruned against nothing.
     const eff = effModel() || {};
     const plan = planWrite(f, want, { changed, eff: { ...eff, name: eff.name || model.name().trim() }, thinkingBudget: Number(eff.thinking?.budget) || undefined });
-    if (!plan.patch && !alone) return;
-    if (plan.patch?.model.name) {
+    if (!plan.patch) return;
+    if (plan.patch.model.name) {
       model.set(plan.patch.model.name);
       markModel();
     }
-    return cb.onSettingsWrite(alone ? { patch: { ...plan.patch, model: { ...plan.patch?.model, fallbackOrder: false } }, unset: ["model.accountRecovery"] } : { patch: plan.patch });
+    cb.onSettingsWrite({ patch: plan.patch });
   };
   /** A model picked: the tuning in force carries over where the new model takes it (a level fitted to its levels).
    *  While the session's document loads, the painted tuning carries — none while nothing is painted, so the pick
-   *  names the model only. A model picked on a login the Fallback order would not start on takes the chat off the
-   *  order: the turn runs on the login picked. @param {any} f */
+   *  names the model only. @param {any} f */
   const pickFamily = (f) => {
-    const alone = !!accountChoice()?.onOrder && orderStart(f, families, accounts) !== f;
     const now = tuningNow();
     // From a model no family knows: this browser's last tuning, at the new chat's own effort where the chat is new.
     const before = now ? now.tuning : now === null ? (viewSettings ? lastTuning() : { ...lastTuning(), effort: newChatEffort() }) : effort.family() ? effort.tuning() : NO_TUNING;
-    const wrote = writeTuning(f, {
+    writeTuning(f, {
       effort: f.effort ? fitLevel(f.effort.levels, before.effort) : null,
       speed: f.speed?.options?.includes(before.speed) ? before.speed : "standard",
       thinking: f.thinking ? before.thinking : "off",
       window: f.window?.options?.includes(before.window) ? before.window : 0,
-    }, null, alone);
-    const row = { upstream: f.upstream, model: null };
-    if (alone) void Promise.resolve(wrote).then((ok) => { if (ok !== false) cb.onToast?.(`This chat runs on ${namesOf([row]).full(row)} alone`); });
+    }, null);
   };
   /** "Use the defaults": the session's own tuning unset, a family of variant ids back on its plain member. */
   const resetTuning = () => {
@@ -927,7 +920,7 @@ export function createComposer(host, cb) {
     if (own && modifier === "normal" && !weighs && holdsForEnd()) return toQueue(by);
     // While a turn runs, the row it goes by and how it was pressed (the owner's of 11-09): the steer says it to the run,
     // and the turn a message queued here starts says it in its head, so the ways people send mid-turn can be counted.
-    /** @type {import("./queue.js").SendVia | null} */
+    /** @type {import("../lib/queue-rules.js").SendVia | null} */
     const via = live ? { row: weighs ? "aside" : modifier === "interrupt" ? "interrupt" : agentQueues || unfollowed ? "when-done" : "next-step", by } : null;
     // A steer carries words, and pictures where the turn's run says it reads them (`liveReadsPictures`): a message
     // with any other file, or into a run that reads none, waits in the queue, whole, and goes when the turn ends — one
@@ -1038,10 +1031,10 @@ export function createComposer(host, cb) {
    * A message as the queue keeps it: its files, what it overrules and the row it was sent by beside its words, when it
    * has any; its words alone, for most.
    * @param {string} text @param {any[]} files @param {import("./overrule-line.js").Overruling[]} overrules
-   * @param {import("./queue.js").SendVia | null} [via] @param {string | null} [automatic]
+   * @param {import("../lib/queue-rules.js").SendVia | null} [via] @param {string | null} [automatic]
    */
   const asQueued = (text, files, overrules, via = null, automatic = orderAgent()) => (files.length || overrules.length || via || automatic ? { text, files, ...(automatic ? { orderAgent: automatic } : {}), ...(overrules.length ? { overrules } : {}), ...(via ? { via } : {}) } : text);
-  /** The box's message as the queue keeps it, sent by `via`; null when the box is empty. @param {import("./queue.js").SendVia} via */
+  /** The box's message as the queue keeps it, sent by `via`; null when the box is empty. @param {import("../lib/queue-rules.js").SendVia} via */
   const boxMessage = (via) => {
     const text = ta.value.trim();
     const files = atts.list();
@@ -1656,7 +1649,7 @@ export function createComposer(host, cb) {
       setFigures({ runWindow: w || null });
     },
     /** What the model and effort pickers say of a change picked while a turn runs in the shown chat: whether it reaches
-     *  the turn at its next step or from its next turn (interaction.js `switchRunsLine`); none with null. @param {string | null} line */
+     *  the turn at its next step or from its next turn (lib/switch-ask.js `switchRunsLine`); none with null. @param {string | null} line */
     setRunsLine(line) {
       model.setRunning(line);
       effort.setRunning(line);
@@ -1690,27 +1683,27 @@ export function createComposer(host, cb) {
       if (JSON.stringify(next) !== JSON.stringify(figures.speed)) setFigures({ speed: next });
     },
     /** The shown chat's queue (HarnessV3-Views V3): the panel draws it, and the drain sends from it alone.
-     *  @param {import("./queue.js").QueueState} st */
+     *  @param {import("../lib/queue-rules.js").QueueState} st */
     setQueue(st) {
       queue.bind(st);
       paintQueue();
     },
     /** Messages for after the running turn (held ones no run read): queued in order, sent as its end drains the queue.
-     *  @param {(string | import("./queue.js").QueuedMessage)[]} texts */
+     *  @param {(string | import("../lib/queue-rules.js").QueuedMessage)[]} texts */
     enqueue(texts) {
       queue.add(texts);
       paintQueue();
       if (!live && !queue.paused()) drain();
     },
     /** Notes the turn ended before its agent read them (app.js `unheardNext`): the next messages, whatever ends the
-     *  turn, and the first at once where no turn runs (queue.js `queueUnheard`).
-     *  @param {(string | import("./queue.js").QueuedMessage)[]} texts */
+     *  turn, and the first at once where no turn runs (lib/queue-rules.js `queueUnheard`).
+     *  @param {(string | import("../lib/queue-rules.js").QueuedMessage)[]} texts */
     enqueueUnheard(texts) {
       if (queue.unheard(texts, !live)) drain();
       paintQueue();
     },
     /** A message sent before those the queue holds — a waiting row's that gives way to the queue (app.js
-     *  `armWaiting`): it goes first, ahead of what was sent while it waited. @param {string | import("./queue.js").QueuedMessage} it */
+     *  `armWaiting`): it goes first, ahead of what was sent while it waited. @param {string | import("../lib/queue-rules.js").QueuedMessage} it */
     enqueueFirst(it) {
       queue.putBack(it);
       paintQueue();

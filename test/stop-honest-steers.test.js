@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { until, gate, removeDirs } from "./helpers/wait.js";
 import { steerWords, alignEvents, roundCompactionWords } from "../src/ui/harness/lib/labels.js";
+import { describeAgent } from "../src/ui/harness/lib/tool-row.js";
 import { appSource } from "./helpers/page-source.js";
 
 const toolUse = (id, name, input) => ({ type: "tool_use", id, name, input });
@@ -144,8 +145,9 @@ describe("the settled turn's words", () => {
     const tools = a.byRound.get(1)?.tools;
     assert.equal(tools?.get("a1")?.sub?.state, "stopped");
     assert.equal(tools?.get("a2")?.sub?.state, "failed", "a real failure stays failed");
-    const render = readFileSync("src/ui/harness/conversation/tools/render.js", "utf8");
-    assert.match(render, /s\?\.state === "stopped" \? \{ \.\.\.\(untold \|\| \{ word: "Stopped", title: "stopped — what it finished is its report" \}\), soft: true \}/);
+    const status = (/** @type {string} */ id) => describeAgent(tools?.get(id)).status;
+    assert.deepEqual(status("a1"), { word: "Stopped", title: "stopped — what it finished is its report", soft: true }, "never a red word beside the parent's");
+    assert.deepEqual(status("a2"), { word: "Failed", title: "boom" });
   });
 
   // (fails before: no case for the run's compaction event — the fold left no row)
@@ -175,7 +177,7 @@ describe("the settled turn's words", () => {
 describe("the composer after a stop (source contract: the page boots a DOM at import)", () => {
   // (fails before: the queue stayed paused beside a footer that said the turn finished; it never said why it waited)
   // (and, HarnessV3-Views V3 — fails before: yes — the ending was the composer's, the page's one; the rules are the
-  // chat's queue's now, queue.js's `turnEnded` and `turnSettled`, tested in queue-per-chat.test.js)
+  // chat's queue's now, lib/queue-rules.js's `turnEnded` and `turnSettled`, tested in queue-per-chat.test.js)
   test("a stop the loop never read resumes the queue; a paused queue says why", () => {
     const composer = readFileSync("src/ui/harness/composer/composer.js", "utf8");
     assert.match(composer, /settled\(status\) \{\s*if \(live \|\| !queue\.settled\(status\)\) return;\s*paintQueue\(\);\s*drain\(\);/);
@@ -183,7 +185,7 @@ describe("the composer after a stop (source contract: the page boots a DOM at im
     const app = appSource();
     // The turn takes its number from the record before the queue goes on: the next message numbers itself after it.
     assert.match(app, /await transcript\.finish\(live, [^\n]*\);\s*\n\s*\/\/[^\n]*\n\s*if \(renumbered\([^\n]*\n\s*\/\/[^\n]*\n\s*if \(chatOf\(state\.currentId\) === chat\) composer\.settled\(turn\.status\);/, "the page tells the composer once the record reconciled the ending");
-    const queue = readFileSync("src/ui/harness/composer/queue.js", "utf8");
+    const queue = readFileSync("src/ui/harness/lib/queue-rules.js", "utf8");
     assert.match(queue, /Paused — the last turn was stopped\. Continue sends the next message\./);
     assert.match(queue, /Paused — the last turn failed\. Continue sends the next message\./);
   });
@@ -201,7 +203,7 @@ describe("the composer after a stop (source contract: the page boots a DOM at im
   test("the live meter marks its figure as the loop's estimate", () => {
     const ctx = readFileSync("src/ui/harness/widgets/context.js", "utf8");
     // Said once, on the big number (HarnessV4_Tasks U3, V4-D212): windowFace's text, which the popover's number reads.
-    assert.match(ctx, /const approx = l\.streaming \|\| fig\.estimated \? "≈" : "";/);
+    assert.match(readFileSync("src/ui/harness/lib/context-figures.js", "utf8"), /const approx = l\.streaming \|\| fig\.estimated \? "≈" : "";/);
     assert.match(ctx, /drawIn\(num, kids\(\[share \? pctText\(\)\.replace\("%", ""\)/);
     assert.match(ctx, /Filament estimates new material and uses the provider’s count for unchanged history when available\./);
   });

@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { removeDirs } from "./helpers/wait.js";
 import { exactRowKey, contextWindowWithSource } from "../src/core/pricing.js";
-import { windowAsk, windowTokensOf } from "../src/ui/harness/widgets/context.js";
+import { windowAsk, windowTokensOf } from "../src/ui/harness/lib/context-figures.js";
 import { overflowSaid } from "../src/adapters/agents/acp/failures.js";
 
 describe("the words and the figures", () => {

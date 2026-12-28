@@ -56,6 +56,19 @@ describe("where a line was said", () => {
     assert.deepEqual([b.metas.c1, b.metas.c2], [{}, { connectorLines: { ide: ["r9"] } }], "a chat with no line left keeps no key");
   });
 
+  // (fails before: yes — the owner's of 12-29: a chat's line on a closed IDE stood as a warning for good)
+  test("its app found closed, each run that said it is told so once; it answers again with nothing more to tell", () => {
+    const b = book();
+    const lines = b.open();
+    lines.said("c1", "ide", "r1");
+    lines.closed("c1", "ide");
+    lines.closed("c1", "ide");
+    lines.answered("c1", "ide");
+    const said = { ...OVER, title: "MCP server ide was closed: its tools work while the app it belongs to is open" };
+    assert.deepEqual(b.out, [["run:r1", said], ["turns", { type: "connector-answered", chainId: "c1", runs: ["r1"], event: said }]]);
+    assert.deepEqual(b.metas.c1, {});
+  });
+
   test("a chat whose connectors answer as ever reads its record once and writes nothing", () => {
     const b = book();
     const reach = createMcpReach({ lines: b.open() });

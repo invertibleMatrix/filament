@@ -17,7 +17,7 @@ import { runAgentTurn } from "../src/app/agent/loop.js";
 import { toolSetFor } from "../src/app/agent/tools.js";
 import { PROMPT } from "../src/app/agent/prompt.js";
 import { READ_ONLY_LIFTED_WORDS, READ_ONLY_WORDS } from "../src/core/mode-words.js";
-import { MODES, switchAnswer, switchWords } from "../src/ui/harness/composer/mode.js";
+import { MODES, switchAnswer, switchWords } from "../src/ui/harness/lib/modes.js";
 import { postTurn, setInboundKey } from "../src/ui/harness/lib/api.js";
 import { removeDirs } from "./helpers/wait.js";
 import { appSource } from "./helpers/page-source.js";

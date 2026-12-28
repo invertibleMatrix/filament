@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { settingIntents, settingRows, settingExamples, NOT_STARTED } from "../src/ui/harness/lib/setting-intents.js";
 import { settingsPart } from "../src/ui/harness/command-center.js";
-import { commandRows, typedOf } from "../src/ui/harness/composer/slash.js";
+import { commandRows, typedOf } from "../src/ui/harness/lib/slash-rows.js";
 import { commandCatalog } from "../src/app/commands/registry.js";
 import { chatCommandOf } from "../src/app/commands/recognize.js";
 import { createEffortControl } from "../src/ui/harness/composer/effort.js";

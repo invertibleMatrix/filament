@@ -99,7 +99,7 @@ export function accountOrderDialog(group, io = {}) {
     m("div", { class: "fb-foot" }, next, state, pill(m, "Done", () => d.close()), live));
   const d = (io.dialog || dialog)({
     title: "Fallback order", cls: "fb-sheet",
-    description: "When the one a chat runs on is out of room or fails, Filament goes on with the next row that has room. Every chat on the order uses it.",
+    description: "A chat keeps the account it runs on. When that is out of room or fails, Filament goes on with the first row that has room. Every chat on the order uses it.",
     body,
     guard: () => {
       if (busy && order) return false;
@@ -169,7 +169,7 @@ export function accountOrderDialog(group, io = {}) {
     });
     if (!row) return next.replaceChildren(order.rows.length ? "No row has room now. A chat waits or asks." : "");
     const left = leftWords(names().login(row.upstream), clock(), true);
-    next.replaceChildren(choice && !choice.onOrder ? "A chat on the order would use " : "Next turn would use ", m("b", {}, names().full(row)), left ? ` · ${left}` : "");
+    next.replaceChildren(where ? "Next turn would use " : "A chat that runs out would go on with ", m("b", {}, names().full(row)), left ? ` · ${left}` : "");
   }
 
   /** @param {any} data */
@@ -306,7 +306,7 @@ export function accountOrderDialog(group, io = {}) {
     const paid = pay?.billing === "extra" || pay?.billing === "metered";
     const reason = info.find((x) => sameRow(x, row))?.reason || where?.view?.rows?.find((/** @type {any} */ x) => sameRow(x, row) || (!row.model && x.upstream === row.upstream && !where?.view?.current?.model))?.reason;
     const used = usageOf(agent, clock());
-    const current = where ? sameRow(where.now, row) : i === 0 && !row.model;
+    const current = !!where && sameRow(where.now, row);
     const carry = !where ? null : where.view.rows?.find((/** @type {any} */ x) => sameRow(x, row))?.carry || (!where.stays && sameRow(where.to, row) ? where.view.carry : null);
     const [how, line] = reason && !used?.words.includes("spent") ? ["Can't run now", reason] : carryLines(row, { current, carry });
     const held = lift?.to === i;
@@ -433,7 +433,7 @@ export function accountOrderDialog(group, io = {}) {
             label: "When a row has no room", value: order.then, onChange: (to) => change({ then: /** @type {"next" | "ask"} */ (to) }),
             options: [{ id: "next", label: "Go to the next" }, { id: "ask", label: "Stop and ask me" }],
           })),
-          rule("goBack", "Go back to the first when it has room", "at the start of the chat's next turn"),
+          rule("goBack", "Go back to your pick when it has room", "at the start of the chat's next turn"),
           rule("goOn", "Go on in a new turn when a limit cuts a turn short"))),
         paid.length ? m("div", { class: "fb-paids" }, ...paid) : null),
     ].filter(Boolean));

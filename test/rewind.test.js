@@ -520,7 +520,7 @@ describe("rewind in place, against a real Filament", () => {
 describe("the page's words for a rewind", () => {
   test("the line, by who rewound and what went back; each file's act; the note on the next message", async () => {
     const { lineWords, filesLineWords, fileWords, rewoundRow, filesRewoundRow } = await import("../src/ui/harness/conversation/rewound.js");
-    const { deliveredWords } = await import("../src/ui/harness/conversation/turn.js");
+    const { deliveredWords } = await import("../src/ui/harness/lib/turn-words.js");
     assert.equal(lineWords({ from: 5, to: 7, by: "harness", what: "both" }, 5), "↺ You rewound turns 5–7 and their files");
     assert.equal(lineWords({ from: 5, to: 5, by: "harness", what: "conversation" }, 5), "↺ You rewound turn 5 · the files kept their changes");
     assert.equal(lineWords({ from: 5, to: 7, by: "h:z", clientLabel: "OpenCode" }, 5), "↺ Turns 5–7 were rewound in OpenCode");

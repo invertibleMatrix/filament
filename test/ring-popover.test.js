@@ -11,8 +11,10 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { contextWidget, agentPointOf, lineSentence, stopOffered, roomChoices } from "../src/ui/harness/widgets/context.js";
-import { isClientView, sessionMethod, compactionParts } from "../src/ui/harness/widgets/compaction.js";
+import { contextWidget } from "../src/ui/harness/widgets/context.js";
+import { agentPointOf, lineSentence, stopOffered, roomChoices } from "../src/ui/harness/lib/context-figures.js";
+import { isClientView, sessionMethod } from "../src/ui/harness/lib/room-ways.js";
+import { compactionParts } from "../src/ui/harness/widgets/compaction.js";
 import { fakeH, fakeDrawIn, textOf, buttonsOf } from "./helpers/fake-dom.js";
 import { appSource } from "./helpers/page-source.js";
 

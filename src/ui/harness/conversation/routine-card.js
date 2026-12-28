@@ -15,12 +15,10 @@ import { followWhileDrawn } from "../lib/follow-drawn.js";
 import { routineView } from "../space/routine-sheet.js";
 import { routineHands } from "../space/routine-presses.js";
 import { releasesWithChat } from "../lib/release.js";
+export { proposedOf } from "../lib/tool-calls.js";
 
 /**
- * What a call made, as its run said it (the `routine` event, kept on the call by labels.js), or as its answer says it
- * where none rode — an older run's: the routine's id, which kind, whether the call changed it, and its project and `at`
- * where the event said them.
- * @typedef {{ project: string | null, routine: string, watcher: boolean, change: boolean, at: number | null }} Proposed
+ * What the card stands for, read off the call (`proposedOf`). @typedef {import("../lib/tool-calls.js").Proposed} Proposed
  * @typedef {import("../space/routine-sheet.js").RoutineRow} RoutineRow
  */
 
@@ -44,21 +42,6 @@ export const routineActions = { here: null, read: null, watch: null, write: null
 
 /** What a view-only page says in place of Switch on. */
 export const VIEW_ONLY_WORDS = "This device is view-only: it switches nothing on.";
-
-/**
- * The routine a space call made, or null: a call still running, refused or failed made none, and neither did any
- * other action of the tool.
- * @param {any} t  the call's record
- * @returns {Proposed | null}
- */
-export function proposedOf(t) {
-  if (!t || t.state === "running" || t.state === "failed" || t.state === "refused" || t.state === "declined" || t.state === "vetoed") return null;
-  const r = t.routine;
-  if (r && r.routine) return { project: r.project ? String(r.project) : null, routine: String(r.routine), watcher: r.watcher === true, change: r.change === true, at: Number(r.at) > 0 ? Number(r.at) : null };
-  const said = String(t.preview || "");
-  const m = /^(Watcher|Routine) (r\d+) "/.exec(said);
-  return m ? { project: null, routine: m[2], watcher: m[1] === "Watcher", change: /" (?:\([^)]*\) )?is changed and /.test(said), at: null } : null;
-}
 
 const FOLD_KEY = "harness.routineFolded";
 /** The newest folds kept: an older proposal is long switched on, or gone. */

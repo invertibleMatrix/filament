@@ -11,7 +11,7 @@ import { activityOf, compactionsOf, foldColumns, modelsOf, storyOf, tokensOf } f
 import { compactionFacts, compactionWords } from "../lib/labels.js";
 import { prettyModel } from "../lib/families.js";
 import { ago, barStrip, group, hero, legend, link, note, pct, row, spanWords, stackBar, tok } from "./kit.js";
-import { factsHeld } from "./context.js";
+import { factsHeld } from "../lib/context-figures.js";
 import { cacheSaid, promptOf, seenPrompt } from "../../lib/cache-facts.js";
 
 /** @typedef {import("./kit.js").Mk} Mk */

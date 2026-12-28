@@ -138,6 +138,7 @@ describe("the words (pure)", () => {
     const reach = { agent: "Claude Code", problem: "connection refused", at: NOW };
     assert.deepEqual(problemOf(row({ test: failed, reach }), NOW), { kind: "reach", words: "Claude Code could not reach it · just now: connection refused" }, "newer than the test");
     assert.deepEqual(problemOf(row({ test: { ...failed, at: NOW + 1 }, reach }), NOW)?.kind, "test", "the test since says more");
+    assert.equal(problemOf(row({ test: failed, reach: { ...reach, closed: true } }), NOW), null, "its app closed since: no fault");
   });
 
   test("the tools' line: how many and how many only read, when; or why none are listed", () => {

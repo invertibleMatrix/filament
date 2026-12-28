@@ -3,6 +3,7 @@
 // DOM-free, for every surface that shows a cost. Spend is analytics: on a plan a request pays $0, and its list price
 // is what it was worth. A figure nobody knows is "–", never $0. When the two agree (billed per token at the card) one
 // figure is said.
+import { cacheWriteCost } from "./cache-facts.js";
 import { fmt } from "./format.js";
 
 /**
@@ -48,3 +49,21 @@ export function byModelRows(usage) {
   return { rows };
 }
 
+/**
+ * The session's dollars split by what they bought: as each request's own rates split them, over the requests whose
+ * were kept (`splitCalls`); where none were, from its token totals and the model's price card (USD per million tokens),
+ * an estimate. With neither there is no split.
+ * @param {any} u  the usage ledger @param {any} price  `{ input, output, cacheRead, cacheWrite }` or null
+ * @returns {{ key: string, label: string, usd: number, color: string }[] | null}
+ */
+export function spendSplit(u, price) {
+  if (!u || (!u.parts && !price)) return null;
+  const at = (/** @type {number} */ tokens, /** @type {any} */ perM) => ((Number(tokens) || 0) * (Number(perM) || 0)) / 1e6;
+  const parts = [
+    { key: "output", label: "Output", usd: u.parts?.output ?? at(u.output, price.output), color: "var(--color-sys-orange)" },
+    { key: "write", label: "Cache writes", usd: u.parts?.write ?? cacheWriteCost(u, price), color: "var(--color-sys-teal)" },
+    { key: "read", label: "Cache reads", usd: u.parts?.read ?? at(u.cacheRead, price.cacheRead), color: "var(--color-sys-green)" },
+    { key: "input", label: "New input", usd: u.parts?.input ?? at(u.input, price.input), color: "var(--color-sys-blue)" },
+  ];
+  return parts.some((p) => p.usd > 0) ? parts : null;
+}

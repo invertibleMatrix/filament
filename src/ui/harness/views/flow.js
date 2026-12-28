@@ -29,11 +29,7 @@ import { kids } from "../widgets/kit.js";
 import { doneMark } from "../lib/marks.js";
 import { cardIcon, cardTone } from "../lib/agent-cards.js";
 import { leadLook } from "../lib/agent-words.js";
-import {
-  BRING_FAILED_WORDS, BRING_WORDS, CHECK_WORKTREE, COUNT_HELD_WORDS, DRAFT_NOTE, FLOW_HOME, KIND_TIPS, KIND_WORDS, START_WAYS, TELL_WORDS, agentActs, backOffers, boxBadge, boxKindKey, boxLine, boxOf, boxesOf,
-  bringFailed, bringNote, chatRunOf, countNote, endWords, ended, flowFig, flowOfItem, gateWords, goesOnInChat, isChatBox, isLive, money, moveBox, needsWords, needsYou, placeNote, placeWords, savedLine, statusOf, stepNow,
-  stepsBody, sumLine, tookOf, worksWords, writeTip,
-} from "../lib/flow.js";
+import { BRING_FAILED_WORDS, BRING_WORDS, CHECK_WORKTREE, COUNT_HELD_WORDS, DRAFT_NOTE, FLOW_HOME, KIND_TIPS, KIND_WORDS, START_WAYS, TELL_WORDS, agentActs, backOffers, boxBadge, boxKindKey, boxLine, boxOf, boxesOf, bringFailed, bringNote, chatRunOf, countNote, endWords, ended, flowFig, flowOfItem, gateWords, goesOnInChat, isChatBox, isLive, money, moveBox, needsWords, needsYou, placeNote, placeWords, savedLine, statusOf, stepNow, stepsBody, sumLine, tookOf, worksWords, writeTip } from "../lib/flow.js";
 import { menu } from "../lib/ui.js";
 import { formatWorkedFor } from "../lib/labels.js";
 import { withoutBox } from "./flow-sheet.js";

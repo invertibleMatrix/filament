@@ -424,7 +424,8 @@ test("Codex delivery of a wake that goes unconfirmed keeps the report queued wit
 });
 
 for (const scenario of [
-  { name: "choose work first", order: [...priority].reverse(), counts: [0, 1], owner: "work" },
+  // (fails before: yes — the owner's of 12-29: a chat left its own account, with room, for the order's first)
+  { name: "the chat's own account first, wherever the order lists it", order: [...priority].reverse(), counts: [1, 0], owner: "personal" },
   { name: "skip a spent plan", spent: priority.slice(0, 1), counts: [0, 1], owner: "work" },
   { name: "refuse two spent plans", spent: priority, counts: [0, 0] },
   // The order itself is the consent to use its rows (the owner's of 12-19): Backups governs a route's own backups alone.
@@ -545,7 +546,7 @@ for (const follow of [false, true]) test("an explicit worker decision cannot fai
 });
 
 for (const blocked of [false, true]) test("Same as the main agent uses the answering account with " + (blocked ? "worker history blocked" : "a separate worker profile"), async (t) => {
-  const { app, id, logs } = await chat(t, { order: [...priority].reverse(), backup: true, failover: true, worker: true, blocked });
+  const { app, id, logs } = await chat(t, { order: [...priority].reverse(), spent: [priority[0]], backup: true, failover: true, worker: true, blocked });
   await (await app.api("/api/models?all=1&refresh=1")).text();
   const at = "/api/sessions/" + id;
   const sent = await app.api(at + "/turns", { method: "POST", body: {
@@ -604,7 +605,7 @@ for (const blocked of [false, true]) test("Same as the main agent uses the answe
 
 test("an Orchestrator keeps the approved Goal and runs the Workflow review on the answering account", async (t) => {
   const { app, id, logs, calls } = await chat(t, {
-    order: [...priority].reverse(), failover: true, backup: true, speed: "fast", inherited: true, confirm: false,
+    order: [...priority].reverse(), spent: [priority[0]], failover: true, backup: true, speed: "fast", inherited: true, confirm: false,
   });
   await (await app.api("/api/models?all=1&refresh=1")).text();
   const at = "/api/sessions/" + id;
@@ -759,7 +760,7 @@ test("Stop while the backup is opening prevents its first prompt", async (t) => 
 });
 
 test("an account change in an existing chat asks before migrating and keeps the pending message", async (t) => {
-  const { app, id, logs } = await chat(t, { order: [...priority].reverse(), backup: true, failover: true, confirm: true });
+  const { app, id, logs } = await chat(t, { order: [...priority].reverse(), spent: [priority[0]], backup: true, failover: true, confirm: true });
   await (await app.api("/api/models?all=1&refresh=1")).text();
   const at = "/api/sessions/" + id;
   const send = (body) => app.api(at + "/turns", { method: "POST", body: { stream: true, runEvents: true, ...body } });
@@ -787,7 +788,7 @@ test("an account change in an existing chat asks before migrating and keeps the 
   const receipt = (await (await app.api(at + "/transcript?work=0")).json()).turns.at(-1).accountChoice;
   assert.equal(receipt.from, priority[0]);
   assert.equal(receipt.upstream, priority[1]);
-  assert.match(receipt.reason, /order/i);
+  assert.equal(receipt.reason, "Plan limit reached.");
   assert.match(history?.text || "", /remember amber/);
   assert.equal(history.sessionId, prompt.sessionId);
   assert.doesNotMatch(history.text, /continue violet/);
@@ -862,7 +863,7 @@ for (const evidence of ["earlier turn", "account receipt", "held session", "unkn
 
 for (const failed of [false, true]) test("an imported conversation can preview an account and confirm the first local handoff" +
   (failed ? " after a tool completed without a final reply" : ""), async (t) => {
-  const { app, id, logs } = await chat(t, { order: [...priority].reverse(), backup: true, failover: true, confirm: true, logReplies: true });
+  const { app, id, logs } = await chat(t, { order: [...priority].reverse(), spent: [priority[0]], backup: true, failover: true, confirm: true, logReplies: true });
   await (await app.api("/api/models?all=1&refresh=1")).text();
   const archive = app.app.memory.archive;
   assert.ok(archive);
@@ -927,7 +928,7 @@ test("a local attempt on an imported turn still needs proof of its account after
 });
 
 test("a first turn interrupted after a tool still needs confirmation to hand off its work", async (t) => {
-  const { app, id, logs } = await chat(t, { order: [...priority].reverse(), backup: true, failover: true, confirm: true });
+  const { app, id, logs } = await chat(t, { order: [...priority].reverse(), spent: [priority[0]], backup: true, failover: true, confirm: true });
   await (await app.api("/api/models?all=1&refresh=1")).text();
   const send = (body) => app.api("/api/sessions/" + id + "/turns", { method: "POST", body: { stream: true, runEvents: true, ...body } });
   const first = await send({ content: "~fail-tool interrupted amber" });
@@ -943,7 +944,7 @@ test("a first turn interrupted after a tool still needs confirmation to hand off
 });
 
 for (const handoff of [false, true]) test("effort changes during an automatic turn wait for account selection on the next turn" + (handoff ? " after a quota refusal" : ""), async (t) => {
-  const { app, id, logs } = await chat(t, { order: handoff ? priority : [...priority].reverse(), failure: handoff ? "1" : "0", backup: true, failover: true, confirm: true });
+  const { app, id, logs } = await chat(t, { order: priority, ...(!handoff && { spent: [priority[0]] }), failure: handoff ? "1" : "0", backup: true, failover: true, confirm: true });
   await (await app.api("/api/models?all=1&refresh=1")).text();
   const at = "/api/sessions/" + id;
   const response = await app.api(at + "/turns", { method: "POST", body: {
@@ -967,7 +968,7 @@ for (const handoff of [false, true]) test("effort changes during an automatic tu
 });
 
 test("a login change while opening Codex stops the handoff before history or a prompt goes out", async (t) => {
-  const { app, id, logs } = await chat(t, { order: [...priority].reverse(), backup: true, failover: true, confirm: true, changeOnOpen: true });
+  const { app, id, logs } = await chat(t, { order: [...priority].reverse(), spent: [priority[0]], backup: true, failover: true, confirm: true, changeOnOpen: true });
   await (await app.api("/api/models?all=1&refresh=1")).text();
   const send = (body) => app.api("/api/sessions/" + id + "/turns", { method: "POST", body: { stream: true, runEvents: true, ...body } });
   const first = await send({ content: "remember amber" });
@@ -1090,7 +1091,7 @@ for (const fresh of [true, false]) test("a smaller backup window cannot silently
 
 for (const held of [false, true]) test("automatic selection before dispatch respects disabled " + (held ? "catch-up" : "history seeding"), async (t) => {
   const { app, id, logs } = await chat(t, {
-    order: [...priority].reverse(), backup: true, failover: true, confirm: false, noSeed: !held, catchUp: !held,
+    order: [...priority].reverse(), spent: [priority[0]], backup: true, failover: true, confirm: false, noSeed: !held, catchUp: !held,
   });
   await (await app.api("/api/models?all=1&refresh=1")).text();
   const send = (content, model) => app.api("/api/sessions/" + id + "/turns", { method: "POST", body: {
@@ -1440,9 +1441,12 @@ test("preview excludes an alias from backups and distinguishes the last account 
     windows: [{ id: "session", kind: "session", label: "Five hours", windowMins: 300, usedPercent: 5, status: "allowed", resetsAt: Date.now() + 300_000 }],
     credits: { has: false, unlimited: false, balance: null } });
   const alias = await preview();
-  assert.equal(alias.chosen?.upstream, priority[1]);
+  assert.equal(alias.chosen?.upstream, priority[0]);
   assert.equal(alias.backup, null);
-  assert.match(alias.rows.find((r) => r.upstream === priority[0]).reason, /different plan/);
+  assert.match(alias.rows.find((r) => r.upstream === priority[1]).reason, /different plan/);
+  accounts.report(priority[0], { source: "account/rateLimits/read", identity: { ...work, email: "personal@example.com" },
+    windows: [{ id: "session", kind: "session", label: "Five hours", windowMins: 300, usedPercent: 100, status: "rejected", resetsAt: Date.now() + 300_000 }],
+    credits: { has: false, unlimited: false, balance: null } });
   const at = "/api/sessions/" + id;
   const turn = await app.api(at + "/turns", { method: "POST", body: {
     content: "start", stream: true, runEvents: true, settingsPatch: { model: { fallbackOrder: true } },
@@ -1491,10 +1495,10 @@ test("account order can be previewed, updated and disabled without changing any 
   assert.equal(stale.status, 409);
   assert.match(await stale.text(), /order changed/i);
   const checked = await preview();
-  assert.deepEqual(checked.rows.map((r) => r.upstream), next.order);
-  assert.equal(checked.chosen.upstream, priority[1]);
+  assert.deepEqual(checked.rows.map((r) => r.upstream), priority, "a reorder moves no chat off its own account");
+  assert.equal(checked.chosen.upstream, priority[0]);
   assert.equal(checked.current, priority[0]);
-  assert.equal(checked.backup, priority[0]);
+  assert.equal(checked.backup, priority[1]);
   assert.doesNotMatch(JSON.stringify(checked), /example\.com|CODEX_HOME|fake-auth/);
   assert.deepEqual((await accounts()).find((r) => r.upstream === priority[0]).priority.policy, next);
   assert.equal((await put(next, null)).status, 200);

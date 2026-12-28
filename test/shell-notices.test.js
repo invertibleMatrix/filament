@@ -14,7 +14,7 @@ import { runAgentTurn } from "../src/app/agent/loop.js";
 import { toolSetFor } from "../src/app/agent/tools.js";
 import { alignEvents, shellExitWords } from "../src/ui/harness/lib/labels.js";
 import { transcriptTurns } from "../src/ui/harness/conversation/history.js";
-import { deliveredWords } from "../src/ui/harness/conversation/turn.js";
+import { deliveredWords, HEAD_MARKS, messageMarks } from "../src/ui/harness/lib/turn-words.js";
 import { postTurn, setInboundKey } from "../src/ui/harness/lib/api.js";
 import { RUN_EVENT_FIELDS, RUN_EVENT_TYPE_LIST } from "../src/services/runs.js";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
@@ -738,9 +738,10 @@ test("RD1 c: the live user row takes its counts from the head and redraws its li
   const timeline = readFileSync("src/ui/harness/conversation/timeline.js", "utf8");
   // (and, HarnessV4_OneAgent_Plan OA2: whom the message named for the main agent to use, swapped in with it; OA3: the
   // /flow mark beside it; the /parallel mark so too, and /plan's)
-  assert.ok(/drawDelivered\(turn\) \{[\s\S]*?meta\.querySelector\("\.u-delivered"\)\?\.remove\(\);\s*meta\.querySelector\("\.u-use"\)\?\.remove\(\);\s*meta\.querySelector\("\.u-flow"\)\?\.remove\(\);\s*meta\.querySelector\("\.u-parallel"\)\?\.remove\(\);\s*meta\.querySelector\("\.u-plan"\)\?\.remove\(\);\s*const marks = \[useEl\(turn\), flowEl\(turn\), parallelEl\(turn\), planEl\(turn\), deliveredEl\(turn\)\]\.filter\(Boolean\);\s*const after = meta\.querySelector\("\.u-overrules"\) \|\| meta\.querySelector\("\.u-actions"\);\s*if \(marks\.length\) after\?\.after\(\.\.\.marks\);/.test(timeline), "the timeline swaps the line in place");
+  assert.match(timeline, /drawDelivered\(turn\) \{[\s\S]*?for \(const key of HEAD_MARKS\) meta\.querySelector\(`\.u-\$\{key\}`\)\?\.remove\(\);\s*const marks = messageMarks\(turn, HEAD_MARKS\)\.map\(markEl\);\s*const after = meta\.querySelector\("\.u-overrules"\) \|\| meta\.querySelector\("\.u-actions"\);\s*if \(marks\.length\) after\?\.after\(\.\.\.marks\);/, "the timeline swaps the line in place");
   const turnJs = readFileSync("src/ui/harness/conversation/turn.js", "utf8");
-  assert.ok(/const delivered = deliveredEl\(turn\);/.test(turnJs), "the first drawing and the redraw share one builder");
+  assert.match(turnJs, /\.\.\.messageMarks\(turn\)\.map\(markEl\)/, "the first drawing and the redraw share one builder");
+  assert.deepEqual(messageMarks({ overrules: [{ name: "PM" }], use: [{ name: "Skeptic", tag: "s" }], flow: true, parallel: true, plan: true, deliveries: 6, history: true, client: "pi" }).map((m) => m.key), ["overrules", ...HEAD_MARKS, "from"], "in the row's order");
 });
 
 // (fails before: yes — the turn was taken for a command by its first character, so the exit waited past it)

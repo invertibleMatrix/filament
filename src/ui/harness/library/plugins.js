@@ -169,7 +169,7 @@ export function renderPlugins(body, cb = {}) {
       setUp: (place, plugin, title) => (cb.onSetUp || setUp)(place, plugin, title),
       // A plugin's connector opens its sheet here, over this page.
       openPlugin: (id) => open({ id }),
-      onRows: (rows) => {
+      onRows: (rows, held) => {
         // A part made over it — a plugin's setup on another place — answers for the tab now (the review of 12-10: a late
         // answer of the one before set the tab's count for the place it had left).
         if (mine !== made) return;
@@ -178,7 +178,7 @@ export function renderPlugins(body, cb = {}) {
         else if (pluginRows !== null && shown !== "plugins") pluginsBehind = true;
         pluginRows = now;
         // A switch left for a server that is gone is no connector.
-        count("connectors", rows.filter((r) => !r.orphan).length);
+        count("connectors", rows.filter((r) => !r.orphan).length + held.length);
         const bad = countWords(rows, null, Date.now()).find((p) => p.cls === "bad");
         broken.toggleAttribute("hidden", !bad);
         broken.setAttribute("title", bad?.text || "");

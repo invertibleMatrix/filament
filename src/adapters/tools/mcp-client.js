@@ -925,7 +925,7 @@ function signedFetch(spec, { fetchImpl, auth, lost }) {
         } catch (/** @type {any} */ e) {
           if (init.signal?.aborted) throw new McpError(`${what} was let go`);
           if (e?.redirect) throw new McpError(`${what}: ${e.message}`, { data: { redirect: true } });
-          throw new McpError(`${what}: ${host} could not be reached (${e?.cause?.code || e?.message || "network error"})`);
+          throw new McpError(`${what}: ${host} could not be reached (${e?.cause?.code || e?.message || "network error"})`, e?.cause?.code === "ECONNREFUSED" ? { data: { refused: true } } : {});
         }
         if (res.status === 401 && !own && (bearer || bearerChallenge(res.headers.get("www-authenticate")))) {
           await res.body?.cancel().catch(() => {});
@@ -1379,6 +1379,13 @@ export function reachKey(spec, auth) {
   return grant ? `${specKey(spec)}@${grant}` : specKey(spec);
 }
 
+/**
+ * Whether a server that did not answer is one whose app is closed, as it often is: a steady one (`steady`, an IDE's), at
+ * whose address nothing listens. Any other failure of it, and any failure of another server, is a fault.
+ * @param {McpSpec} spec @param {any} e  the client's error
+ */
+export const isClosed = (spec, e) => spec.steady === true && e?.data?.refused === true;
+
 /** The spec's identity: every field that changes what the server is. @param {McpSpec} spec */
 export function specKey(spec) {
   // The account it signs in with (HarnessV4_Space_Plan S4b): two places on two accounts of one server are two servers.
@@ -1423,12 +1430,16 @@ const AUTH_LOOK_MS = 5_000;
 
 /**
  * A server that does not answer now, as `was` last listed itself: its tools, what it said of itself, of its resources
- * and prompts, and each call or request refused in words. `down`: why it did not answer.
- * @param {McpListing} was @param {string} problem @returns {McpConnection & { down: string }}
+ * and prompts, and each call or request refused in words. `down`: why it did not answer; `closed`: its app is closed
+ * (`isClosed`).
+ * @param {McpListing} was @param {string} problem @param {boolean} [closed] @returns {McpConnection & { down: string }}
  */
-function down(was, problem) {
+function down(was, problem, closed = false) {
+  const why = problem.split("\n")[0].slice(0, 200);
   const refuse = async () => {
-    throw new Error(`MCP server ${was.name} did not answer this turn (${problem.split("\n")[0].slice(0, 200)}): its tools are as it last listed them, and none of them can be called until it answers again`);
+    throw new Error(closed
+      ? `MCP server ${was.name} is closed now (${why}): its tools can be called once the app it belongs to is open`
+      : `MCP server ${was.name} did not answer this turn (${why}): its tools are as it last listed them, and none of them can be called until it answers again`);
   };
   return {
     name: was.name,
@@ -1473,8 +1484,8 @@ const forwarding = (holder) => ({
 });
 
 /**
- * A server as the pool gives it: its connection, or the problem in words.
- * @typedef {{ name: string, conn: McpConnection | null, problem: string | null, cause: string | null, signIn?: boolean, ms: number, fresh: boolean }} PooledNow
+ * A server as the pool gives it: its connection, or the problem in words. `closed`: its app is closed (`isClosed`).
+ * @typedef {{ name: string, conn: McpConnection | null, problem: string | null, cause: string | null, signIn?: boolean, closed?: boolean, ms: number, fresh: boolean }} PooledNow
  * @typedef {PooledNow & { again: () => Promise<PooledNow> }} PooledServer
  */
 
@@ -1532,7 +1543,7 @@ export function createMcpPool({ log = () => {}, idleMs = MCP_IDLE_MS, connect = 
    * Each server that last failed to connect, by its spec (`specKey`) — every session's and worker's alike —, while
    * `failedWaitMs` holds it back: why, until when, and the wait it was given.
    * `signIn`: it asks to be signed in to again, which no wait mends; `bearer`: the token it was refused with, if any.
-   * @type {Map<string, { problem: string, until: number, wait: number, signIn: boolean, bearer: string | null }>}
+   * @type {Map<string, { problem: string, until: number, wait: number, signIn: boolean, closed: boolean, bearer: string | null }>}
    */
   const failed = new Map();
   /**
@@ -1722,7 +1733,7 @@ export function createMcpPool({ log = () => {}, idleMs = MCP_IDLE_MS, connect = 
             const signIn = e?.data?.signIn === true;
             // Compare only a grant number where the sign-in service provides one.
             const bearer = signIn ? await tokenNow(spec) : null;
-            failed.set(key, { problem: startupProblem(spec, e), until: now() + wait, wait, signIn, bearer });
+            failed.set(key, { problem: startupProblem(spec, e), until: now() + wait, wait, signIn, closed: isClosed(spec, e), bearer });
           }
           throw e;
         },
@@ -1764,19 +1775,19 @@ export function createMcpPool({ log = () => {}, idleMs = MCP_IDLE_MS, connect = 
      * Down now: as it last listed itself, where it did with this spec (`keepListed`) — to this slot, else, a steady one,
      * as the store keeps it (`kept`), which the slot then holds to —, else nothing. One that asks to be signed in to
      * again is left out, as it is until it is: no turn of its own mends it.
-     * @param {string} problem @param {boolean} signIn
+     * @param {string} problem @param {boolean} signIn @param {boolean} closed
      */
-    const downAs = (problem, signIn) => {
+    const downAs = (problem, signIn, closed) => {
       if (signIn || !keepListed) return null;
       const was = listed.get(slot);
       if (was && was.key === key) {
         was.usedAt = now();
-        return down(was.conn, problem);
+        return down(was.conn, problem, closed);
       }
       const stored = spec.steady === true ? kept?.get(key) : null;
       if (!stored) return null;
       listed.set(slot, { key, conn: stored, usedAt: now() });
-      return down(stored, problem);
+      return down(stored, problem, closed);
     };
     // One that asked to be signed in to again is asked at once where Filament holds another token for it than the one
     // it was refused with — the person signed in since —, not after its wait: no wait mends it, and a sign-in does.
@@ -1808,7 +1819,7 @@ export function createMcpPool({ log = () => {}, idleMs = MCP_IDLE_MS, connect = 
       if (due && connecting.get(slot)?.key !== key) attempt(slot, spec, key, cwd, timeoutMs, env).promise.catch(() => {});
       const when = due ? "asked again now, behind this turn" : `asked again in ${Math.ceil((held.until - t0) / 1000)} s`;
       const problem = `${held.problem} — ${when}`;
-      return { name: spec.name, conn: downAs(problem, held.signIn), problem, cause: held.problem, ...(held.signIn ? { signIn: true } : {}), ms: 0, fresh: false };
+      return { name: spec.name, conn: downAs(problem, held.signIn, held.closed), problem, cause: held.problem, ...(held.signIn ? { signIn: true } : {}), ...(held.closed ? { closed: true } : {}), ms: 0, fresh: false };
     }
     const { promise, shared } = attempt(slot, spec, key, cwd, timeoutMs, env);
     try {
@@ -1817,7 +1828,8 @@ export function createMcpPool({ log = () => {}, idleMs = MCP_IDLE_MS, connect = 
     } catch (/** @type {any} */ e) {
       const problem = startupProblem(spec, e);
       const signIn = e?.data?.signIn === true;
-      return { name: spec.name, conn: downAs(problem, signIn), problem, cause: problem, ...(signIn ? { signIn: true } : {}), ms: now() - t0, fresh: true };
+      const closed = isClosed(spec, e);
+      return { name: spec.name, conn: downAs(problem, signIn, closed), problem, cause: problem, ...(signIn ? { signIn: true } : {}), ...(closed ? { closed: true } : {}), ms: now() - t0, fresh: true };
     }
   };
   /** A slot's connection and what it was given gone with it. @param {string} slot */

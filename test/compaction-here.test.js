@@ -11,7 +11,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { compactionWords, foldParts, ownCompacted } from "../src/ui/harness/lib/labels.js";
 import { isOwnDuring, ownRowOf, placeBoundary } from "../src/ui/harness/conversation/history.js";
-import { afterFold, tallyBetween } from "../src/ui/harness/conversation/turn.js";
+import { afterFold } from "../src/ui/harness/conversation/turn.js";
+import { tallyBetween } from "../src/ui/harness/lib/turn-words.js";
+import { boxCell, compactedSegment } from "../src/ui/harness/lib/turn-order.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 
 const timeline = readFileSync(new URL("../src/ui/harness/conversation/timeline.js", import.meta.url), "utf8");
@@ -80,15 +82,16 @@ describe("the fold under the line", () => {
     /** @type {any} */
     const turn = {};
     const f = /** @type {any} */ (afterFold(turn, false));
-    f.count({ legs: 2, calls: 3 });
+    const part = (/** @type {any} */ tally) => ({ words: null, tally, stopped: false, of: null });
+    f.says(part({ legs: 2, calls: 3 }));
     // The calls on the line, the steps they came in on hover (the Designer's review of 10-24: "tool leg" is a builder's word).
     assert.equal(f.el.querySelector(".work-label").textContent, "The work after it · 3 tool calls");
     assert.equal(f.el.querySelector(".work-counts").title, "After the compaction: 3 tool calls in 2 steps: a step is one go of the agent's — it calls one or more tools, then reads what they answer");
     assert.equal(f.el.open, false);
     assert.ok(f.el.classList.contains("work-fold") && f.el.classList.contains("is-after"));
-    f.count({ legs: 1, calls: 1 });
+    f.says(part({ legs: 1, calls: 1 }));
     assert.equal(f.el.querySelector(".work-label").textContent, "The work after it · 1 tool call");
-    f.count(null);
+    f.says(part(null));
     assert.equal(f.el.querySelector(".work-label").textContent, "The work after it");
     f.el.querySelector("summary").dispatch("click");
     assert.equal(turn.foldHeld, true);
@@ -98,13 +101,16 @@ describe("the fold under the line", () => {
 
 test("the timeline: the line out of its round's box, the folds around it, the row aside while it stands", () => {
   const cards = timeline.slice(timeline.indexOf("    placeCards(turn, aligned = null, { lay = true, whole = false, asked: set = false } = {}) {"), timeline.indexOf("    /** The session's sub-agents moved: the order rows on screen"));
-  assert.match(cards, /const own = \(merged\.compactions \|\| \[\]\)\.filter\(ownCompacted\);/);
-  assert.match(cards, /const cell = own\.length \? \{ \.\.\.merged, compactions: merged\.compactions\.filter\(\(\/\*\* @type \{any\} \*\/ k\) => !ownCompacted\(k\)\) \} : merged;/, "not a note inside the box");
+  // Its own line, for the folds' times (when it ran), and not a note inside the box.
+  const rounds = new Map([[1, { round: 1, order: [], tools: new Map(), compactions: [{ own: true, ts: 9, began: 5, ms: 4 }, { ts: 3 }] }]]);
+  const { cell, own } = boxCell([1], rounds);
+  assert.deepEqual([own.map((k) => compactedSegment(k, 1)), cell.compactions], [[{ kind: "compacted", round: 1, at: 9, began: 5, ms: 4 }], [{ ts: 3 }]], "not a note inside the box");
   assert.match(cards, /const b = k === newestOwn \? ownRow : null;/, "the newest takes the chat's row: its words and summary");
-  assert.match(cards, /return \{ kind: "compacted", round, at: Number\(k\.ts\) \|\| 0, began: Number\(k\.began\) \|\| 0, ms: Number\(k\.ms\) \|\| 0, el: keptRow\(v\.drawn, `compacted:\$\{round\}:\$\{i\}`, sig, \(\) => ownCompactionRow\(k, b\)\) \};/, "kept while it holds, as a card is; when it ran, for the folds' times");
-  assert.match(cards, /turn\.segments\.splice\(idx, 0, \.\.\.\(box \? \[\{ kind: "cards", round: rounds\[0\], last: rounds\.at\(-1\), rounds: rounds\.length, calls: rounds\.reduce\([^\n]*?, 0\), el: box, \.\.\.\(records \? \{ records \} : \{\}\) \}\] : \[\]\), \.\.\.pics, \.\.\.here\);/, "right after its round's box");
+  assert.match(cards, /return \{ \.\.\.compactedSegment\(k, round\), el: keptRow\(v\.drawn, `compacted:\$\{round\}:\$\{i\}`, sig, \(\) => ownCompactionRow\(k, b\)\) \};/, "kept while it holds, as a card is");
+  assert.match(cards, /return \[\.\.\.\(box \? \[\{ \.\.\.boxSegment\(rounds, al\.byRound, byRound\), el: box \}\] : \[\]\), \.\.\.pics, \.\.\.here\];/, "right after its round's box");
   assert.match(cards, /if \(\(lines > 0\) !== !!v\.hereShown\) \{\n\s+v\.hereShown = lines > 0;\n\s+api_\.drawBoundaries\(turn\);/);
-  assert.match(timeline, /const parts = live \|\| !v\.fold \? \{ before: \[\], head: fold, after: \[\] \} : foldParts\(fold, replies, /, "settled only: while it runs, the line stands in the work");
+  // (settled only: while it runs, the line stands in the work — test/turn-order.test.js, "the turn laid out")
+  assert.match(timeline, /= laidOut\(turn, \{ live, folds: !!v\.fold \}\);/);
   // (a part of pictures alone has no fold: they stand after its line, test/picture-in-place.test.js)
   assert.match(timeline, /placeChildren\(v\.group, \[v\.sig, \.\.\.parts\.before\.map\(\(s\) => s\.el\), v\.fold\.el, \.\.\.parts\.after\.flatMap\(\(p, i\) => \[lineOf\(p\), \.\.\.\(p\.with \|\| \[\]\)\.map\(\(s\) => s\.el\), \.\.\.\(folds\[i\] \? \[\] : p\.segs\.map\(\(s\) => s\.el\)\), folds\[i\]\]\), v\.shots, v\.final\]\.filter\(Boolean\)\);/);
   // (changed with the owner's of 12-03 — fails before: yes, no card of the chat's threads left the rows after the turn

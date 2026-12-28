@@ -268,7 +268,7 @@ describe("the @ list", () => {
     const panel = createSlashPanel({ onInsert: () => {}, getFolder: () => "H:\\p" });
     await panel.open("@", "loop");
     await settle();
-    assert.deepEqual(/** @type {any[]} */ (panel.el.querySelectorAll(".slash-section")).map((s) => s.textContent), ["Chats", "Files"]);
+    assert.deepEqual(/** @type {any[]} */ (Array.from(panel.el.querySelectorAll(".slash-section"))).map((s) => s.textContent), ["Chats", "Files"]);
     assert.equal(panel.el.querySelector(".slash-head-title")?.textContent, "loop");
     panel.close();
   });

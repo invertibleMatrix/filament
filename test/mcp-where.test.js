@@ -23,8 +23,9 @@ const FS = { name: "fs", command: "fs-server" };
  * Every read is counted, and every write.
  */
 function world() {
-  /** @type {{ defaults: any, projects: Record<string, any>, chats: Record<string, any>, live: Record<string, string> }} */
+  /** @type {{ defaults: any, projects: Record<string, any>, archived: Set<string>, chats: Record<string, any>, live: Record<string, string> }} */
   const st = {
+    archived: new Set(),
     // The chats a test opens, by the project each is in: the others are past (`launchInfo` knows none).
     live: {},
     defaults: { "plugins.mcp": [SLACK, FS] },
@@ -56,7 +57,7 @@ function world() {
     getProject: (/** @type {string} */ id) => (st.projects[id] ? { id, name: id, cwd: `/w/${id}` } : null),
     projectSettings: (/** @type {string} */ id) => (count("projectSettings"), structuredClone(st.projects[id])),
     chainSettings: (/** @type {string} */ id) => structuredClone(st.chats[id] || {}),
-    projectLayers: (/** @type {{ open?: boolean }} */ o) => (count(`projectLayers:${o?.open ? "open" : "sealed"}`), Object.keys(st.projects).map((id) => ({ id, name: id, cwd: `/w/${id}`, archived: false, settings: structuredClone(st.projects[id]) }))),
+    projectLayers: (/** @type {{ open?: boolean }} */ o) => (count(`projectLayers:${o?.open ? "open" : "sealed"}`), Object.keys(st.projects).map((id) => ({ id, name: id, cwd: `/w/${id}`, archived: st.archived.has(id), settings: structuredClone(st.projects[id]) }))),
     chainLayers: (/** @type {{ has?: string }} */ o) => (count(`chainLayers:${o?.has}`), Object.entries(st.chats).map(([id, settings]) => ({ id, settings }))),
     spaceOf: (/** @type {string} */ id) => (id === "api" ? "w1" : null),
   };
@@ -107,6 +108,24 @@ describe("where a connector stands", () => {
       const one = servers.where(name).at;
       assert.deepEqual(again.states[name], Object.fromEntries(Object.entries(one).map(([p, s]) => [p, { on: s.on, set: s.set, from: s.from }])), `${name} as where says it`);
     }
+  });
+
+  // (fails before: yes — the owner's of 12-29: an IDE's connector, kept by the projects it was allowed in, was on no list
+  // but theirs, so nothing at All chats said it was there, nor how to switch it off)
+  test("the connectors only some Spaces and projects hold, for the list at All chats: each once, with who holds it, its credentials masked, switched off there or not; none your defaults hold, nor an archived project's alone", () => {
+    const { st, servers } = world();
+    assert.deepEqual(servers.whereAll().held, [], "fs and slack are your defaults' too");
+    const ide = { name: "ide", url: "http://127.0.0.1:64342/stream", steady: true, headers: { Authorization: "Bearer abc" } };
+    st.projects.w1["plugins.mcp"].push({ name: "board", command: "board-server" });
+    st.projects.api["plugins.mcp"].push({ ...ide, enabled: false });
+    st.projects.lone["plugins.mcp"].push(ide);
+    st.projects.old = { "plugins.mcp": [{ name: "past", command: "past-server" }, ide] };
+    st.archived.add("old");
+    const all = servers.whereAll();
+    assert.deepEqual(all.held.map((h) => [h.name, h.places]), [["board", ["project:w1"]], ["ide", ["project:api", "project:lone"]]], "api follows Work's board: Work holds it");
+    assert.deepEqual([all.states.ide["project:api"].on, all.states.ide["project:lone"].on], [false, true]);
+    assert.equal(all.held[1].spec.url, ide.url);
+    assert.doesNotMatch(JSON.stringify(all.held), /Bearer abc/);
   });
 
   test("the list's read over the admin API: every server, and the places each plugin's own word turns on or off; one name as before", async () => {

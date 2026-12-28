@@ -84,8 +84,8 @@ const NONE_LISTED = Object.freeze({ "resources/list": { resources: [] }, "resour
  * `carried`: the tools held by the agents' sessions the door ended under them (their chat let go of, or the most
  * sessions passed), whose agents may come back in a session of their own, and are told the tools changed where they did.
  * `down`: why it did not answer as its chat last heard (`DoorChat.reach`), and whether its agent was given the tools it
- * last listed meanwhile (`stale`); null where it answered, unset until then.
- * @typedef {{ chat: string, name: string, sig: string, spec: McpSpec, key: string, served: string, edits: number, sessions: Set<DoorSession>, carried: Set<string>, down?: { problem: string, stale: boolean, signIn?: boolean, identity?: string } | null }} Held
+ * last listed meanwhile (`stale`); `closed`, its app is closed; null where it answered, unset until then.
+ * @typedef {{ chat: string, name: string, sig: string, spec: McpSpec, key: string, served: string, edits: number, sessions: Set<DoorSession>, carried: Set<string>, down?: { problem: string, stale: boolean, signIn?: boolean, closed?: boolean, identity?: string } | null }} Held
  */
 /**
  * A chat at the door: its servers by name, and what its newest turn gave — the folder they work in, the environment one
@@ -320,7 +320,7 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
     },
     signIn: (_name, identity, problem) => {
       if (chats.get(h.chat)?.servers.get(h.name) === h && reachKey(h.spec, auth) === identity) {
-        report(h, problem, false, true);
+        report(h, problem, false, { signIn: true });
       }
     },
     listChanged: (what) => tell(h, `notifications/${what}/list_changed`),
@@ -342,7 +342,7 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
     const [s] = await conns.servers(slotOf(h), [spec], { cwd: folder, handlers: handlersOf(h), env: c?.env || null });
     if (h.spec !== spec || chats.get(h.chat)?.servers.get(h.name) !== h) throw rpcError(-32603, "The connector changed while connecting.");
     const conn = s.conn;
-    report(h, s.cause ?? s.problem, !!conn && !!s.problem, s.signIn);
+    report(h, s.cause ?? s.problem, !!conn && !!s.problem, s);
     if (conn?.alive()) {
       tellRoots(rootsTold, [{ conn, fresh: s.fresh }], c?.roots || folder || process.cwd());
       if (!weighed.has(conn)) {
@@ -372,10 +372,10 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
     }
   };
   /** Ask once per outage, whether discovered by a tools list, a lookup or a call.
-   * @param {Held} h @param {string | null} problem @param {boolean} stale @param {boolean} [signIn] */
-  const report = (h, problem, stale, signIn = false) => {
-    const down = problem ? { problem: redactSecrets(problem), stale, ...(signIn ? { signIn: true, identity: reachKey(h.spec, auth) } : {}) } : null;
-    if (h.down === undefined || down?.problem !== h.down?.problem || down?.stale !== h.down?.stale || down?.identity !== h.down?.identity) {
+   * @param {Held} h @param {string | null} problem @param {boolean} stale @param {{ signIn?: boolean, closed?: boolean }} [why] */
+  const report = (h, problem, stale, { signIn, closed } = {}) => {
+    const down = problem ? { problem: redactSecrets(problem), stale, ...(signIn ? { signIn: true, identity: reachKey(h.spec, auth) } : {}), ...(closed ? { closed: true } : {}) } : null;
+    if (h.down === undefined || down?.problem !== h.down?.problem || down?.stale !== h.down?.stale || down?.closed !== h.down?.closed || down?.identity !== h.down?.identity) {
       h.down = down;
       tellReach(h, { server: h.name, ...(down || { problem: null, stale: false }) });
     }
@@ -593,7 +593,7 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
         const c = chats.get(h.chat);
         if (left && left !== s.left) c?.said(`mcp: ${served.tools.length} of ${h.name}'s ${raw.length} tools declared to the agent; ${s.door ? "at Filament's door, each reached through its mcp tool" : "with no door of Filament's in its session, reached no way"}: ${left}`);
         s.left = left;
-        tellReach(h, { server: h.name, tools: raw.length, direct: served.tools.length, door: s.door ? elsewhere.length : 0, left: s.door ? 0 : elsewhere.length, problem: h.down?.problem ?? null, stale: !!h.down?.stale, ...(h.down?.signIn ? { signIn: true } : {}) });
+        tellReach(h, { server: h.name, tools: raw.length, direct: served.tools.length, door: s.door ? elsewhere.length : 0, left: s.door ? 0 : elsewhere.length, problem: h.down?.problem ?? null, stale: !!h.down?.stale, ...(h.down?.signIn ? { signIn: true } : {}), ...(h.down?.closed ? { closed: true } : {}) });
         return { tools: served.tools };
       }
       case "tools/call": {

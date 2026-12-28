@@ -17,6 +17,7 @@ import { CATCH_UP_TASK } from "../src/services/subagent-starts.js";
 import { FORK_REFUSALS, toolSetFor } from "../src/app/agent/tools.js";
 import { alignEvents } from "../src/ui/harness/lib/labels.js";
 import { rowWords, openingWords } from "../src/ui/harness/lib/subagents.js";
+import { describeAgent } from "../src/ui/harness/lib/tool-row.js";
 import { arrivalWhere } from "../src/ui/harness/conversation/subagent-marks.js";
 import { carryMarks } from "../src/ui/harness/conversation/history.js";
 import { parseSubagentCommand } from "../src/app/commands/parse.js";
@@ -1412,7 +1413,9 @@ test("a worker's waiting call reads on its launch's row as its order row says it
   assert.equal(sub([...events, { type: "subagent-ask-end", round: 1, parent: "a1", agentId: "sa_1", answered: true }]).asking, null, "settled");
   // TG2-D49: a worker's question to its lead reads as that, beside the developer's own "Asks you" — and its plan, while
   // its lead reviews it, as its plan (TG2-D50).
-  assert.match(readFileSync("src/ui/harness/conversation/tools/render.js", "utf8"), /\[s\?\.asking \? \(s\.asking\.to === "lead" \? \(s\.asking\.plan \? "Sent its lead its plan" : "Asks its lead"\) : "Asks you"\) : waits \? waits : now && named \? line\(/, "the row's words");
+  const reads = (/** @type {any} */ asking) => describeAgent({ id: "a1", name: "agent", state: "running", sub: { ...sub(events), asking } }).secondary;
+  assert.deepEqual([reads({ tool: "bash" }), reads({ to: "lead" }), reads({ to: "lead", plan: true })], ["Asks you · in the background", "Asks its lead · in the background", "Sent its lead its plan · in the background"], "the row's words");
+  assert.equal(describeAgent({ id: "a1", name: "agent", state: "running", sub: { ...sub(events), asking: null } }, { waits: "Waits for a free slot" }).secondary, "Waits for a free slot · in the background");
 });
 
 // (fails before: yes — no rowWords: a row named the launch's line, so a follow-up's task showed nowhere on the panel)

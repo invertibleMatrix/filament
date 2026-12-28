@@ -26,7 +26,7 @@ import { createAgentRun } from "../src/app/agent-run.js";
 import { COMPACTED_WORDS, owes, SEEN_HEADER, seenOf } from "../src/adapters/agents/compactions.js";
 import { composePrompt, heardAt, placed, recounted, told, toldBefore, toldTo } from "../src/adapters/agents/acp/prompt.js";
 import { compactionWords } from "../src/ui/harness/lib/labels.js";
-import { historyLabel } from "../src/ui/harness/widgets/compaction.js";
+import { historyLabel } from "../src/ui/harness/lib/room-ways.js";
 import { NODE } from "./helpers/runtime.js";
 
 /** @param {string} text */

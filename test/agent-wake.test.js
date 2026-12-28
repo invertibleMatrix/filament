@@ -19,7 +19,8 @@ import { runAgentTurn } from "../src/app/agent/loop.js";
 import { TIME_WAKE_LINE, isWakeMessage, wakeLineFor } from "../src/app/sessions/wake.js";
 import { WOKE_WORDS, messageTimeLabel, wokeWords } from "../src/ui/harness/lib/labels.js";
 import { transcriptTurns } from "../src/ui/harness/conversation/history.js";
-import { deliveredWords, wokeLine, wokeRow } from "../src/ui/harness/conversation/turn.js";
+import { capsuleRow } from "../src/ui/harness/conversation/turn.js";
+import { deliveredWords, wokeLine } from "../src/ui/harness/lib/turn-words.js";
 import { disabledTools } from "../src/app/agent/turn.js";
 import { KNOBS } from "../src/services/session-settings.js";
 import { cardOf } from "../src/core/tool-vocab.js";
@@ -513,7 +514,7 @@ describe("the come-back seen and cancelled: the page (the Designer's of 10-27)",
     test("a turn Filament began for sub-agents' reports says they came; with a command's end too, what the agent waited on", () => {
       const reports = ["[Filament: sub-agent sa_1 reported: route is done.]", "[Filament: sub-agent sa_2 reported: card is done.]"];
       const tr = { turns: [{ n: 2, turnId: 9, requestIds: ["r9"], woke: true, deliveries: 2, user: { role: "user", content: [...reports, "[Filament: went on by itself.]"].map((text) => ({ type: "text", text })) }, work: [], final: { role: "assistant", content: [{ type: "text", text: "Noted." }] } }] };
-      const label = (/** @type {any} */ turn) => wokeRow(turn).querySelector(".boundary-label").textContent;
+      const label = (/** @type {any} */ turn) => /** @type {any} */ (capsuleRow({ ...turn, woke: true })).querySelector(".boundary-label").textContent;
       assert.equal(label(transcriptTurns(tr)[0]), "Filament went on by itself — 2 reports from sub-agents came");
       assert.equal(wokeWords([], 1), "Filament went on by itself — a sub-agent's report came");
       const ended = "[Filament: background shell bg_1 (npm test) exited with code 0.]";

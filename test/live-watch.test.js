@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { liveViewState, watchLive, LIVE_QUIET_MS } from "../src/ui/harness/lib/live-watch.js";
 import { followRun } from "../src/ui/harness/lib/api.js";
 import { keptPageTurns } from "../src/ui/harness/conversation/history.js";
+import { underWork } from "../src/ui/harness/lib/turn-order.js";
 import { pageEvents } from "./helpers/page-events.js";
 import { fakeRunSocket } from "./helpers/run-socket.js";
 import { appSource } from "./helpers/page-source.js";
@@ -288,7 +289,8 @@ describe("the page's wiring", () => {
     assert.deepEqual(kept.map((t) => t.n), [2, 4], "turn 3 drawn from the server's copy; turn 4 kept while the server has none");
   });
   test("the note sits under the newest work while the turn runs", () => {
-    assert.match(timeline, /live \? steers : null, live && turn\.liveLost \? lostNote\(v\) : null,/);
+    assert.deepEqual([underWork(true).indexOf("lost") - underWork(true).indexOf("steers"), underWork(false).some((k) => String(k) === "lost")], [1, false], "under the messages still waiting, and none once it has settled");
+    assert.match(timeline, /lost: live && turn\.liveLost \? lostNote\(v\) : null,/);
     assert.match(timeline, /"Live view lost — reconnecting…"/);
   });
 });

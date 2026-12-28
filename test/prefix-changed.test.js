@@ -15,7 +15,7 @@ import { NODE } from "./helpers/runtime.js";
 import { scriptNode } from "../src/adapters/agents/agent-process.js";
 import { removeDirs } from "./helpers/wait.js";
 import { resumeWords } from "../src/app/sessions/cache-clock.js";
-import { predictNextRead } from "../src/ui/harness/widgets/cache.js";
+import { predictNextRead } from "../src/ui/harness/lib/cache-words.js";
 
 const UPDATED = "Filament was updated: what it tells the agent, or its tools, changed";
 

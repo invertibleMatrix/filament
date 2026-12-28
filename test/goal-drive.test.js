@@ -16,7 +16,7 @@ import { DRIVE_MS, DRIVE_ROUNDS, afterTurn, driveFrom, driveOf, driveShort, driv
 import { parseGoalCommand } from "../src/app/commands/parse.js";
 import { newGoal } from "../src/services/memory/goal.js";
 import { transcriptTurns } from "../src/ui/harness/conversation/history.js";
-import { deliveredWords } from "../src/ui/harness/conversation/turn.js";
+import { deliveredWords } from "../src/ui/harness/lib/turn-words.js";
 import { comeBackLater, comeBackOf, tellLater } from "../src/adapters/tools/hands.js";
 
 const NOW = 1_000;

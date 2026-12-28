@@ -122,11 +122,13 @@ test("removing an account revokes its place even if the ID is reused", () => {
   assert.deepEqual(cfg.sessions.fallbackOrder.rows, logins(order));
 });
 
-test("a chat on the order walks its own login first where the order does not list it, else the logins as the order lists them", () => {
+// (fails before: yes — the owner's of 12-29: a chat on a login with room was moved to the order's first at its next turn)
+test("a chat on the order walks its own login first, listed or not, then the others as the order lists them", () => {
   const cfg = config();
   assert.deepEqual(orderOf(cfg, "codex-other/gpt-6-astra"), { agent: "codex", order: ["codex-other", ...order] });
-  assert.deepEqual(orderOf(cfg, "codex/gpt-6-astra"), { agent: "codex", order });
-  assert.deepEqual(orderFor(cfg, { model: { fallbackOrder: true } }, "codex/gpt-6-astra"), { agent: "codex", order });
+  assert.deepEqual(orderOf(cfg, "codex-work/gpt-6-astra"), { agent: "codex", order });
+  assert.deepEqual(orderOf(cfg, "codex/gpt-6-astra"), { agent: "codex", order: ["codex", "codex-work"] });
+  assert.deepEqual(orderFor(cfg, { model: { fallbackOrder: true } }, "codex/gpt-6-astra"), { agent: "codex", order: ["codex", "codex-work"] });
   assert.equal(orderFor(cfg, { model: { fallbackOrder: false } }, "codex/gpt-6-astra"), null, "a chat on its own pick alone");
   cfg.sessions.fallbackOrder.rows = [];
   assert.equal(orderOf(cfg, "codex/gpt-6-astra"), null, "no login of its agent in the order: it runs on its route");
@@ -950,6 +952,31 @@ test("a working account stays selected until an opted-in return has new evidence
   assert.equal(chosen(), "codex-work");
   cfg.sessions.fallbackOrder.goBack = false;
   assert.equal(chosen(), "codex");
+});
+
+// (fails before: yes — the owner's of 12-29: a chat on its third account went to the first, "the earlier account was ineligible")
+test("a chat keeps its own login until that runs out, goes back once it has room, and says truly why it moved", async () => {
+  const { read, report, advance, cfg } = setup();
+  setOrder(cfg, { order: ["codex-work", "codex", "codex-other"], returnToPrimary: true });
+  const prepare = createAccountRoutes({ read, payments: /** @type {any} */ ({ problem: () => null }), fresh: async () => {}, refresh: async () => {} });
+  /** @param {string} pick @param {object} [on] */
+  const go = async (pick, on = {}) => {
+    const name = pick + "/gpt-6-astra";
+    const { route, error } = await prepare({ ...ask, model: name, wire: name, order: orderOf(cfg, name)?.order, current: () => true, ...on });
+    assert.ok(route, error || "");
+    const { upstream, from, reason } = route.receipt();
+    return { upstream, from, reason };
+  };
+  const none = { from: undefined, reason: undefined };
+  assert.deepEqual(await go("codex", { from: "codex" }), { upstream: "codex", ...none }, "second in the order, with room: it stays");
+  assert.deepEqual(await go("codex", { from: "codex-work" }), { upstream: "codex", ...none }, "a login the person picked is no move of the order's");
+  report("codex", undefined, [{ ...room, usedPercent: 100 }]);
+  assert.deepEqual(await go("codex", { from: "codex" }), { upstream: "codex-work", from: "codex", reason: "Plan limit reached." });
+  assert.deepEqual(await go("codex", { from: "codex-other" }), { upstream: "codex-work", from: "codex-other", reason: "Selected by account order." },
+    "the account it last ran on is not called unfit where the order never came to it");
+  advance(10);
+  report("codex");
+  assert.deepEqual(await go("codex", { from: "codex-work", previous: { upstream: "codex-work", at: now } }), { upstream: "codex", from: "codex-work", reason: "The preferred plan has room again." });
 });
 
 // (fails before: yes — the owner's of 12-19, one Fallback order for every chat: a model picked cleared Automatic)

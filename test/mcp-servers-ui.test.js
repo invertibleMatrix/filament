@@ -538,6 +538,12 @@ describe("the words (pure)", () => {
     assert.deepEqual(reachLine(given({ tools: null, problem: "npx was not found" }), now), { text: "Antigravity could not reach it · 2 min ago: npx was not found", bad: true });
     assert.deepEqual(reachLine(given({ problem: "connection refused", stale: true }), now), { text: "Antigravity has the tools it last listed: it did not answer · 2 min ago: connection refused", bad: true });
     assert.equal(reachLine(row(), now), null, "no turn of the chat met it");
+    // (fails before: yes — the owner's of 12-29: a closed IDE read as a connector that failed)
+    const problem = "ide: initialize: 127.0.0.1:1 could not be reached (ECONNREFUSED)";
+    const closed = given({ problem, stale: true, closed: true });
+    assert.deepEqual(reachLine(closed, now), { text: "Antigravity has the tools it last listed, which work while the app it belongs to is open · 2 min ago", title: problem });
+    assert.equal(reachLine(given({ problem, closed: true }), now)?.text, "Antigravity gets its tools once the app it belongs to is open · 2 min ago");
+    assert.deepEqual(statusOf(closed, "session", now, "this chat"), { cls: "idle", lead: "Closed", rest: `· ${reachLine(closed, now)?.text}`, title: problem });
     assert.deepEqual(rowLines(given({}), "session", now), [{ text: "Antigravity: all 64 tools in its own list · 2 min ago" }], "in place of “Not tested since Filament started”");
     assert.deepEqual(rowLines({ ...given({}), test: { ok: true, at: now, words: "64 tools" } }, "session", now).map((l) => l.text), ["Antigravity: all 64 tools in its own list · 2 min ago", "64 tools · tested just now"]);
   });
@@ -1838,6 +1844,48 @@ describe("where the list is mounted", () => {
     await flush();
     assert.equal(allWith(door, "mcps")[0].attrs["data-scope"], "project:p1");
     assert.match(textOf(door), /^Show for\|filament\|/);
+  });
+
+  // (fails before: yes — the owner's of 12-29: CLion's connector, allowed from the IDE, was on neither list the page
+  // opens with, and nothing said which project to pick)
+  test("All chats lists the connectors only some projects hold, apart: counted, each with its Where button, which switches it at each, and its projects, a press on one showing that project's list; where they are all there is, no first visit", async () => {
+    const PLACES = [{ place: "all", label: "all chats", kind: "all" }, { place: "project:p1", label: "Engine", kind: "project" }, { place: "project:p2", label: "Shaders", kind: "project" }];
+    const at = { all: { on: false, set: null, from: null }, "project:p1": { on: true, set: true, from: null, own: true }, "project:p2": { on: true, set: true, from: null, own: true } };
+    const held = [{ name: "clion", spec: { name: "clion", url: "http://127.0.0.1:64362/stream", steady: true }, places: ["project:p1", "project:p2"] }];
+    let servers = [row({ test: { ok: true, at: Date.now(), words: "2 tools" } })];
+    /** @type {string[]} */
+    const paths = [];
+    const api = async (/** @type {string} */ path) => {
+      paths.push(path);
+      if (path === "/memory/projects") return { projects: [{ id: "p1", name: "Engine" }, { id: "p2", name: "Shaders" }] };
+      if (path === "/mcp-servers/where") return { places: PLACES, states: { clion: at }, plugins: {}, held };
+      if (path === "/mcp-servers/where?name=clion") return { name: "clion", places: PLACES, at, chats: { on: 0, off: 0 } };
+      return path.includes("p2") ? listOf({ scope: "project:p2", at: "project", label: "Shaders", servers: [row({ name: "clion", own: true, from: "project" })] }) : listOf({ servers });
+    };
+    /** @type {any[][]} */
+    const counted = [];
+    const page = () => {
+      const body = /** @type {any} */ (fakeH("div", {}));
+      renderMcpServers(body, { onRows: (rows, apart) => counted.push([rows.length, apart.length]) }, /** @type {any} */ ({ h: fakeH, api, menu: () => {}, list: { h: fakeH, drawIn: fakeDrawIn, api, popover: () => ({ place() {}, close() {} }), welcome: () => fakeH("div", { class: "first-visit" }) } }));
+      return body;
+    };
+    const body = page();
+    await flush();
+    assert.match(textOf(body), /^Show for\|All chats\|2 connectors\|/);
+    assert.deepEqual(counted.at(-1), [1, 1]);
+    const [apart] = allWith(body, "mcps-held");
+    assert.match(textOf(apart), /^Only in some projects\|.*clion\|.*Online service · 127\.0\.0\.1:64362\/stream\|Kept by \|Engine\| and \|Shaders\|On in 2 projects$/);
+    allWith(apart, "lib-where")[0].dispatch("click");
+    await flush();
+    assert.equal(paths.at(-1), "/mcp-servers/where?name=clion", "every place's switch");
+    button(apart, "Shaders").dispatch("click");
+    await flush();
+    assert.equal(allWith(body, "mcps")[0].attrs["data-scope"], "project:p2");
+    assert.equal(allWith(body, "mcps-held").length, 0, "a project's list has its own row for it");
+    servers = [];
+    const alone = page();
+    await flush();
+    assert.deepEqual([allWith(alone, "mcps-held").length, allWith(alone, "first-visit").length, allWith(alone, "mcps-empty").length], [1, 0, 0]);
   });
 
   // (fails before: yes — the owner's word of 10-26: a Space of yours was one more project under A project ▾)

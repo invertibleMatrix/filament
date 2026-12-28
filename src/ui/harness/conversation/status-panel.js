@@ -31,7 +31,7 @@ import { commandsWord } from "../lib/commands.js";
 import { comeBackClock, comeBackFact, comeBackTitle, comeBackWord, idleWakeFact, wakeAgainClock, wakeAgainFact, wakeAgainLeft, wakeAgainTitle } from "../lib/come-back.js";
 import { yourAsk } from "../lib/agent-words.js";
 import { failureOwner } from "../lib/now.js";
-import { ranFor } from "./compacting.js";
+import { ranFor } from "../lib/compacting-words.js";
 import { agentTasksSection, agentsSection, asksSection, clockTicker, comeBackSection, comeBackTicker, commandsSection, commandsTicker, gitRows, gitSection, gitWord, goalSection, idleWakeSection, nowSection, planSection, stillOpenSection, terminalsSection, wakeAgainSection } from "./status-sections.js";
 import { askingRows, nowWords, openCounts, planAround, stillOpenRows } from "./working.js";
 

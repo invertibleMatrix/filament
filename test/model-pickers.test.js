@@ -31,7 +31,8 @@ g.fetch = async (/** @type {string} */ url) => ({
     return {};
   },
 });
-const { createSlashPanel, modelRow } = await import("../src/ui/harness/composer/slash.js");
+const { createSlashPanel } = await import("../src/ui/harness/composer/slash.js");
+const { modelRow } = await import("../src/ui/harness/lib/slash-rows.js");
 const { createModelSelect } = await import("../src/ui/harness/composer/model.js");
 after(() => { g.fetch = realFetch; });
 
@@ -63,7 +64,7 @@ describe("the / panel and the box's picker", () => {
     });
     await panel.open("/", "opus");
     await settle();
-    const rows = /** @type {any[]} */ (panel.el.querySelectorAll(".slash-row"));
+    const rows = /** @type {any[]} */ (Array.from(panel.el.querySelectorAll(".slash-row")));
     assert.deepEqual(rows.map((r) => r.querySelector(".slash-label")?.textContent), ["Change the model…"], "no agent/ ids, no model names");
     assert.equal(panel.el.querySelector(".slash-head-title")?.textContent, "opus");
     rows[0].dispatch("click");
@@ -71,7 +72,7 @@ describe("the / panel and the box's picker", () => {
     assert.equal(panel.isOpen(), false);
     await panel.open("/", "");
     await settle();
-    const all = /** @type {any[]} */ (panel.el.querySelectorAll(".slash-row")).map((r) => r.querySelector(".slash-label")?.textContent);
+    const all = /** @type {any[]} */ (Array.from(panel.el.querySelectorAll(".slash-row"))).map((r) => r.querySelector(".slash-label")?.textContent);
     assert.deepEqual(all, ["/status", "/workflow <words>", "Change the model…"], "nothing typed: the commands, then the row, last");
     assert.equal(panel.el.querySelector(".slash-head-title")?.textContent, "Commands");
   });
@@ -81,7 +82,7 @@ describe("the / panel and the box's picker", () => {
     const inserted = [];
     const panel = createSlashPanel({ onInsert: (text) => inserted.push(text), getAgentRun: () => "r1" });
     await panel.open("/", "flow");
-    const rows = /** @type {any[]} */ (panel.el.querySelectorAll(".slash-row"));
+    const rows = /** @type {any[]} */ (Array.from(panel.el.querySelectorAll(".slash-row")));
     assert.deepEqual(rows.map((r) => r.querySelector(".slash-label")?.textContent), ["/workflow-status", "/workflow <words>"]);
     rows[1].dispatch("click");
     assert.deepEqual(inserted, ["/workflow "]);
@@ -215,16 +216,14 @@ describe("the / panel and the box's picker", () => {
     assert.deepEqual(picked, ["claude-code/sonnet"]);
   });
 
-  test("on the Fallback order it opens on the login the order starts on, that one's model ticked", async () => {
-    const sel = twoLogins("claude-code/opus", { order: ["claude-code-team", "claude-code"], onOrder: true });
-    sel.open();
-    await settle();
-    assert.deepEqual([keyOf(".mp-source.is-on"), keyOf(".mp-row.is-current")], [["claude-code-team"], ["row:claude-code-team:claude-code-team/opus"]]);
-    doc.document.body.replaceChildren();
-    twoLogins("claude-code/opus", { order: ["claude-code-team", "claude-code"] }).open();
-    await settle();
-    assert.deepEqual(keyOf(".mp-row.is-current"), ["row:claude-code:claude-code/opus"], "off the order, its own login");
-    doc.document.body.replaceChildren();
+  // (fails before: yes — the owner's of 12-29: it opened on the order's first login, where the chat was then sent)
+  test("on the Fallback order or off it, it opens on the chat's own login, that one's model ticked", async () => {
+    for (const onOrder of [true, false]) {
+      twoLogins("claude-code/opus", { order: ["claude-code-team", "claude-code"], onOrder }).open();
+      await settle();
+      assert.deepEqual([keyOf(".mp-source.is-on"), keyOf(".mp-row.is-current")], [["claude-code"], ["row:claude-code:claude-code/opus"]]);
+      doc.document.body.replaceChildren();
+    }
   });
 
   // (fails before: yes — with a tab per login, Enter on a searched name moved the chat to the first login)

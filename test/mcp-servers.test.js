@@ -361,6 +361,11 @@ describe("Test in words (HC-7 to HC-11)", () => {
     assert.deepEqual(testWords(new McpError("github: initialize did not answer within 15 s"), stdio), { words: "npx did not answer within 15 s. The program was stopped." });
     assert.deepEqual(testWords(new McpError("linear: initialize did not answer within 15 s"), http), { words: "No answer in 15 s." });
     assert.deepEqual(testWords(new McpError("linear: initialize: mcp.linear.app could not be reached (ENOTFOUND)"), http), { words: "mcp.linear.app could not be reached (ENOTFOUND)." });
+    // (fails before: yes — the owner's of 12-29: a closed IDE read as its connection error)
+    const refused = new McpError("ide: initialize: 127.0.0.1:64342 could not be reached (ECONNREFUSED)", { data: { refused: true } });
+    const ide = { name: "ide", url: "http://127.0.0.1:64342/stream" };
+    assert.deepEqual(testWords(refused, { ...ide, steady: true }), { words: "Nothing answers at 127.0.0.1:64342: open the app it belongs to, then test again." });
+    assert.deepEqual(testWords(refused, ide), { words: "127.0.0.1:64342 could not be reached (ECONNREFUSED)." });
     // (fails before: yes — s6 g-client: an SSE server was said to be one Filament may not answer; it speaks SSE now)
     assert.deepEqual(testWords(new McpError("linear: initialize: HTTP 405 — no"), { ...http, type: "sse" }), { words: "The server answered HTTP 405: no." });
     assert.deepEqual(testWords(new McpError("MCP server github: something else"), stdio), { words: "npx failed during startup. Check the launcher and its settings." });
