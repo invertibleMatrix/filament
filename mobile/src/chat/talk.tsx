@@ -2,8 +2,11 @@
 import { createContext, use, useMemo, type ReactNode } from "react";
 import type { Choice, Facts, Opens, Setup, Source } from "../composer/types";
 import { useStore, type Store } from "../store/store";
+import type { Live } from "../words/live";
+import type { Place } from "../words/places";
 
-export type Said = { id: string; mine?: boolean; words: string; note?: string };
+/** `live`: an answer that is written now; its words are there until it ends. */
+export type Said = { id: string; mine?: boolean; words: string; note?: string; live?: Live };
 export type Talk = {
   said: readonly Said[];
   draft: string;
@@ -19,6 +22,8 @@ export type TalkActs = {
   pick: (choice: Choice) => void;
   send: (words: string) => void;
   stop: () => void;
+  /** A link in an answer was pressed. */
+  open: (place: Place) => void;
   /** One of the composer's buttons whose sheet is not the composer's own. */
   ask: (what: Opens | "fallback" | "panes") => void;
 };

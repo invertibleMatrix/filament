@@ -58,7 +58,7 @@ beforeEach(() => {
   acts = {
     tune: jest.fn((change) => talk.set(({ setup }) => ({ setup: { ...setup, ...change } }))),
     pick: jest.fn((choice) => talk.set(({ setup }) => ({ setup: setupOn(choice, setup) }))),
-    send: jest.fn(), stop: jest.fn(), ask: jest.fn(),
+    send: jest.fn(), stop: jest.fn(), open: jest.fn(), ask: jest.fn(),
   };
 });
 afterEach(() => jest.useRealTimers());

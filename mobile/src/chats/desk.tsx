@@ -1,6 +1,6 @@
 // What the lists stand on: the chats of every machine, what this phone has open of them, and what a press does.
 import { createContext, use, useMemo, useSyncExternalStore, type ReactNode } from "react";
-import { sessionAge } from "../../../src/ui/harness/lib/labels/threads.js";
+import { sessionAge } from "../../../src/ui/harness/lib/labels.js";
 import { derive, useStore, type Store } from "../store/store";
 import { barLines, keepLines, type Line } from "./lines";
 import type { Desk, View } from "./types";

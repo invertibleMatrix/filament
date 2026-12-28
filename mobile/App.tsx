@@ -1,3 +1,5 @@
+// First of all: its parts read it as it reads them, so one of them asked for before it would find names not yet there.
+import "../src/ui/harness/lib/labels.js";
 import { useCallback, useMemo } from "react";
 import { StatusBar } from "expo-status-bar";
 import { Keyboard, StyleSheet, View } from "react-native";
