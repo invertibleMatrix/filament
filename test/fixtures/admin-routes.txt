@@ -59,6 +59,7 @@ GET /api/exec/*
 GET /api/fallback-order
 GET /api/fallback-order/chats
 GET /api/features
+GET /api/feed
 GET /api/files/dirs
 GET /api/files/mentions
 GET /api/files/read

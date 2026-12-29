@@ -203,6 +203,7 @@ export const PRESS_TABLE = [
   ["POST /update", ALWAYS],
   ["DELETE /update", NARROWS],
   ["GET /events", READS],
+  ["GET /feed", READS],
   // traffic.js
   ["GET /requests", READS],
   ["GET /ops", READS],

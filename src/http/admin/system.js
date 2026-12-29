@@ -70,6 +70,19 @@ const theirFacts = () => {
 };
 
 /**
+ * How loaded this machine is (services/machine-load.js), its disks those Filament's data and the projects are on.
+ * @param {{ dataDir: string, memory?: any }} o
+ */
+export const machineLoadOf = ({ dataDir, memory = null }) =>
+  createMachineLoad({
+    room: roomAt,
+    places: () => [
+      { of: "data", path: dataDir },
+      ...(memory?.projects?.() || []).filter((/** @type {any} */ p) => p.cwd).map((/** @type {any} */ p) => ({ of: /** @type {const} */ ("projects"), path: String(p.cwd) })),
+    ],
+  });
+
+/**
  * @param {any} a  the admin context
  * @returns {import("../router.js").RouteRow[]}
  */
@@ -106,13 +119,7 @@ export function systemRoutes(a) {
       leadOf: (chat) => threadLead((id) => memory?.archive?.threadsOf(id).from ?? null, chat),
     }),
     machineCaps = createMachineCaps(),
-    machineLoad = createMachineLoad({
-      room: roomAt,
-      places: () => [
-        { of: "data", path: dataDir },
-        ...(memory?.projects?.() || []).filter((/** @type {any} */ p) => p.cwd).map((/** @type {any} */ p) => ({ of: /** @type {const} */ ("projects"), path: String(p.cwd) })),
-      ],
-    }),
+    machineLoad = machineLoadOf({ dataDir, memory }),
     overload = createOverloadWatch({
       read: machineLoad.memoryAndDisks, working: chatsWork, on: () => config?.get().ui?.desk?.overload !== false,
       tell: (spells) => a.events?.publish("load", { type: "overload", spells }),

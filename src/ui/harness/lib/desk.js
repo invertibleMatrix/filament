@@ -217,7 +217,7 @@ function chatOf(c, m) {
 }
 
 /**
- * A machine's chats as one of its lists answered them (the desk's `search`, desktop/lib/desk.js: watch.js `deskChats`'s
+ * A machine's chats as one of its lists answered them (the desk's `search`, desktop/lib/desk.js: chat-rows.js `deskChats`'s
  * shape), read as its rows are: each field checked or dropped, `ROWS_MOST` at most. @param {unknown} list @param {DeskMachine} m
  * @returns {DeskChat[]}
  */

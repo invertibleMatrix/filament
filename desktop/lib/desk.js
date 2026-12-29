@@ -10,7 +10,8 @@
 // reads, for main to look again. Plain Node (NA-D13).
 import { randomBytes } from "node:crypto";
 import { pickRoute } from "./machines.js";
-import { deskChats, routeFetch, sameRoute } from "./watch.js";
+import { deskChats } from "../../src/ui/harness/lib/chat-rows.js";
+import { routeFetch, sameRoute } from "./watch.js";
 import { ANSWER_MAX, CALL_MS, FOR, createReach } from "./reach.js";
 import { LEARN_MS } from "./learn-routes.js";
 import { bodyText } from "../../src/services/machines/client.js";
@@ -105,7 +106,7 @@ const enc = encodeURIComponent;
 const bad = (error) => ({ error });
 /** A list's rows: objects alone. @param {unknown} list @returns {any[]} */
 const rowsOf = (list) => (Array.isArray(list) ? list.filter((r) => !!r && typeof r === "object") : []);
-/** A chats' list cut to what the desk lists of each (watch.js `deskChats`). @param {any} json */
+/** A chats' list cut to what the desk lists of each (chat-rows.js `deskChats`). @param {any} json */
 const listed = (json) => ({ chats: deskChats(rowsOf(json?.sessions)) });
 /** A send's own name, as the page makes one (src/ui/harness/lib/api.js `newSendId`): the turn there keeps it. */
 const newSendId = () => randomBytes(16).toString("hex");
