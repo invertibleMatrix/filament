@@ -244,7 +244,7 @@ export const GUEST_ROUTES = Object.freeze({
   "DELETE /runs/:id/steer/:sid": { body: {}, answer: (a) => pick(a, ["ok", "message"]) },
   // Which of their windows writes the chat.
   "PUT /tabs/open": {
-    body: { chainId: (v, { opens }) => v === null || opens(v), take: flag, peek: flag, hidden: flag, awayMs: any, leftMs: any },
+    body: { chainId: (v, { opens }) => v === null || opens(v), take: flag, peek: flag },
     answer: (a) => pick(a, ["chainId", "writer", "you"]),
   },
 });
