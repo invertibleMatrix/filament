@@ -63,6 +63,17 @@ it("holds a machine's rows and their version as one, wherever the app is killed"
   expect([...new Set(seen)]).toEqual([1, 2, 3]);
 });
 
+it("keeps what a machine said beside its rows, and what the person set on this phone", async () => {
+  await disk.fact("pc", "library", { counts: { skills: 19 } });
+  await disk.fact("pc", "library", { counts: { skills: 20 } });
+  await disk.set("lists", { open: ["m:pc/chat:1"] });
+  await again();
+  expect([disk.facts, disk.settings]).toEqual([[{ machine: "pc", name: "library", value: { counts: { skills: 20 } } }], { lists: { open: ["m:pc/chat:1"] } }]);
+  await disk.only(["mac"]);
+  await again();
+  expect([disk.facts, disk.settings]).toEqual([[], { lists: { open: ["m:pc/chat:1"] } }]);
+});
+
 it("takes the person's words whole or not at all", async () => {
   await disk.write([{ machine: "pc", chat: "1", kind: "queue", value: ["one"] }]);
   files.fails = new Error("database or disk is full");

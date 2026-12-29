@@ -67,6 +67,21 @@ export function derive<R>(from: readonly Reads<unknown>[], work: (was: R | undef
   };
 }
 
+/** `next`, with each piece of it that says what it said in `was` being the one from there. Plain objects and lists alone. */
+export function steady<T>(was: T | undefined, next: T): T {
+  if (Object.is(was, next) || typeof was !== "object" || typeof next !== "object" || !was || !next) return next;
+  if (Array.isArray(was) !== Array.isArray(next)) return next;
+  const [before, now] = [was as Record<string, unknown>, next as Record<string, unknown>];
+  const keys = Object.keys(now);
+  let stands = keys.length === Object.keys(before).length;
+  for (const key of keys) {
+    const piece = steady(before[key], now[key]);
+    if (Object.is(piece, before[key]) && (piece !== undefined || key in before)) now[key] = piece;
+    else stands = false;
+  }
+  return stands ? was : next;
+}
+
 /** The piece `pick` names. It must hand back the same thing while nothing changed: pick, do not build. */
 export function useStore<T, P>(store: Reads<T>, pick: (now: T) => P): P {
   const read = () => pick(store.get());

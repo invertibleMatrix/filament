@@ -65,7 +65,7 @@ const ANSWERS = [
   "The builder is on the stick and the fire button. I am writing the tests: a drag, a tap while dragging, and a second finger that comes and goes.",
 ];
 
-export function sampleTalk(chat: Chat): Talk {
+export function sampleTalk(chat: Pick<Chat, "on" | "running" | "badge" | "where">): Talk {
   const model = SOURCES.flatMap((s) => s.choices).find((c) => c.on?.model === chat.on.model && c.id === chat.on.model) ?? SOURCES[2].choices[0];
   const said = Array.from({ length: 4 }, (_, turn) => [
     { id: `${turn}q`, mine: true, words: turn ? `${["And the small phones?", "What about the boss?", "Try it with two fingers."][turn - 1]}` : ASKED },
@@ -73,6 +73,6 @@ export function sampleTalk(chat: Chat): Talk {
   ]).flat();
   return {
     said, draft: "", sources: SOURCES, setup: setupOn(model), fallback: "If it runs out: Codex, then OpenRouter",
-    facts: { running: chat.running || chat.badge === "needs" ? 2 : 0, live: !!chat.running || chat.badge === "needs", used: 31, branch: chat.branch ?? "main", added: 212, cache: "96.7%", cost: "$4.24" },
+    facts: { running: chat.running || chat.badge === "needs" ? 2 : 0, live: chat.running || chat.badge === "needs", used: 31, branch: chat.where || "main", added: 212, cache: "96.7%", cost: "$4.24" },
   };
 }

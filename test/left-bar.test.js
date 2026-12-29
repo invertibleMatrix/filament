@@ -295,8 +295,9 @@ describe("the left bar's parts", () => {
     // limits is the last since the owner's design of 12-01 (test/accounts-page.test.js). Agents is named as every page
     // names it (ui/lib/agents-page.js).
     const labels = ["AGENTS_LABEL", "\"Skills\"", "\"Memory\"", "\"Plugins & Connectors\"", "\"Artifacts\"", "\"Accounts & limits\""];
-    for (const label of labels) assert.ok(sidebar.includes(`label: ${label}`), label);
-    const at = labels.map((label) => sidebar.indexOf(`label: ${label}`));
+    const rows = src("lib/library-rows.js");
+    for (const label of labels) assert.ok(rows.includes(`label: ${label}`), label);
+    const at = labels.map((label) => rows.indexOf(`label: ${label}`));
     assert.deepEqual([...at].sort((a, b) => a - b), at, "in that order (the Designer's of 10-26)");
     assert.match(sidebar, /cb\.onLibrary\?\.\(it\.id\)/);
     const app = appSource();

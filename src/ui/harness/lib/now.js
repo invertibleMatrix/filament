@@ -707,7 +707,7 @@ export function stayRow(chain, since, o) {
 }
 
 /** Whether a row is a chat's own, not an agent's or a flow's of it: keyed by its chat, another machine's (lib/desk.js) by its chain itself. @param {NowRow} r @param {string} chain */
-const ownRow = (r, chain) => r.key === `chat:${chain}` || r.key === chain;
+export const ownRow = (r, chain) => r.key === `chat:${chain}` || r.key === chain;
 
 /** An agent's row of a thread's (`thread`) as a line under the thread in its lead's group, in its row's words. @param {NowRow} r @returns {NowLine} */
 const agentLine = (r) => ({ key: r.key, thread: String(r.thread), name: r.agent || r.title, at: r.at, ...(r.ranOn ? { ranOn: r.ranOn } : {}), fact: r.fact, tone: r.tone });

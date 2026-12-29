@@ -112,6 +112,8 @@ function machineOf(m) {
 
 /** An agent's key here. @param {DeskMachine} m @param {string} thread */
 const agentKey = (m, thread) => `m:${m.id}/thread:${thread}`;
+/** A flow's that asks you, as Now keys it (lib/now.js), beside its chat's own row; "" for any other row. @param {unknown} key */
+const flowIn = (key) => (typeof key === "string" && key.startsWith("flow:") ? idOf(key.slice(5)) : "");
 
 /** Words with their hover's, read; null for none. @param {any} w @returns {Said | null} */
 const saidOf = (w) => (words(w?.text) ? { text: words(w.text), title: words(w.title) } : null);
@@ -135,9 +137,10 @@ function rowOf(r, m, group) {
   const chain = idOf(r?.chain);
   if (!chain || r.space) return null;
   const thread = idOf(r.thread) || null;
+  const flow = flowIn(r.key);
   /** @type {DeskRow} */
   const row = {
-    key: thread ? agentKey(m, thread) : chatKey(m.id, chain),
+    key: thread ? agentKey(m, thread) : flow ? `m:${m.id}/flow:${flow}` : chatKey(m.id, chain),
     chain: chatKey(m.id, chain),
     thread,
     group,
@@ -154,6 +157,8 @@ function rowOf(r, m, group) {
     apart: saidOf(r.apart),
     ...(typeof r.agent === "string" && r.agent ? { agent: words(r.agent) } : {}),
     ...(typeof r.from === "string" && r.from ? { from: words(r.from, NAME_MOST) } : {}),
+    ...(momentOf(r.due?.at) ? { due: { at: momentOf(r.due.at), note: words(r.due.note) } } : {}),
+    ...(Number.isInteger(r.waitsOn?.threads) && r.waitsOn.threads > 0 ? { waitsOn: { threads: r.waitsOn.threads, fact: words(r.waitsOn.fact) } } : {}),
     ranOn: ranOnOf(r.ranOn),
     machine: m,
     there: { chain, thread },
@@ -316,7 +321,7 @@ export function deskLed(g, desk, hidden = new Set(), kept = ofNone, standIns = o
   const drawn = (rows) => rows.flatMap((r) => {
     const id = kin.rows.get(r.chain);
     if (!id) return [r];
-    return kin.twins.has(id) ? [{ ...r, chain: id, ...(r.thread ? {} : { key: `chat:${id}` }) }] : [];
+    return kin.twins.has(id) ? [{ ...r, chain: id, ...(r.key === r.chain ? { key: `chat:${id}` } : {}) }] : [];
   });
   return { needs: drawn(g.needs), works: drawn(g.works), done: drawn(g.done), chats, made, led: (id) => (tree.has(id) ? { ...led(id), threads: tree.threads(id) } : null) };
 }

@@ -283,8 +283,8 @@ export function joinedIn(desk, { hidden, inNow }) {
 
 /**
  * The person's machines' chats as a bar with no machine of its own lists them, a phone's: the lists each machine's own
- * bar draws, without the word "here" in any. `inNow`: the chats its Now shows, by key, which stand there alone (now.js
- * `listedNow`); `marks`: those that wait on you or work; `hidden`: the machines left out, by id; `byMachine`: each
+ * bar draws, without the word "here" in any. `inNow`: the chats its Now shows, by key, which stand there alone
+ * (harness/lib/phone-bar.js `phoneNow`); `marks`: those that wait on you or work; `hidden`: the machines left out, by id; `byMachine`: each
  * machine's projects its own, else a repository's on every machine one.
  * What is asked of a row is done on `chat.machine`, by the id `chat.there` names: the record that stands for the chat
  * wherever it has gone — but where `chat.away` says it left, or `chat.runsOn` that it runs elsewhere, and no list here

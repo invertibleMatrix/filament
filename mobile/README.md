@@ -14,6 +14,8 @@ words out of `../src/ui`, and its tests use `../test`.
 | `src/wire/` | One live line to each machine over that connection: what is on screen is followed, a line that breaks comes back by itself, and each machine hears which chat the person has before them |
 | `src/store/` | What the phone knows between one start and the next: every machine's chats as its feed says them, the newest pages of the chats opened last, and in a file of its own what the person wrote |
 | `src/machines/` | Pairing with a computer by the code it shows, and the machines this phone is paired with: where each answers, how it stands, forgetting it |
+| `src/chats/` | The left bar: every machine's chats as one list, by the desktop's own rules. `gather.ts` makes its facts of the feeds, `lines.ts` its lines of those, `Rows.tsx` draws a line. What did not move stays the same object through all three, so a chat's next step draws one row |
+| `src/sample/` | Made-up machines with chats at work, for a browser and for trying the app without a computer |
 | `src/look/` | Colors, fonts, icons and maker marks. Icons and marks are the desktop's own files |
 | `src/words/` | An answer from its Markdown, while it is written too. `Answer` is the only file that knows the library that draws it |
 
@@ -26,7 +28,7 @@ npm run check            # types, the tests on both systems, both bundles
 npm run check -- look    # types, and the tests in test/look alone
 npm run check -- wire machines store   # types, and the lines, the pairing and the store against a Filament of their own
 npm run check -- transport   # types, and the connection's Android core on Java
-npm run web              # the sample chats in a browser: for layout, not for feel
+npm run web              # made-up machines in a browser: for layout, not for feel. `?alone`: none paired yet
 ```
 
 `npm ci` runs `scripts/after-install.mjs`, which readies that library: its code
@@ -36,4 +38,6 @@ The tests of the connection and its lines need the packages of the folder above,
 and the Android core Java 17. They talk to a test machine and to a Filament of
 their own on scratch data, never yours. `node test/transport/swift.mjs` asks the same of the iPhone's core, on a Mac.
 
-[Android](docs/android.md) and [iOS](docs/ios.md) say how to build.
+[Android](docs/android.md) and [iOS](docs/ios.md) say how to build. Built with
+`EXPO_PUBLIC_SAMPLES=1` set, the app has those made-up machines and none of yours:
+five hundred chats to judge its motion by.

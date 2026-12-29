@@ -21,10 +21,10 @@ const TITLE_ONLY = ["Load into a new chat", "Reload session"];
 const DELETE = "Delete chat…";
 
 /** The menu of a chat: its top four, and the rest in groups. */
-export function chatMenu(chat: Chat, pinned: boolean, acts: Acts, title = false) {
+export function chatMenu(chat: Chat, acts: Acts, title = false) {
   const ask = (what: string) => () => acts.ask(what, chat.key);
   const all: Told[] = chatMenuItems(
-    { has: true, pinned, archived: false, thread: !!chat.lead, live: !!chat.running, viewOnly: false },
+    { has: true, pinned: chat.pinned, archived: false, thread: chat.thread, live: chat.running, viewOnly: false },
     {
       pin: (on) => acts.pin(chat.key, on), rename: ask("rename"), archive: () => acts.archive(chat.key), unarchive: ask("unarchive"),
       markUnread: () => acts.unread(chat.key), detach: ask("detach"),
@@ -50,10 +50,9 @@ const asItem = ({ label, icon, desc, disabled, variant, onClick }: Said): MenuIt
 export function ChatMenu({ chat: key, title }: { chat: string; title?: boolean }) {
   const { acts } = useLists();
   const chat = useDesk((desk) => desk.chats[key] as Chat | undefined);
-  const pinned = useDesk((desk) => desk.pinned.includes(key));
   // Deleted on its machine while the menu was open.
   if (!chat) return <MenuItems items={[{ type: "label", label: "This chat is gone" }]} />;
-  const { top, groups } = chatMenu(chat, pinned, acts, title);
+  const { top, groups } = chatMenu(chat, acts, title);
   return (
     <>
       <MenuTop items={top.map(({ label, icon, disabled, onClick }) => ({ label, icon, disabled, onPress: onClick }))} />

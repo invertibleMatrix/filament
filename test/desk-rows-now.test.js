@@ -62,6 +62,34 @@ describe("another machine's rows in the left bar's Now", () => {
     assert.deepEqual(openedThere, [{ chain: "s1", thread: null }, { chain: "t1", thread: null }, { chain: "t2", thread: "sa_1" }]);
   });
 
+  // (fails before: yes — the second read of the phone's left bar, 12-29: the flow's ask and its chat had one key, and a
+  // come-back's time and what a lead waits on were dropped on the way)
+  test("a flow that asks stands beside its chat at work; a come-back says how long until it, and a lead what it waits on", async () => {
+    const at = Date.now();
+    const row = (/** @type {Record<string, any>} */ o) => ({ key: `chat:${o.chain}`, thread: null, project: "shop", tone: "", at, under: [], ...o });
+    const d = readDesk({
+      here: { id: "m-here", name: "Desk" },
+      machines: [{
+        id: "m-studio", name: "Studio", color: "teal", icon: "server", status: "online", flags: [],
+        rows: {
+          needs: [row({ chain: "s1", key: "flow:f1", title: "Deploy", fact: "Review the plan", tone: "asks" })],
+          works: [row({ chain: "s1", title: "Deploy", fact: "step 3" }), row({ chain: "s2", title: "Watch", fact: "comes back at 14:32", due: { at: at + 18 * 60_000, note: "look again" } }), row({ chain: "lead", title: "Ship it", fact: "waiting for 1 thread", waitsOn: { threads: 1, fact: "" } }), row({ chain: "t1", title: "Gate", fact: "step 9" })],
+        },
+        recent: [{ chain: "s1", title: "Deploy", when: at }, { chain: "s2", title: "Watch", when: at }, { chain: "lead", title: "Ship it", when: at }, { chain: "t1", title: "Gate", when: at, threadOf: "lead" }],
+      }],
+    });
+    const now = createNow({
+      h: mk, drawIn: fakeDrawIn, call: /** @type {any} */ (async () => ({ events: [] })),
+      chats: () => null, unread: () => new Set(), holders: () => new Map(), onOpen: () => {}, onSeen: () => {},
+      place: true,
+      more: () => deskLed(deskGroups(d), d), onOpenMore: () => {}, backCards: () => [], backKey: () => "",
+    });
+    await now.update(/** @type {any} */ ([]));
+    const text = (/** @type {any} */ n) => (typeof n === "string" ? n : (n?.kids || []).map(text).join(""));
+    const said = Object.fromEntries(every(now.el, "now-row").map((r) => [r.attrs["data-key"], [every(r, "now-fact"), every(r, "now-age")].map(([n]) => text(n))]));
+    assert.deepEqual(said, { "m:m-studio/flow:f1": ["Review the plan", "now"], "m:m-studio/chat:s1": ["step 3", "now"], "m:m-studio/chat:s2": ["comes back at 14:32", "in 18m"], "m:m-studio/chat:lead": ["1 thread · waits on 1", "now"] });
+  });
+
   // (fails before: yes — the review of s2d: a Run on chat whose turn ended cleanly stands in Done, which asked for no
   // cards, so its Bring back card showed nowhere in Now)
   test("another machine's row in Done carries its cards too: a Run on chat's Bring back under it", async () => {

@@ -27,7 +27,7 @@ import { onBus } from "./lib/bus.js";
 import { pageShown, whenPageShown } from "./lib/page-shown.js";
 import { atWork, deskHidden, listedProjectName, onConfigMoved, setDeskHidden, state } from "./state.js";
 import { thereLine, thereState } from "./lib/threads-pane.js";
-import { listedSkills, sessionAge, rowMoment, byTimeSections, workingWords, fromAgentsWords, threadOfWords, threadsFolded, projectFoldedWords, finishedWords, firstMessageName, whereLine, apartMark, placeSaid, localProject, chipProject, branchWords, placeName, possessive, sideChatsUnder, projectCountWords } from "./lib/labels.js";
+import { sessionAge, rowMoment, byTimeSections, workingWords, fromAgentsWords, threadOfWords, threadsFolded, projectFoldedWords, finishedWords, firstMessageName, whereLine, apartMark, placeSaid, localProject, chipProject, branchWords, placeName, possessive, sideChatsUnder, projectCountWords } from "./lib/labels.js";
 import { ICONS, glyphOf, icon } from "./lib/icons.js";
 import { menu, confirmDialog, dialog, tooltip, popover, toast, hoverCard } from "./lib/ui.js";
 import { copyText } from "./lib/clipboard.js";
@@ -35,6 +35,7 @@ import { chatMenuItems, thereMenuItems } from "./lib/chat-menu.js";
 import { chatCard, chatCardFacts } from "./lib/chat-card.js";
 import { createNow } from "./now-list.js";
 import { awayLine, chipTone, factThere, machineNamed, machineUnder, noneThereWords, runsOn, standsWords } from "./lib/bar-rows.js";
+import { LIBRARY, LIBRARY_COUNTS } from "./lib/library-rows.js";
 import { projectMenuItems } from "./lib/bar-menus.js";
 import { NO_KIN, NONE_MOVED, isTheirs, kinOf, ledByRow, movedChats, rowFor, thereKey } from "../rules/family.js";
 import { deskProjects, isSettled, joinLists, ownKeysOf, recordStands, stateOf, workedAt } from "../rules/lists.js";
@@ -52,8 +53,6 @@ import { taughtElsewhere } from "../lib/claims.js";
 import { barsSvg } from "./widgets/kit.js";
 import { barHold, notePlaces, playMoves } from "./bar-flight.js";
 import { WORDS } from "./lib/words.js";
-import { agentsCount } from "./lib/agent-cards.js";
-import { AGENTS_LABEL } from "../lib/agents-page.js";
 import { needYouWords, yourCount } from "./lib/your-space.js";
 import { deleteOwnSpace, newSpaceSheet } from "./space/new-space.js";
 import { ROUTINES, WATCHERS } from "./space/dashboards.js";
@@ -97,19 +96,6 @@ const LEADS_KEPT = 500;
 const FINISHED_OPEN_KEY = "harness.sidebar.finishedOpen";
 /** What a non-interactive row is, in a word, for its badge. */
 const KIND_LABEL = { tick: "round", subagent: "agent" };
-/**
- * The Library's six (proposal_ux §4.1, §4.15; Plugins, HarnessV4_SpacesPlugins_Plan B5, and Connectors, the
- * Designer's of 10-26, one row since the owner's of 11-09; Accounts & limits, the owner's design of 12-01): each
- * page's name, glyph and what it holds.
- */
-const LIBRARY = /** @type {const} */ ([
-  { id: "agents", label: AGENTS_LABEL, icon: "atSign", tip: "Your orchestrators and worker agents, and the models each runs on by default" },
-  { id: "skills", label: "Skills", icon: "wandSparkles", tip: "What every agent knows how to do" },
-  { id: "memory", label: "Memory", icon: "brain", tip: "What Filament knows" },
-  { id: "plugins", label: "Plugins & Connectors", icon: "puzzle", tip: "Your connectors (MCP servers) and Claude Code's and Codex's plugins: the tools your chats reach" },
-  { id: "artifacts", label: "Artifacts", icon: "shapes", tip: "The pages your agents made" },
-  { id: "accounts", label: "Accounts & limits", icon: "gauge", tip: "How much of each coding agent's plan is left, when it resets, and what is spending it" },
-]);
 /** How long the Library's counts stand before a look at the bar reads them again. */
 const LIBRARY_FRESH_MS = 120_000;
 
@@ -132,19 +118,6 @@ export const appRowsOf = (list, now) =>
     const t = tabOf(d, now);
     return { key: String(d.name), label: t.label, tip: t.tip, cls: [t.draft ? "is-draft" : "", t.paused ? "is-paused" : ""].filter(Boolean).join(" "), dot: t.fault || t.held, dotSays: t.fault ? "couldn't read" : "waits for your Keep", ic: d.type === "app" ? ICONS.appWindow : ICONS.layoutDashboard };
   });
-
-/**
- * Plugins & Connectors' count: the plugins installed, and the connectors its page lists that are no plugin's, those of
- * all chats and those only some Spaces and projects hold — a plugin's come with it, so each thing counts once (the
- * owner's of 11-09); a switch left for a server that is gone (`orphan`) is no connector. Null where a list was not read.
- * @param {any} plugins  `GET /api/plugins/installed` @param {any} connectors  `GET /api/mcp-servers?scope=all`
- * @param {any} where  `GET /api/mcp-servers/where`
- * @returns {number | null}
- */
-export const pluginsCount = (plugins, connectors, where) =>
-  plugins && connectors && where
-    ? (Array.isArray(plugins.plugins) ? plugins.plugins.length : 0) + (Array.isArray(connectors.servers) ? connectors.servers.filter((/** @type {any} */ s) => s && !s.plugin && !s.orphan).length : 0) + (Array.isArray(where.held) ? where.held.length : 0)
-    : null;
 
 /** The empty left bar of a view-only device's page (p4-view-ui): it starts nothing, so it offers no folder nor Space. */
 export const VIEW_ONLY_BAR_WORDS = "This device is view-only: it reads this Filament's chats, and starts none.";
@@ -1265,58 +1238,25 @@ export function createSidebar(host, cb, rail = null) {
     libCount[id].textContent = v == null ? "" : v.toLocaleString("en-US");
     railLib[id]?.setAttribute("aria-label", v == null ? it.label : `${it.label}, ${v}`);
   };
-  /** The reads of Plugins & Connectors' count asked: an answer to one asked before the last is let go. */
-  let pluginsAsked = 0;
-  /** Plugins & Connectors' count, read and drawn (`pluginsCount`): with the others, and again when the feed says one moved. */
-  async function readPluginsCount() {
-    const mine = ++pluginsAsked;
-    const [plugins, connectors, where] = await Promise.all([
-      api("/plugins/installed").catch(() => null),
-      // The connectors' rows its page opens on: all chats', yours and the plugins' on everywhere (the Designer's of 10-26).
-      api("/mcp-servers?scope=all").catch(() => null),
-      api("/mcp-servers/where").catch(() => null),
-    ]);
-    if (mine === pluginsAsked) paintCount("plugins", pluginsCount(plugins, connectors, where));
-  }
-  /** The reads of the agents' count asked: an answer to one asked before the last is let go. */
-  let agentsAsked = 0;
-  /** The agents' count, read and drawn with the others. */
-  async function readAgentsCount() {
-    const mine = ++agentsAsked;
-    const agents = await api("/agents").catch(() => null);
-    if (mine === agentsAsked) paintCount("agents", agentsCount(agents));
-  }
-  /** The reads of the skills' count asked: an answer to one asked before the last is let go. */
-  let skillsAsked = 0;
-  /** The skills' count, read and drawn with the others, and again when the feed says the list moved. */
-  async function readSkillsCount() {
-    const mine = ++skillsAsked;
-    const skills = await api("/skills?place=all").catch(() => null);
-    if (mine === skillsAsked) paintCount("skills", skills ? (Array.isArray(skills.skills) ? listedSkills(skills.skills).length : 0) : null);
-  }
-  /** The reads of the memories' count asked: an answer to one asked before the last is let go. */
-  let memoryAsked = 0;
-  /** The memories' count — the claims of every scope —, read and drawn with the others, and again when the feed says they moved. */
-  async function readMemoryCount() {
-    const mine = ++memoryAsked;
-    const scopes = await api("/memory/claims/scopes").catch(() => null);
-    if (mine === memoryAsked) paintCount("memory", scopes ? (scopes.scopes || []).reduce((/** @type {number} */ t, /** @type {any} */ s) => t + (Number(s.claims) || 0), 0) : null);
-  }
-  /** The reads of the artifacts' count asked: an answer to one asked before the last is let go. */
-  let artifactsAsked = 0;
-  /** The artifacts' count, read and drawn with the others, and again when the feed says one was kept or went. */
-  async function readArtifactsCount() {
-    const mine = ++artifactsAsked;
-    const artifacts = await api("/artifacts").catch(() => null);
-    if (mine === artifactsAsked) paintCount("artifacts", artifacts ? (Array.isArray(artifacts.artifacts) ? artifacts.artifacts.length : 0) : null);
+  /** How often each count was asked for: an answer to one asked before the last is let go. @type {Record<string, number>} */
+  const countAsked = {};
+  /**
+   * A Library page's count, read and drawn: with the others, and again when the feed says its list moved.
+   * @param {keyof typeof LIBRARY_COUNTS} id
+   */
+  async function readCount(id) {
+    const mine = (countAsked[id] = (countAsked[id] || 0) + 1);
+    const { reads, count } = LIBRARY_COUNTS[id];
+    const said = await Promise.all(reads.map((path) => api(path).catch(() => null)));
+    if (mine === countAsked[id]) paintCount(id, count(...said));
   }
   /** A count the feed said moved, read once a burst of its words is over (memory writes claims a page at a time). */
   const countSoon = (() => {
-    /** @type {Map<() => Promise<void>, ReturnType<typeof setTimeout>>} */
+    /** @type {Map<string, ReturnType<typeof setTimeout>>} */
     const timers = new Map();
-    return (/** @type {() => Promise<void>} */ read) => {
-      if (timers.has(read)) return;
-      timers.set(read, setTimeout(() => { timers.delete(read); void read(); }, 750));
+    return (/** @type {keyof typeof LIBRARY_COUNTS} */ id) => {
+      if (timers.has(id)) return;
+      timers.set(id, setTimeout(() => { timers.delete(id); void readCount(id); }, 750));
     };
   })();
   /** The Library's counts: each list's length, read once the chats are in and again when stale. A list that cannot be
@@ -1324,11 +1264,7 @@ export function createSidebar(host, cb, rail = null) {
   function readLibrary() {
     if (Date.now() - libraryAt < LIBRARY_FRESH_MS) return;
     libraryAt = Date.now();
-    void readPluginsCount();
-    void readAgentsCount();
-    void readSkillsCount();
-    void readMemoryCount();
-    void readArtifactsCount();
+    for (const id of /** @type {(keyof typeof LIBRARY_COUNTS)[]} */ (Object.keys(LIBRARY_COUNTS))) void readCount(id);
   }
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") void readLibrary(); });
 
@@ -2009,15 +1945,15 @@ export function createSidebar(host, cb, rail = null) {
     if (msg?.type === "flow") flowsSoon();
     // Your connectors or a plugin's places saved in the config, or a plugin installed or uninstalled (http/admin/plugins.js),
     // from this page, another or an agent: Plugins & Connectors counts again, not two minutes later.
-    if (msg?.type === "config-changed" || msg?.type === "plugins-changed") void readPluginsCount();
+    if (msg?.type === "config-changed" || msg?.type === "plugins-changed") void readCount("plugins");
     // A skill added, made, updated or removed (app/skill-store.js), from this page, the command line or a crafter chat:
     // Skills counts again.
-    if (msg?.type === "skills-changed") void readSkillsCount();
+    if (msg?.type === "skills-changed") void readCount("skills");
     // Memory's claims kept, changed or let go (services/memory `onClaims`), or its feed begun again: Memory counts again,
     // once a burst. An artifact published or deleted (services/artifacts.js) — not renamed, pinned or its page's own
     // data —: Artifacts counts again.
-    if (msg?.type === "claims") countSoon(readMemoryCount);
-    if (msg?.type === "artifact" && (!msg.change || msg.change === "deleted")) countSoon(readArtifactsCount);
+    if (msg?.type === "claims") countSoon("memory");
+    if (msg?.type === "artifact" && (!msg.change || msg.change === "deleted")) countSoon("artifacts");
     if (msg?.type === "git-moved") whereHeard(msg);
     // A thread's record moved, which the runs list may never show — a check Filament ran ended (the review of 11-01):
     // Now reads that chat's threads at its next poll.

@@ -1,6 +1,7 @@
-// The chats of the approved design, and five hundred more, for a build that is shown without a computer.
-import { createStore } from "../store/store";
-import type { Chat, Desk, View } from "../chats/types";
+// The chats of the approved design on three made-up machines, as each one's feed would say them
+// (src/ui/harness/lib/feed-rows.js), and as many more as asked for.
+import type { Machine } from "../../modules/filament-transport";
+import type { Row } from "../store/disk";
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -12,23 +13,31 @@ const MODELS = {
   xai: "grok-4.6",
   deepseek: "deepseek-v4.1-pro",
 };
-type Given = Partial<Omit<Chat, "key" | "on">> & { t: string; p: string; m: keyof typeof MODELS; w: string; ago: number };
+const NAMES = { pc: "Main PC", mac: "MacBook Pro", srv: "build-1 server" };
+type At = keyof typeof NAMES;
+/** `now`: its row in Now, its group and what it says there. `of`: the chat it is a thread of. */
+type Given = {
+  t: string; p: string; m: keyof typeof MODELS; w: At; ago: number;
+  of?: string; now?: ["needs" | "works" | "done", string, ("asks" | "error")?]; pinned?: boolean; failed?: boolean; unread?: boolean; branch?: string; ahead?: number;
+};
 
 const CHATS: Record<string, Given> = {
-  touch: { t: "Touch controls on phones", p: "orbit-drift", m: "anthropic", w: "pc", ago: 0, badge: "needs", fact: "Asks to run a command" },
-  mob: { t: "Filament mobile apps", p: "filament", m: "anthropic", w: "mac", ago: 0, running: true, threads: ["night", "and", "ios", "sync"], fact: "3 threads at work" },
-  night: { t: "Nightly builds for both stores", p: "filament", m: "anthropic", w: "srv", ago: 4 * MIN, lead: "mob", badge: "needs", fact: "asks which channel" },
-  and: { t: "Android app", p: "filament", m: "anthropic", w: "mac", ago: MIN, lead: "mob", running: true, fact: "step 31" },
-  ios: { t: "iOS app", p: "filament", m: "anthropic", w: "mac", ago: 2 * MIN, lead: "mob", running: true, fact: "step 18" },
-  sync: { t: "Shared sync core", p: "filament", m: "openai", w: "pc", ago: 3 * MIN, lead: "mob", running: true, fact: "testing", branch: "feat/sync-core", ahead: 2 },
-  bake: { t: "Bake the arena lighting", p: "orbit-drift", m: "openai", w: "pc", ago: 8 * MIN, running: true, fact: "step 12" },
-  store: { t: "Store page and screenshots", p: "filament", m: "anthropic", w: "mac", ago: 12 * MIN, badge: "unread", fact: "Finished since you looked" },
-  crab: { t: "Make the crab boss bigger", p: "crab-game", m: "deepseek", w: "srv", ago: HOUR, badge: "err", fact: "The last run failed" },
-  arena: { t: "Arena level", p: "orbit-drift", m: "anthropic", w: "mac", ago: 2 * HOUR, threads: ["props"], finished: 2 },
-  props: { t: "Props and collisions", p: "orbit-drift", m: "anthropic", w: "mac", ago: 21 * MIN, lead: "arena", running: true },
-  launch: { t: "Mobile launch plan", p: "filament", m: "anthropic", w: "pc", ago: 2 * HOUR, threads: ["press", "price"], finished: 3 },
-  press: { t: "Press kit", p: "filament", m: "google", w: "pc", ago: 3 * HOUR, lead: "launch" },
-  price: { t: "Pricing page copy", p: "filament", m: "anthropic", w: "pc", ago: 3 * HOUR, lead: "launch", branch: "site/pricing", ahead: 2 },
+  touch: { t: "Touch controls on phones", p: "orbit-drift", m: "anthropic", w: "pc", ago: 0, now: ["needs", "Asks to run a command", "asks"] },
+  mob: { t: "Filament mobile apps", p: "filament", m: "anthropic", w: "mac", ago: 0, now: ["works", "step 4"] },
+  night: { t: "Nightly builds for both stores", p: "filament", m: "anthropic", w: "srv", ago: 4 * MIN, of: "mob", now: ["needs", "asks which channel", "asks"] },
+  and: { t: "Android app", p: "filament", m: "anthropic", w: "mac", ago: MIN, of: "mob", now: ["works", "step 31"] },
+  ios: { t: "iOS app", p: "filament", m: "anthropic", w: "mac", ago: 2 * MIN, of: "mob", now: ["works", "step 18"] },
+  sync: { t: "Shared sync core", p: "filament", m: "openai", w: "pc", ago: 3 * MIN, of: "mob", now: ["works", "testing"], branch: "feat/sync-core", ahead: 2 },
+  bake: { t: "Bake the arena lighting", p: "orbit-drift", m: "openai", w: "pc", ago: 8 * MIN, now: ["works", "step 12"] },
+  store: { t: "Store page and screenshots", p: "filament", m: "anthropic", w: "mac", ago: 12 * MIN, unread: true, now: ["done", "finished"] },
+  crab: { t: "Make the crab boss bigger", p: "crab-game", m: "deepseek", w: "srv", ago: HOUR, failed: true, now: ["needs", "The last run failed", "error"] },
+  arena: { t: "Arena level", p: "orbit-drift", m: "anthropic", w: "mac", ago: 2 * HOUR, pinned: true },
+  props: { t: "Props and collisions", p: "orbit-drift", m: "anthropic", w: "mac", ago: 3 * HOUR, of: "arena" },
+  sky: { t: "Sky and fog", p: "orbit-drift", m: "openai", w: "pc", ago: 4 * HOUR, of: "arena" },
+  launch: { t: "Mobile launch plan", p: "filament", m: "anthropic", w: "pc", ago: 2 * HOUR },
+  press: { t: "Press kit", p: "filament", m: "google", w: "pc", ago: 3 * HOUR, of: "launch" },
+  price: { t: "Pricing page copy", p: "filament", m: "anthropic", w: "pc", ago: 3 * HOUR, of: "launch", branch: "site/pricing", ahead: 2 },
+  frames: { t: "Phone frames", p: "filament", m: "google", w: "mac", ago: 4 * HOUR, of: "press" },
   cache: { t: "Cache drops entries I still use", p: "filament", m: "openai", w: "pc", ago: 5 * HOUR },
   rel: { t: "Release 0.9.99", p: "filament", m: "xai", w: "pc", ago: DAY },
   warden: { t: "Warden boss balance", p: "orbit-drift", m: "deepseek", w: "pc", ago: 6 * HOUR, branch: "balance/warden", ahead: 4 },
@@ -36,63 +45,61 @@ const CHATS: Record<string, Given> = {
   tide: { t: "Tide puzzle rooms", p: "crab-game", m: "anthropic", w: "pc", ago: 3 * DAY },
 };
 const WORDS = ["Fix the login page", "Write the release notes", "Why is the build slow", "Tidy the settings", "Draw the new icons", "Read last week's crash reports and say which of them is the same bug", "Move the tests", "Cache"];
-const MANY = 500;
 
-export function sampleDesk(now = Date.now(), many = MANY): Desk {
-  const chats: Record<string, Chat> = {};
-  const add = (key: string, { t, p, m, w, ago, ...rest }: Given) => (chats[key] = { ...rest, key, title: t, project: p, machine: w, on: { model: MODELS[m] }, at: now - ago });
-  for (const [key, chat] of Object.entries(CHATS)) add(key, chat);
+export const MACHINES: readonly Machine[] = (Object.keys(NAMES) as At[]).map((id) => ({ id, device: "phone", scope: "full", name: NAMES[id], origins: [`https://${id}.tail51c2.ts.net`], locked: false }));
+
+/** Every row of each machine's feed. */
+export function sampleRows(now = Date.now(), many = 500): Record<string, Row[]> {
+  const chats: Record<string, Given> = { ...CHATS };
   const makers = Object.keys(MODELS) as (keyof typeof MODELS)[];
-  const rest = Array.from({ length: many }, (_, i) => {
-    add(`x${i}`, {
-      t: `${WORDS[i % WORDS.length]} ${i + 1}`, p: "five-hundred", m: makers[(i * 3) % makers.length], w: ["pc", "mac", "srv"][(i * 7) % 3], ago: (i + 1) * 37 * MIN,
-      running: i % 9 === 4, badge: i % 11 === 3 ? "unread" : undefined, ...(i % 6 === 5 ? { branch: `feat/part-${i}`, ahead: (i % 5) + 1 } : null),
+  for (let i = 0; i < many; i++)
+    chats[`x${i}`] = {
+      t: `${WORDS[i % WORDS.length]} ${i + 1}`, p: "five-hundred", m: makers[(i * 3) % makers.length]!, w: (["pc", "mac", "srv"] as const)[(i * 7) % 3]!, ago: DAY + (i + 1) * 37 * MIN,
+      ...(i % 6 === 5 ? { branch: `feat/part-${i}`, ahead: (i % 5) + 1 } : null),
+    };
+  const rows: Record<string, Row[]> = { pc: [], mac: [], srv: [] };
+  for (const [chain, { t: title, p: project, m, w, ago, of, now: row, failed, unread = false, pinned = false, branch, ahead }] of Object.entries(chats)) {
+    const lead = of ? chats[of]! : null;
+    const ranOn = { model: MODELS[m] };
+    const place = branch ? { where: { text: branch, title: "" }, apart: { text: `↑${ahead}`, title: `${ahead} commits not on main` } } : {};
+    const said = { title, project, projectId: project, cwd: `/w/${project}`, remoteKey: `github.com/you/${project}`, when: now - ago, kind: "interactive", ranOn };
+    const near = !lead || lead.w === w;
+    rows[w]!.push({
+      ...said, ...place, id: `chat:${chain}`, chain, unread, pinned, threadOf: near ? of ?? null : null, from: near ? "" : NAMES[lead.w],
+      ...(near ? {} : { leadThere: { machine: lead.w, chat: of } }), ...(failed ? { last: { fact: "failed", failed: true, at: now - ago } } : {}),
     });
-    return `x${i}`;
-  });
-  return {
-    chats,
-    machines: {
-      pc: { id: "pc", name: "Main PC", icon: "monitor", tone: "blue" },
-      mac: { id: "mac", name: "MacBook Pro", icon: "laptop", tone: "purple" },
-      srv: { id: "srv", name: "build-1", icon: "server", tone: "teal" },
-    },
-    now: [
-      { chat: "touch", group: "needs", under: [] },
-      { chat: "mob", group: "needs", under: ["night", "and", "ios", "sync"] },
-      { chat: "crab", group: "needs", under: [] },
-      { chat: "bake", group: "works", under: [] },
-      { chat: "store", group: "done", under: [] },
-    ],
-    pinned: ["arena"],
-    projects: [
-      { id: "filament", name: "filament", tone: "indigo", chats: 14, rows: ["launch", "cache", "rel"] },
-      { id: "orbit-drift", name: "orbit-drift", tone: "pink", chats: 9, rows: ["warden", "ship"] },
-      { id: "crab-game", name: "crab-game", tone: "yellow", chats: 2, rows: ["tide"] },
-      { id: "five-hundred", name: "five-hundred", tone: "teal", chats: many, rows: rest },
-    ],
-    spaces: [{ id: "launch", name: "Launch week" }],
-    library: [
-      { id: "agents", name: "Agents", icon: "atSign", n: 6 },
-      { id: "skills", name: "Skills", icon: "wandSparkles", n: 19 },
-      { id: "memory", name: "Memory", icon: "brain", n: 214 },
-      { id: "plugins", name: "Plugins & Connectors", icon: "puzzle", n: 3 },
-      { id: "artifacts", name: "Artifacts", icon: "shapes", n: 47 },
-    ],
-    limits: [34, 62, 91],
-  };
+    // A lead's machine keeps a row of its own for a thread that runs on another.
+    if (!near) rows[lead.w]!.push({ ...said, id: `chat:${chain}-there`, chain: `${chain}-there`, unread: false, pinned: false, threadOf: of, from: "", runsOn: { machine: { id: w, name: NAMES[w] }, chat: chain, state: row?.[0] === "needs" ? "asks" : row ? "works" : "rests" } });
+    if (!row) continue;
+    const [group, fact, tone = ""] = row;
+    rows[w]!.push({ ...place, id: `now:chat:${chain}`, key: `chat:${chain}`, chain, thread: null, group, title, project, fact, tone, tile: group === "needs" ? "needs" : "model", model: MODELS[m], at: now - ago, under: [], ranOn });
+  }
+  for (const [i, name] of ["filament", "orbit-drift", "crab-game", ...(many ? ["five-hundred"] : [])].entries())
+    for (const id of Object.keys(rows)) rows[id]!.push({ id: `project:${name}`, project: name, name, seen: now - (i + 20) * DAY, remoteKey: `github.com/you/${name}` });
+  rows.pc!.push({ id: "project:launch-week", project: "launch-week", name: "Launch week", seen: now - DAY, remoteKey: null });
+  return rows;
 }
-export const sampleView = (): View => ({ machine: "", chat: "", nowOpen: true, open: ["arena", "launch"], projects: ["filament", "orbit-drift"] });
 
-/** The samples at work: steps go up while they are looked at. @returns what stops them. */
-export function live(desk: ReturnType<typeof createStore<Desk>>, every = 1300) {
-  const timer = setInterval(() => desk.set(({ chats }) => {
-    const next = { ...chats };
-    for (const key of ["and", "ios", "bake"]) {
-      const step = Number(/\d+/.exec(chats[key]?.fact ?? "")?.[0]);
-      if (step) next[key] = { ...chats[key], fact: `step ${step + 1}`, at: Date.now() };
-    }
-    return { chats: next };
-  }), every);
-  return () => clearInterval(timer);
+/** The samples at work: a machine's rows that took a step more since they were last told. */
+export function stepped(rows: readonly Row[]): Row[] {
+  return rows.flatMap((row) => {
+    const step = row.group === "works" && Number(/^step (\d+)$/.exec(String(row.fact))?.[1]);
+    return step ? [{ ...row, fact: `step ${step + 1}` }] : [];
+  });
 }
+
+const some = (n: number) => Array.from({ length: n }, () => ({}));
+/** What a machine answers of what is no row of its feed: its Spaces, and the lists its Library's pages show. */
+export const sampleLists = (machine: string): Record<string, unknown> =>
+  machine === "pc"
+    ? {
+        "/api/spaces": { own: [{ project: "launch-week", name: "Launch week" }] },
+        "/api/agents": { shipped: some(4), saved: some(2) },
+        "/api/skills?place=all": { skills: some(19) },
+        "/api/memory/claims/scopes": { scopes: [{ claims: 180 }, { claims: 34 }] },
+        "/api/plugins/installed": { plugins: some(1) },
+        "/api/mcp-servers?scope=all": { servers: some(2) },
+        "/api/mcp-servers/where": { held: [] },
+        "/api/artifacts": { artifacts: some(47) },
+      }
+    : { "/api/spaces": { own: [] } };

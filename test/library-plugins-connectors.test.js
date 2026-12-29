@@ -746,7 +746,7 @@ describe("the left bar", () => {
   /** The feed's streams the pages opened: lib/bus.js opens one for the module, which every bar made here hears. @type {any[]} */
   const feeds = [];
   test("Plugins & Connectors counts each thing once: the plugins installed, and the connectors that are no plugin's", async () => {
-    const { pluginsCount } = await import("../src/ui/harness/sidebar.js");
+    const { pluginsCount } = await import("../src/ui/harness/lib/library-rows.js");
     const plugins = { plugins: [{ id: "linear@m" }, { id: "guard@m" }] };
     // linear's server comes with its plugin; a switch left for a server that is gone is no connector.
     const servers = { servers: [{ name: "github" }, { name: "linear", plugin: "linear@m" }, { name: "fs" }, { name: "old", orphan: true }] };

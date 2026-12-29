@@ -22,7 +22,8 @@ import { LIBRARY_HITS, SECTIONS, PAGE_ROWS } from "../src/ui/harness/settings/pa
 import { schemaHits, findHits } from "../src/ui/harness/settings/search.js";
 import { schemaAsJson } from "../src/core/schema.js";
 import { defaultConfig } from "../src/config.js";
-import { seesWords, leadingTags, addressed, usedByWords, cardIcon, cardTone, toolsOffWords, agentsCount, COPY_HOLDS, RUNS_HINT, TOOL_WORDS, createAgentCardList } from "../src/ui/harness/lib/agent-cards.js";
+import { seesWords, leadingTags, addressed, usedByWords, cardIcon, cardTone, toolsOffWords, COPY_HOLDS, RUNS_HINT, TOOL_WORDS, createAgentCardList } from "../src/ui/harness/lib/agent-cards.js";
+import { agentsCount } from "../src/ui/harness/lib/library-rows.js";
 import { listed } from "../src/ui/lib/format.js";
 import { prettyModel } from "../src/ui/harness/lib/families.js";
 import { AGENT_CARDS_FILE, CARD_LIMITS, SHIPPED_CARDS, shippedCard } from "../src/services/agent-cards.js";

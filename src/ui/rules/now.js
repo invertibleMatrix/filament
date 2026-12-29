@@ -3,12 +3,9 @@
 // fold behind its lead's finished line. One set of rules for every bar that has a Now, the desktop's (harness/lib/now.js,
 // harness/lib/desk.js, which put the words to it) and the phone apps' (mobile/).
 import { ofNone } from "./family.js";
-import { joinedIn, standing } from "./lists.js";
 import { THREAD_STEPS, threadParent, threadsByLead } from "./threads.js";
 
-/** @typedef {import("./family.js").Chat} Chat */
 /** @typedef {import("./family.js").LedBy} LedBy */
-/** @typedef {import("./family.js").Machine} Machine */
 /** @typedef {import("./family.js").Of} Of */
 /** @typedef {"needs" | "works" | "done"} NowGroup */
 /**
@@ -220,13 +217,13 @@ export function deskGroups(desk, hidden = new Set(), kept = ofNone, standIns = o
 
 /**
  * Which of the other machines' chats wait on you or work, by key, from their Now: a row of theirs under the projects
- * wears the mark (Now folded, the review of s1b). @param {Now<{ key: string }> | null} g @returns {Map<string, "needs" | "works">}
+ * wears the mark (Now folded, the review of s1b), and where a flow of it asks. @param {Now<{ key: string, chain: string, thread: string | null }> | null} g @returns {Map<string, "needs" | "works">}
  */
 export function deskMarks(g) {
   /** @type {Map<string, "needs" | "works">} */
   const marks = new Map();
-  for (const r of g?.works || []) marks.set(r.key, "works");
-  for (const r of g?.needs || []) marks.set(r.key, "needs");
+  for (const r of g?.works || []) marks.set(r.thread ? r.key : r.chain, "works");
+  for (const r of g?.needs || []) marks.set(r.thread ? r.key : r.chain, "needs");
   return marks;
 }
 
@@ -254,38 +251,4 @@ export function nowTree({ held, own = new Map(), kin }) {
     /** @param {string} id @returns {string[]} */
     threads: (id) => threads.get(id) || [],
   };
-}
-
-/**
- * The person's machines' Now as a bar with no machine of its own lists it, a phone's (lists.js `listed` lists the rest):
- * `rows`, each machine's by group, each keyed by its chat's key; `made`, a row for a chat with nothing going of its own.
- * Each group's entries stand newest first by the newest of each: a chat with its threads, or a row by itself. `shown`:
- * the chats that have a row of their own there, by key, which stand in no other list (`listed` `inNow`); one with no more
- * than an agent's row does not.
- * @template {Chat} C
- * @template {NowRow} R
- * @param {import("./family.js").Desk<C>} desk @param {Now<R>} rows
- * @param {{ hidden?: ReadonlySet<string>, made: (c: C) => R, settled: (r: R) => boolean }} o
- * @returns {Now<{ row: R, threads: ThreadAt<R>[] }> & { shown: Set<string> }}
- */
-export function listedNow(desk, rows, { hidden = new Set(), made, settled }) {
-  const { moved, kin, standIns } = joinedIn(desk, { hidden, inNow: new Set([...rows.needs, ...rows.works, ...rows.done].map((r) => r.chain)) });
-  const stands = standing(hidden, ofNone, standIns);
-  /** Each chat that has a row, by its key. @type {Map<string, C>} */
-  const held = new Map();
-  for (const m of desk.machines) for (const c of m.recent) if (!c.aside && stands(m, c) && !moved.gone(m.id, c.there.chain)) held.set(c.key, c);
-  const tree = nowTree({ held, kin });
-  const chats = (/** @type {string} */ key) => (tree.has(key) ? { threadOf: tree.under(key) || "", threads: tree.threads(key) } : null);
-  const kept = (/** @type {R[]} */ list) => list.filter((r) => held.has(r.chain));
-  const { rest, families } = nowFamilies(
-    { needs: kept(rows.needs), works: kept(rows.works), done: kept(rows.done) },
-    { chats, made: (key) => made(/** @type {C} */ (held.get(key))), ownRow: (r, chain) => r.chain === chain && !r.thread, settled },
-  );
-  /** @type {Now<{ row: R, threads: ThreadAt<R>[], at: number }>} */
-  const out = { needs: [], works: [], done: [] };
-  for (const g of NOW_GROUPS) for (const row of rest[g]) out[g].push({ row, threads: [], at: row.at });
-  for (const f of families) out[f.group].push({ row: f.head, threads: f.threads, at: Math.max(f.head.at, ...f.threads.map((t) => t.row.at)) });
-  const shown = new Set(NOW_GROUPS.flatMap((g) => out[g].flatMap((e) => [...(e.row.thread ? [] : [e.row.chain]), ...e.threads.map((t) => t.row.chain)])));
-  for (const g of NOW_GROUPS) out[g].sort((a, b) => b.at - a.at);
-  return { ...out, shown };
 }

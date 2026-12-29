@@ -22,13 +22,14 @@ export const chipTone = (name) => {
 export const standsWords = (as, fact = "") =>
   as === "needs" ? fact || "waits for you" : as === "works" ? fact || "working" : as === "failed" ? "failed" : as === "unread" ? "finished · unread" : "idle";
 
+/** A row of a machine's Now, as far as its words go (lib/desk.js `DeskRow`). @typedef {{ chain: string, thread: string | null, fact: string }} RowSaid */
 /**
  * What a chat does on the machine that has it: what its row in that machine's Now says, else how it stands.
  * @param {{ key: string }} c @param {string} as  how it stands (rules/lists.js `stateOf`)
- * @param {{ needs: readonly { key: string, fact: string }[], works: readonly { key: string, fact: string }[] } | null | undefined} now  the machines' rows of Now
+ * @param {{ needs: readonly RowSaid[], works: readonly RowSaid[] } | null | undefined} now  the machines' rows of Now
  */
 export const factThere = (c, as, now) =>
-  standsWords(as, as === "needs" || as === "works" ? [...(now?.needs || []), ...(now?.works || [])].find((r) => r.key === c.key)?.fact : "");
+  standsWords(as, as === "needs" || as === "works" ? [...(now?.needs || []), ...(now?.works || [])].find((r) => !r.thread && r.chain === c.key)?.fact : "");
 
 /** Which machine has a chat that left this one, or that it is on its way there; and why its word is old, where that machine does not answer. @param {any} s */
 export function awayLine(s) {

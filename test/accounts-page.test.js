@@ -621,9 +621,8 @@ test("the page is the Library's, its row in the left bar shows every account, an
   assert.ok(LIBRARY_PAGES.includes("accounts"));
   assert.equal(routeFor("library", { page: "accounts" }), "#/library/accounts");
   assert.deepEqual({ kind: parseRoute("#/library/accounts").kind, page: /** @type {any} */ (parseRoute("#/library/accounts")).page }, { kind: "library", page: "accounts" });
-  const bar = readFileSync("src/ui/harness/sidebar.js", "utf8");
-  assert.match(bar, /\{ id: "accounts", label: "Accounts & limits", icon: "gauge"/);
-  assert.match(bar, /const g = limitsGlance\(cb\.limits\?\.rows\(\) \|\| \[\]\);/);
+  assert.match(readFileSync("src/ui/harness/lib/library-rows.js", "utf8"), /\{ id: "accounts", label: "Accounts & limits", icon: "gauge"/);
+  assert.match(readFileSync("src/ui/harness/sidebar.js", "utf8"), /const g = limitsGlance\(cb\.limits\?\.rows\(\) \|\| \[\]\);/);
   assert.match(appSource(), /limits: accountKeeper,/);
   assert.match(readFileSync("src/ui/harness/settings/agents.js", "utf8"), /routeFor\("library", \{ page: "accounts" \}\) \}, "Library › Accounts & limits"\)/);
 });

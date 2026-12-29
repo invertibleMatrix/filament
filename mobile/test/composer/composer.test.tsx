@@ -12,9 +12,9 @@ import { PagesProvider } from "../../src/move/Pages";
 import { MenuProvider } from "../../src/parts/Menu";
 import { SheetProvider } from "../../src/parts/Sheet";
 import * as feel from "../../src/parts/feel";
-import { sampleDesk, sampleView } from "../../src/sample/desk";
 import { sampleTalk, setupOn, SOURCES } from "../../src/sample/talk";
 import { createStore } from "../../src/store/store";
+import { given } from "../chats/given";
 
 const measure = jest.requireMock("@shopify/flash-list/dist/recyclerview/utils/measureLayout");
 const metrics = { frame: { x: 0, y: 0, width: 412, height: 892 }, insets: { top: 40, left: 0, right: 0, bottom: 24 } };
@@ -36,12 +36,12 @@ const sheet = async (name: RegExp) => {
   await settle();
   return within(screen.getByTestId("sheet"));
 };
-const show = async (chat = "store") => {
-  const desk = sampleDesk(Date.now(), 1);
-  talk = createStore(sampleTalk(desk.chats[chat]));
+const show = async (chat = "m:mac/chat:store") => {
+  const { desk, view } = given({ view: { chat } });
+  talk = createStore(sampleTalk(desk.get().chats[chat]!));
   await render(
     <GestureHandlerRootView><SafeAreaProvider initialMetrics={metrics}><LookProvider theme="dark">
-      <ListsProvider desk={createStore(desk)} view={createStore({ ...sampleView(), chat })} acts={lists}><TalkProvider talk={talk} acts={acts}>
+      <ListsProvider desk={desk} view={view} acts={lists}><TalkProvider talk={talk} acts={acts}>
         <PagesProvider><MenuProvider><SheetProvider><ChatPage /></SheetProvider></MenuProvider></PagesProvider>
       </TalkProvider></ListsProvider>
     </LookProvider></SafeAreaProvider></GestureHandlerRootView>,
@@ -78,7 +78,7 @@ it("sends what is written, and has nothing to send while the box is empty", asyn
 });
 
 it("offers Stop while the agent works, and Send again as soon as there are words, held for how to send them", async () => {
-  await show("touch");
+  await show("m:pc/chat:touch");
   expect(screen.getByTestId("composer").props.placeholder).toBe("Write to it while it works");
   await press(button("Stop"));
   expect(acts.stop).toHaveBeenCalled();

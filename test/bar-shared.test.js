@@ -97,7 +97,7 @@ describe("a row's words and its machine", () => {
 
   test("what it does: what it asks or the call it is in, else how it stands", () => {
     assert.deepEqual([standsWords("needs", "asks: Which file?"), standsWords("needs"), standsWords("works"), standsWords("failed", "unsaid"), standsWords("unread"), standsWords("")], ["asks: Which file?", "waits for you", "working", "failed", "finished · unread", "idle"]);
-    const now = { needs: [{ key: "k", fact: "wants to run npm test" }], works: [] };
+    const now = { needs: [{ chain: "k", thread: "a1", fact: "its agent's" }, { chain: "k", thread: null, fact: "wants to run npm test" }], works: [] };
     assert.deepEqual([factThere({ key: "k" }, "needs", now), factThere({ key: "other" }, "works", now), factThere({ key: "k" }, "", now), factThere({ key: "k" }, "needs", null)], ["wants to run npm test", "working", "idle", "waits for you"]);
   });
 

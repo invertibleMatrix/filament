@@ -26,18 +26,6 @@ export { cardIcon, cardTone } from "./card-look.js";
  */
 
 /**
- * How many agents the Library holds, as the left bar counts them: each once, a plugin's agents too, which the page
- * lists (the Designer's of 10-26: a count is the rows its page shows). Null where the agents were not read.
- * @param {{ shipped?: any[], saved?: any[], plugins?: any[] } | null | undefined} agents
- * @returns {number | null}
- */
-export function agentsCount(agents) {
-  if (!agents) return null;
-  const n = (/** @type {unknown} */ x) => (Array.isArray(x) ? x.length : 0);
-  return n(agents.shipped) + n(agents.saved) + n(agents.plugins);
-}
-
-/**
  * How a card's file-editing workers start with no card to accept: side by side (true), one at a time ("one"), or each on
  * the chat's card (false). The page's copy of core/meta-words.js `cardWriters`, which test/orchestrator-runtime.test.js
  * holds equal.

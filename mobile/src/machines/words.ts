@@ -56,11 +56,12 @@ const by = (origin: string) => (onTailnet(origin) ? "on your tailnet" : "on the 
 /** Drawn by its name, which is all a computer says of itself. */
 export const iconOf = (name: string): IconName => (/book|laptop/i.test(name) ? "laptop" : /server|cloud|vps/i.test(name) ? "server" : "monitor");
 
+export const TOO_OLD = "Its Filament is too old for this app: update it there";
 /** How the phone stands with a machine, in a few words. */
 export function standingWords(machine: Machine, { state, why, way, out }: Standing, old: boolean) {
   if (machine.locked) return "This phone lost its key to it: pair again";
   if (out) return "It lets this phone in no more";
-  if (state === "live") return old ? "Its Filament is too old for this app: update it there" : `Connected ${by(way ?? "")}`;
+  if (state === "live") return old ? TOO_OLD : `Connected ${by(way ?? "")}`;
   if (why === "trust") return "Another computer answers at its address";
   return state === "joining" ? "Looking for it" : "Out of reach";
 }

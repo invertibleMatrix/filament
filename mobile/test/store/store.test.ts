@@ -1,4 +1,19 @@
-import { createStore, derive } from "../../src/store/store";
+import { createStore, derive, steady } from "../../src/store/store";
+
+it("hands back each piece that says what it said before, and the whole where every one does", () => {
+  const was = { a: { list: [1, { deep: "x" }] }, b: { at: 1 }, c: undefined as string | undefined };
+  expect(steady(was, structuredClone(was))).toBe(was);
+  const next = steady(was, { a: { list: [1, { deep: "x" }] }, b: { at: 2 }, c: undefined });
+  expect(next).toEqual({ a: was.a, b: { at: 2 }, c: undefined });
+  expect(next.a).toBe(was.a);
+  // One less, one more and one of another kind are no longer the same.
+  expect(steady<number[]>([1, 2], [1])).toEqual([1]);
+  expect(steady<object>({ a: 1 }, { b: undefined })).toEqual({ b: undefined });
+  expect(steady<object>([1], { 0: 1 })).toEqual({ 0: 1 });
+  expect(steady<object | null>({ a: 1 }, null)).toBeNull();
+  const first = { a: 1 };
+  expect(steady(undefined, first)).toBe(first);
+});
 
 it("tells of a change, and of nothing where none was made", () => {
   const store = createStore({ a: 1, list: ["x"] });

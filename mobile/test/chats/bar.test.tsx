@@ -4,43 +4,52 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import * as makers from "../../../src/ui/harness/lib/makers.js";
 import { Bar } from "../../src/chats/Bar";
-import { ListsProvider, type Acts } from "../../src/chats/desk";
-import type { Desk, View } from "../../src/chats/types";
+import { foldNow, foldProject, ListsProvider, type Acts } from "../../src/chats/desk";
+import type { View } from "../../src/chats/types";
 import { dark, light } from "../../src/look/colors";
 import { LookProvider } from "../../src/look/Look";
+import { MineProvider, type Mine } from "../../src/machines/mine";
 import { MenuProvider } from "../../src/parts/Menu";
 import { SheetProvider } from "../../src/parts/Sheet";
+import { ToastProvider } from "../../src/parts/Toast";
+import { sampleRows } from "../../src/sample/desk";
 import { createStore } from "../../src/store/store";
-import { sampleDesk, sampleView } from "../../src/sample/desk";
+import { given } from "./given";
 
 const measure = jest.requireMock("@shopify/flash-list/dist/recyclerview/utils/measureLayout");
 const metrics = { frame: { x: 0, y: 0, width: 412, height: 892 }, insets: { top: 40, left: 0, right: 0, bottom: 24 } };
 
-let desk: ReturnType<typeof createStore<Desk>>;
-let view: ReturnType<typeof createStore<View>>;
+let made: ReturnType<typeof given>;
 let backs: (() => boolean)[];
 const acts = { pin: jest.fn(), archive: jest.fn(), unread: jest.fn(), clearDone: jest.fn(), ask: jest.fn() } satisfies Acts;
 const open = jest.fn();
+const standing = { state: "joining", since: 0, why: null, way: null, out: false };
 
 beforeEach(() => {
-  jest.useFakeTimers();
+  jest.useFakeTimers({ now: 1_800_000_000_000 });
   jest.clearAllMocks();
   measure.measureItemLayout.mockImplementation(() => ({ x: 0, y: 0, width: 412, height: 20 }));
-  desk = createStore(sampleDesk(Date.now(), 40));
-  view = createStore(sampleView());
   backs = [];
   jest.spyOn(BackHandler, "addEventListener").mockImplementation((_, ask) => {
     backs.push(ask as () => boolean);
     return { remove: () => { backs = backs.filter((b) => b !== ask); } };
   });
 });
-afterEach(() => jest.useRealTimers());
+afterEach(() => {
+  made.close();
+  jest.useRealTimers();
+});
 
-const show = async (theme: "dark" | "light" = "dark") => {
+const show = async ({ theme = "dark", about = {}, ...o }: { theme?: "dark" | "light"; about?: Record<string, { old: boolean }> } & Parameters<typeof given>[0] = {}) => {
+  made = given({ rows: sampleRows(Date.now(), 40), ...o, view: { open: ["m:mac/chat:arena", "m:pc/chat:launch"], ...o.view } });
+  const mine = {
+    machines: { now: createStore({ ...made.machines.get(), about, gone: null }), phone: async () => "Galaxy" },
+    wire: { at: () => ({ standing: createStore(standing) }) },
+  } as unknown as Mine;
   await render(
-    <GestureHandlerRootView><SafeAreaProvider initialMetrics={metrics}><LookProvider theme={theme}>
-      <ListsProvider desk={desk} view={view} acts={acts}><MenuProvider><SheetProvider><Bar onOpen={open} /></SheetProvider></MenuProvider></ListsProvider>
-    </LookProvider></SafeAreaProvider></GestureHandlerRootView>,
+    <GestureHandlerRootView><SafeAreaProvider initialMetrics={metrics}><LookProvider theme={theme}><MineProvider mine={mine}><ToastProvider>
+      <ListsProvider desk={made.desk} view={made.view} acts={acts}><MenuProvider><SheetProvider><Bar onOpen={open} /></SheetProvider></MenuProvider></ListsProvider>
+    </ToastProvider></MineProvider></LookProvider></SafeAreaProvider></GestureHandlerRootView>,
   );
   await settle();
 };
@@ -48,36 +57,45 @@ const settle = () => act(async () => { jest.advanceTimersByTime(1500); });
 const press = (el: ReturnType<typeof screen.getByTestId>) => fireEvent(el, "buttonPress", { nativeEvent: {} });
 const hold = async (id: string) => {
   await fireEvent(screen.getByTestId(id), "buttonLongPress", { nativeEvent: {} });
+  return menu();
+};
+const menu = async () => {
   await fireEvent(screen.getByTestId("menu"), "layout", { nativeEvent: { layout: { x: 0, y: 0, width: 318, height: 400 } } });
   await settle();
   return within(screen.getByTestId("menu"));
 };
-const colorOf = (words: string) => StyleSheet.flatten(screen.getAllByText(words)[0].props.style).color;
+const label = (id: string) => screen.getByTestId(id).props.accessibilityLabel;
+const styleOf = (words: string) => StyleSheet.flatten(screen.getAllByText(words)[0]!.props.style);
 
 it.each([["dark", dark], ["light", light]] as const)("draws each kind of row in %s", async (theme, c) => {
-  await show(theme);
-  for (const words of ["Now", "Needs you", "Working", "Done", "Pinned", "Spaces", "Launch week", "Projects", "Library", "Memory", "Accounts & limits", "3 finished", "feat/sync-core", "site/pricing", "↑2"])
-    if (words !== "feat/sync-core") expect(screen.getAllByText(words).length).toBeGreaterThan(0);
-  expect(colorOf("Asks to run a command")).toBe(c.needs);
-  expect(colorOf("The last run failed")).toBe(c.err);
-  expect(colorOf("step 31")).toBe(c.l3);
-  expect(colorOf("Touch controls on phones")).toBe(c.l1);
-  expect(colorOf("orbit-drift")).toBe(c.pink);
+  await show({ theme, view: { finished: ["m:pc/chat:launch"] } });
+  for (const words of ["Now", "Needs you", "Working", "Done", "Pinned", "Spaces", "Launch week", "Projects", "Library", "Memory", "214", "Accounts & limits", "3 finished", "Phone frames", "balance/warden", "↑4"])
+    expect([words, screen.queryAllByText(words).length > 0]).toEqual([words, true]);
+  expect(styleOf("Asks to run a command").color).toBe(c.needs);
+  expect(styleOf("The last run failed").color).toBe(c.err);
+  expect(styleOf("step 31").color).toBe(c.l3);
+  expect(styleOf("Touch controls on phones").color).toBe(c.l1);
 });
 
 it("says a row in words to one who does not see its marks", async () => {
   await show();
-  expect(screen.getByTestId("now-touch").props.accessibilityLabel).toBe("Touch controls on phones, waits for you, Asks to run a command, orbit-drift, on Main PC, now");
-  expect(screen.getByTestId("chat-price").props.accessibilityLabel).toBe("Pricing page copy, site/pricing, on Main PC, 3h");
-  expect(screen.getByTestId("chat-arena").props.accessibilityLabel).toBe("Arena level, 1 thread, on MacBook Pro, 2h");
-  await act(async () => view.set({ machine: "pc" }));
-  expect(screen.getByTestId("now-touch").props.accessibilityLabel).not.toContain("Main PC");
+  expect(label("now-m:pc/chat:touch")).toBe("Touch controls on phones, waits for you, Asks to run a command, orbit-drift, on Main PC, now");
+  expect(label("now-m:mac/chat:mob")).toBe("Filament mobile apps, waits for you, 4 threads · step 4, filament, on MacBook Pro, now");
+  expect(label("under-m:srv/chat:night")).toBe("Nightly builds for both stores, waits for you, asks which channel, on build-1 server");
+  expect(label("under-m:mac/chat:and")).toBe("Android app, at work, step 31");
+  expect(label("chat-m:pc/chat:warden")).toBe("Warden boss balance, balance/warden, 4 commits not on main, on Main PC, 6h");
+  expect(label("chat-m:mac/chat:arena")).toBe("Arena level, 2 threads, on MacBook Pro, 2h");
+  await act(async () => { foldNow(made.view); foldProject(made.view, "repo:github.com/you/orbit-drift", false); });
+  expect(label("project-repo:github.com/you/orbit-drift")).toBe("orbit-drift, 4 chats, A chat in it waits for you · 1 working in it");
+  await act(async () => foldNow(made.view));
+  await act(async () => made.view.set({ machine: "pc" }));
+  expect(label("now-m:pc/chat:touch")).not.toContain("Main PC");
 });
 
 it("draws the row a step belongs to, and no other", async () => {
   await show();
   const drawn = jest.spyOn(makers, "makerOf");
-  await act(async () => desk.set(({ chats }) => ({ chats: { ...chats, and: { ...chats.and, fact: "step 32" } } })));
+  await act(async () => made.say("mac", [{ id: "now:chat:and", fact: "step 32" }]));
   expect(screen.getByText("step 32")).toBeTruthy();
   expect(drawn).toHaveBeenCalledTimes(1);
   drawn.mockRestore();
@@ -85,56 +103,147 @@ it("draws the row a step belongs to, and no other", async () => {
 
 it("opens a chat, folds its threads and folds Now", async () => {
   await show();
-  await press(screen.getByTestId("chat-cache"));
-  expect(open).toHaveBeenCalledWith("cache");
-  expect(screen.getByTestId("chat-press")).toBeTruthy();
+  await press(screen.getByTestId("chat-m:pc/chat:cache"));
+  expect(open).toHaveBeenCalledWith("m:pc/chat:cache");
+  await press(screen.getByLabelText("3 finished"));
+  expect(screen.getByTestId("chat-m:pc/chat:press")).toBeTruthy();
   await press(screen.getByLabelText("Fold the threads of Mobile launch plan"));
-  expect(screen.queryByTestId("chat-press")).toBeNull();
+  expect(screen.queryByTestId("chat-m:pc/chat:press")).toBeNull();
   await press(screen.getByLabelText("Now, 3 waiting for you"));
-  expect(screen.queryByTestId("now-touch")).toBeNull();
+  expect(screen.queryByTestId("now-m:pc/chat:touch")).toBeNull();
+  // Folded away, it stands at home, where its project says so.
+  expect(screen.getByTestId("chat-m:pc/chat:touch")).toBeTruthy();
+});
+
+it("shows older rows of a project, and the older of what is done, as they are asked for", async () => {
+  await show({ rows: sampleRows(Date.now(), 55), view: { projects: { "repo:github.com/you/five-hundred": true, "repo:github.com/you/orbit-drift": false, "repo:github.com/you/filament": false } } });
+  measure.measureItemLayout.mockImplementation(() => ({ x: 0, y: 0, width: 412, height: 2 }));
+  expect(made.view.get().older).toEqual({});
+  await press(screen.getByText("Show older (5)"));
+  expect(made.view.get().older).toEqual({ "repo:github.com/you/five-hundred": 100 });
+  expect(screen.queryByText("Show older (5)")).toBeNull();
+  const done = ["warden", "cache", "rel", "tide"].map((chain, i) => ({ id: `now:chat:${chain}`, key: `chat:${chain}`, chain, thread: null, group: "done", title: chain, project: "x", fact: "finished", tone: "", at: Date.now() - i * 1000, under: [] }));
+  await act(async () => made.say("pc", done));
+  await press(screen.getByText(/^Earlier \(\d\)$/));
+  expect(screen.queryByText(/^Earlier/)).toBeNull();
 });
 
 it("keeps a held row's menu on its chat, whatever the list does meanwhile", async () => {
   await show();
-  const menu = await hold("now-crab");
-  await act(async () => desk.set(({ now, projects }) => ({
-    now: [{ chat: "cache", group: "needs", under: [] }, ...now.filter((row) => row.chat !== "crab")],
-    projects: projects.map((p) => ({ ...p, rows: p.rows.filter((x) => x !== "cache") })),
-  })));
-  expect(screen.queryByTestId("now-cache", { includeHiddenElements: true })).toBeTruthy();
-  await press(menu.getByText("Archive"));
-  expect(acts.archive).toHaveBeenCalledWith("crab");
+  const items = await hold("now-m:srv/chat:crab");
+  await act(async () => {
+    made.say("srv", [], ["now:chat:crab"]);
+    made.say("pc", [{ id: "now:chat:cache", key: "chat:cache", chain: "cache", thread: null, group: "needs", title: "Cache drops entries I still use", project: "filament", fact: "asks", tone: "asks", at: Date.now(), under: [] }]);
+  });
+  expect(screen.queryByTestId("now-m:pc/chat:cache", { includeHiddenElements: true })).toBeTruthy();
+  await press(items.getByText("Archive"));
+  expect(acts.archive).toHaveBeenCalledWith("m:srv/chat:crab");
   await settle();
   expect(screen.queryByTestId("menu")).toBeNull();
+});
+
+it("gives a flow's row the menu of its chat, and an agent's none", async () => {
+  await show();
+  const row = { chain: "bake", group: "needs", project: "orbit-drift", tone: "asks", at: Date.now(), under: [] };
+  await act(async () => made.say("pc", [
+    { ...row, id: "now:flow:f1", key: "flow:f1", thread: null, title: "Bake the arena lighting", fact: "Review the plan" },
+    { ...row, id: "now:thread:a3", key: "thread:a3", thread: "a3", agent: "Shader reader", title: "Shader reader", fact: "asks to read a file" },
+  ]));
+  await fireEvent(screen.getByTestId("now-m:pc/thread:a3"), "buttonLongPress", { nativeEvent: {} });
+  expect(screen.queryByTestId("menu")).toBeNull();
+  await press((await hold("now-m:pc/flow:f1")).getByText("Archive"));
+  expect(acts.archive).toHaveBeenCalledWith("m:pc/chat:bake");
 });
 
 it("says so where the held chat is deleted on its machine", async () => {
   await show();
-  const menu = await hold("chat-rel");
-  await act(async () => desk.set(({ chats: { rel: _, ...chats } }) => ({ chats })));
-  expect(menu.getByText("This chat is gone")).toBeTruthy();
+  const items = await hold("chat-m:pc/chat:rel");
+  await act(async () => made.say("pc", [], ["chat:rel"]));
+  expect(items.getByText("This chat is gone")).toBeTruthy();
 });
 
 it("closes a menu with Back and with a press beside it", async () => {
   await show();
-  await hold("project-filament");
+  await hold("project-repo:github.com/you/filament");
   expect(within(screen.getByTestId("menu")).getByText("New chat in filament")).toBeTruthy();
   await act(async () => { expect(backs.at(-1)!()).toBe(true); });
   await settle();
   expect(screen.queryByTestId("menu")).toBeNull();
-  await hold("chat-rel");
+  await hold("chat-m:pc/chat:rel");
   await press(screen.getByLabelText("Close the menu"));
   await settle();
   expect(screen.queryByTestId("menu")).toBeNull();
   expect(backs).toHaveLength(0);
 });
 
-it("moves no row while a finger is on the list", async () => {
+it("moves no row while a finger is on the list, nor while it flies from one", async () => {
   await show();
   const list = screen.getByTestId("bar");
+  const pass = (ms: number) => act(async () => { jest.advanceTimersByTime(ms); });
+  const row = () => screen.queryByTestId("now-m:pc/chat:touch");
   await fireEvent(list, "touchStart");
-  await act(async () => desk.set(({ now }) => ({ now: now.filter((row) => row.chat !== "touch") })));
-  expect(screen.getByTestId("now-touch")).toBeTruthy();
-  await fireEvent(list, "touchEnd");
-  expect(screen.queryByTestId("now-touch")).toBeNull();
+  await act(async () => made.say("pc", [], ["now:chat:touch", "chat:touch"]));
+  expect(row()).toBeTruthy();
+  // A finger of two goes, and as the drag begins Android says that the touch is over.
+  await fireEvent(list, "touchEnd", { nativeEvent: { touches: [{}] } });
+  await pass(1000);
+  expect(row()).toBeTruthy();
+  await fireEvent(list, "touchCancel", { nativeEvent: { touches: [] } });
+  await fireEvent(list, "scrollBeginDrag", { nativeEvent: {} });
+  await pass(1000);
+  expect(row()).toBeTruthy();
+  await fireEvent(list, "scrollEndDrag", { nativeEvent: {} });
+  await pass(40);
+  await fireEvent(list, "momentumScrollBegin", { nativeEvent: {} });
+  await pass(1000);
+  expect(row()).toBeTruthy();
+  await fireEvent(list, "momentumScrollEnd", { nativeEvent: {} });
+  await pass(100);
+  expect(row()).toBeNull();
+});
+
+it("lists one machine alone, chosen at its top", async () => {
+  await show();
+  await press(screen.getByLabelText("Showing All machines. Choose a machine"));
+  await press((await menu()).getByText("build-1 server"));
+  await settle();
+  expect(screen.getByLabelText("Showing build-1 server. Choose a machine")).toBeTruthy();
+  expect(screen.queryByTestId("now-m:srv/chat:crab")).toBeTruthy();
+  expect(screen.queryByTestId("now-m:pc/chat:touch")).toBeNull();
+});
+
+it("greys the rows of a machine that does not answer", async () => {
+  await show();
+  const faded = (id: string) => StyleSheet.flatten(screen.getByTestId(id).props.style).opacity;
+  await act(async () => made.stand("srv", false));
+  await act(async () => { jest.advanceTimersByTime(6_100); });
+  expect([faded("now-m:srv/chat:crab"), faded("under-m:srv/chat:night"), faded("now-m:pc/chat:touch")]).toEqual([0.5, 0.5, undefined]);
+  expect(label("now-m:srv/chat:crab")).toMatch(/, its machine does not answer$/);
+  await press(screen.getByLabelText("Showing All machines. Choose a machine"));
+  expect((await menu()).getByText("Out of reach: its chats as they last stood")).toBeTruthy();
+});
+
+it("says that a machine's Filament is too old, not that it is out of reach", async () => {
+  const { srv: _, ...rows } = sampleRows(Date.now(), 0);
+  await show({ rows, about: { srv: { old: true } } });
+  await act(async () => { jest.advanceTimersByTime(6_100); });
+  await press(screen.getByLabelText("Showing All machines. Choose a machine"));
+  const items = await menu();
+  expect(items.getByText("Its Filament is too old for this app: update it there")).toBeTruthy();
+  expect(items.queryByText(/Out of reach/)).toBeNull();
+});
+
+it("asks for a computer first of all where the phone has none", async () => {
+  await show({ all: [], rows: {} });
+  expect(screen.getByText("Pair this phone with a computer")).toBeTruthy();
+  expect(screen.queryByText("Library")).toBeNull();
+  await press(screen.getByText("Pair a machine"));
+  await settle();
+  expect(screen.getByTestId("sheet")).toBeTruthy();
+});
+
+it("says why a machine it never heard lists nothing", async () => {
+  const { srv: _, ...rows } = sampleRows(Date.now(), 0);
+  await show({ rows, view: {} satisfies Partial<View> });
+  expect(label("unheard-srv")).toBe("build-1 server, Looking for it");
 });

@@ -1,149 +1,191 @@
 // The rows of the left bar. Each reads its own chat, so what one chat does draws one row again; each draws its own
 // piece of the lines that join a lead to its threads, so a row that comes or goes leaves none hanging.
-import { memo, useEffect, useRef } from "react";
+import { memo, useEffect, useRef, type ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
-import { soft } from "../look/colors";
+import type { Machine as Paired } from "../../modules/filament-transport";
+import { chipTone } from "../../../src/ui/harness/lib/bar-rows.js";
+import { soft, type Tone } from "../look/colors";
 import { Icon } from "../look/Icon";
 import { useColors } from "../look/Look";
-import { Arc, Mark, makerOf, Tile } from "../look/Mark";
+import { Arc, Mark, makerOf, Tile, type Badge } from "../look/Mark";
+import type { IconName } from "../look/shapes";
 import { digits, Words } from "../look/Words";
+import { MachineSheet } from "../machines/MachineSheet";
+import { useMachines, useStanding } from "../machines/mine";
+import { PairSheet } from "../machines/PairSheet";
+import { standingWords } from "../machines/words";
 import { SPRING } from "../move/settle";
-import { Count } from "../parts/Button";
+import { Button, Count } from "../parts/Button";
 import { Press } from "../parts/Press";
-import { foldNow, foldProject, foldThreads, useAge, useDesk, useLists, useView } from "./desk";
-import type { Line, Place } from "./lines";
-import type { Chat, Group, Machine } from "./types";
+import { useSheet } from "../parts/Sheet";
+import { foldFinished, foldNow, foldProject, foldThreads, showOlder, useAge, useDesk, useLists, useView } from "./desk";
+import { ROWS_SHOWN, type Branch, type Line } from "./lines";
+import type { Chat, Group, RunsOn, Told } from "./types";
 
 /** What a press or a hold on a row does. `row` is what was held. */
-export type Touch = { open: (chat: string) => void; hold: (chat: string, row: View | null) => void; holdProject: (project: string, row: View | null) => void };
+export type Touch = { open: (chat: string) => void; hold: (line: string, row: View | null) => void; holdProject: (project: string, row: View | null) => void };
+type Of<K extends Line["kind"]> = Extract<Line, { kind: K }>;
+type Held<K extends Line["kind"]> = { line: Of<K>; touch?: Touch; lifted?: boolean };
 
 export const Row = memo(function Row({ line, touch }: { line: Line; touch: Touch }) {
   switch (line.kind) {
     case "section": return <Section line={line} />;
+    case "alone": return <Alone />;
+    case "unheard": return <Unheard id={line.machine} />;
     case "group": return <GroupHead group={line.group} />;
     case "now": return <NowRow line={line} touch={touch} />;
     case "under": return <Under line={line} touch={touch} />;
+    case "earlier": return <Earlier n={line.n} />;
     case "chat": return <ChatRow line={line} touch={touch} />;
-    case "finished": return <Finished chat={line.chat} />;
+    case "finished": return <Finished line={line} />;
     case "project": return <ProjectRow line={line} touch={touch} />;
+    case "older": return <Older line={line} />;
     case "space": return <SpaceRow id={line.space} />;
     case "library": return <LibraryRow id={line.entry} />;
-    case "limits": return <LimitsRow />;
   }
 });
 
 /** What a chat is up to, for one who hears its row and does not see its mark. */
 const STATE = { needs: "waits for you", err: "failed", unread: "not read yet" } as const;
-const told = (chat: Chat, age: string, machine?: Machine, more = "") =>
-  [chat.title, chat.badge ? STATE[chat.badge] : chat.running ? "at work" : "", more, chat.branch, machine && `on ${machine.name}`, age].filter(Boolean).join(", ");
+const heard = (title: string, { badge, running }: { badge?: Badge; running: boolean }, ...more: string[]) =>
+  [title, badge ? STATE[badge] : running ? "at work" : "", ...more].filter(Boolean).join(", ");
+const where = (runs: RunsOn | null) => (runs ? `${runs.going ? "going to" : "on"} ${runs.name}` : "");
+const SILENT = "its machine does not answer";
 
-const useChat = (key: string) => useDesk((desk) => desk.chats[key] as Chat | undefined);
-/** The machine a row wears: none while the bar shows one machine's chats alone. */
-function useMachine(id = "") {
-  const all = useView((view) => !view.machine);
-  return useDesk((desk) => (all ? (desk.machines[id] as Machine | undefined) : undefined));
+/** What was said of a chat, now or last: while a finger is on the list it still shows a row whose chat has left it. */
+function useLast<T>(key: string, said: T | undefined) {
+  const last = useRef({ key, said });
+  if (said || last.current.key !== key) last.current = { key, said };
+  return last.current.said;
 }
+const useChat = (key: string) => useLast(key, useDesk((desk) => desk.chats[key] as Chat | undefined));
+const useTold = (key: string) => useLast(key, useDesk((desk) => desk.told[key] as Told | undefined));
+/** Whether the machine that says this of its chat does not answer: the row is as it last stood. */
+const useAway = (machine = "") => useDesk((desk) => !!desk.machines?.find((m) => m.id === machine)?.away);
 
-function On({ machine }: { machine?: Machine }) {
+function On({ runs, size = 15 }: { runs: RunsOn | null; size?: number }) {
   const c = useColors();
-  return machine ? <Icon name={machine.icon} size={15} color={c[machine.tone]} /> : null;
+  if (!runs) return null;
+  const icon = <Icon name={runs.icon} size={size} color={runs.off ? c.l3 : c[runs.tone]} />;
+  return runs.going ? <View style={styles.going}><Icon name="arrowRight" size={11} color={c.l3} />{icon}</View> : icon;
 }
 /** `slim`: beside a machine's icon that stands in no column. */
-const Age = ({ children, slim }: { children: string | number; slim?: boolean }) => <Words size={12.5} tone="l3" numberOfLines={1} style={[digits, slim ? null : styles.age]}>{children}</Words>;
+const Age = ({ children, slim }: { children: ReactNode; slim?: boolean }) => <Words size={12.5} tone="l3" numberOfLines={1} style={[digits, slim ? null : styles.age]}>{children}</Words>;
 
-/** The piece of the lines a row under its lead draws: down its left side, and across to its mark. */
-function Joint({ place, x, across, y }: { place: Place; x: number; across: number; y: number }) {
+/** From one step of threads to the next. */
+const STEP = 30;
+/**
+ * The lines that join a lead to its threads, as far as one row draws them: those that go past it to a later row, its own
+ * down to its mark and across, and the start of those under it. `x`: the first step's.
+ */
+function Rails({ at: { step, lead, last, past }, x, y, across }: { at: Branch; x: number; y: number; across: number }) {
   const { tree } = useColors();
+  const down = (key: string, left: number, ends: object) => <View key={key} style={[styles.line, { left, backgroundColor: tree }, ends]} />;
+  const own = x + STEP * (step - 1);
+  const by = Array.from({ length: step }, (_, i) => i).filter((s) => past & (1 << s));
   return (
     <>
-      <View style={[styles.line, { left: x, top: 0, backgroundColor: tree }, place === "last" ? { height: y } : styles.down]} />
-      <View style={[styles.line, { left: x, top: y, width: across, height: 1.5, backgroundColor: tree }]} />
+      {by.map((s) => down(`past${s}`, x + STEP * (s - 1), styles.whole))}
+      {step ? down("own", own, last ? { top: 0, height: y } : styles.whole) : null}
+      {step ? <View style={[styles.line, { left: own, top: y, width: across, height: 1.5, backgroundColor: tree }]} /> : null}
+      {lead ? down("lead", own + STEP, { top: y + 14, bottom: 0 }) : null}
     </>
   );
 }
-/** The start of them, under the lead's own mark. */
-function Stem({ x }: { x: number }) {
-  const { tree } = useColors();
-  return <View style={[styles.line, styles.stem, { left: x, backgroundColor: tree }]} />;
+
+/** A line under a row's title: whose thread it is, whose agents began it, where it works. */
+function Beside({ icon, words, children }: { icon: IconName; words: string; children?: ReactNode }) {
+  const c = useColors();
+  return (
+    <View style={styles.beside}>
+      <Icon name={icon} size={13} color={c.l3} />
+      <Words size={12.5} tone="l3" numberOfLines={1} style={styles.cuts}>{words}</Words>
+      {children}
+    </View>
+  );
+}
+/** What its place holds that is not on main yet. */
+function Apart({ words }: { words: string }) {
+  const c = useColors();
+  return <View style={[styles.apart, { backgroundColor: soft(c.yellow, 0.17) }]}><Words size={11} weight={600} tone="yellow" style={digits}>{words}</Words></View>;
+}
+function Places({ of = "", from, chat }: { of?: string; from: string; chat: Chat }) {
+  return (
+    <>
+      {from ? <Beside icon="bot" words={from} /> : null}
+      {of ? <Beside icon="messagesSquare" words={of} /> : null}
+      {chat.where ? <Beside icon="gitBranch" words={chat.where}>{chat.apart ? <Apart words={chat.apart.text} /> : null}</Beside> : null}
+    </>
+  );
 }
 
-export function ChatRow({ line, touch, lifted }: { line: Extract<Line, { kind: "chat" }>; touch?: Touch; lifted?: boolean }) {
+export function ChatRow({ line, touch, lifted }: Held<"chat">) {
   const c = useColors();
   const { view } = useLists();
   const row = useRef<View>(null);
   const chat = useChat(line.chat);
+  const away = useAway(chat?.machine);
   const current = useView((v) => v.chat === line.chat);
-  const machine = useMachine(chat?.machine);
   const age = useAge(chat?.at ?? 0);
   if (!chat) return <View style={styles.row} />;
-  const { place, threads } = line;
-  const under = place === "thread" || place === "last";
-  const open = place === "lead";
-  const unread = chat.badge === "unread";
-  const two = !!chat.branch;
+  const { threads, lead, of } = line;
+  const step = lifted ? 0 : line.step;
+  // Under the chat that began it, whose agents did needs no saying.
+  const from = line.step ? "" : chat.from;
+  const more = !!(from || of || chat.where);
+  const over = lifted ? c.panel : c.bar;
   return (
     <View>
-      {under && !lifted ? <Joint place={place} x={28} across={11} y={two ? 21 : 22} /> : null}
+      {lifted ? null : <Rails at={line} x={28} across={11} y={more ? 21 : 22} />}
       <Press
         ref={row}
         testID={`chat-${line.chat}`}
-        label={told(chat, age, machine, threads.length ? `${threads.length} thread${threads.length > 1 ? "s" : ""}` : "")}
+        label={heard(chat.title, chat, line.said, from, of, chat.where, chat.apart?.title ?? "", where(chat.runs), age, away ? SILENT : "")}
         state={{ selected: current }}
         onPress={touch && (() => touch.open(line.chat))}
-        onHold={touch && (() => touch.hold(line.chat, row.current))}
-        style={[styles.row, two ? styles.two : null, lifted ? styles.lifted : null, under && !lifted ? styles.under : null, threads.length ? styles.folds : null, current && !lifted ? { backgroundColor: c.ctl } : null]}
+        onHold={touch && (() => touch.hold(line.id, row.current))}
+        style={[styles.row, more ? styles.more : null, lifted ? styles.lifted : null, step ? { paddingLeft: 11 + STEP * step } : null, threads ? styles.folds : null, away ? styles.away : null, current && !lifted ? { backgroundColor: c.ctl } : null]}
       >
-        <View style={two ? styles.markTwo : null}>
-          <Mark maker={makerOf(chat.on)} running={chat.running} badge={chat.badge} over={lifted ? c.panel : c.bar} />
+        <View style={more ? styles.markMore : null}>
+          <Mark maker={makerOf(chat.on)} running={chat.running} badge={chat.badge} over={over} />
         </View>
         <View style={styles.fill}>
-          <Words weight={unread ? 600 : 400} numberOfLines={1}>{chat.title}</Words>
-          {two ? <Branch name={chat.branch!} ahead={chat.ahead} /> : null}
+          <Words weight={chat.badge === "unread" ? 600 : 400} numberOfLines={1}>{chat.title}</Words>
+          <Places from={from} of={of} chat={chat} />
         </View>
-        {threads.length && !open ? <Stack threads={threads} over={lifted ? c.panel : c.bar} /> : null}
-        <View style={[styles.end, two ? styles.endTwo : null]}>
-          <On machine={machine} />
-          {threads.length ? null : <Age>{age}</Age>}
+        {line.stack.length ? <Stack chats={line.stack} over={over}>{threads}</Stack> : null}
+        <View style={[styles.end, more ? styles.endMore : null]}>
+          <On runs={chat.runs} />
+          {threads ? null : <Age>{age}</Age>}
         </View>
       </Press>
-      {open && !lifted ? <Stem x={28} /> : null}
-      {threads.length ? <Fold chat={line.chat} open={open} name={chat.title} onPress={touch && (() => foldThreads(view, line.chat))} lifted={lifted} two={two} /> : null}
+      {threads ? <Fold chat={line.chat} open={lead} name={chat.title} onPress={touch && (() => foldThreads(view, line.chat))} lifted={lifted} more={more} /> : null}
     </View>
   );
 }
 
-function Branch({ name, ahead }: { name: string; ahead?: number }) {
-  const c = useColors();
-  return (
-    <View style={styles.branch}>
-      <Icon name="gitBranch" size={13} color={c.l3} />
-      <Words size={12.5} tone="l3" numberOfLines={1} style={styles.cuts}>{name}</Words>
-      {ahead ? <View style={[styles.ahead, { backgroundColor: soft(c.yellow, 0.17) }]}><Words size={11} weight={600} tone="yellow" style={digits}>↑{ahead}</Words></View> : null}
-    </View>
-  );
-}
-
-/** The marks of threads that are folded away, three at most, and how many there are. */
-function Stack({ threads, over }: { threads: readonly string[]; over: string }) {
+/** The marks of chats that are folded away, and a number after them. */
+function Stack({ chats, over, children }: { chats: readonly string[]; over: string; children?: ReactNode }) {
   return (
     <View style={styles.stack}>
-      {threads.slice(0, 3).map((key) => <Small key={key} chat={key} over={over} />)}
-      <Words size={12} weight={500} tone="l3" style={digits}>{threads.length}</Words>
+      {chats.map((key) => <Small key={key} chat={key} over={over} />)}
+      {children ? <Words size={12} weight={500} tone="l3" style={digits}>{children}</Words> : null}
     </View>
   );
 }
 function Small({ chat: key, over }: { chat: string; over: string }) {
   const chat = useChat(key);
-  return chat ? <Mark size={16} maker={makerOf(chat.on)} running={chat.running} badge={chat.badge} over={over} /> : null;
+  // One that finished since you looked says nothing here.
+  return chat ? <Mark size={16} maker={makerOf(chat.on)} running={chat.running} badge={chat.badge === "unread" ? undefined : chat.badge} over={over} /> : null;
 }
 
 /** Beside the row and not in it: it is a button of its own, for a finger and for a screen reader. */
-function Fold({ chat, open, name, onPress, lifted, two }: { chat: string; open: boolean; name: string; onPress?: () => void; lifted?: boolean; two: boolean }) {
+function Fold({ chat, open, name, onPress, lifted, more }: { chat: string; open: boolean; name: string; onPress?: () => void; lifted?: boolean; more: boolean }) {
   const c = useColors();
   const turn = useTurn(open, chat);
   return (
-    <Press label={`${open ? "Fold" : "Show"} the threads of ${name}`} state={{ expanded: open }} onPress={onPress} style={[styles.fold, two ? styles.foldTwo : null, lifted ? styles.foldLifted : null]}>
+    <Press label={`${open ? "Fold" : "Show"} the threads of ${name}`} state={{ expanded: open }} onPress={onPress} style={[styles.fold, more ? styles.foldMore : null, lifted ? styles.foldLifted : null]}>
       <Animated.View style={turn}><Icon name="chevronRight" size={16} color={c.l3} /></Animated.View>
     </Press>
   );
@@ -159,97 +201,119 @@ function useTurn(open: boolean, chat: string) {
   return useAnimatedStyle(() => ({ transform: [{ rotate: `${at.value * 90}deg` }] }));
 }
 
-function Finished({ chat }: { chat: string }) {
+function Finished({ line }: { line: Of<"finished"> }) {
   const c = useColors();
-  const { acts } = useLists();
-  const n = useDesk((desk) => desk.chats[chat]?.finished ?? 0);
+  const { view } = useLists();
+  const turn = useTurn(line.open, line.id);
   return (
     <View>
-      <Joint place="last" x={28} across={11} y={19} />
-      <Press onPress={() => acts.ask("finished", chat)} style={[styles.row, styles.under, styles.finished]}>
+      <Rails at={line} x={line.now ? 30 : 28} across={line.now ? 14 : 11} y={line.now ? 18 : 19} />
+      <Press label={`${line.n} finished`} state={{ expanded: line.open }} onPress={() => foldFinished(view, line.chat)} style={line.now ? styles.thread : [styles.row, styles.finished]}>
         <Icon name="check" size={16} />
-        <Words size={13.5} tone="l2" style={styles.fill}>{n} finished</Words>
-        <Icon name="chevronRight" size={16} color={c.l3} />
+        <Words size={13.5} tone="l2" style={styles.fill}>{line.n} finished</Words>
+        <Animated.View style={turn}><Icon name="chevronRight" size={16} color={c.l3} /></Animated.View>
       </Press>
     </View>
   );
 }
 
-export function NowRow({ line, touch, lifted }: { line: Extract<Line, { kind: "now" }>; touch?: Touch; lifted?: boolean }) {
+export function NowRow({ line, touch, lifted }: Held<"now">) {
   const row = useRef<View>(null);
   const chat = useChat(line.chat);
-  const machine = useMachine(chat?.machine);
-  const age = useAge(chat?.at ?? 0);
-  const project = useDesk((desk) => desk.projects.find((p) => p.id === chat?.project));
-  if (!chat) return <View style={styles.now} />;
+  const told = useTold(line.chat);
+  const away = useAway(chat?.machine);
+  const age = useAge(told?.at ?? 0, told?.due);
+  const { tree } = useColors();
+  if (!chat || !told) return <View style={styles.now} />;
   return (
     <View>
       <Press
         ref={row}
         testID={`now-${line.chat}`}
-        label={told(chat, age, machine, [chat.fact, project?.name].filter(Boolean).join(", "))}
+        label={heard(chat.title, told, told.fact, chat.project, chat.from, chat.where, chat.apart?.title ?? "", where(chat.runs), age, away ? SILENT : "")}
         onPress={touch && (() => touch.open(line.chat))}
-        onHold={touch && (() => touch.hold(line.chat, row.current))}
-        style={[styles.now, lifted ? styles.lifted : null]}
+        onHold={touch && !chat.agent ? () => touch.hold(line.id, row.current) : undefined}
+        style={[styles.now, away ? styles.away : null, lifted ? styles.lifted : null]}
       >
         <View style={styles.nowTile}><Tile maker={makerOf(chat.on)} /></View>
-        <View style={styles.grow}>
+        <View style={styles.fill}>
           <View style={styles.first}>
-            <Words weight={chat.badge === "unread" ? 600 : 400} line={22} numberOfLines={1} style={styles.fill}>{chat.title}</Words>
-            <On machine={machine} />
+            <Words weight={told.badge === "unread" ? 600 : 400} line={22} numberOfLines={1} style={styles.fill}>{chat.title}</Words>
+            <On runs={chat.runs} />
             <Age slim>{age}</Age>
           </View>
           <View style={styles.second}>
-            {project ? <Chip project={project} /> : null}
-            <Fact chat={chat} size={13.5} />
+            {chat.project ? <Chip name={chat.project} /> : null}
+            <Fact told={told} size={13.5} />
           </View>
+          <Places from={chat.from} chat={chat} />
         </View>
       </Press>
-      {line.place === "lead" && !lifted ? <Stem x={30} /> : null}
+      {line.lead && !lifted ? <View style={[styles.line, styles.stem, { backgroundColor: tree }]} /> : null}
     </View>
   );
 }
 
-function Chip({ project }: { project: { name: string; tone: Machine["tone"] } }) {
+function Chip({ name }: { name: string }) {
   const c = useColors();
-  return (
-    <View style={[styles.chip, { backgroundColor: soft(c[project.tone], 0.17) }]}>
-      <Words size={11.5} weight={600} color={c[project.tone]} numberOfLines={1}>{project.name}</Words>
-    </View>
-  );
+  const color = c[chipTone(name) as Tone];
+  return <View style={[styles.chip, { backgroundColor: soft(color, 0.17) }]}><Words size={11.5} weight={600} color={color} numberOfLines={1}>{name}</Words></View>;
 }
-function Fact({ chat, size, tone = "l2" }: { chat: Chat; size: number; tone?: "l2" | "l3" }) {
-  return <Words size={size} line={20} tone={chat.badge === "needs" ? "needs" : chat.badge === "err" ? "err" : tone} numberOfLines={1} style={[digits, styles.cuts]}>{chat.fact}</Words>;
+function Fact({ told, size, tone = "l2" }: { told: Told; size: number; tone?: "l2" | "l3" }) {
+  return <Words size={size} line={20} tone={told.tone || tone} numberOfLines={1} style={[digits, styles.cuts]}>{told.fact}</Words>;
 }
 
-export function Under({ line, touch, lifted }: { line: Extract<Line, { kind: "under" }>; touch?: Touch; lifted?: boolean }) {
+export function Under({ line, touch, lifted }: Held<"under">) {
   const c = useColors();
   const row = useRef<View>(null);
   const chat = useChat(line.chat);
-  if (!chat) return <View style={styles.thread} />;
+  const told = useTold(line.chat);
+  const away = useAway(chat?.machine);
+  const age = useAge(told?.at ?? 0);
+  if (!chat || !told) return <View style={styles.thread} />;
+  const { of } = line;
+  const says = told.tone || told.running ? told.fact : "";
   return (
     <View>
-      {lifted ? null : <Joint place={line.place} x={30} across={14} y={18} />}
+      {lifted ? null : <Rails at={line} x={30} across={14} y={18} />}
       <Press
         ref={row}
         testID={`under-${line.chat}`}
-        label={told(chat, "", undefined, chat.fact)}
+        label={heard(chat.title, told, says || age, of, line.elsewhere ? where(chat.runs) : "", away ? SILENT : "")}
         onPress={touch && (() => touch.open(line.chat))}
-        onHold={touch && (() => touch.hold(line.chat, row.current))}
-        style={[styles.thread, lifted ? styles.lifted : null]}
+        onHold={touch && !chat.agent ? () => touch.hold(line.id, row.current) : undefined}
+        style={[styles.thread, of ? styles.threadOf : null, away ? styles.away : null, lifted ? styles.lifted : { marginLeft: 14 + STEP * line.step }]}
       >
-        <Mark size={16} maker={makerOf(chat.on)} running={chat.running} badge={chat.badge} over={lifted ? c.panel : c.bar} />
-        <Words size={14.5} numberOfLines={1} style={styles.fill}>{chat.title}</Words>
-        <Fact chat={chat} size={13} tone="l3" />
+        <View style={of ? styles.markOf : null}><Mark size={16} maker={makerOf(chat.on)} running={told.running} badge={told.badge} over={lifted ? c.panel : c.bar} /></View>
+        <View style={styles.fill}>
+          <Words size={14.5} numberOfLines={1}>{chat.title}</Words>
+          {of ? <Beside icon="messagesSquare" words={of} /> : null}
+        </View>
+        {line.elsewhere ? <On runs={chat.runs} size={14} /> : null}
+        {says ? <Fact told={told} size={13} tone="l3" /> : <Age slim>{age}</Age>}
       </Press>
     </View>
   );
 }
 
-function Section({ line: { title, waiting, open } }: { line: Extract<Line, { kind: "section" }> }) {
+/** What asks for more of a list than it shows. */
+function More({ words, onPress, id }: { words: string; onPress: () => void; id: string }) {
+  return <Press testID={id} onPress={onPress} style={[styles.row, styles.ask]}><Words size={13.5} weight={500} tone="l2">{words}</Words></Press>;
+}
+function Earlier({ n }: { n: number }) {
+  const { view } = useLists();
+  return <More id="earlier" words={`Earlier (${n})`} onPress={() => view.set({ earlier: true })} />;
+}
+function Older({ line: { project, n, shown } }: { line: Of<"older"> }) {
+  const { view } = useLists();
+  return <More id={`older-${project}`} words={`Show older (${n})`} onPress={() => showOlder(view, project, shown + ROWS_SHOWN)} />;
+}
+
+function Section({ line: { title, waiting, open, quiet } }: { line: Of<"section"> }) {
   const c = useColors();
   const { view, acts } = useLists();
   const words = <Words accessibilityRole="header" size={11.5} weight={600} tone="l3" style={styles.caps}>{title}</Words>;
+  if (title === "Now" && quiet) return <View style={styles.section}>{words}<Words size={12.5} tone="l3" style={styles.quiet}>Nothing running</Words></View>;
   if (title === "Now")
     return (
       <Press label={`Now${waiting ? `, ${waiting} waiting for you` : ""}`} state={{ expanded: open }} onPress={() => foldNow(view)} lit="transparent" style={styles.section}>
@@ -283,24 +347,67 @@ function GroupHead({ group }: { group: Group }) {
   );
 }
 
-export function ProjectRow({ line: { project: id, open }, touch, lifted }: { line: Extract<Line, { kind: "project" }>; touch?: Touch; lifted?: boolean }) {
+/** The first thing the app shows: with no computer there is nothing to list. */
+function Alone() {
+  const { open } = useSheet();
+  return (
+    <View style={styles.alone}>
+      <Tile icon="monitor" tone="indigo" size={56} />
+      <Words size={19} weight={600} style={styles.middle}>Pair this phone with a computer</Words>
+      <Words tone="l2" line={21} style={styles.middle}>It does the work, and its chats come here. On the computer, open Filament's Settings, then Machines, and make a code.</Words>
+      <Button main icon="plus" onPress={() => open(<PairSheet />)}>Pair a machine</Button>
+    </View>
+  );
+}
+/** A machine that has told no chat yet, and why. */
+function Unheard({ id }: { id: string }) {
+  const machine = useMachines((now) => now.all?.find((one) => one.id === id));
+  return machine ? <UnheardOf machine={machine} /> : null;
+}
+function UnheardOf({ machine }: { machine: Paired }) {
+  const c = useColors();
+  const { open } = useSheet();
+  const { id, name } = machine;
+  const old = useMachines((now) => !!now.about[id]?.old);
+  const standing = useStanding(machine);
+  const look = useDesk((desk) => desk.machines?.find((m) => m.id === id));
+  const words = standing.state === "live" && !old ? "Reading its chats" : standingWords(machine, standing, old);
+  return (
+    <Press testID={`unheard-${id}`} label={`${name}, ${words}`} onPress={() => open(<MachineSheet id={id} />)} style={[styles.row, styles.two]}>
+      <Icon name={look?.icon ?? "monitor"} size={20} color={look ? c[look.tone] : c.l2} />
+      <View style={styles.fill}>
+        <Words numberOfLines={1}>{name}</Words>
+        <Words size={12.5} tone="l2">{words}</Words>
+      </View>
+      <Icon name="chevronRight" size={16} color={c.l3} />
+    </Press>
+  );
+}
+
+export function ProjectRow({ line: { project: id, open }, touch, lifted }: Held<"project">) {
   const c = useColors();
   const { view } = useLists();
   const row = useRef<View>(null);
   const project = useDesk((desk) => desk.projects.find((p) => p.id === id));
+  const machines = useDesk((desk) => desk.machines);
   if (!project) return <View style={styles.project} />;
+  const on = (machines ?? []).filter((m) => project.on.includes(m.id));
   return (
     <Press
       ref={row}
       testID={`project-${id}`}
-      label={`${project.name}, ${project.chats} chats`}
+      label={[project.name, `${project.chats} chat${project.chats === 1 ? "" : "s"}`, open ? "" : project.said, ...on.map((m) => `on ${m.name}`)].filter(Boolean).join(", ")}
       state={{ expanded: open }}
-      onPress={touch && (() => foldProject(view, id))}
+      onPress={touch && (() => foldProject(view, id, !open))}
       onHold={touch && (() => touch.holdProject(id, row.current))}
       style={[styles.row, styles.project, lifted ? styles.lifted : null]}
     >
       <Icon name={open ? "folderOpen" : "folder"} size={20} color={c[project.tone]} />
-      <Words weight={600} numberOfLines={1} style={styles.fill}>{project.name}</Words>
+      <View style={styles.named}>
+        <Words weight={600} numberOfLines={1} style={styles.cuts}>{project.name}</Words>
+        {on.map((m) => <Icon key={m.id} name={m.icon} size={14} color={m.away ? c.l3 : c[m.tone]} />)}
+      </View>
+      {open || !project.stack.length ? null : <Stack chats={project.stack} over={lifted ? c.panel : c.bar}>{project.more ? `+${project.more}` : null}</Stack>}
       <Age>{project.chats}</Age>
     </Press>
   );
@@ -309,11 +416,13 @@ export function ProjectRow({ line: { project: id, open }, touch, lifted }: { lin
 function SpaceRow({ id }: { id: string }) {
   const c = useColors();
   const { acts } = useLists();
-  const name = useDesk((desk) => desk.spaces.find((space) => space.id === id)?.name);
+  const space = useDesk((desk) => desk.spaces.find((one) => one.id === id));
+  if (!space) return <View style={styles.row} />;
   return (
-    <Press onPress={() => acts.ask("space", id)} style={styles.row}>
-      <Icon name="squareKanban" size={20} color={c.indigo} />
-      <Words numberOfLines={1} style={styles.fill}>{name}</Words>
+    <Press testID={`space-${id}`} label={[space.name, space.said].filter(Boolean).join(", ")} onPress={() => acts.ask("space", id)} style={styles.row}>
+      <Icon name="layoutGrid" size={20} color={c[space.tone]} />
+      <Words numberOfLines={1} style={styles.fill}>{space.name}</Words>
+      {space.stack.length ? <Stack chats={space.stack} over={c.bar}>{space.more ? `+${space.more}` : null}</Stack> : null}
     </Press>
   );
 }
@@ -321,68 +430,60 @@ function LibraryRow({ id }: { id: string }) {
   const { acts } = useLists();
   const entry = useDesk((desk) => desk.library.find((x) => x.id === id));
   if (!entry) return <View style={styles.row} />;
+  const n = entry.n?.toLocaleString("en-US") ?? "";
   return (
-    <Press label={`${entry.name}, ${entry.n}`} onPress={() => acts.ask("library", id)} style={styles.row}>
+    <Press label={[entry.name, n].filter(Boolean).join(", ")} onPress={() => acts.ask("library", id)} style={styles.row}>
       <Icon name={entry.icon} size={20} />
       <Words numberOfLines={1} style={styles.fill}>{entry.name}</Words>
-      <Age>{entry.n}</Age>
-    </Press>
-  );
-}
-function LimitsRow() {
-  const c = useColors();
-  const { acts } = useLists();
-  const limits = useDesk((desk) => desk.limits);
-  return (
-    <Press label={`Accounts and limits, ${limits.length}, the fullest at ${Math.max(...limits)} percent`} onPress={() => acts.ask("limits", "")} style={styles.row}>
-      <Icon name="gauge" size={20} />
-      <Words numberOfLines={1} style={styles.fill}>Accounts & limits</Words>
-      <View style={styles.bars}>
-        {limits.slice(0, 5).map((used, i) => <View key={i} style={[styles.bar, { height: 3 + (Math.min(100, used) / 100) * 11, backgroundColor: used > 80 ? c.fill : c.l3 }]} />)}
-      </View>
-      <Age>{limits.length}</Age>
+      <Age>{n}</Age>
     </Press>
   );
 }
 
 const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 44, marginHorizontal: 8, paddingLeft: 11, paddingRight: 8, borderRadius: 13 },
-  two: { minHeight: 58, alignItems: "flex-start", paddingTop: 9 },
-  markTwo: { marginTop: 2 },
-  endTwo: { marginTop: 3 },
-  under: { paddingLeft: 41 },
+  two: { minHeight: 56 },
+  more: { minHeight: 58, alignItems: "flex-start", paddingTop: 9, paddingBottom: 9 },
+  markMore: { marginTop: 2 },
+  endMore: { marginTop: 3 },
+  away: { opacity: 0.5 },
   lifted: { marginLeft: 0, marginRight: 0 },
   folds: { paddingRight: 36 },
-  finished: { minHeight: 38 },
+  finished: { minHeight: 38, paddingLeft: 41 },
+  ask: { minHeight: 38, paddingLeft: 43 },
   fill: { flex: 1, minWidth: 0 },
-  grow: { flex: 1, minWidth: 0 },
   cuts: { flexShrink: 1, minWidth: 0 },
+  named: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 8 },
   end: { flexDirection: "row", alignItems: "center", gap: 12 },
+  going: { flexDirection: "row", alignItems: "center", gap: 2 },
   age: { minWidth: 26, textAlign: "right" },
-  branch: { flexDirection: "row", alignItems: "center", gap: 5, marginTop: 1 },
-  ahead: { height: 17, paddingHorizontal: 6, borderRadius: 5.5, justifyContent: "center" },
+  beside: { flexDirection: "row", alignItems: "center", gap: 5, marginTop: 1 },
+  apart: { height: 17, paddingHorizontal: 6, borderRadius: 5.5, justifyContent: "center" },
   stack: { flexDirection: "row", alignItems: "center", gap: 7 },
   fold: { position: "absolute", right: 10, top: 2, width: 34, height: 40, borderRadius: 10, alignItems: "center", justifyContent: "center" },
-  foldTwo: { top: 0 },
+  foldMore: { top: 0 },
   foldLifted: { right: 2 },
   line: { position: "absolute", width: 1.5, pointerEvents: "none" },
-  down: { bottom: 0 },
-  stem: { bottom: 0, height: 8 },
+  whole: { top: 0, bottom: 0 },
+  stem: { left: 30, bottom: 0, height: 8 },
   now: { flexDirection: "row", gap: 12, minHeight: 61, marginHorizontal: 8, paddingTop: 8, paddingBottom: 9, paddingLeft: 11, paddingRight: 10, borderRadius: 13 },
   nowTile: { marginTop: 1, marginLeft: -3 },
   first: { flexDirection: "row", alignItems: "center", gap: 8 },
   second: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 2 },
   chip: { height: 18, paddingHorizontal: 7, borderRadius: 6, maxWidth: 130, justifyContent: "center" },
   thread: { flexDirection: "row", alignItems: "center", gap: 11, minHeight: 36, marginLeft: 44, marginRight: 8, paddingLeft: 9, paddingRight: 10, borderRadius: 11 },
+  threadOf: { minHeight: 52, alignItems: "flex-start", paddingTop: 8 },
+  markOf: { marginTop: 2 },
   section: { flexDirection: "row", alignItems: "center", minHeight: 34, marginTop: 10, paddingLeft: 18, paddingRight: 10 },
   caps: { letterSpacing: 0.7, textTransform: "uppercase" },
   waiting: { marginLeft: 8 },
+  quiet: { marginLeft: 10 },
   sectionEnd: { flexDirection: "row", marginLeft: "auto" },
   act: { width: 40, height: 36, borderRadius: 10, alignItems: "center", justifyContent: "center" },
   group: { flexDirection: "row", alignItems: "center", gap: 7, minHeight: 28, paddingTop: 8, paddingHorizontal: 20, paddingBottom: 2 },
   dot: { width: 7, height: 7, borderRadius: 4 },
   clear: { marginLeft: "auto", marginVertical: -4, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 },
   project: { minHeight: 42, marginTop: 4 },
-  bars: { flexDirection: "row", alignItems: "flex-end", gap: 3, height: 14 },
-  bar: { width: 4, borderRadius: 1.5 },
+  alone: { alignItems: "center", gap: 14, paddingTop: 96, paddingHorizontal: 36 },
+  middle: { textAlign: "center" },
 });

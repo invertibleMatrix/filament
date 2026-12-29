@@ -9,9 +9,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { all, bar, closeBar, deskOf, wordsOf } from "./helpers/desk-bar.js";
 import { recordsOf } from "./helpers/bar-families.js";
 import { readDesk } from "../src/ui/harness/lib/desk.js";
-import { ofNone } from "../src/ui/rules/family.js";
-import { listed } from "../src/ui/rules/lists.js";
-import { deskGroups, deskMarks, listedNow } from "../src/ui/rules/now.js";
+import { NO_PLACES, phoneLists, phoneNow, projectKey } from "../src/ui/harness/lib/phone-bar.js";
 
 /** @type {{ machines: { id: string, name: string }[], cases: import("./helpers/bar-families.js").FamilyCase[] }} */
 const { machines: MACHINES, cases } = JSON.parse(readFileSync(new URL("./fixtures/bar-families.json", import.meta.url), "utf8"));
@@ -68,18 +66,12 @@ async function atPhone(c) {
   const desk = readDesk(await deskOf({ id: "", name: "Phone" }, MACHINES.map((m) => [m, recordsOf(c.chats, m.id)])));
   assert.ok(desk);
   const hidden = new Set(c.hidden || []);
-  const theirs = deskGroups(desk, hidden);
-  /** @typedef {{ key: string, chain: string, thread: string | null, group: "needs" | "works" | "done", at: number, seen?: boolean }} PhoneRow */
-  const now = listedNow(desk, /** @type {import("../src/ui/rules/now.js").Now<PhoneRow>} */ (theirs), {
-    hidden,
-    made: (chat) => ({ key: chat.key, chain: chat.key, thread: null, group: "done", at: chat.last?.at || chat.when, seen: !chat.unread && !chat.last?.failed }),
-    settled: (r) => r.group === "done" && !!r.seen,
-  });
+  const now = phoneNow(desk, { hidden, open: true, earlier: false, opened: null, places: NO_PLACES, now: Date.now() });
   const chats = new Map(desk.machines.flatMap((m) => m.recent.map((x) => [x.key, x])));
   /** @param {number} deep @param {import("../src/ui/rules/family.js").Chat | undefined} chat */
   const said = (deep, chat) => [deep, chat?.title, chat?.away?.standing === "held" ? { to: chat.away.to.id } : chat?.runsOn?.machine.id || chat?.machine.id];
-  const { pinned, projects } = listed(desk, { hidden, inNow: now.shown, marks: deskMarks(theirs), byMachine: c.byMachine });
-  /** @param {string} g @param {{ behind: boolean }[]} threads */
+  const { pinned, projects } = phoneLists(desk, new Map(), { hidden, inNow: now.shown, marks: now.marks, byMachine: c.byMachine });
+  /** @param {string} g @param {readonly { behind?: boolean }[]} threads */
   const finished = (g, threads) => (threads.some((t) => t.behind) ? [[g, 1, `${threads.filter((t) => t.behind).length} finished`]] : []);
   /** @param {import("../src/ui/rules/lists.js").Row<any>[]} rows @param {number} [deep] @returns {any[]} */
   const flat = (rows, deep = 0) => rows.flatMap((r) => [said(deep, r.chat), ...flat(r.threads, deep + 1), ...flat(r.finished, deep + 1)]);
@@ -87,7 +79,7 @@ async function atPhone(c) {
     ? byMachines(MACHINES.flatMap((m) => [`@ ${m.name}`, ...projects.filter((p) => p.machines[0].id === m.id).flatMap((p) => [`# ${p.name}`, ...flat(p.rows)])]))
     : projects.flatMap((p) => [`# ${p.name}`, ...flat(p.rows)]);
   return {
-    now: /** @type {const} */ (["needs", "works", "done"]).flatMap((g) => now[g].flatMap((e) => [[g, ...said(0, chats.get(e.row.chain))], ...e.threads.filter((t) => !t.behind).map((t) => [g, ...said(t.step, chats.get(t.row.chain))]), ...finished(g, e.threads)])),
+    now: /** @type {const} */ (["needs", "works", "done"]).flatMap((g) => now.rows[g].flatMap((r) => [[g, ...said(0, chats.get(r.chain))], ...(r.threads || []).filter((t) => !t.behind).map((t) => [g, ...said(t.stepIn || 0, chats.get(t.chain))]), ...finished(g, r.threads || [])])),
     rows: [...(pinned.length ? ["# Pinned", ...flat(pinned)] : []), ...list],
   };
 }
@@ -100,14 +92,91 @@ for (const c of cases) {
   });
 }
 
-test("a chat whose agent alone has a row in Now stands in its project all the same", async () => {
-  const family = [{ id: "apps", on: "pc", title: "Mobile apps", minutes: 8 }, { id: "docs", on: "mac", title: "Docs site", minutes: 9 }];
-  const desk = readDesk(await deskOf({ id: "", name: "Phone" }, MACHINES.map((m) => [m, recordsOf(family, m.id)])));
+/** A phone's two machines and what it keeps between two looks at them. @param {(at: number) => any} told  each machine's rows and chats, as readDesk reads them */
+function looks(told) {
+  let places = NO_PLACES;
+  return (/** @type {number} */ now, /** @type {Partial<Parameters<typeof phoneNow>[1]>} */ o = {}) => {
+    const desk = readDesk({ here: {}, machines: told(now) });
+    assert.ok(desk);
+    const said = phoneNow(desk, { open: true, earlier: false, opened: null, places, now, ...o });
+    places = said.places;
+    const { projects } = phoneLists(desk, new Map(), { inNow: said.shown, marks: said.marks });
+    return { now: /** @type {const} */ (["needs", "works", "done"]).flatMap((g) => said.rows[g].map((r) => `${g} ${r.thread || r.there.chain}: ${r.fact}`)), home: projects.flatMap((p) => p.rows.map((r) => r.chat.there.chain)), earlier: said.earlier, again: said.again, needs: said.needs };
+  };
+}
+const AT = Date.now();
+const chatThere = (/** @type {string} */ chain, /** @type {number} */ ago, /** @type {any} */ o = {}) => ({ chain, title: chain, project: "app", projectId: "app", when: AT - ago * 60_000, kind: "interactive", ...o });
+const rowThere = (/** @type {string} */ chain, /** @type {string} */ fact, /** @type {any} */ o = {}) => ({ chain, thread: null, title: chain, project: "app", fact, at: AT, ...o });
+
+test("on a phone a chat whose agent alone has a row in Now stands in its project all the same", () => {
+  const look = looks(() => [{ id: "pc", name: "PC", status: "online", rows: { needs: [rowThere("apps", "asks", { thread: "t1" })] }, recent: [chatThere("apps", 8), chatThere("docs", 9)] }]);
+  assert.deepEqual(look(AT), { now: ["needs t1: asks"], home: ["apps", "docs"], earlier: 0, again: null, needs: 1 });
+});
+
+test("on a phone a flow that asks is a row beside its chat's own, and marks its chat under its project", () => {
+  const told = readDesk({ here: {}, machines: [{ id: "pc", name: "PC", status: "online", rows: { needs: [rowThere("apps", "Review the plan", { key: "flow:f1" })], works: [rowThere("apps", "step 3", { key: "chat:apps" })] }, recent: [chatThere("apps", 0)] }] });
+  assert.ok(told);
+  const now = (/** @type {boolean} */ open) => phoneNow(told, { open, earlier: false, opened: null, places: NO_PLACES, now: AT });
+  const { rows, marks } = now(true);
+  assert.deepEqual([rows.needs, rows.works].map(([r]) => [r.key, r.chain, r.fact]), [["m:pc/flow:f1", "m:pc/chat:apps", "Review the plan"], ["m:pc/chat:apps", "m:pc/chat:apps", "step 3"]]);
+  assert.deepEqual([...marks], [["m:pc/chat:apps", "needs"]]);
+});
+
+test("on a phone a folded Now draws no agent's row, and counts it all the same", () => {
+  const look = looks(() => [{ id: "pc", name: "PC", status: "online", rows: { needs: [rowThere("apps", "asks", { thread: "t1" })] }, recent: [chatThere("apps", 8)] }]);
+  assert.deepEqual(look(AT, { open: false }), { now: [], home: ["apps"], earlier: 0, again: null, needs: 1 });
+});
+
+test("on a phone a chat stays a quiet minute in Now after its row went, then goes home, but for the one last opened", () => {
+  let works = [rowThere("a", "step 3"), rowThere("b", "step 4")];
+  const look = looks(() => [{ id: "pc", name: "PC", status: "online", rows: { works }, recent: [chatThere("a", 0), chatThere("b", 1), chatThere("c", 2)] }]);
+  assert.deepEqual(look(AT), { now: ["works a: step 3", "works b: step 4"], home: ["c"], earlier: 0, again: null, needs: 0 });
+  works = [];
+  assert.deepEqual(look(AT + 1000), { now: ["done a: finished", "done b: finished"], home: ["c"], earlier: 0, again: AT + 61_000, needs: 0 });
+  assert.deepEqual(look(AT + 61_000, { opened: "m:pc/chat:b" }), { now: ["done b: finished"], home: ["a", "c"], earlier: 0, again: null, needs: 0 });
+  assert.deepEqual(look(AT + 62_000, { opened: "m:pc/chat:a" }).home, ["a", "b", "c"]);
+});
+
+test("on a phone Done holds its newest three until Earlier is pressed, and a folded Now holds none", () => {
+  const ended = ["a", "b", "c", "d", "e"];
+  const look = looks(() => [{ id: "pc", name: "PC", status: "online", rows: { needs: [rowThere("q", "asks you")], done: ended.map((c, i) => rowThere(c, "finished", { at: AT - i })) }, recent: [chatThere("q", 0), ...ended.map((c, i) => chatThere(c, i + 1, { unread: true }))] }]);
+  assert.deepEqual(look(AT), { now: ["needs q: asks you", ...["a", "b", "c"].map((c) => `done ${c}: finished`)], home: ["d", "e"], earlier: 2, again: null, needs: 1 });
+  assert.deepEqual([look(AT, { earlier: true }).home, look(AT, { earlier: true }).earlier], [[], 0]);
+  assert.deepEqual(look(AT, { open: false }), { now: [], home: ["q", ...ended], earlier: 0, again: null, needs: 1 });
+});
+
+test("a phone lists the projects that have no chat among those told, one repository's on every machine once", () => {
+  const desk = readDesk({ here: {}, machines: ["pc", "mac"].map((id) => ({ id, name: id, status: "online", recent: id === "pc" ? [chatThere("a", 60, { remoteKey: "github.com/o/app" })] : [] })) });
   assert.ok(desk);
-  const row = { key: "m:pc/thread:t1", chain: "m:pc/chat:apps", thread: "t1", group: /** @type {const} */ ("needs"), at: 1 };
-  const now = listedNow(desk, { needs: [row], works: [], done: [] }, { made: () => row, settled: () => false });
-  assert.deepEqual([now.needs.map((e) => e.row.key), [...now.shown]], [["m:pc/thread:t1"], []]);
-  assert.deepEqual(listed(desk, { inNow: now.shown }).projects.flatMap((p) => p.rows.map((r) => r.chat.title)), ["Mobile apps", "Docs site"]);
+  const said = (/** @type {string} */ project, /** @type {number} */ ago, /** @type {any} */ o = {}) => ({ project, name: project, seen: AT - ago * 60_000, remoteKey: null, ...o });
+  const projects = new Map([
+    ["pc", [said("app", 1, { remoteKey: "github.com/o/app" }), said("game", 30, { remoteKey: "github.com/o/game" }), said("old", 5, { archived: true }), said("none", 1)]],
+    ["mac", [said("app", 1, { remoteKey: "github.com/o/app" }), said("game", 20, { remoteKey: "github.com/o/game" }), said("away", 90, { outside: true })]],
+  ]);
+  const lists = (/** @type {any} */ o = {}) => phoneLists(desk, projects, { inNow: new Set(), marks: new Map(), ...o }).projects.map((p) => [p.name, p.at, p.rows.length]);
+  assert.deepEqual(lists(), [["game", AT - 20 * 60_000, 0], ["app", AT - 60 * 60_000, 1], ["No Project", AT - 90 * 60_000, 0]]);
+  assert.deepEqual(lists({ hidden: new Set(["mac"]) }).map(([name]) => name), ["game", "app"]);
+  assert.deepEqual(lists({ byMachine: true }).map(([name]) => name), ["app", "game", "game", "app", "No Project"]);
+});
+
+test("on a phone the chats outside any project stand under No Project, and those of a Space of one's own under no project", () => {
+  const key = "github.com/o/site";
+  const told = (/** @type {any} */ rows = {}) => readDesk({ here: {}, machines: [
+    { id: "pc", name: "pc", status: "online", rows, recent: [chatThere("a", 1, { project: "Everything", projectId: "ev" }), chatThere("b", 2, { project: "Site", projectId: "site", remoteKey: key }), chatThere("p", 3, { project: "Site", projectId: "site", remoteKey: key, pinned: true })] },
+    { id: "mac", name: "mac", status: "online", recent: [chatThere("c", 4, { project: "site", projectId: "site", remoteKey: key })] },
+  ] });
+  const said = (/** @type {any} */ o) => ({ name: o.project, seen: AT - 60_000, remoteKey: null, ...o });
+  const projects = new Map([["pc", [said({ project: "ev", name: "Everything", outside: true }), said({ project: "site", remoteKey: key })]], ["mac", []]]);
+  const lists = (/** @type {any} */ o = {}, /** @type {any} */ rows = {}) => {
+    const desk = told(rows);
+    assert.ok(desk);
+    const { pinned, projects: listed } = phoneLists(desk, projects, { inNow: new Set(), marks: new Map(), spaces: new Set([projectKey("pc", "site")]), ...o });
+    return [pinned.map((r) => r.chat.there.chain), ...listed.map((p) => [p.name, ...p.rows.map((r) => r.chat.there.chain)])];
+  };
+  assert.deepEqual(lists(), [["p"], ["No Project", "a"], ["Site", "c"]]);
+  assert.deepEqual(lists({ spaces: new Set() }), [["p"], ["No Project", "a"], ["Site", "b", "c"]]);
+  // Its chat in Now lifts no project either.
+  assert.deepEqual(lists({ hidden: new Set(["mac"]), inNow: new Set(["m:pc/chat:b"]) }), [["p"], ["No Project", "a"]]);
 });
 
 test("the rules stand by themselves: they import only each other, and ask no page, no clock, no store and no machine", () => {
