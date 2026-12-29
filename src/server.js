@@ -1637,7 +1637,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   const churnWatch = createCacheChurnWatch({ onAlert: pushAlert });
   usage.setOnFinishRecord(churnWatch.note);
 
-  const { cfgForModels, persistModelCache, windowForModel, discoveryOf, adopt: adoptModels, askAgent, listed, listedNames, ownNames, sameAs, typedAs, newModels, heldModels, modelCounts, keyedFor, labelsFor, noteAgentWindow, noteCodexOffers, noteOutputCeiling, close: closeModelCache } = createModelCache({
+  const { keepKnownModels, cfgForModels, persistModelCache, windowForModel, discoveryOf, adopt: adoptModels, askAgent, listed, listedNames, ownNames, sameAs, typedAs, newModels, heldModels, modelCounts, keyedFor, labelsFor, noteAgentWindow, noteCodexOffers, noteOutputCeiling, close: closeModelCache } = createModelCache({
     dataDir,
     config,
     log,
@@ -5650,6 +5650,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       openedNow(wentOver);
     }
     const memoryAt = performance.now();
+    if (!draining) keepKnownModels();
     if (!draining && !copiesSweep) {
       remoteWork.lapse();
       void remoteCopies.sweep();

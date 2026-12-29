@@ -43,6 +43,31 @@ test("service: folder, manifest, archive and summarizer resolution", () => {
   assert.equal(svc.summarizerModel(), "claude-haiku-4-5", "the model set for memory");
 });
 
+// (fails before: yes — the settings it was cut short with counted as open, and every start after found nothing to do)
+test("service: a start cut short opens nothing, and the next one opens it, its archive kept where it was open", async () => {
+  const own = mkdtempSync(join(tmpdir(), "filament-memsvc-cut-"));
+  const hook = process.env.FILAMENT_MEMORY_SIDECAR;
+  process.env.FILAMENT_MEMORY_SIDECAR = JSON.stringify({ command: NODE, args: [FAKE], env: { FAKE_SIDECAR_STATE: join(own, "state.json") } });
+  let ready = false;
+  const cut = new MemoryService({
+    getConfig: () => ({ ...cfg, memory: { ...cfg.memory, folder: join(own, "memory") } }), dataDir: own, log: () => {}, selfBase: () => "http://127.0.0.1:20399",
+    learningProblem: () => { if (!ready) throw new Error("not made yet"); return null; },
+  });
+  try {
+    assert.throws(() => cut.reload(), /not made yet/);
+    assert.equal(cut.isOpen(), false);
+    const archive = cut.archive;
+    ready = true;
+    cut.start();
+    assert.equal(cut.isOpen(), true);
+    assert.equal(cut.archive, archive, "the one that was open");
+  } finally {
+    if (hook === undefined) delete process.env.FILAMENT_MEMORY_SIDECAR; else process.env.FILAMENT_MEMORY_SIDECAR = hook;
+    await cut.shutdown();
+    await removeDirs(own);
+  }
+});
+
 test("service: memory's model not set, and nothing a provider serves — the model paths simply don't run", async () => {
   const real = svc.getConfig;
   const without = () => ({ ...cfg, memory: { ...cfg.memory, models: { summarizer: "auto" } } });

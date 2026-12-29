@@ -4,7 +4,7 @@
 // in Settings › Coding agents, until they tick it; and one model an agent lists under two names is one row.
 import { test, describe, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { knownWithout, leaveOut, leftOutOf } from "../src/core/shown-models.js";
@@ -15,6 +15,8 @@ import { withAgentWords } from "../src/app/model-book.js";
 import { modelRoutesView } from "../src/app/model-routes.js";
 import { defaultConfig, normalizeConfig } from "../src/services/config/store.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";
+import { freePort } from "../desktop/lib/ssh-route.js";
+import { startApp } from "./helpers/app.js";
 
 describe("what the pickers leave out", () => {
   const says = (/** @type {any} */ up, /** @type {string[]} */ names) => Object.fromEntries(names.map((n) => [n, leftOutOf(up)(n)]));
@@ -49,6 +51,30 @@ describe("what the pickers leave out", () => {
   });
 });
 
+// (fails before: yes — the list was kept while the server was still being made, and memory, told of the change, opened no more:
+// the chats' list was refused until Filament was started again; on a person's Mac, 12-29)
+test("a start that keeps what a list held opens memory, and keeps it", async () => {
+  const names = ["opus", "fable", "claude-opus-5"];
+  const filament = await startApp({
+    memory: true,
+    summarizer: "mine/opus",
+    // A port of its own from the start: settings with none are refused, and nothing of a list is kept.
+    overrides: { port: await freePort() },
+    configure: (cfg, { dataDir }) => {
+      cfg.upstreams.push({ id: "mine", name: "mine", type: "acp", enabled: true, discoverModels: false, acp: { command: "claude-agent-acp" }, hiddenModels: ["claude-opus-5"] });
+      writeFileSync(join(dataDir, "models-cache.json"), JSON.stringify({ local: { mine: { at: 1, names } } }));
+    },
+  });
+  try {
+    const chats = await filament.api("/api/memory/sessions");
+    assert.equal(chats.status, 200, await chats.text());
+    const saved = JSON.parse(readFileSync(join(filament.dataDir, "config.json"), "utf8"));
+    assert.deepEqual(saved.upstreams.find((/** @type {any} */ u) => u.id === "mine").knownModels, names);
+  } finally {
+    await filament.stop();
+  }
+});
+
 describe("a coding agent's accounts, each with its own list", () => {
   /** @type {string} */ let dir;
   /** @type {any} */ let answer;
@@ -64,6 +90,7 @@ describe("a coding agent's accounts, each with its own list", () => {
     config = { get: () => cfg, set: (/** @type {any} */ c) => { cfg = c; }, save: () => { version += 1; }, version: () => version, at: () => null, unreadable: () => [] };
     writeFileSync(join(dir, "models-cache.json"), JSON.stringify({ local: Object.fromEntries(Object.entries(kept).map(([id, v]) => [id, { at: 1, ...v }])), agentWindows: kept.windows || {} }));
     cache = createModelCache({ dataDir: dir, config, log: () => {}, destinationFor: () => ({ listModels: async () => answer }) });
+    cache.keepKnownModels();
     providers = createProviders({ config, listedNames: cache.listedNames, newModels: cache.newModels, heldModels: cache.heldModels, modelCounts: cache.modelCounts });
     return version;
   };

@@ -330,17 +330,20 @@ export function createModelCache({ dataDir, config, log, destinationFor, onDisco
     }
     return { shown: kept.models.filter((ids) => ids.some((n) => shown.has(n))).length, total: kept.models.length };
   }
+  /** What each agent's list held as this start read it: what an agent lists from here on came since. @type {Map<string, string[]>} */
+  const heldAtStart = new Map([...localModelCache].map(([id, v]) => [id, v.names || []]));
   /**
    * An account whose list the person had changed before Filament kept what it held then (`knownModels`): what its agent
-   * listed last is what it held, so what comes next is new. Once, as Filament starts.
+   * listed last is what it held, so what comes next is new. Once, by the start, when everything that hears of a changed
+   * setting is there and memory is open: the change is told as any other is.
    */
   function keepKnownModels() {
     const cfg = config.get();
     /** @param {any} u */
-    const unsaid = (u) => isAgentUpstream(u) && u.hiddenModels?.length && !u.knownModels?.length && localModelCache.get(u.id)?.names.length;
+    const unsaid = (u) => isAgentUpstream(u) && u.hiddenModels?.length && !u.knownModels?.length && heldAtStart.get(u.id)?.length;
     if (!(cfg.upstreams || []).some(unsaid)) return;
     const next = structuredClone(cfg);
-    for (const u of next.upstreams) if (unsaid(u)) Object.assign(u, leaveOut(u, u.hiddenModels, localModelCache.get(u.id).names));
+    for (const u of next.upstreams) if (unsaid(u)) Object.assign(u, leaveOut(u, u.hiddenModels, heldAtStart.get(u.id)));
     try {
       changeConfig(config, next);
     } catch (/** @type {any} */ e) {
@@ -571,8 +574,7 @@ export function createModelCache({ dataDir, config, log, destinationFor, onDisco
     cacheSaveTimer = null;
     saveModelCache();
   }
-  keepKnownModels();
-  return { cfgForModels, persistModelCache, windowForModel, discoveryOf, adopt, askAgent, listed, listedNames, ownNames, sameAs, typedAs, newModels, heldModels, modelCounts, keyedFor, labelsFor, noteAgentWindow, noteCodexOffers, noteOutputCeiling, close };
+  return { keepKnownModels, cfgForModels, persistModelCache, windowForModel, discoveryOf, adopt, askAgent, listed, listedNames, ownNames, sameAs, typedAs, newModels, heldModels, modelCounts, keyedFor, labelsFor, noteAgentWindow, noteCodexOffers, noteOutputCeiling, close };
 }
 
 /**
