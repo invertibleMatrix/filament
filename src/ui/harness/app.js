@@ -474,7 +474,8 @@ const page = {
   get openSession() { return openSession; }, get openSetup() { return openSetup; },
   get openSubagent() { return openSubagent; }, get openTour() { return openTour; }, get opening() { return opening; },
   get opensElsewhere() { return opensElsewhere; }, get overview() { return overview; },
-  get ownAgentMoved() { return ownAgentMoved; }, get packAgain() { return packAgain; },
+  get outOfSight() { return outOfSight; }, get ownAgentMoved() { return ownAgentMoved; },
+  get packAgain() { return packAgain; },
   get packMoved() { return packMoved; }, get paintBrowserLine() { return paintBrowserLine; },
   get paintCatchUp() { return paintCatchUp; }, get paintCompacting() { return paintCompacting; },
   get paintCrafterLine() { return paintCrafterLine; }, get paintDock() { return paintDock; },
@@ -2401,7 +2402,10 @@ if (!ALONE && !POPPED) {
     stage: shell.contentCol,
     openWhole: (machine, route, name) => openWholeOn(machine, route, name),
     onMoved: (g) => sidebar.showingThere(g),
-    onShown: (s) => shell.setGuest(s),
+    onShown: (s) => {
+      shell.setGuest(s);
+      outOfSight(!!s, "guest");
+    },
     say: (words) => toast(words),
   });
   machines?.onKey?.((/** @type {string} */ id) => {
@@ -2561,7 +2565,7 @@ function writerPickerFor(onPick) {
 }
 
 const {
-  reloadSession, runAgentOf, readOnlyNow, takeBackSteer, claimWriting, followsStill, readOnlyWords, followLiveTurn,
+  reloadSession, runAgentOf, readOnlyNow, takeBackSteer, claimWriting, outOfSight, followsStill, readOnlyWords, followLiveTurn,
   catchUpOnShow, followElsewhere, liveRun, paintStop, paintWriting, agentUnheard, runKnown, cursorOf, runLookup,
   sayEnded, endWord,
 } = createFollow(page);
@@ -2752,7 +2756,11 @@ function sayCrash() {
 
 async function boot() {
   sayCrash();
-  stillWhileHidden();
+  stillWhileHidden(undefined, undefined, outOfSight);
+  // On a narrow page the chats are a page of their own, over the chat.
+  const underList = () => outOfSight(shell.listUp(), "list");
+  shell.onPage(underList);
+  underList();
   watchTheme();
   startMarkClock();
   // A link to an artifact of this machine's, wherever it is pressed, opens under this page's pass where it needs one.

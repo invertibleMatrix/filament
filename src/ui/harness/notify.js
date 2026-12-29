@@ -4,7 +4,6 @@
 // General's three switches gate the notification itself, one for each way a run ends (HarnessV4_Settings_Plan HS-D73).
 // In the desktop app's window the app tells of every chat itself (its tray's Notifications, HarnessV3-Native NA3b):
 // there the page tells nothing, so nothing is told twice.
-import { state } from "./state.js";
 import { prefs } from "./prefs.js";
 
 /** The desktop app's window: Electron names itself in the page's user agent. */
@@ -63,11 +62,10 @@ function chime(kind) {
 }
 
 /**
- * A run ended: the unread dot while the tab is out of sight, and the notification its switch asks for.
- * @param {{ title: string, status: string, chainId?: string, onFocus?: () => void }} o
+ * A run ended while the tab is out of sight: the notification its switch asks for.
+ * @param {{ title: string, status: string, onFocus?: () => void }} o
  */
 export function notifyRunEnded(o) {
-  if (o.chainId && document.hidden) state.unreadChains.add(o.chainId);
   if (!document.hidden || !notifies(o.status) || inDesktopApp()) return;
   if (prefs.get("notificationSound") !== false) chime(o.status);
   if (typeof Notification === "undefined" || Notification.permission !== "granted") return;

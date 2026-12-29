@@ -3,7 +3,6 @@
 // waits for the person, the plan around where it stands, and the agents at work with what each does. Pure: drawn by
 // conversation/status-sections.js.
 import { agentFailure } from "../lib/now.js";
-import { failureSeen } from "../lib/failures-seen.js";
 import { machineWords, waitLine, yourAsk } from "../lib/agent-words.js";
 import { TURN_STATES } from "../lib/overview.js";
 import { prettyModel } from "../lib/families.js";
@@ -135,10 +134,10 @@ export function planAround({ plan = [], graph = null, planned = null }, { atWork
 /**
  * Changes waiting for the agent to apply (`waits`) and unseen failures of your own attempts (`failed`).
  * Results kept aside, graph tasks, self-started agents and team workers have their own destinations.
- * @param {readonly any[]} rows  the chat's sub-agents, as the page lists them @param {(r: any) => boolean} [seen]
+ * @param {readonly any[]} rows  the chat's sub-agents, as the page lists them
  * @returns {{ row: any, fact: string, tone: "warn" | "error", kind: "waits" | "failed" }[]}
  */
-export function stillOpenRows(rows, seen = failureSeen) {
+export function stillOpenRows(rows) {
   /** @type {{ row: any, fact: string, tone: "warn" | "error", kind: "waits" | "failed" }[]} */
   const out = [];
   for (const r of rows) {
@@ -149,7 +148,7 @@ export function stillOpenRows(rows, seen = failureSeen) {
       continue;
     }
     const failed = agentFailure(r);
-    if (failed && !seen(r)) out.push({ row: r, fact: `${failed} — open its thread to try again`, tone: "error", kind: "failed" });
+    if (failed) out.push({ row: r, fact: `${failed} — open its thread to try again`, tone: "error", kind: "failed" });
   }
   return out;
 }

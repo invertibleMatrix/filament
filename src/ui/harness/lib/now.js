@@ -264,10 +264,10 @@ const threadNeedsYou = (r) => !isGuest(r) && needsYou(r) && (startedByYou(r.orig
  * The chats Now reads on though no sub-agent's run of theirs is in the runs list now (the owner's of 10-28): one with a
  * thread that needs you, or whose agent failed and you have not seen it — each stays under Needs you until it is
  * answered, applied or opened.
- * @param {ReadonlyMap<string, readonly any[]>} threads @param {(r: any) => boolean} seen
+ * @param {ReadonlyMap<string, readonly any[]>} threads
  */
-export function chainsThatNeed(threads, seen) {
-  return [...threads].filter(([, list]) => list.some((r) => threadNeedsYou(r) || (agentFailure(r) && !seen(r)))).map(([c]) => c);
+export function chainsThatNeed(threads) {
+  return [...threads].filter(([, list]) => list.some((r) => threadNeedsYou(r) || agentFailure(r))).map(([c]) => c);
 }
 
 /**
@@ -300,7 +300,7 @@ export async function readInTurns(items, read, n) {
  * Now's three groups.
  * @param {{ runs: readonly RunRow[], folds: ReadonlyMap<string, RunFold>, threads: ReadonlyMap<string, readonly any[]>,
  *   chats: (chain: string) => ChatFacts | null, unread: ReadonlySet<string>, holders: ReadonlyMap<string, any>,
- *   commands?: ReadonlyMap<string, readonly import("./commands.js").CommandRow[]>, seen?: (r: any) => boolean, now: number,
+ *   commands?: ReadonlyMap<string, readonly import("./commands.js").CommandRow[]>, now: number,
  *   comeBacks?: ReadonlyMap<string, import("./come-back.js").ComeBack>, idleWakes?: ReadonlyMap<string, import("./come-back.js").IdleWake>,
  *   wakesAgain?: ReadonlyMap<string, import("./come-back.js").WakeAgain>, stretches?: ReadonlyMap<string, Stretch>,
  *   flows?: ReadonlyMap<string, readonly FlowAtWork[]>, apps?: readonly AppRun[],
@@ -309,8 +309,7 @@ export async function readInTurns(items, read, n) {
  *   `chats`: a chain's title, project and newest activity; `unread`: the chains finished since you looked; `holders`:
  *   who holds each session's turn (another tab's turn shows as working); `commands`: the commands each chat's agents
  *   run in the background (HarnessV4_Background_Plan E38-D1) — a working row counts them, and a chat whose turn ended
- *   stays under Working while one runs, its turn's end said first where it is unread; `seen`: whether a thread's
- *   failure was seen (lib/failures-seen.js) — none is, left out; `comeBacks`: each chat's come-back while it waits (the Designer's of 10-27) — a chat whose turn ended stays under
+ *   stays under Working while one runs, its turn's end said first where it is unread; `comeBacks`: each chat's come-back while it waits (the Designer's of 10-27) — a chat whose turn ended stays under
  *   Working until it comes, as it does for a command, its row saying when; `idleWakes`: each chat's check-in on its agent
  *   idle while its command runs (app/sessions/idle-wake.js, the owner's of 11-08), its row saying when; `wakesAgain`:
  *   each chat whose woken turn failed while Filament waits to try it again (app/sessions/wake.js) — its failure's row,
@@ -370,7 +369,7 @@ export function nowRows(o) {
       const mine = yours || (r.origin === "self" && needsYou(r));
       if (r.status === "running" && !r.team && (r.origin === "agent" || (yours && !needsYou(r)))) agents.push(r);
       const failed = agentFailure(r);
-      if (failed && !o.seen?.(r)) {
+      if (failed) {
         const w = sideRow(r, o.now);
         needs.push(row(chain, { key: `thread:${r.id}`, thread: String(r.id), title: `${w.name} · for ${facts(chain).title}`, agent: w.name, icon: rowIcon(r), model: String(r.model || ""), ranOn: subagentOn(r), group: "needs", fact: failed, tone: "error", tile: "agent", at: Number(r.exchanges?.at(-1)?.endedAt) || Number(r.startedAt) || 0 }));
       }
@@ -582,16 +581,17 @@ export function failureOwner(r) {
 }
 
 /**
- * A failure that needs you in Now or Still open. Tasks and teams keep their own recovery paths.
+ * A failure that needs you in Now or Still open, until you open its thread (lib/failures-seen.js). Tasks and teams keep
+ * their own recovery paths.
  * @param {any} r @returns {string | null}
  */
 export function agentFailure(r) {
   const by = failureOwner(r);
   if (!by || !startedByYou(by) || r.team || r.task) return null;
-  const out = r.exchanges?.at(-1)?.outcome || null;
-  if (out?.stoppedBy) return null;
+  const last = r.exchanges?.at(-1);
+  if (last?.seen || last?.stoppedBy) return null;
   const cut = r.status === "aborted" || !!r.cut;
-  const said = r.cut ? "Filament restarted before it finished" : oneLine(out?.failure?.said || "");
+  const said = r.cut ? "Filament restarted before it finished" : oneLine(last?.failure?.said || "");
   return `${cut ? "cut off" : "failed"}${said ? `: ${said}` : ""}`;
 }
 

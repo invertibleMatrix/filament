@@ -10,9 +10,8 @@
 // rows and its chats too, which the desk — this computer's page — lists every machine's from (the remote desk of
 // 11-22). Nothing here answers, starts or sends but a chat's unread mark on another machine. Plain Node (NA-D13);
 // main.js asks it every 10 s.
-import { FOLD_TAIL, blankFold, chainsWithThreads, foldEvents, nowRows, runsToFold, stayRow } from "../../src/ui/harness/lib/now.js";
-import { apartMark, branchWords, whereLine } from "../../src/ui/harness/lib/labels.js";
-import { pinnedRows, threadParent } from "../../src/ui/rules/threads.js";
+import { awaySaid, chatFacts, deskChats, deskRecent, placeRow, placeWords, rowsOf, unreadSaid, withLast } from "../../src/ui/harness/lib/chat-rows.js";
+import { FOLD_TAIL, blankFold, chainsWithThreads, foldEvents, nowRows, runsToFold } from "../../src/ui/harness/lib/now.js";
 import { readAgents } from "../../src/ui/harness/lib/agents-since.js";
 import { pinnedFetch } from "../../src/cli/pinned.js";
 import { machineWatch, pickRoute, rankOf } from "./machines.js";
@@ -45,8 +44,6 @@ const IDS_MOST = 100;
 const PLACED_MOST = 40;
 const PLACES_PER_READ = 20;
 const PLACES_MS = 60_000;
-/** The newest chats the desk lists of a machine; with them, whatever their age, those a pin or a thread stands by (`deskRecent`). */
-const RECENT_MOST = 500;
 /** The most desk flags a machine's answer is read for. */
 const FLAGS_MOST = 32;
 /** Your Space's rows, without At a glance: the tray reads no dashboard's source. */
@@ -59,19 +56,7 @@ const SPACE_PATH = "/your-space?glance=0";
  * @typedef {import("../../src/ui/harness/lib/now.js").NowRow} NowRow
  * @typedef {{ project: string, count: number }} SpaceNew  how many rows came to Your Space since the last read, of one
  *   project, by its name
- * @typedef {{ standing: "held" | "given", to: { id: string, name: string }, at: number }} DeskAway  where a chat of the
- *   machine's is now, that it holds a copy of (services/chat-owner.js): on its way there, or that machine's since `at`
- * @typedef {{ away?: DeskAway, chain: string, title: string, project: string, projectId: string, cwd: string, when: number, unread: boolean, pinned: boolean, fresh?: true, threadOf: string | null, from: string, remoteKey: string | null, ranOn: object | null, kind: "interactive" | "fork" | "team", threadUnder?: string, threadOfName?: string, shelved?: true, last?: { fact: string, failed: boolean, at: number }, runsOn?: import("../../src/ui/harness/lib/desk.js").RunsOn, leadThere?: import("../../src/ui/harness/lib/desk.js").LeadThere, where?: import("../../src/ui/harness/lib/desk.js").Said, apart?: import("../../src/ui/harness/lib/desk.js").Said, branch?: string }} DeskChat
- *   a chat of the machine's as the desk lists it (the remote desk of 11-22): its title, its project's name and id, its
- *   folder, its newest moment (ms), its marks, the chat a thread of it is under, whose agents started it (another
- *   machine's, by name), its repository's remote's key (null: none, or not known yet), what its newest turn ran on as
- *   its list says it (the page reads each part, src/ui/harness/lib/desk.js), and its kind (`team`: a team's
- *   on a chat's side). Where it has them: where it works, what that place holds not on main yet and its folder's branch,
- *   in its own bar's words (`where`, `apart`, `branch`); of a thread that runs on another machine, which and what chat
- *   there (`runsOn`), and of one a chat of another machine's started, that machine and chat (`leadThere`); that no turn
- *   of it ran yet (`fresh`); of a thread whose lead is archived there, the chat it stands under (`threadUnder`) and its
- *   lead's name (`threadOfName`); of one whose project is archived there, that (`shelved`); of one whose newest turn did
- *   not finish, how it ended (`last`, lib/now.js `stayRow`'s words), while its runs list still says it
+ * @typedef {import("../../src/ui/harness/lib/chat-rows.js").DeskChat} DeskChat
  * @typedef {{ needs: NowRow[], works: NowRow[], done: NowRow[] }} NowGroups  Now's three groups, as the harness's left bar has them
  * @typedef {{ needs: number, works: number, needsNew: NowRow[], ended: Ended[], spaceNew: SpaceNew[], rows: NowGroups, recent: DeskChat[], flags: string[] }} Look
  *   `rows`: its Now, Done's chats among them (the unread marks its list says); `recent`: its chats, the newest first;
@@ -80,14 +65,6 @@ const SPACE_PATH = "/your-space?glance=0";
 
 /** A chat's own turn, not a sub-agent's run nor a replay. @param {any} r */
 const isTurn = (r) => r?.kind === "agent-turn" || r?.kind === "coding-agent";
-/**
- * The rows of a list as a row is read: objects alone — another machine's Filament, of another version or none of ours,
- * answers what it likes, and a null among its rows threw out the whole tick, this computer's look with it (the review
- * of p3-watch). @param {unknown} list @returns {any[]}
- */
-const rowsOf = (list) => (Array.isArray(list) ? list.filter((r) => !!r && typeof r === "object") : []);
-/** The folder's last name. @param {string} p */
-const placeName = (p) => String(p).replace(/[\\/]+$/, "").split(/[\\/]/).pop() || String(p);
 
 /** Where a chat opens in the harness: its chat, a thread's on its Sub Agents view. @param {{ chain: string, thread?: string | null }} r */
 export const chatRoute = (r) => `#/task/${encodeURIComponent(r.chain)}${r.thread ? "/side" : ""}`;
@@ -110,82 +87,6 @@ export const shownAt = (url) => {
     } catch {}
   return { chat, home: hash === "#/your-space" };
 };
-
-/** A list row's newest moment: its whole one (`lastAt`), else its day. @param {any} s */
-const whenOf = (s) => Number(s.lastAt) || Date.parse(String(s.when || "")) || 0;
-/** What a list row says its newest turn ran on, where it says it as an object: its maker's mark leads its row. @param {any} s */
-const ranOnSaid = (s) => (s.ranOn && typeof s.ranOn === "object" && !Array.isArray(s.ranOn) ? s.ranOn : null);
-
-/** Where a list row says its chat is now, that this machine holds a copy of; null for one of its own. @param {any} s @returns {DeskAway | null} */
-const awaySaid = ({ away: a }) =>
-  (a?.standing === "given" || a?.standing === "held") && typeof a.to?.id === "string" && a.to.id
-    ? { standing: a.standing, to: { id: a.to.id.toLowerCase(), name: String(a.to.name || "") }, at: Number(a.at) || 0 }
-    : null;
-/**
- * Where a list row's thread runs on another machine (the row is its stand-in beside its lead, src/app/remote-threads.js
- * `standInOf`): that machine, its chat there and its state; null for a chat that runs here. @param {any} s
- * @returns {import("../../src/ui/harness/lib/desk.js").RunsOn | null}
- */
-const runsOnSaid = ({ there: t }) =>
-  typeof t?.chat === "string" && t.chat && typeof t.machine?.id === "string" && t.machine.id
-    ? { machine: { id: t.machine.id.toLowerCase(), name: String(t.machine.name || "") }, chat: t.chat, state: String(t.state || "") }
-    : null;
-/** The machine and the chat there that started a list row's chat as a thread of it; null where none did. @param {any} s @returns {import("../../src/ui/harness/lib/desk.js").LeadThere | null} */
-const leadSaid = ({ fromAgents: f }) => (typeof f?.lead?.chat === "string" && f.lead.chat ? { machine: String(f.machineId || "").toLowerCase(), chat: f.lead.chat } : null);
-/** A folder's branch as a machine's `/git/where` reads it, its fields as they may be; null for one it could not read. @param {any} p */
-const placeRow = (p) => (p?.ok === true && typeof p.place === "string" && [p.main, p.branch, p.head, p.base].every((x) => x == null || typeof x === "string") ? p : null);
-/** A list row marked unread, of a chat its machine still has: the mark on a copy left behind went with the chat. @param {any} s */
-const unreadSaid = (s) => !!s.unread && awaySaid(s)?.standing !== "given";
-
-/**
- * The chats as the desk lists them, the newest first: what a row of the sidebar names, nothing more — another
- * machine's Filament, of another version, answers what it likes. `shelved`: its archived projects, by id.
- * @param {Iterable<any>} sessions @param {ReadonlySet<string>} [shelved] @returns {DeskChat[]}
- */
-export const deskChats = (sessions, shelved = new Set()) =>
-  [...sessions]
-    .filter((s) => typeof s.id === "string" && s.id && !s.archived)
-    .map((s) => ({
-      chain: s.id,
-      title: String(s.title || s.preview || "untitled"),
-      project: placeName(String(s.projectName || s.cwd || "")) || "",
-      projectId: typeof s.project === "string" ? s.project : "",
-      cwd: typeof s.cwd === "string" ? s.cwd : "",
-      when: whenOf(s),
-      unread: unreadSaid(s),
-      pinned: !!s.pinned,
-      ...(s.turns === 0 && !s.preview && !s.there ? { fresh: /** @type {const} */ (true) } : {}),
-      ...(awaySaid(s) ? { away: /** @type {DeskAway} */ (awaySaid(s)) } : {}),
-      threadOf: typeof s.threadOf === "string" && s.threadOf ? s.threadOf : null,
-      ...(typeof s.threadUnder === "string" && s.threadUnder ? { threadUnder: s.threadUnder } : {}),
-      ...(typeof s.threadOfName === "string" && s.threadOfName ? { threadOfName: s.threadOfName } : {}),
-      ...(shelved.has(String(s.project || "")) ? { shelved: /** @type {const} */ (true) } : {}),
-      from: typeof s.fromAgents?.name === "string" ? s.fromAgents.name : "",
-      ...(leadSaid(s) ? { leadThere: /** @type {import("../../src/ui/harness/lib/desk.js").LeadThere} */ (leadSaid(s)) } : {}),
-      ...(runsOnSaid(s) ? { runsOn: /** @type {import("../../src/ui/harness/lib/desk.js").RunsOn} */ (runsOnSaid(s)) } : {}),
-      remoteKey: typeof s.remoteKey === "string" && s.remoteKey ? s.remoteKey : null,
-      ranOn: ranOnSaid(s),
-      // A team's on a chat's side stands under that chat there, as a thread does: the desk lists neither on its own.
-      kind: s.kind === "team" || s.kind === "fork" ? s.kind : "interactive",
-    }))
-    .sort((a, b) => b.when - a.when);
-
-/**
- * The chats of a machine's whole list the desk is told of, the newest first: its newest (`RECENT_MOST`), and, whatever
- * their age, those that stand with them or by a pin as its own left bar has them — each pinned chat and its threads, and
- * the chats above any of these, by whose titles a thread says whose it is.
- * @param {readonly DeskChat[]} list  `deskChats`'s @returns {DeskChat[]}
- */
-export function deskRecent(list) {
-  if (list.length <= RECENT_MOST) return [...list];
-  const rows = new Map(list.map((c) => [c.chain, { ...c, id: c.chain }]));
-  const holds = (/** @type {string} */ id) => rows.has(id);
-  /** @type {Set<string>} */
-  const told = new Set();
-  for (const id of [...list.slice(0, RECENT_MOST).map((c) => c.chain), ...pinnedRows([...rows.values()]).apart])
-    for (let at = /** @type {string | null} */ (id); at && !told.has(at); at = threadParent(rows.get(at), holds)) told.add(at);
-  return list.filter((c) => told.has(c.chain));
-}
 
 /**
  * What a machine's Filament does for the desk, by name (its GET /remote/me `desk`, the server's `DESK`): names alone —
@@ -292,23 +193,13 @@ export function createWatch({ call, now = () => Date.now(), outageMs = OUTAGE_MS
       }
     places = read;
   }
-  /** Where a chat works and what its place holds not on main yet, in its own left bar's words (sidebar.js `placeMarks`), and its folder's branch. @param {any} s */
-  function placeWords(s) {
-    const of = (/** @type {string} */ f) => places.get(f) || null;
-    const at = s?.cwd ? of(s.cwd) : null;
-    if (!at || s.there || awaySaid(s)) return {};
-    const apart = apartMark(at);
-    const where = whereLine({ cwd: s.cwd, places: Array.isArray(s.places) ? s.places : [] }, of, { lead: !!apart });
-    const branch = branchWords(at);
-    return { ...(where ? { where } : {}), ...(apart ? { apart } : {}), ...(branch ? { branch } : {}) };
-  }
+  /** Where a chat works, by the folders last read. @param {any} s */
+  const words = (s) => placeWords(s, (f) => places.get(f) || null);
 
   /** @param {string} chain @returns {import("../../src/ui/harness/lib/now.js").ChatFacts | null} */
   const facts = (chain) => {
     const s = chats.get(chain);
-    if (!s) return null;
-    const { where, apart } = placeWords(s);
-    return { title: String(s.title || s.preview || "untitled"), project: placeName(String(s.projectName || s.cwd || "")) || "", when: whenOf(s), unread: !!s.unread, ranOn: ranOnSaid(s), where: where || null, apart: apart || null };
+    return s ? chatFacts(s, words(s)) : null;
   };
   /** @param {any} r */
   async function readFold(r) {
@@ -391,20 +282,6 @@ export function createWatch({ call, now = () => Date.now(), outageMs = OUTAGE_MS
     recent = deskRecent(deskChats(chats.values(), shelved));
   }
 
-  /**
-   * The chats told with where each works, and how its newest turn ended, where it failed or was stopped and the runs list
-   * still says so.
-   * @param {any[]} runs
-   */
-  function withLast(runs) {
-    const ran = new Set(runs.filter(isTurn).map((r) => String(r.meta?.chain || "")));
-    return recent.map((chat) => {
-      const c = { ...chat, ...placeWords(chats.get(chat.chain)) };
-      const r = ran.has(c.chain) ? stayRow(c.chain, 0, { runs, chats: facts }) : null;
-      return r && r.group === "done" && r.fact !== "finished" ? { ...c, last: { fact: r.fact, failed: r.tone === "error", at: r.at } } : c;
-    });
-  }
-
   /** One look; null where Filament did not answer. @returns {Promise<Look | null>} */
   async function look() {
     const asked = now();
@@ -447,8 +324,9 @@ export function createWatch({ call, now = () => Date.now(), outageMs = OUTAGE_MS
       turns.set(chain, { id: r.id, status: String(r.status) });
       if (!primed || !before || before.id !== r.id || before.status !== "running") continue;
       if (r.status === "running" || r.status === "paused") continue;
-      // Its end marks it unread there in a moment — its page, or this app's `markUnread` —: its row is read again at the
-      // next look, so the desk's Done has it then, not at the list's next minute (the review of s1a).
+      // Its end marks it unread there in a moment — its Filament does, or this app for one from before it did
+      // (`markUnread`) —: its row is read again at the next look, so the desk's Done has it then, not at the list's
+      // next minute (the review of s1a).
       moved.add(chain);
       if (r.status === "stopped" || r.status === "aborted") continue;
       const failed = r.status === "error" || r.status === "failed";
@@ -459,7 +337,7 @@ export function createWatch({ call, now = () => Date.now(), outageMs = OUTAGE_MS
     primed = true;
     seenAt = now();
     activity = Array.isArray(listed.runs) ? { at: t, needs: asks.length, works: g.works.length } : null;
-    return { needs: asks.length, works: g.works.length, needsNew, ended, spaceNew: quiet ? [] : /** @type {SpaceNew[]} */ (spaceNew), rows: g, recent: withLast(runs), flags };
+    return { needs: asks.length, works: g.works.length, needsNew, ended, spaceNew: quiet ? [] : /** @type {SpaceNew[]} */ (spaceNew), rows: g, recent: withLast(recent.map((c) => ({ ...c, ...words(chats.get(c.chain)) })), runs, facts), flags };
   }
   return {
     look,
@@ -863,8 +741,8 @@ export function createFleet({ machines, cookieOf, keepSignIn = async () => {}, p
         });
     },
     /**
-     * A chat of that machine's marked unread there, as its harness's page marks a turn that ended where no page of it is
-     * open: a view-only device's mark is refused there, and that is all. A machine removed since its look is written
+     * A chat of that machine's marked unread there, for a Filament that marks none itself (main.js `marksItself`): a turn
+     * that ended where no page of it is open. A view-only device's mark is refused there, and that is all. A machine removed since its look is written
      * nothing (the review of p3-watch).
      * @param {string} id @param {string} chain
      */

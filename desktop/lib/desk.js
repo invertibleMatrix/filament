@@ -10,7 +10,8 @@
 // reads, for main to look again. Plain Node (NA-D13).
 import { randomBytes } from "node:crypto";
 import { pickRoute } from "./machines.js";
-import { deskChats, routeFetch, sameRoute } from "./watch.js";
+import { deskChats } from "../../src/ui/harness/lib/chat-rows.js";
+import { routeFetch, sameRoute } from "./watch.js";
 import { ANSWER_MAX, CALL_MS, FOR, createReach } from "./reach.js";
 import { LEARN_MS } from "./learn-routes.js";
 import { bodyText } from "../../src/services/machines/client.js";
@@ -86,9 +87,9 @@ const HEARD = new Set(["hello", "turn", "writer", "ask", "sessions-moved", "over
  * `write` a write's longer wait, `stream` a turn's answer, let go once it begins,
  * `shape` its answer cut for the page, `rows` the chats whose rows on the desk it moved, by that machine's answer: they are
  * told as its events stream tells them (`moved`), for main to look at once; `works`: a read that machine works out first,
- * waited on as a write is. Every route here is one a Filament from before the desk answers: what a machine's
+ * waited on as a write is; `knows`: the body a machine takes instead whose Filament says this flag. Every route here is one a Filament from before the desk answers: what a machine's
  * Filament does for the desk beyond them its /remote/me says (`desk`, reach.js `flags`), and the desk greys what it lacks.
- * @typedef {{ method: string, path: string, body?: any, chat?: string, write?: boolean, stream?: boolean, shape?: (json: any) => any, rows?: (json: any) => string[], works?: boolean }} Built
+ * @typedef {{ method: string, path: string, body?: any, chat?: string, write?: boolean, stream?: boolean, shape?: (json: any) => any, rows?: (json: any) => string[], works?: boolean, knows?: { flag: string, body: any } }} Built
  * @typedef {import("./machines.js").Machine} Machine
  * @typedef {import("./reach.js").Reached} Reached
  */
@@ -105,7 +106,7 @@ const enc = encodeURIComponent;
 const bad = (error) => ({ error });
 /** A list's rows: objects alone. @param {unknown} list @returns {any[]} */
 const rowsOf = (list) => (Array.isArray(list) ? list.filter((r) => !!r && typeof r === "object") : []);
-/** A chats' list cut to what the desk lists of each (watch.js `deskChats`). @param {any} json */
+/** A chats' list cut to what the desk lists of each (chat-rows.js `deskChats`). @param {any} json */
 const listed = (json) => ({ chats: deskChats(rowsOf(json?.sessions)) });
 /** A send's own name, as the page makes one (src/ui/harness/lib/api.js `newSendId`): the turn there keeps it. */
 const newSendId = () => randomBytes(16).toString("hex");
@@ -206,8 +207,8 @@ const OPS = Object.freeze(
       }),
     /** A chat pinned there, or its pin taken off (`on`). @param {any} p */
     pin: (p) => onChat(p, (chat) => (typeof p.on === "boolean" ? shown(chat, { pinned: p.on }) : bad("on is whether the chat is pinned"))),
-    /** A chat marked unread there. @param {any} p */
-    unread: (p) => onChat(p, (chat) => shown(chat, { unread: true })),
+    /** A chat marked unread there: where its Filament sets marks of its own (`marks-unread`), as the person's, which stays. @param {any} p */
+    unread: (p) => onChat(p, (chat) => ({ ...shown(chat, { unread: true }), knows: { flag: "marks-unread", body: shown(chat, { unread: true, unreadStays: true }).body } })),
     /** A chat's name there. @param {any} p */
     rename: (p) =>
       onChat(p, (chat) => {
@@ -383,7 +384,8 @@ export function createDesk({ machines, cookieOf, keepSignIn, tell, pick = pickRo
     if ("words" in r) return no(said(r.words, 2 * SAID_MAX), r.away ? { away: r.away } : {});
     /** @type {Record<string, string>} */
     const headers = b.chat ? { "x-filament-tab": tab, "x-filament-take": b.chat } : {};
-    const init = { method: b.method, ...(b.body !== undefined ? { body: b.body } : {}), headers };
+    const body = b.knows && r.flags.includes(b.knows.flag) ? b.knows.body : b.body;
+    const init = { method: b.method, ...(body !== undefined ? { body } : {}), headers };
     if (b.stream) return begin(m, r, b, init);
     try {
       return answered(m, await r.send(b.path, { ...init, ms: b.write || b.works ? WRITE_MS : CALL_MS }), b);

@@ -124,6 +124,8 @@ chat tellsLead: as it is
 chat threadStart: names folders
 chat threadTree: names folders
 chat tree: names folders
+chat unread: as it is
+chat unreadStays: as it is
 chat visitor: as it is
 chat visuals: as it is
 chat windows: as it is

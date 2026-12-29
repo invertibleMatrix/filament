@@ -1482,7 +1482,8 @@ describe("every machine, watched", () => {
     assert.match(main, /const \[w, others\] = await Promise\.all\(\[up && !only \? watch\.look\(\)\.catch\(\(\) => null\) : null, fleet\.look\(\{ only \}\)\.catch\(\(\) => \[\]\)\]\);/, "every other machine watched whatever this computer's Filament does, each read on its own");
     // (fails before: yes — the review of p3-watch: this computer's watch went quiet after a restart)
     assert.match(main, /const watch = createWatch\(\{ call: [^\n]+, outageMs: Infinity \}\);/, "this computer's tells after a restart what the restart cut");
-    assert.match(main, /for \(const m of others\) if \(m\.look && !holdsHarness\(m\.partition\)\) for \(const e of m\.look\.ended\) void fleet\.markUnread\(m\.id, e\.chain\);/);
+    // Marked from here for a Filament from before alone: one that marks its own chats knows who has them in sight.
+    assert.match(main, /for \(const m of others\) if \(m\.look && !marksItself\(m\.look\) && !holdsHarness\(m\.partition\)\) for \(const e of m\.look\.ended\) void fleet\.markUnread\(m\.id, e\.chain\);/);
     assert.match(main, /remotePages\.set\(contents, String\(\/\*\* @type \{any\} \*\/ \(o\.prefs\)\.partition \|\| ""\)\);/, "the rail's views, by their partition");
   });
 

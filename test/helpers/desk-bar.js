@@ -76,7 +76,7 @@ export async function bar(f, desk, { by = "workspace", foldNow = false, more = {
   const doc = stubDocument();
   // A page that just loaded: nothing of the bar shown before it.
   const { state } = await import("../../src/ui/harness/state.js");
-  Object.assign(state, { sessions: [], projects: [], runs: [], unreadChains: new Set(), runningChains: new Set(), pausedChains: new Set(), erroredChains: new Set(), stoppedChains: new Set() });
+  Object.assign(state, { sessions: [], projects: [], runs: [], runningChains: new Set(), pausedChains: new Set(), erroredChains: new Set(), stoppedChains: new Set() });
   const had = { EventSource: g.EventSource, fetch: g.fetch, addEventListener: g.addEventListener, removeEventListener: g.removeEventListener, localStorage: g.localStorage, filamentMachines: g.filamentMachines, HTMLElement: g.HTMLElement, setTimeout: g.setTimeout, setInterval: g.setInterval };
   /** What the page waits for, which a page closed waits for no more (Now's quiet minute). @type {any[]} */
   const timers = [];

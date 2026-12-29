@@ -14,7 +14,10 @@ const row = agentRow("sa_d1", { report: "The build passes." });
 /** A failed thread, its status as the test sets it. */
 const failedRow = agentRow("sa_failed", { status: "failed", error: "the connection was reset" });
 const rows = { sa_d1: row, sa_failed: failedRow };
-g.fetch = async (/** @type {string} */ url) => {
+/** The failures the page told Filament you have seen. @type {string[]} */
+const told = [];
+g.fetch = async (/** @type {string} */ url, /** @type {any} */ init) => {
+  if (init?.method === "POST" && String(url).endsWith("/seen")) told.push(String(url).replace(/^.*\/api/, ""));
   const one = Object.entries(rows).find(([id]) => String(url).split("?")[0].endsWith(`/subagents/${id}`));
   return one ? new Response(JSON.stringify({ subagent: one[1] }), { status: 200, headers: { "content-type": "application/json" } }) : new Promise(() => {});
 };
@@ -89,7 +92,6 @@ test("a thread's head stands folded to one line until its chevron opens it, and 
 // as the owner's of 12-07 has it, it offered none, and Now's row for it never went)
 test("a failed thread in a host that draws no strip of its own: Retry in its foot, its failure seen, a press asks it again", async () => {
   const { subagentConversation } = await import("../src/ui/harness/subagent-viewer.js");
-  const { failureSeen } = await import("../src/ui/harness/lib/failures-seen.js");
   const { h } = await import("../src/ui/lib/dom.js");
   const main = { state: () => /** @type {const} */ ("idle"), outside: () => null, start: () => {}, write: () => {} };
   /** @type {string[]} */
@@ -103,7 +105,7 @@ test("a failed thread in a host that draws no strip of its own: Retry in its foo
     const retry = () => foot.querySelectorAll(".sav-asks button").find((/** @type {any} */ b) => String(b.textContent) === "Retry");
     await until(() => retry(), "Retry in its foot");
     assert.match(String(foot.querySelector(".sav-asks .ask-what")?.textContent), /^It failed before it answered\.$/);
-    assert.equal(failureSeen(failedRow), true, "Now's row for it goes");
+    assert.deepEqual(told, [`/sessions/${failedRow.chainId}/subagents/sa_failed/seen`], "told once, and Now's row for it goes");
     retry().click();
     await until(() => asked.length === 1, "asked again");
     assert.deepEqual(asked, ["sa_failed"]);

@@ -19,9 +19,9 @@ import { allowsAlways } from "../../services/memory/permissions.js";
 import { isProcedureRefusal } from "../../services/memory/procedures.js";
 import { OUTCOME_DAYS, OUTCOME_KINDS } from "../../services/memory/outcomes.js";
 import { WALK_VERSION, onlyGone, ownChangesOf, turnsChanged, walkOf } from "../../adapters/git/changes.js";
-import { remoteKeys } from "../../adapters/git/inspect.js";
 import { folderThere } from "../../adapters/git/folder-there.js";
 import { placeOf } from "../../adapters/git/snapshot.js";
+import { createChatsListed } from "../../app/chats-listed.js";
 import { outputsOf } from "../../app/sessions/outputs.js";
 import { FEED_PAGE } from "../../services/memory/index.js";
 import { writeSse } from "../events.js";
@@ -41,8 +41,6 @@ export const TURN_WHOLE_KEPT = { most: 2, perKey: 4 };
 export const TURN_FIRST_MOST = 1000;
 /** The most rows a `?match=` answer takes. */
 export const TURN_MATCH_MOST = 50;
-/** How long a list asked its remotes' keys (`?remotes=1`) waits for the folders not read yet: the rest come at the next ask. */
-export const REMOTES_WAIT_MS = 1500;
 
 /**
  * A turn's files whose path, as the command center names it, holds `q`: the first `take` in the answer's own order. A
@@ -261,32 +259,7 @@ function claimStream(r, memory, sseClients) {
  */
 export function memoryRoutes(a) {
   const { memory, usage, sseClients } = a;
-  /** Each project's folder's remote's key, for the lists that are asked them (`withRemotes`). */
-  const folderKeys = a.remoteKeys ?? remoteKeys();
-  /**
-   * Rows with their repository's remote's key (`remoteKey`), where `?remotes=1` asks (the remote desk of 11-22: another
-   * machine's app lists a repository's chats and projects on every machine as one): read from each project's folder — a
-   * chat's from its project's, else its own —, never a network share's, kept five minutes, the list waiting
-   * REMOTES_WAIT_MS at most for those not kept; one read past it is said at the next ask. Null where the folder has
-   * no remote; none where it is not known yet.
-   * @template {{ cwd?: string | null, project?: string | null }} R @param {R[]} rows @param {(row: R) => string} folderOf
-   * @returns {Promise<(R & { remoteKey?: string | null })[]>}
-   */
-  const withRemotes = async (rows, folderOf) => {
-    const folders = rows.map((row) => folderOf(row)).map((f) => (f && isAbsolute(f) && !networkShare(f) ? f : ""));
-    const keys = await folderKeys.of(folders, { waitMs: REMOTES_WAIT_MS });
-    return rows.map((row, i) => {
-      const key = folders[i] ? keys.get(folders[i]) : undefined;
-      return key === undefined ? row : { ...row, remoteKey: key };
-    });
-  };
-  /** Each project's folder, by its id, as the list reads them now. @returns {Map<string, string>} */
-  const projectFolders = () => new Map((memory.projects() || []).map((/** @type {any} */ p) => [String(p.id), String(p.cwd || "")]));
-  /** Mark only Filament's own project, even if another has its name. @param {any[]} rows */
-  const markOutside = (rows) => {
-    const id = a.everything?.projectId?.();
-    return id ? rows.map((p) => p?.id === id ? { ...p, outside: true } : p) : rows;
-  };
+  const listed = createChatsListed(a);
   /**
    * Each turn's changes answers, kept while what they rest on holds (`turnBasis`): every tree card reads its turn's first
    * rows, the command center its newest turn's whole, and one turn's read was 65 s of git (the owner's of 11-17). The
@@ -300,29 +273,6 @@ export function memoryRoutes(a) {
    */
   const disk = a.changesKept?.turns ?? null;
   const pastProcess = [a.VERSION ?? "", WALK_VERSION, process.versions.icu ?? ""].join(" ");
-  /**
-   * Whose agents started a chat, by the agents' device that did (the remote-agents plan's s-ui): the machine's name — the
-   * full device it was minted by — else the agents' device's own; null once this machine keeps neither.
-   * @param {string} id
-   */
-  const agentsName = (id) => {
-    const d = a.devices?.get?.(id) ?? null;
-    return d?.from || (d?.of ? a.devices.get(d.of)?.name : null) || null;
-  };
-  /**
-   * A list's rows, each thread on another machine's stand-in as its pages show it (`there`, app/remote-threads.js
-   * `standIn`): its record's row joined with what its follower knows of it now — its state there, its machine away —, and
-   * each chat that is another machine's, or on its way there, with which (`away`, services/chat-owner.js).
-   * @param {any[]} rows
-   */
-  const standInsThere = (rows) =>
-    rows.map((row) => {
-      const away = row ? a.chatOwners?.awayOf(String(row.id)) : null;
-      if (away) return { ...row, away };
-      if (!row?.remoteThread) return row;
-      const { remoteThread: rt, ...rest } = row;
-      return { ...rest, there: a.remoteThreads?.standIn(String(row.id), { rt, archived: !!row.archived }) ?? null };
-    });
   /** Memory's own per-day usage. */
   const memUsage = async (r) => {
     const { url, res } = r;
@@ -500,7 +450,7 @@ export function memoryRoutes(a) {
         // `ids=a,b`: those chats alone (a hundred at most), of the kinds asked — the left bar reads again the rows whose
         // turns ended, never the whole list for each.
         const ids = q.has("ids") ? String(q.get("ids")).split(",").map((s) => s.trim()).filter((s) => s && s.length <= 128).slice(0, 100) : null;
-        const sessions = standInsThere(memory.sessions(q.get("q") || "", {
+        const sessions = listed.sessions(q.get("q") || "", {
           ids,
           limit: Number(q.get("limit")) || 20,
           // `offset`: the rows a list read a page at a time has had already (Settings' auto-archive sweep and its
@@ -512,14 +462,11 @@ export function memoryRoutes(a) {
           internal,
           kinds: named.length ? named : internal === "all" ? [] : [...LISTED_KINDS],
           client: q.get("client") || null,
-          // A chat another machine's agents started says whose (`fromAgents`), by name alone.
-          agentsOf: agentsName,
-        }));
-        // `remotes=1`: each with its repository's remote's key (`withRemotes`), as another machine's app lists them.
+        });
+        // `remotes=1`: each with its repository's remote's key (chats-listed.js `withRemotes`), as another machine's app lists them.
         const outsideProject = q.get("outside") === "1" ? a.everything?.projectId?.() : undefined;
         if (q.get("remotes") !== "1") return sendJson(r.res, 200, { sessions, outsideProject });
-        const folders = projectFolders();
-        return sendJson(r.res, 200, { outsideProject, sessions: await withRemotes(sessions, (s) => folders.get(String(s.project ?? "")) || String(s.cwd || "")) });
+        return sendJson(r.res, 200, { outsideProject, sessions: await listed.withRemotes(sessions) });
       }),
     ],
     // What memory did for one turn (HarnessV3-Memory M6-1): what it showed, said at the calls, filed and asks.
@@ -692,11 +639,10 @@ export function memoryRoutes(a) {
     [
       "GET",
       "/memory/projects",
-      // `remotes=1`: each with its repository's remote's key (`withRemotes`).
+      // `remotes=1`: each with its repository's remote's key (chats-listed.js).
       guard(async (r) => {
-        const projects = markOutside(memory.projects() || []);
-        if (r.url.searchParams.get("remotes") !== "1") return sendJson(r.res, 200, { projects });
-        return sendJson(r.res, 200, { projects: await withRemotes(projects || [], (p) => String(p.cwd || "")) });
+        const projects = listed.projects();
+        return sendJson(r.res, 200, { projects: r.url.searchParams.get("remotes") === "1" ? await listed.projectsWithRemotes(projects) : projects });
       }),
     ],
     // A project named from the harness (Add project): the folder must exist, 400 in words when it does not. One outside
@@ -724,7 +670,7 @@ export function memoryRoutes(a) {
         const b = await r.json();
         const paths = (Array.isArray(b?.paths) ? b.paths : []).slice(0, 64).map((p) => String(p || "").trim());
         const projects = memory.projectsOf(paths.map((p) => (isAbsolute(p) && !networkShare(p) ? p : "")));
-        return sendJson(r.res, 200, { projects: markOutside(projects) });
+        return sendJson(r.res, 200, { projects: listed.markOutside(projects) });
       }),
     ],
     // Everything (the owner's of 10-30): the folder of Filament's own a chat outside any project works in, and its

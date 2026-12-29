@@ -12,7 +12,7 @@ import { FOLDER_STATS_HUNG, SHARE_ANSWERED_MS, folderHung, folderThere, remoteKe
 import { FOLDER_UNANSWERED, ownChangesOf } from "../src/adapters/git/changes.js";
 import { allowedFolder, allowedFolderSoon } from "../src/http/admin/folder.js";
 import { DESK, PAGES } from "../src/http/admin/remote.js";
-import { REMOTES_WAIT_MS } from "../src/http/admin/memory.js";
+import { REMOTES_WAIT_MS } from "../src/app/chats-listed.js";
 import { CHATS_MS, createWatch, deskFlagsOf } from "../desktop/lib/watch.js";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";

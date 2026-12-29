@@ -66,12 +66,17 @@ export function pageShownGate(docOf = () => /** @type {ShownDoc | undefined} */ 
  * with a fade or a shimmer, replaced since or not (the lab of 11-17, Fable 5.2's review). In sight again, they play.
  * @param {ShownDoc & { documentElement?: { toggleAttribute?: (name: string, on: boolean) => unknown } }} [doc]
  * @param {(hear: (away: boolean) => void) => void} [onOtherDesktop] The window can be out of sight while its page is visible.
+ * @param {(out: boolean) => void} [onMark]  whether the page is out of sight, said now and as it moves
  */
-export function stillWhileHidden(doc = /** @type {any} */ (globalThis.document), onOtherDesktop = /** @type {any} */ (globalThis).filamentMachines?.onOtherDesktop) {
+export function stillWhileHidden(doc = /** @type {any} */ (globalThis.document), onOtherDesktop = /** @type {any} */ (globalThis).filamentMachines?.onOtherDesktop, onMark = () => {}) {
   const root = doc?.documentElement;
   if (!root?.toggleAttribute) return;
   let away = false;
-  const mark = () => root.toggleAttribute?.("data-out-of-sight", away || doc.visibilityState === "hidden");
+  const mark = () => {
+    const out = away || doc.visibilityState === "hidden";
+    root.toggleAttribute?.("data-out-of-sight", out);
+    onMark(out);
+  };
   mark();
   onOtherDesktop?.((value) => {
     away = value === true;

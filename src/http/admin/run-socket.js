@@ -42,6 +42,20 @@
 //                   { over: true }         the sign-in the socket was opened by is over: the page asks nothing more on it,
 //                                          and closes it as its calls under way have ended
 //
+// And the feed of this machine's chats (services/chat-feed.js), for a page that lists them away from this machine — a
+// phone's: every row once, or from the version it kept those that moved since, then each that moves (GET /feed says the
+// same once). A page that reads slowly is told less often, each time all that moved since it was last told.
+//
+//   page → server   { op: "feed", key, since }    { op: "stop", key }
+//   server → page   { key, feed: { version, whole, rows, gone } }
+//                   { key, missing: true } no feed is kept here for this caller    { key, failed }    it cannot be read now
+//
+// A phone holds no events stream beside it, by which a window counts as open (services/session-writers.js): its socket
+// says so, and it counts as one for as long as it follows this.
+//
+//   page → server   { op: "tab", key, tab }    { op: "stop", key }
+//   server → page   { key, tab: true }         { key, missing: true }  no window of the person's: a view-only device's
+//
 // An upgrade passes no front door, so the socket holds the terminal stream's guards itself (admin/terminal.js): the
 // artifacts' fence, the Host check, loopback or the admin token. A page anywhere may open a WebSocket to this host,
 // where its fetch of the events route could never read the answer, so an Origin other than this server's is refused
@@ -56,6 +70,7 @@ import { wsHandshake, wsTextFrame, wsCloseFrame, wsPingFrame, wsPongFrame, WsDec
 import { BACKLOG_BYTES, drainedOrGone, writeHeld } from "../events.js";
 import { carryCall, openedWith } from "../carried-calls.js";
 import { eventJson, followRunEvents } from "../../services/runs.js";
+import { placeOf } from "../../services/session-writers.js";
 import { wordsFrames } from "../../services/live-words.js";
 import { GUEST_FAILED, guestEvent, guestRun, opener } from "./embed.js";
 
@@ -64,6 +79,12 @@ export const RUN_SOCKET_PATH = "/api/runs/socket";
 const PAGE = 5000;
 /** A ping this often keeps an idle socket open through whatever sits between, as the events route's comment does. */
 const HEARTBEAT_MS = 15_000;
+/**
+ * A socket that counts as a window is gone once nothing came on it for this long, the answers to three pings among it: a
+ * phone's network drops with no word of it, and its chat would stay in sight here until this machine's own network
+ * gave up on it. One that still has something to take in is slow, not gone.
+ */
+const SILENT_MS = 3.5 * HEARTBEAT_MS;
 /** What a call's message holds beside its body, whose own size its door weighs (server.maxBodyBytes). */
 const CALL_ROOM_BYTES = 1024 * 1024;
 /**
@@ -91,19 +112,23 @@ export const VIEW_CAST_WORDS = "A view-only device does not see the chat's brows
 /**
  * @typedef {{ watch: (chain: string, w: { frame: (f: any) => void, state: (s: any) => void }) => () => void, input: (chain: string, ev: any, by?: unknown) => Promise<void> }} Casts
  *   the chats' browsers as a cast reaches them (app/browser/registry.js)
+ * @typedef {Pick<import("../../services/session-writers.js").SessionWriters, "connect">} Writers
+ * @typedef {(silentMs: number) => void} Leave  a window's count ends, last heard that long ago
  */
 
 /**
  * The upgrade for a page's run socket, or false where the path is another's.
- * @param {{ config: any, runs: import("../../services/runs.js").RunLog, liveWords?: import("../../services/live-words.js").LiveWords | null, sseClients?: Set<any> | null, devices?: import("../../services/devices.js").DeviceStore | null, browsers?: Casts | null, archive?: () => any }} a
+ * @param {{ config: any, runs: import("../../services/runs.js").RunLog, liveWords?: import("../../services/live-words.js").LiveWords | null, sseClients?: Set<any> | null, devices?: import("../../services/devices.js").DeviceStore | null, browsers?: Casts | null, chatFeed?: import("../../services/chat-feed.js").ChatFeed | null, sessionWriters?: Writers | null, here?: () => string, archive?: () => any }} a
  *   `archive`: memory's, which knows a website's visitor's chats: their socket follows the runs of those alone.
  *   `sseClients`: the open streams shutdown ends — each socket joins them. `devices`: the paired devices, whose
- *   browsers' cookies open it. `browsers`: the chats' browsers, which a page watches live on it
+ *   browsers' cookies open it. `browsers`: the chats' browsers, which a page watches live on it;
+ *   `chatFeed`: this machine's chats as they move, which a website's visitor is told nothing of; `sessionWriters`: the
+ *   windows that count as open, a phone's among them; `here`: this machine's name
  * @returns {(req: import("node:http").IncomingMessage, socket: import("node:stream").Duplex, head: Buffer, door?: import("node:http").RequestListener | null) => boolean}  true when it answered.
  *   `door`: what answers a request at the door the socket came in at, which its carried calls go to; none carries none
  */
 export function runSocketUpgrade(a) {
-  const { config, runs, liveWords = null, sseClients = null, devices = null, browsers = null, archive = () => null } = a;
+  const { config, runs, liveWords = null, sseClients = null, devices = null, browsers = null, chatFeed = null, sessionWriters = null, here: hereNamed = () => "", archive = () => null } = a;
   return (req, socket, head, door = null) => {
     const url = new URL(String(req.url || ""), "http://localhost");
     if (url.pathname !== RUN_SOCKET_PATH) return false;
@@ -136,7 +161,7 @@ export function runSocketUpgrade(a) {
     // Who may see and use a chat's browser from it, as from the pane: this computer, the admin token, a full device —
     // a view-only device neither.
     const opens = who?.kind === "guest" ? opener(who.visit, archive()) : null;
-    const page = serve(socket, head, { runs, liveWords, sseClients, maxBytes: opens ? GUEST_MESSAGE_BYTES : Math.max(server.maxBodyBytes, CALL_BODY_BYTES) + CALL_ROOM_BYTES, browsers, drive: !who || drives(who), opens, calls: opens ? null : calls });
+    const page = serve(socket, head, { runs, liveWords, sseClients, maxBytes: opens ? GUEST_MESSAGE_BYTES : Math.max(server.maxBodyBytes, CALL_BODY_BYTES) + CALL_ROOM_BYTES, browsers, drive: !who || drives(who), chatFeed: opens ? null : chatFeed, counts: sessionWriters && !opens && (!who || drives(who)) ? (tab) => sessionWriters.connect(tab, placeOf(who, hereNamed())) : null, opens, calls: opens ? null : calls });
     // A device revoked, or signed out, follows no more: its socket closes at once.
     socket.on("close", endsWithDevice(devices, who, () => socket.destroy()));
     // A browser of this computer paired again has another cookie, which its page's next socket is opened with: what is
@@ -150,18 +175,23 @@ export function runSocketUpgrade(a) {
 /**
  * One page's socket, from its handshake to its close.
  * @param {import("node:stream").Duplex} socket @param {Buffer} head
- * @param {{ runs: import("../../services/runs.js").RunLog, liveWords: import("../../services/live-words.js").LiveWords | null, sseClients: Set<any> | null, maxBytes?: number, browsers: Casts | null, drive: boolean, opens?: ((chat: unknown) => boolean) | null, calls?: { door: import("node:http").RequestListener, opened: Record<string, string>, by: import("node:http").IncomingMessage } | null }} o
+ * @param {{ runs: import("../../services/runs.js").RunLog, liveWords: import("../../services/live-words.js").LiveWords | null, sseClients: Set<any> | null, maxBytes?: number, browsers: Casts | null, drive: boolean, chatFeed?: import("../../services/chat-feed.js").ChatFeed | null, counts?: ((tab: string) => Leave) | null, opens?: ((chat: unknown) => boolean) | null, calls?: { door: import("node:http").RequestListener, opened: Record<string, string>, by: import("node:http").IncomingMessage } | null }} o
  *   `maxBytes`: the most one message of the page's may hold; `calls`: the door its carried calls go to, and what opened the socket; `drive`: its caller may see and use
- *   a chat's browser — a view-only device does neither; `opens`: for a website's visitor, the chats that are theirs:
+ *   a chat's browser — a view-only device does neither; `counts`: a window of the person's counted as open, until the
+ *   stop it answers with; `opens`: for a website's visitor, the chats that are theirs:
  *   they follow those chats' runs, each event as a visitor reads it (embed.js `guestEvent`)
  */
-function serve(socket, head, { runs, liveWords, sseClients, maxBytes, browsers, drive, opens = null, calls = null }) {
+function serve(socket, head, { runs, liveWords, sseClients, maxBytes, browsers, drive, chatFeed = null, counts = null, opens = null, calls = null }) {
   /** The follows the page holds, and its carried calls under way, by key: each one's stop. @type {Map<string, () => void>} */
   const follows = new Map();
   /** The casts among them: each one's chat. @type {Map<string, string>} */
   const casts = new Map();
   /** Each cast's watcher, which its input is sent as: a button it holds is let go as the cast stops. @type {Map<string, object>} */
   const watchers = new Map();
+  /** The follows that count as a window, by key. @type {Set<string>} */
+  const windows = new Set();
+  /** When the page was last heard. */
+  let heardAt = Date.now();
   let closed = false;
   const shut = () => {
     if (closed) return;
@@ -192,6 +222,10 @@ function serve(socket, head, { runs, liveWords, sseClients, maxBytes, browsers, 
   /** The page asks calls of the socket: it hears a word of it as often as a ping goes, and so knows it is alive. */
   let beats = false;
   const ping = setInterval(() => {
+    if (windows.size && !socket.writableLength && Date.now() - heardAt > SILENT_MS) {
+      shut();
+      return void socket.destroy();
+    }
     if (beats) send('{"beat":true}');
     if (!closed && !writeHeld(socket, wsPingFrame())) shut();
   }, HEARTBEAT_MS);
@@ -336,6 +370,70 @@ function serve(socket, head, { runs, liveWords, sseClients, maxBytes, browsers, 
     else unwatch = off;
   };
   /**
+   * The feed of this machine's chats from the version the page kept, then all that moved each time some did: while the
+   * socket cannot take more, what moves waits to be told at once. A key the page asks again starts over.
+   * @param {string} key @param {unknown} since
+   */
+  const feed = async (key, since) => {
+    if (closed) return;
+    follows.get(key)?.();
+    /** @param {Record<string, unknown>} said */
+    const say = (said) => send(JSON.stringify({ key, ...said }));
+    if (!chatFeed) return void say({ missing: true });
+    let over = false;
+    let telling = true;
+    /** The version the page was last told. */
+    let at = "";
+    const tell = async () => {
+      if (telling) return;
+      telling = true;
+      while (!over && chatFeed.version() !== at) {
+        await drainedOrGone(socket);
+        if (over) break;
+        const news = chatFeed.at(at);
+        at = news.version;
+        say({ feed: news });
+      }
+      telling = false;
+    };
+    const unlisten = chatFeed.listen(() => void tell());
+    const stop = () => {
+      if (over) return;
+      over = true;
+      unlisten();
+      if (follows.get(key) === stop) follows.delete(key);
+    };
+    follows.set(key, stop);
+    try {
+      const first = await chatFeed.since(since);
+      if (over) return;
+      at = first.version;
+      say({ feed: first });
+      telling = false;
+      await tell();
+    } catch (/** @type {any} */ e) {
+      if (over) return;
+      stop();
+      failed(key, e);
+    }
+  };
+  /** A window counted as open while this is followed. @param {string} key @param {string} tab */
+  const countTab = (key, tab) => {
+    follows.get(key)?.();
+    const leave = counts?.(tab);
+    if (!leave) return void send(JSON.stringify({ key, missing: true }));
+    const stop = () => {
+      if (follows.get(key) === stop) {
+        follows.delete(key);
+        windows.delete(key);
+      }
+      leave(Date.now() - heardAt);
+    };
+    follows.set(key, stop);
+    windows.add(key);
+    send(JSON.stringify({ key, tab: true }));
+  };
+  /**
    * The person's click, key or paste on a cast's page, sent on by the chat's browser while they have it; a refusal
    * said to the page — the browser the agent's, or the page a view-only device's.
    * @param {string} key @param {any} ev
@@ -374,6 +472,7 @@ function serve(socket, head, { runs, liveWords, sseClients, maxBytes, browsers, 
 
   const dec = new WsDecoder(maxBytes);
   const onChunk = (/** @type {Buffer} */ chunk) => {
+    heardAt = Date.now();
     let frames;
     try {
       frames = dec.feed(chunk);
@@ -417,6 +516,8 @@ function serve(socket, head, { runs, liveWords, sseClients, maxBytes, browsers, 
           send(JSON.stringify({ key, failed: String(e?.message || e) }));
         }
       } else if (msg.op === "input") input(key, msg.input);
+      else if (msg.op === "feed") void feed(key, msg.since);
+      else if (msg.op === "tab" && typeof msg.tab === "string" && msg.tab) countTab(key, msg.tab.slice(0, 80));
       else if (msg.op === "here") {
         beats = !!calls;
         send(JSON.stringify({ key, here: beats }));

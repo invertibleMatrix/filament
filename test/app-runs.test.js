@@ -364,7 +364,7 @@ describe("a button running in Now", () => {
     const bar = readFileSync(new URL("../src/ui/harness/sidebar.js", import.meta.url), "utf8");
     assert.match(bar, /if \(r\.space\) \{\n      cb\.onSpace\?\.\(r\.space\.project, r\.space\.name\);\n      return;\n    \}/);
     assert.match(bar, /state\.appRuns = r\.appRuns\.filter/);
-    const route = readFileSync(new URL("../src/http/admin/sessions.js", import.meta.url), "utf8");
-    assert.match(route, /appRuns = \(a\.dashboards\?\.running\?\.\(\) \|\| \[\]\)/);
+    const work = readFileSync(new URL("../src/app/at-work.js", import.meta.url), "utf8");
+    assert.match(work, /appRuns: orNone\(\(\) => dashboards\?\.running\?\.\(\)\.map\(appRun\)\)/);
   });
 });

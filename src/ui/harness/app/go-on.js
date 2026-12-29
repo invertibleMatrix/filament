@@ -192,12 +192,8 @@ export function createGoOn(page) {
     if (!unasked) return false;
     chat.turns = unasked;
     // Nothing ran, so nothing finished: the left bar's Now, which listed it as needing you, lets it go home — before
-    // anything draws the bar again, where the chat, asked no more, would stand as the open chat's row, "finished". A stop
-    // heard while the page was out of sight marked the chat unread (`sayEnded`), which Done reads as finished: it is read.
-    if (chat.chainId) {
-      if (state.unreadChains.has(String(chat.chainId))) page.markRead({ id: String(chat.chainId) });
-      page.sidebar.homeChat(String(chat.chainId));
-    }
+    // anything draws the bar again, where the chat, asked no more, would stand as the open chat's row, "finished".
+    if (chat.chainId) page.sidebar.homeChat(String(chat.chainId));
     if (unasked.length) page.transcript.dropTurn(turn);
     else page.drawChat(chat);
     const again = againOf(turn);

@@ -12,7 +12,6 @@
 import { randomUUID } from "node:crypto";
 import { basename, relative, sep } from "node:path";
 import { fewAtOnce } from "../../core/at-once.js";
-import { keptReads } from "../../core/kept-reads.js";
 import { normalizeCwd } from "../../core/project-id.js";
 import { sendJson } from "../../app/pipeline/respond.js";
 import { guard } from "./guard.js";
@@ -26,6 +25,7 @@ import { goesWith, heldBack, planWorktree, putBack, readWorktree, removeWorktree
 import { copyCandidates, measure } from "../../adapters/git/template.js";
 import { copyPath } from "../../core/worktree-copy.js";
 import { createFootprint } from "../../app/git-footprint.js";
+import { createPlaceMarks } from "../../app/place-marks.js";
 import { createProjectRepositories } from "../../app/project-repositories.js";
 import { worktreeFolders } from "../../app/worktree-folders.js";
 import { dropBranch } from "../../adapters/git/footprint.js";
@@ -35,8 +35,6 @@ import { pressedPlanOf } from "../../core/footprint.js";
 const WHERE_MAX = 100;
 /** How long the Changes tab's read of a place serves every ask (the Designer's of 10-29): one at a time per place. */
 export const CHANGES_TTL_MS = 3000;
-/** The git marks kept at most: each place's reads, whole, light and apart, and each repository's places. */
-const MARKS_MOST = 1000;
 
 /**
  * The area's guard, with the sessions service's refusals answered at their own status (the projects' templates,
@@ -221,28 +219,12 @@ export function gitRoutes(a) {
   /** The cards' reads of each place. @type {Map<string, { p: Promise<any>, done: number }>} */
   const factReads = new Map();
   /**
-   * The git marks, each answered at once from its last read (`keptReads`, the slowness of 11-02): a place read whole as
-   * `/git/place` answers it — the header's and the panel's —, lightly and `apart` as `/git/where` reads it — the
-   * sidebar's —, and a repository's places as `/git/places` lists them — the Space's, a new chat's and a move's. Each
-   * is read again behind its answer once `keptMs` old, and where it moved the page is told on the feed (`git-moved`:
-   * which read, and each spelling of the folder it was asked by), so it asks again.
+   * The git marks (app/place-marks.js), the feed of this machine's chats' too: a place read whole as `/git/place`
+   * answers it — the header's and the panel's —, lightly and `apart` as `/git/where` reads it — the sidebar's —, and a
+   * repository's places as `/git/places` lists them — the Space's, a new chat's and a move's.
    */
-  const marks = keptReads({
-    freshMs: keptMs,
-    most: MARKS_MOST,
-    onMoved: (key, asked) => {
-      const [what, root] = key.split("\n");
-      events?.publish?.("git", { type: "git-moved", what, folders: [...new Set([root, ...asked])] });
-    },
-  });
-  /**
-   * A fenced place's mark: `place`, whole, with the lines it holds that its base lacks (the composer's `+N −N`);
-   * `apart`, whole where it is kept apart from its base; `light`, its place and branch alone.
-   * @param {"place" | "apart" | "light"} what @param {string} root  as the fence gave it @param {string} asked  as the page names it
-   * @returns {Promise<import("../../adapters/git/inspect.js").PlaceInfo>}
-   */
-  const markAt = (what, root, asked) =>
-    marks.get(`${what}\n${root}`, () => (what === "place" ? placeInfo(root, { whole: true, sinceBase: true }) : what === "apart" ? apartInfo(root) : placeInfo(root)), { asked });
+  const marks = a.placeMarks ?? createPlaceMarks({ events, keptMs });
+  const { markAt } = marks;
   /**
    * Filament's footprint in a repository and its Clean up (the footprint plan): the process's one (`a.footprint`,
    * server.js), whose measures what is still open in a chat says too — else one of the area's own, over this Filament's

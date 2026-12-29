@@ -1865,9 +1865,11 @@ export class MemoryService {
     // and reads it afresh (BUG-10 P9: the Agents panel's default line stayed stale until the next turn ended). The
     // server sends it on the events feed, with the new hash. `unarchived`: the write brought the chat back from the
     // archive, which lets go of what held it at rest (server.js `heldAtStart`), and makes a thread's folder again;
-    // `archived`: it put the chat there, which puts a thread's folder away (app/thread-archive.js).
+    // `archived`: it put the chat there, which puts a thread's folder away (app/thread-archive.js). `unread`: its mark
+    // as it is now, which a list draws at once.
     const moved = r.changes.find((c) => c.path === "display.archived" && !c.from !== !c.to);
-    this.onSessionEvent?.(chainId, { type: "settings", ...(moved ? (moved.to ? { archived: true } : { unarchived: true }) : {}) });
+    const read = r.changes.find((c) => c.path === "display.unread");
+    this.onSessionEvent?.(chainId, { type: "settings", ...(moved ? (moved.to ? { archived: true } : { unarchived: true }) : {}), ...(read ? { unread: !!read.to } : {}) });
     return r;
   }
   /**

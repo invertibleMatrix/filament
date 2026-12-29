@@ -580,7 +580,7 @@ async function run() {
     const n = workingOn.get(id);
     return n === undefined || n > 0;
   };
-  /** Another machine's pages in the app — the window's views of it, by their partition: one of its harness's marks its own unread. @type {Map<Electron.WebContents, string>} */
+  /** Another machine's pages in the app — the window's views of it, by their partition: one of its harness's marks its own chats unread, where its Filament does not. @type {Map<Electron.WebContents, string>} */
   const remotePages = new Map();
   /** Whether a page of that partition's machine's harness is open here. @param {string} partition */
   const holdsHarness = (partition) =>
@@ -2286,12 +2286,13 @@ async function run() {
       }
       for (const id of [...deskLooks.keys()]) if (!kept.some((k) => k.id === id && !k.off)) deskLooks.delete(id);
       tellDesk();
-      // A turn that ended where no page of its machine's harness is open here takes its chat's unread mark there, as the
-      // harness's page gives it where one is: the card's Done and the harness's then say it.
+      // A Filament from before it marked its own chats unread (`marks-unread`): a turn that ended where no page of its
+      // harness is open here takes its chat's mark there, as that page gave it where one was.
+      const marksItself = (/** @type {{ flags: readonly string[] }} */ look) => look.flags.includes("marks-unread");
       const harness = windows.get("harness");
-      if (w && (!harness || harness.isDestroyed()))
+      if (w && !marksItself(w) && (!harness || harness.isDestroyed()))
         for (const e of w.ended) void ask(`/api/sessions/${encodeURIComponent(e.chain)}/settings`, { method: "PATCH", body: JSON.stringify({ patch: { display: { unread: true } } }) }).catch(() => {});
-      for (const m of others) if (m.look && !holdsHarness(m.partition)) for (const e of m.look.ended) void fleet.markUnread(m.id, e.chain);
+      for (const m of others) if (m.look && !marksItself(m.look) && !holdsHarness(m.partition)) for (const e of m.look.ended) void fleet.markUnread(m.id, e.chain);
       // One notification a tick, every machine's in it but what the page before you shows, in the harness window you
       // are in: the chat on screen says its own there, and Home its rows (notes.js `tickNote`, the owner's of 12-11).
       // Another machine's chat shown in place is the page before you, over This computer's (rail.js `showing`).

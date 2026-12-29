@@ -351,6 +351,9 @@ test("a thread here of a chat there, by project and by time: its group rises int
     assert.deepEqual([times(host, "Bake the lighting"), inNow()], [1, true], `${by}: at work`);
     assert.equal(all(host, "now-row").map((r) => wordsOf(r, "now-title")).join(), "Arena level", "in its lead's group");
     pc.runs = [turn("r1", "light", "done", 0)];
+    // Its Filament marks it as it ends, nobody looking.
+    pc.sessions.find((s) => s.id === "light").unread = true;
+    await sb.load();
     await sb.loadRuns();
     assert.equal(times(host, "Bake the lighting"), 1, `${by}: ended`);
     assert.equal(all(host, "now-row").map((r) => wordsOf(r, "now-title")).join(), "Arena level", `${by}: its quiet minute, as on the lead's machine`);

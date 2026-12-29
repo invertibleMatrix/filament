@@ -306,8 +306,8 @@ test("an opened lead folds its threads finished and seen into one line after the
     holders = [{ chainId: "f3", window: "w2", client: "opencode", label: "OpenCode" }];
     await sb.loadHolders();
     assert.deepEqual([drawn(), words()], [["chat:w1", "chat:a1", "chat:f3", "chat:w2", "finished:lead"], "9 finished"], "at work, it stands in its place");
-    // Its turn ended while you were elsewhere: it took its dot (the runs list's read, `markFinished`).
-    state.unreadChains.add("f3");
+    // Its turn ended while you were elsewhere: Filament gave it its dot (app/chats-finished.js).
+    /** @type {any} */ (state.sessions.find((/** @type {any} */ s) => s.id === "f3")).unread = true;
     holders = [];
     await sb.loadHolders();
     assert.deepEqual([drawn(), words()], [["chat:w1", "chat:a1", "chat:f3", "chat:w2", "finished:lead"], "9 finished"], "finished, not seen: it stands");
@@ -319,106 +319,7 @@ test("an opened lead folds its threads finished and seen into one line after the
   } finally {
     for (const c of ["w1", "w2"]) state.runningChains.delete(c);
     state.pausedChains.delete("a1");
-    state.unreadChains.delete("f3");
     state.holders.delete("f3");
-    for (const [k, v] of Object.entries(had)) {
-      if (v === undefined) delete g[k];
-      else g[k] = v;
-    }
-    doc.restore();
-  }
-});
-
-// (fails before: yes — the owner's of 12-27: a thread that finished stood under its lead until it was pressed, so a long
-// session's bar filled with threads whose lead's agent had their answers long since)
-test("a thread that finished goes behind the finished line by itself a quiet minute after; one that failed, works again or was marked by hand keeps its line", async () => {
-  const doc = stubDocument();
-  const g = /** @type {any} */ (globalThis);
-  const had = { EventSource: g.EventSource, fetch: g.fetch, addEventListener: g.addEventListener, removeEventListener: g.removeEventListener, localStorage: g.localStorage };
-  const d = /** @type {any} */ (document);
-  d.addEventListener = () => {};
-  d.removeEventListener = () => {};
-  g.EventSource = class {
-    addEventListener() {}
-    close() {}
-  };
-  g.addEventListener = () => {};
-  g.removeEventListener = () => {};
-  const kept = new Map([["harness.sidebar.leadsOpen", JSON.stringify(["lead"])]]);
-  g.localStorage = { getItem: (/** @type {string} */ k) => (k === "harness.sidebar.nowOpen" ? "0" : kept.get(k) ?? null), setItem: (/** @type {string} */ k, /** @type {string} */ v) => void kept.set(k, String(v)), removeItem() {} };
-  const real = Date.now;
-  let ahead = 0;
-  Date.now = () => real() + ahead;
-  const chat = (/** @type {string} */ id, /** @type {string | null} */ threadOf = "lead") => ({ id, title: `Chat ${id}`, when: new Date(real() - 60_000).toISOString(), project: "p1", cwd: "/x", ...(threadOf ? { threadOf } : {}) });
-  // Every one's turn ended while the person looked elsewhere: its mark is kept on the server.
-  /** @type {any[]} */
-  const sessions = [chat("lead", null), chat("well"), chat("bad"), chat("hand"), chat("busy"), chat("long"), chat("alone", null)].map((s) => (s.id === "lead" || s.id === "hand" ? s : { ...s, unread: true }));
-  const run = (/** @type {string} */ chain, status = "done") => ({ id: `r-${chain}-${status}`, kind: "turn", status, startedAt: real() - 5000, ...(status === "running" ? {} : { endedAt: real() - 1000 }), meta: { chain } });
-  // The failed one's sub-agent ended after it, and well. One finished so long ago that the runs list names it no more.
-  let runs = [run("well"), { ...run("bad"), id: "r-bad-sub", meta: { chain: "bad", subagent: "sa_1" } }, run("bad", "error"), run("hand"), run("busy"), run("alone")];
-  /** @type {{ chat: string, unread: boolean, unreadStays?: boolean }[]} */
-  const marks = [];
-  g.fetch = async (/** @type {string} */ url, /** @type {any} */ init = {}) => {
-    const of = /\/sessions\/([^/]+)\/settings/.exec(String(url));
-    const patch = of && init.body ? JSON.parse(init.body).patch : null;
-    if (of && patch) marks.push({ chat: of[1], ...patch.display });
-    const row = of && sessions.find((s) => s.id === of[1]);
-    if (row && patch) Object.assign(row, patch.display);
-    return { ok: true, status: 200, json: async () => (of ? { flat: { "display.unread": !!row?.unread, "display.unreadStays": !!row?.unreadStays } } : String(url).includes("/sessions/holders") ? { holders: [] } : { sessions: [...sessions], projects: [{ id: "p1", name: "/x" }], runs: [...runs] }) };
-  };
-  const { state } = await import("../src/ui/harness/state.js");
-  try {
-    const { createSidebar } = await import("../src/ui/harness/sidebar.js");
-    const { QUIET_MS } = await import("../src/ui/harness/lib/now.js");
-    const host = document.createElement("div");
-    const sb = createSidebar(/** @type {any} */ (host), { onNew() {}, onSettings() {}, onHide() {}, onSelectChat() {}, onOpen() {}, onChanged() {} });
-    await sb.load();
-    await sb.loadRuns();
-    const drawn = () => (all(host, "row-threads").find((w) => w.getAttribute("data-key") === "threads:lead")?.children || []).map((/** @type {any} */ k) => k.getAttribute("data-key"));
-    await sb.listActs("hand")?.markUnread();
-    await until(() => state.unreadChains.has("hand") || null, "the mark put by hand");
-    assert.deepEqual(marks.splice(0), [{ chat: "hand", unread: true, unreadStays: true }]);
-    assert.deepEqual(drawn(), ["chat:well", "chat:bad", "chat:hand", "chat:busy", "chat:long"], "each finished since you looked stands");
-    ahead = QUIET_MS - 1000;
-    await sb.loadRuns();
-    assert.deepEqual([drawn(), marks], [["chat:well", "chat:bad", "chat:hand", "chat:busy", "chat:long"], []], "within its minute");
-    // One goes on meanwhile: its minute is over with its next turn's end, not this one's.
-    runs = [run("busy", "running"), ...runs];
-    await sb.loadRuns();
-    ahead = QUIET_MS + 1000;
-    await sb.loadRuns();
-    assert.deepEqual(drawn(), ["chat:bad", "chat:hand", "chat:busy", "finished:lead"]);
-    await until(() => marks.length > 1 || null, "their marks taken on the server");
-    assert.deepEqual(marks.splice(0), [{ chat: "well", unread: false }, { chat: "long", unread: false }], "its mark goes on the server too, so every bar agrees; a chat of yours that no agent started keeps its own");
-    ahead = 100 * QUIET_MS;
-    await sb.loadRuns();
-    assert.deepEqual(drawn(), ["chat:bad", "chat:hand", "chat:busy", "finished:lead"], "a failed one stands until it is seen");
-    // Another window, or this one read again: the mark put by hand is the server's, and stands there too.
-    state.unreadChains.clear();
-    const again = document.createElement("div");
-    const other = createSidebar(/** @type {any} */ (again), { onNew() {}, onSettings() {}, onHide() {}, onSelectChat() {}, onOpen() {}, onChanged() {} });
-    await other.load();
-    await other.loadRuns();
-    ahead += 2 * QUIET_MS;
-    await other.loadRuns();
-    assert.ok(rowOf(again, "hand"), "its mark by hand goes as you open it, never by itself");
-    // The busy one's turn fails, its lead has it go on, and that turn ends well: a minute, and it goes too.
-    runs = [run("busy", "error")];
-    await sb.loadRuns();
-    await until(() => marks.length || null, "the failed one's mark");
-    assert.deepEqual(marks.splice(0), [{ chat: "busy", unread: true, unreadStays: true }]);
-    runs = [{ ...run("busy", "running"), id: "r-busy-2" }, ...runs];
-    await sb.loadRuns();
-    runs = [{ ...run("busy"), id: "r-busy-2" }, ...runs.slice(1)];
-    await sb.loadRuns();
-    ahead += 2 * QUIET_MS;
-    await sb.loadRuns();
-    assert.ok(!drawn().includes("chat:busy"), "worked again, and ended well");
-  } finally {
-    Date.now = real;
-    state.unreadChains.clear();
-    for (const set of [state.runningChains, state.erroredChains]) for (const c of ["well", "bad", "hand", "busy", "long", "alone"]) set.delete(c);
-    state.runs = [];
     for (const [k, v] of Object.entries(had)) {
       if (v === undefined) delete g[k];
       else g[k] = v;

@@ -193,6 +193,16 @@ import { createSiteMessages } from "./app/site-messages.js";
 import { FEED_HOLDS_MS, copyClean, createOutsideFeed } from "./app/outside-feed.js";
 import { chatCopy } from "./core/chat-export.js";
 import { createWorkNow } from "./app/work-now.js";
+import { createAsksWaiting } from "./app/asks-waiting.js";
+import { createAtWork } from "./app/at-work.js";
+import { createChatsListed } from "./app/chats-listed.js";
+import { FEED_EVERY, createFeedReads } from "./app/feed-reads.js";
+import { createFinishedMarks, endedWell } from "./app/chats-finished.js";
+import { createPlaceMarks } from "./app/place-marks.js";
+import { createChatFeed } from "./services/chat-feed.js";
+import { FEED_RULES } from "./ui/harness/lib/feed-rows.js";
+import { machineLoadOf } from "./http/admin/system.js";
+import { CHANGES_TTL_MS } from "./http/admin/git.js";
 import { plainContent } from "./http/admin/embed.js";
 import { createHookDoor } from "./http/hooks.js";
 import { createAgentHookDoor } from "./http/agent-hooks.js";
@@ -245,7 +255,7 @@ import { createGitHosts } from "./adapters/git/git-hosts.js";
 import { createLoginDoor } from "./adapters/git/login-door.js";
 import { createLoginFiles } from "./adapters/git/login-files.js";
 import { folderSaid, loginsHere, systemSettings, tokenHere } from "./adapters/git/logins-here.js";
-import { branchOf, remoteOf, uncommittedIn } from "./adapters/git/inspect.js";
+import { branchOf, remoteKeys, remoteOf, uncommittedIn } from "./adapters/git/inspect.js";
 import { folderHung, folderThere } from "./adapters/git/folder-there.js";
 import { repoStandingOf } from "./adapters/git/standing.js";
 import { createDashboardRunner, JOBS_KEPT } from "./services/dashboard-runner.js";
@@ -2083,10 +2093,10 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   let threadViews = null;
   // A chat's settings written: the feed's `settings` word (above), which says too whether the write put the chat in the
   // archive or brought it back (`archived`, `unarchived`) — a page's chats that name it among their threads hold it so
-  // at once (ui/harness/app.js `threadArchivedNow`) —, and the thread's folder put away or made again.
+  // at once (ui/harness/app.js `threadArchivedNow`) —, or moved its unread mark (`unread`), and the thread's folder put away or made again.
   memory.onSessionEvent = (chainId, payload) => {
     if (payload?.type !== "settings") return;
-    const moved = payload.archived ? { archived: true } : payload.unarchived ? { unarchived: true } : {};
+    const moved = { ...(payload.archived ? { archived: true } : payload.unarchived ? { unarchived: true } : {}), ...("unread" in payload ? { unread: payload.unread } : {}) };
     events.publish("settings", { type: "settings", chainId, hash: resolveChainSettings(/** @type {NonNullable<typeof memory.archive>} */ (memory.archive), config.get(), chainId)?.hash || null, ...moved });
     switchWeigh(chainId);
     // A thread on another machine archived or brought back here: its chat there with it (app/remote-threads.js).
@@ -4879,7 +4889,50 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     pluginsOff: (p) => plugins.serversOff(pluginPlaces.onAt(p.scope), { project: p.projectId, chat: p.chainId, cwd: p.cwd, model: p.model }).map((s) => ({ ...s, offHere: pluginPlaces.at(s.plugin, p.scope).here })) });
   threadViews = createThreadViews({ memory, devices, machines, self: () => machine.get().id, quiet: wordsOwn, sessions, runs, liveWords });
   const madeList = createMadeList({ archive: () => memory.archive, artifacts: artifactStore, runs, told: (chainId) => events.publish("settings", { type: "made", chainId }) });
+  // Each chat a turn of Filament's own waits to be tried again in, and until when (wake.js `waiting`): the holders
+  // read's, for the page; a stop of the chat's turn lets go of it (`afterStop`).
+  const wakesAgain = { now: () => [...wakesWaiting()].map(([chainId, at]) => ({ chainId, wakeAgain: { at } })) };
+  // The feed of this machine's chats (services/chat-feed.js), for a page that lists them away from it: made of what the
+  // page's own reads are, by the rules its left bar draws them by. Nothing is read before the first asks.
+  const folderKeys = remoteKeys();
+  const placeMarks = createPlaceMarks({ events, keptMs: CHANGES_TTL_MS });
+  const machineLoad = machineLoadOf({ dataDir, memory });
+  const feedReads = createFeedReads({
+    memory, runs, sessions, subagents, rules: FEED_RULES,
+    listed: createChatsListed({ memory, devices, chatOwners, remoteThreads, everything, remoteKeys: folderKeys }),
+    atWork: createAtWork({ memory, sessions, sessionTurns, flows, dashboards, wakesAgain }),
+    asksIn: createAsksWaiting({ memory, usage, sessionTurns, runs, subagents }).asksIn,
+    place: async (folder, apart, fresh) => {
+      const f = await allowedFolderSoon(config.get(), folder);
+      return f.ok ? { ...(await placeMarks.markAt(apart ? "apart" : "light", f.root, folder, fresh)), cwd: folder } : null;
+    },
+    load: () => machineLoad.read(),
+  });
+  const chatFeed = createChatFeed({ events, ...feedReads, every: FEED_EVERY, log });
+  // A chat whose work ends with no window of the person's showing it takes its unread mark here, whatever is open.
+  const finishedMarks = createFinishedMarks({
+    events, log, leaving: () => draining,
+    chat: (chain) => {
+      const a = memory.archive;
+      const m = a?.metaOf(chain, ["archived", "unread", "unreadStays"]);
+      if (!a || !m || m.archived || chatOwners.awayOf(chain)) return null;
+      const lead = a.threadStarters([chain]).get(chain);
+      const away = lead ? a.archivedStarters([chain]).get(chain) : null;
+      return { unread: !!m.unread, stays: !!m.unreadStays, thread: !!lead, led: !!lead && (away ? !!away.under : !!a.chainHead(lead)) };
+    },
+    busy: (chain) => !!sessionTurns.holder(String(memory.archive?.chainHead(chain)?.key)) || sessions.asking(chain),
+    seenNow: (chain) => sessionWriters.seenNow(chain),
+    mark: (chain, display) => void memory.patchSessionSettings(chain, { patch: { display } }, { via: "finished" }),
+    quiet: () => (memory.archive ? memory.sessions("", { kinds: ["interactive", "fork"], archived: "exclude", internal: "exclude", limit: 500 }) : []).filter((/** @type {any} */ s) => s.threadOf && s.unread && !s.unreadStays && endedWell(memory.archive?.getTurns(String(s.id), { last: 1 })[0])).map((/** @type {any} */ s) => String(s.id)),
+  });
+  sessionWriters.onSeen = (chain, ms) => finishedMarks.cameToSight(chain, ms);
+  sessionWriters.onAway = (chain, ms) => finishedMarks.leftAlone(chain, ms);
+  sessionWriters.onLost = (chain, ms) => finishedMarks.wentQuiet(chain, ms);
   const handleAdmin = createAdminHandler({
+    chatFeed,
+    remoteKeys: folderKeys,
+    placeMarks,
+    machineLoad,
     agentWindows: createAgentWindows({ archive: () => memory.archive, upstream: (id) => findUpstream(config.get(), id), former: (up) => ranBeforeOf(dataDir, codexWentOn, up).homes, records: (id) => usage.forChain(id).records }),
     madeList,
     config,
@@ -5027,9 +5080,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     sessionTurns,
     // Every session's coding-agent tasks now (`bridge.onTasks` above): an idle-only stop waits for the agents among them.
     agentTasksNow: () => [...agentTasks.values()].flat(),
-    // Each chat a turn of Filament's own waits to be tried again in, and until when (wake.js `waiting`): the
-    // holders read's, for the page; a stop of the chat's turn lets go of it (`afterStop`).
-    wakesAgain: { now: () => [...wakesWaiting()].map(([chainId, at]) => ({ chainId, wakeAgain: { at } })) },
+    wakesAgain,
     // The sessions whose coding agent's own agents work now: a worktree they work in is not removed (GW-D39).
     agentWork: () => [...agentTasks].filter(([, tasks]) => tasks.some((t) => AGENT_WORK.has(t.kind))).map(([chain]) => chain),
     footprint,
@@ -5221,7 +5272,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // stream — which answers every other upgrade, refusing what is none of them. A viewer's app's link carries its pages'
   // streams to this machine's loopback (b-tunnel), never to a port Filament listens on.
   const hostUpgrade = browserUpgrade({ config, browserHost, devices, tunnels: tunnelsFor({ places: ownPlaces, name: () => machine.get().name }) });
-  const runsUpgrade = runSocketUpgrade({ config, runs, liveWords, sseClients, devices, browsers, archive: () => memory.archive });
+  const runsUpgrade = runSocketUpgrade({ config, runs, liveWords, sseClients, devices, browsers, chatFeed, sessionWriters, here: () => machine.get()?.name || "", archive: () => memory.archive });
   const termUpgrade = terminalUpgrade({ config, terminal, devices });
   // An upgrade whose target no address reads is refused on the raw socket before any of them parses it: a throw there
   // would leave the socket open and unanswered.
@@ -5627,6 +5678,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
         for (let i = keptAtStart.length - 1; i >= 0; i--) if (out(keptAtStart[i].chainId)) keptAtStart.splice(i, 1);
       };
       const going = new Set(plan.map((p) => p.chainId));
+      finishedMarks.cutOff(keptAtStart.map((k) => k.chainId));
       for (const k of keptAtStart) if (!going.has(k.chainId)) spaceAsks?.released(k.chainId);
       letGo((chainId) => !going.has(chainId));
       // Each turn that goes on is noted until it has, before its run is ended: this machine may die in between.
@@ -6038,6 +6090,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           ownTimes.stop();
           // The threads on other machines are followed no more: none writes its cursor after memory closes.
           remoteThreads?.stop();
+          finishedMarks.stop();
           // Awaited BEFORE the flush below. memory.shutdown() now waits for the engine's async stop(), which records
           // the last operation the engine will ever emit; flushing first lost it. Found by watching a real scratch
           // shut down gracefully and finding no stop operation in ops.jsonl.
@@ -6106,6 +6159,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           embedDoor.close();
           siteMessages.close();
           workNow.stop();
+          chatFeed.stop();
           awake.stop();
           await Promise.race([Promise.all([outsideFeed.close(), lan.close(), artLan.close(), tailnet.close(), embed.close()]), new Promise((r) => setTimeout(r, 2000).unref())]);
           // Last, what Filament began ending and that still ends is waited for (kill-tree.js `endsCarriedOut`): an agent's

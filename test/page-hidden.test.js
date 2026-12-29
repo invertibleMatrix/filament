@@ -310,7 +310,7 @@ test("out of sight, the page starts no animation, and a new block comes without 
   const css = harnessCss();
   assert.match(css, /\[data-out-of-sight\] \*, \[data-out-of-sight\] \*::before, \[data-out-of-sight\] \*::after \{ animation: none !important; transition: none !important; \}/);
   const app = appSource();
-  assert.match(app, /async function boot\(\) \{\s+(sayCrash\(\);\s+)?stillWhileHidden\(\);/, "the page heard from its start, after the word of a crash");
+  assert.match(app, /async function boot\(\) \{\s+(sayCrash\(\);\s+)?stillWhileHidden\(undefined, undefined, outOfSight\);/, "the page heard from its start, after the word of a crash");
   const timeline = readFileSync(new URL("../src/ui/harness/conversation/timeline.js", import.meta.url), "utf8");
   assert.match(timeline, /function arriveOnce\(el\) \{\s+if \(!pageShown\(\)\) return;\s+el\.classList\.add\("arrive"\);/, "a block drawn out of sight: no fade held for the page's return");
   assert.match(timeline, /el\.addEventListener\("animationcancel", done\);/, "a fade the page's hiding stopped leaves its class");

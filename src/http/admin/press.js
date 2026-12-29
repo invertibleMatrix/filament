@@ -203,6 +203,7 @@ export const PRESS_TABLE = [
   ["POST /update", ALWAYS],
   ["DELETE /update", NARROWS],
   ["GET /events", READS],
+  ["GET /feed", READS],
   // traffic.js
   ["GET /requests", READS],
   ["GET /ops", READS],
@@ -366,6 +367,7 @@ export const PRESS_TABLE = [
   ["POST /sessions/:id/second-looks/:sid/stop", NARROWS],
   ["DELETE /sessions/:id/subagents/:sid", NARROWS],
   ["POST /sessions/:id/subagents/:sid/stop", NARROWS],
+  ["POST /sessions/:id/subagents/:sid/seen", CHAT],
   ["POST /sessions/:id/subagents/:sid/message", CHAT],
   ["POST /sessions/:id/subagents/:sid/answer", ALWAYS],
   ["GET /sessions/:id/asks", READS],

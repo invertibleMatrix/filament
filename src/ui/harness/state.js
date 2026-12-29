@@ -146,8 +146,6 @@ export const state = {
   accounts: /** @type {import("../lib/accounts.js").AgentRow[]} */ ([]),
   /** @type {any[]}  live terminal sessions (B4), for the status panel's Terminals section */
   terminals: [],
-  /** Chains a background run finished on while the task was not selected; cleared on open. */
-  unreadChains: new Set(),
   /** Chains with a live run right now (the sidebar's spinner). */
   runningChains: new Set(),
   /** chainId → the turn's holder snapshot (Facade D11): the `turns` topic keeps it current, the holders route

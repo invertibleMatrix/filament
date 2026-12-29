@@ -4,6 +4,7 @@
 import { api, noteSendId, followRun, whenReadOnly } from "../lib/api.js";
 import { applyWords } from "../lib/stream.js";
 import { TAB_ID, acting, whenShown, writerClaim } from "../lib/tab.js";
+import { createInSight } from "../lib/in-sight.js";
 import { settingsFollower } from "../live-topic.js";
 import { state, chatOf, draftFor, saveDraft, draftFilesFor, saveDraftFiles } from "../state.js";
 import { LIVE_LOST_WORDS } from "../conversation/timeline.js";
@@ -91,8 +92,24 @@ export function createFollow(page) {
   let writingHere = null;
   // What a write made as the person acts here takes over: the chat on screen alone (lib/tab.js `takeNow`).
   whenShown(() => chatOf(state.currentId)?.chainId || null);
+  /** Whether the chat on screen is in the person's sight, said with each ask for it and as it moves. */
+  const inSight = createInSight({ onMove: () => { if (chatOf(state.currentId)?.chainId) claimWriting("peek"); } });
+  /** When the page last said which chat it shows. */
+  let saidAt = 0;
+  /** How long ago it left that chat, as another came on screen: a chat opened is said once it has landed (open-session.js). */
+  const leftMs = () => {
+    const since = Math.min(...[...state.chats.values()].map((c) => Number(c.shownAt) || 0).filter((at) => at > saidAt));
+    return Number.isFinite(since) ? Date.now() - since : 0;
+  };
   const claim = writerClaim({
-    send: (chainId, how) => api("/tabs/open", { method: "PUT", body: { chainId, ...(how === "take" ? { take: true } : how === "peek" ? { peek: true } : {}) } }),
+    send: (chainId, how) => {
+      const body = { chainId, ...(how === "take" ? { take: true } : how === "peek" ? { peek: true } : {}), ...inSight.said(), leftMs: leftMs() };
+      const at = Date.now();
+      return api("/tabs/open", { method: "PUT", body }).then((/** @type {any} */ answer) => {
+        saidAt = at;
+        return answer;
+      });
+    },
     onAnswer: (answer) => {
       page.writing = { chainId: answer?.chainId ?? null, you: answer?.you === true, writer: answer?.writer ?? null, where: answer?.where ?? null };
       if (answer?.here) writingHere = answer.here;
@@ -366,14 +383,13 @@ export function createFollow(page) {
     return turn.status === "error" ? "error" : "done";
   }
   /**
-   * A turn that ended while the tab was hidden, said out loud — the notification, its chime — and the row takes the
-   * unread dot. @param {any} chat @param {string} status  done, error, paused or question
+   * A turn that ended while the tab was hidden, said out loud: the notification, its chime.
+   * @param {any} chat @param {string} status  done, error, paused or question
    */
   function sayEnded(chat, status) {
     notifyRunEnded({
       title: page.chatTitle(chat),
       status,
-      chainId: chat.chainId || undefined,
       onFocus: () => { if (chat.chainId) page.openSession({ id: chat.chainId, title: page.chatTitle(chat), cwd: chat.cwd }); },
     });
     ensureNotificationPermission();
@@ -571,7 +587,7 @@ export function createFollow(page) {
     }
   }
 
-  return { reloadSession, runAgentOf, readOnlyNow, takeBackSteer, claimWriting, followsStill, readOnlyWords,
+  return { reloadSession, runAgentOf, readOnlyNow, takeBackSteer, claimWriting, outOfSight: inSight.outOfSight, followsStill, readOnlyWords,
     followLiveTurn, catchUpOnShow, followElsewhere, liveRun, paintStop, paintWriting, agentUnheard, runKnown,
     cursorOf, runLookup, sayEnded, endWord };
 }

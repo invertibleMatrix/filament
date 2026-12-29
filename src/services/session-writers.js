@@ -14,12 +14,18 @@
 // where the session is open.
 //
 // A request that carries no tab id (an outside client, a script) is not governed here.
+//
+// Kept beside the writing: whether each tab's chat is in sight there — its window shown, and the person at it —, whoever
+// writes it. A chat that ends its work in sight has been seen, and takes no unread mark (app/chats-finished.js).
 
 /**
  * Where a tab is, as the person knows it: this computer, or a paired machine by the name its app paired with. `key` tells
  * two places apart; `name` is null where nothing names it (a tailnet login, the admin token).
  * @typedef {{ key: string, name: string | null }} Place
  */
+
+/** The most tabs whose sight is kept: past it, those with no stream open are let go of. */
+const SEES_MOST = 500;
 
 /** The name the desktop app pairs its window by on another machine (desktop/lib/add-machine.js `deviceNameHere`). */
 const APP_NAMED = "Filament app on ";
@@ -67,12 +73,20 @@ export const READ_ONLY_WORDS = readOnlyWords();
 export class SessionWriters {
   /** Every change of a session's writer: its new tab and that tab's place, or nulls when none writes it. @type {((chainId: string, tab: string | null, where: Place | null) => void) | null} */
   onChange = null;
+  /** A chat came into sight in a tab, the person last there that long ago — Infinity: the tab has not said. @type {((chainId: string, ms: number) => void) | null} */
+  onSeen = null;
+  /** A chat is in sight in a tab no more, the person last at it there that long ago: they left it, or have not touched the tab since. @type {((chainId: string, ms: number) => void) | null} */
+  onAway = null;
+  /** A chat was in sight in a tab whose stream closed with no word, last heard that long ago. @type {((chainId: string, ms: number) => void) | null} */
+  onLost = null;
   /** Open events streams per tab: a tab counts while it has one. @type {Map<string, number>} */
   #streams = new Map();
   /** Each counted tab's place, from its first stream. @type {Map<string, Place | null>} */
   #places = new Map();
   /** The tab that writes each session — a tab at most one. @type {Map<string, string>} */
   #writers = new Map();
+  /** The session in sight in each tab, a counted one or one whose stream is about to open. @type {Map<string, string>} */
+  #sees = new Map();
 
   /** @param {{ log?: (level: string, msg: string) => void }} [o] */
   constructor({ log = () => {} } = {}) {
@@ -108,9 +122,10 @@ export class SessionWriters {
   }
 
   /**
-   * A tab's events stream opened, from `place`. The answer is its close. A tab whose first stream opens after it claimed
-   * a session is now counted, so its session is said again.
-   * @param {string} tab @param {Place | null} [place] @returns {() => void}
+   * A tab's events stream opened, from `place`. The answer is its close — `silentMs`: how long before it the tab was last
+   * heard, where that is known. A tab whose first stream opens after it claimed a session is now counted, so its session is said
+   * again.
+   * @param {string} tab @param {Place | null} [place] @returns {(silentMs?: number) => void}
    */
   connect(tab, place = null) {
     const t = String(tab || "");
@@ -120,16 +135,42 @@ export class SessionWriters {
     if (!n) this.#places.set(t, place);
     const chainId = n ? null : this.#sessionOf(t);
     if (chainId) this.#emit(chainId, t);
+    const inSight = n ? null : this.#sees.get(t);
+    if (inSight) this.onSeen?.(inSight, Infinity);
     let closed = false;
-    return () => {
+    return (silentMs = 0) => {
       if (closed) return;
       closed = true;
       const left = (this.#streams.get(t) || 1) - 1;
       if (left > 0) return void this.#streams.set(t, left);
       this.#streams.delete(t);
+      const saw = this.#sees.get(t);
+      this.#sees.delete(t);
+      if (saw && silentMs) this.onLost?.(saw, silentMs);
       this.#drop(t);
       this.#places.delete(t);
     };
+  }
+
+  /** Whether some counted tab has the session in sight. @param {string} chainId */
+  seenNow(chainId) {
+    const id = String(chainId || "");
+    return [...this.#sees].some(([tab, c]) => c === id && this.live(tab));
+  }
+
+  /**
+   * What a tab has in sight, as it says it (`open`).
+   * @param {string} tab @param {string | null} shown  the session it shows @param {{ hidden: boolean, awayMs: number, leftMs: number }} o
+   */
+  #sight(tab, shown, { hidden, awayMs, leftMs }) {
+    const was = this.#sees.get(tab) ?? null;
+    const chainId = hidden ? null : shown;
+    if (was === chainId) return;
+    if (chainId) this.#sees.set(tab, chainId);
+    else this.#sees.delete(tab);
+    if (was) this.onAway?.(was, was === shown ? awayMs : leftMs);
+    if (chainId && this.live(tab)) this.onSeen?.(chainId, awayMs);
+    if (this.#sees.size > SEES_MOST) for (const t of this.#sees.keys()) if (t !== tab && !this.live(t)) this.#sees.delete(t);
   }
 
   /** @param {string} tab */
@@ -153,13 +194,21 @@ export class SessionWriters {
    * does, or when it takes it over; otherwise it follows. Either way it lets go of any other session it wrote. `peek`:
    * it only asks who writes it, and takes it in neither case — a page whose stream came back after a gap, which did not
    * write the session before it. `takeFrom`: it takes the session over from that tab alone, the one the person was told
-   * writes it; where another took it meanwhile, it follows that one, and the answer names it.
-   * @param {string} tab @param {string | null} chainId @param {{ take?: boolean, takeFrom?: string, peek?: boolean }} [o]
+   * writes it; where another took it meanwhile, it follows that one, and the answer names it. `hidden`: the session is
+   * out of the person's sight there. `awayMs`: how long ago they were last at the tab; `leftMs`: how long ago it left the
+   * session it said before, which it may say late — a chat opened is asked for once it has loaded.
+   * @param {string} tab @param {string | null} chainId @param {{ take?: boolean, takeFrom?: string, peek?: boolean, hidden?: boolean, awayMs?: number, leftMs?: number }} [o]
    * @returns {Answer}
    */
-  open(tab, chainId, { take = false, takeFrom = "", peek = false } = {}) {
+  open(tab, chainId, { take = false, takeFrom = "", peek = false, hidden = false, awayMs = 0, leftMs = 0 } = {}) {
     const t = String(tab || "");
     const id = chainId ? String(chainId) : null;
+    if (t) this.#sight(t, id, { hidden, awayMs, leftMs });
+    return this.#writes(t, id, { take, takeFrom, peek });
+  }
+
+  /** Who writes the session, once `tab` has asked (`open`). @param {string} t @param {string | null} id @param {{ take?: boolean, takeFrom?: string, peek?: boolean }} o @returns {Answer} */
+  #writes(t, id, { take = false, takeFrom = "", peek = false }) {
     if (!t || !id) {
       this.#drop(t);
       return this.#answer(id, id ? this.writerOf(id) : null, t);
@@ -175,15 +224,16 @@ export class SessionWriters {
 
   /**
    * Why `tab` may not write the session now — null when it may: no tab id (not a harness tab), no counted writer, this
-   * tab is the writer, or the person acts in this tab on this session (`take` names it), which takes it over first. A
-   * take that names another session — the one the tab shows, where this write is another chat's — takes nothing.
+   * tab is the writer, or the person acts in this tab on this session (`take` names it), which takes it over first — its
+   * writing alone: what is in sight there the tab says itself (`open`). A take that names another session — the one the
+   * tab shows, where this write is another chat's — takes nothing.
    * @param {string} chainId @param {string | null | undefined} tab @param {{ take?: string }} [o]
    */
   refusal(chainId, tab, { take = "" } = {}) {
     const t = String(tab || "");
     if (!t) return null;
     if (take && take === String(chainId)) {
-      this.open(t, String(chainId), { take: true });
+      this.#writes(t, String(chainId), { take: true });
       return null;
     }
     const w = this.writerOf(chainId);

@@ -59,6 +59,7 @@ GET /api/exec/*
 GET /api/fallback-order
 GET /api/fallback-order/chats
 GET /api/features
+GET /api/feed
 GET /api/files/dirs
 GET /api/files/mentions
 GET /api/files/read
@@ -480,6 +481,7 @@ POST /api/sessions/*/subagents/*/follow-up
 POST /api/sessions/*/subagents/*/mark-applied
 POST /api/sessions/*/subagents/*/message
 POST /api/sessions/*/subagents/*/rebase
+POST /api/sessions/*/subagents/*/seen
 POST /api/sessions/*/subagents/*/send
 POST /api/sessions/*/subagents/*/stop
 POST /api/sessions/*/subagents/enhance

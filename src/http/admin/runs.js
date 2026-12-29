@@ -14,6 +14,7 @@ import { writeRefusal } from "../../services/session-writers.js";
 import { useLine } from "../../core/messages.js";
 import { keptAnswers } from "../../core/kept-answers.js";
 import { SEND_ID, SEND_ID_WORDS } from "../../app/sessions/service.js";
+import { runsListed } from "../../app/at-work.js";
 import { ownTurnChat } from "../../app/sessions/turn-stop.js";
 
 const HEARTBEAT_MS = 15_000;
@@ -138,17 +139,7 @@ export function runRoutes(a) {
         const q = r.url.searchParams;
         const limit = Math.min(500, Math.max(1, Number(q.get("limit")) || 50));
         const kind = (q.get("kind") || "").trim() || null;
-        // The turns that wait for the person come first, however many ran since: one from before Filament started is on the
-        // disk's list as a run that ended, its log maybe past its retention, or without its start.
-        const waiting = (memory?.archive ? sessions?.waitingRuns?.() || [] : [])
-          .filter((w) => !kind || w.kind === kind)
-          .slice(0, limit)
-          .map(({ chat, run, kind, at }) => {
-            const got = runs.getRun(run);
-            return { id: run, title: null, parentId: null, startedAt: at, endedAt: at, summary: null, events: 0, firstAvailable: 0, persisted: false, ...got, kind, meta: { ...got?.meta, chain: chat }, status: "paused" };
-          });
-        const asks = new Set(waiting.map((run) => run.id));
-        return sendJson(r.res, 200, { runs: [...waiting, ...runs.listRuns({ limit, kind }).filter((run) => !asks.has(run.id))].slice(0, limit) });
+        return sendJson(r.res, 200, { runs: runsListed({ runs, memory, sessions }, { limit, kind }) });
       },
     ],
     [

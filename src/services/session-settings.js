@@ -349,7 +349,7 @@ export const KNOBS = {
   "display.title": K("string", null, 2, "The session's name.", { nullable: true, scope: "session", reach: "screens", mirror: { column: "title" }, fork: false }),
   "display.archived": K("bool", false, 2, "Hidden from the tree.", { scope: "session", reach: "screens", mirror: { meta: "archived", on: true }, fork: false }),
   "display.unread": K("bool", false, 2, "Unread mark.", { scope: "session", reach: "screens", mirror: { meta: "unread", on: true }, fork: false }),
-  "display.unreadStays": K("bool", false, 2, "A thread's unread mark stays until the thread is opened: the person set it, or its last turn failed. Else it goes a minute after the thread finished.", { scope: "session", reach: "screens", mirror: { meta: "unreadStays", on: true }, fork: false }),
+  "display.unreadStays": K("bool", false, 2, "The unread mark is the person's own, and stays until the chat is opened. Filament's goes as the chat comes into sight, and a thread's a minute after it finished.", { scope: "session", reach: "screens", mirror: { meta: "unreadStays", on: true }, fork: false }),
 };
 // Scope and reach are required, not defaulted: a knob declared without both fails the import, not a read at runtime.
 for (const [path, k] of Object.entries(KNOBS))
