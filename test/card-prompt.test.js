@@ -177,12 +177,12 @@ describe("a chat on Filament's loop", () => {
       assert.equal(blocks(before).length, 1);
       const set = (/** @type {boolean} */ to) => { on = to; return say(chat, { set: { "experimental.cardPrompt": to } }, "PATCH", "/api/config/fields"); };
       await set(true);
-      const led = await chat.send("now by your own words");
+      const led = await chat.send("now by your own words", { sendAsIs: true });
       assert.ok(systemOf(led).startsWith(WORDS));
       assert.deepEqual(blocks(led).slice(1), [META_MOVED_TEXT]);
       assert.equal(blocks(await chat.send("again")).length, 2);
       await set(false);
-      const back = await chat.send("and back");
+      const back = await chat.send("and back", { sendAsIs: true });
       assert.ok(systemOf(back).startsWith(PROMPT.role));
       assert.deepEqual([blocks(back).length, blocks(back)[2]], [3, blocks(before)[0]]);
     });
