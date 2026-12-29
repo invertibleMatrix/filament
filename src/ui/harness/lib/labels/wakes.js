@@ -109,11 +109,11 @@ export const WOKE_WORDS = "Filament went on by itself — a background command e
  * @param {readonly string[]} told @param {number} [reports] @param {number} [letters]
  */
 export const wokeWords = (told, reports = 0, letters = 0) => {
-  /** @type {Set<"exit" | "lines" | "time" | "idle" | "reports" | "letter">} */
+  /** @type {Set<"exit" | "lines" | "time" | "idle" | "limit" | "reports" | "letter">} */
   const kinds = new Set(
     told
       .filter((x) => !/^\[Filament: the person cancelled the come-back /.test(x))
-      .map((x) => (/ exited with code /.test(x) ? "exit" : /you watch for|its watch looks for|stopped watching/.test(x) ? "lines" : /the time you set/.test(x) ? "time" : IDLE_TOLD.test(x) ? "idle" : "exit")),
+      .map((x) => (/ exited with code /.test(x) ? "exit" : /you watch for|its watch looks for|stopped watching/.test(x) ? "lines" : /the time you set/.test(x) ? "time" : LIMIT_TOLD.test(x) ? "limit" : IDLE_TOLD.test(x) ? "idle" : "exit")),
   );
   if (reports > 0) kinds.add("reports");
   if (letters > 0) kinds.add("letter");
@@ -121,6 +121,7 @@ export const wokeWords = (told, reports = 0, letters = 0) => {
   if (kinds.has("letter")) return `Filament went on by itself — ${letters === 1 ? "a letter came" : `${letters} letters came`}`;
   if (kinds.has("reports")) return `Filament went on by itself — ${reports === 1 ? "a sub-agent's report came" : `${reports} reports from sub-agents came`}`;
   if (kinds.has("idle")) return IDLE_WOKE_WORDS;
+  if (kinds.has("limit")) return "Filament went on by itself — a plan limit cut the turn above short";
   return kinds.has("lines") ? "Filament went on by itself — a command it watches printed what it watches for" : kinds.has("time") ? "Filament went on by itself — the time the agent set came" : WOKE_WORDS;
 };
 /** The capsule of the turn Filament sends to check in on an agent idle while its command runs (sessions/idle-wake.js). */
@@ -130,6 +131,8 @@ export const IDLE_WOKE_WORDS = "Filament went on by itself — a command ran on 
  * still run, and when the next check-in comes — and, in a chat's record from before version 123, that nothing else came.
  */
 export const IDLE_TOLD = /^\[Filament: (\d+) min since your turn ended, your (?:\d+ )?background commands? still runs? with no end: ([\s\S]*?)\.(?: Nothing else came meanwhile\.)? If it keeps running, Filament checks in again in (\d+) min\.\]$/;
+/** What the agent reads of a turn a plan limit cut short, as the Fallback order goes on (sessions/account-recovery.js `cutNote`). */
+export const LIMIT_TOLD = /^\[Filament: turn \d+ ended at the plan limit of its account/;
 /** The capsule of a sync's message from the project's Space, which the person ran (proposal_ux §4.14). */
 export const SYNCED_WORDS = "A sync from the project's Space — you ran it there";
 /** What begins a turn with a team beside's result (team_v2_plan §5.4), in the message's place. */

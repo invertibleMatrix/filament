@@ -2,7 +2,7 @@
 import { accountChoices } from "../../core/account-priority.js";
 import { bounds, planStop } from "../../core/agent-limits.js";
 import { agentKey } from "../../core/catalogues.js";
-import { fallbackRows, isLogin, paidUseBlock, walkFallback } from "../../core/fallback-order.js";
+import { fallbackRows, isLogin, onPreset, paidUseBlock, walkFallback } from "../../core/fallback-order.js";
 import { placeOfName, readModelName } from "../../core/model-caps.js";
 import { effortOf, familyOf } from "../../core/model-choice.js";
 import { isAgentUpstream, isMachineUpstream } from "../../core/schema.js";
@@ -62,8 +62,10 @@ export function createFallback({ read, wall, fresh, refresh, lastSuccess }) {
   const inspect = ({ model, own: pick = model, marker, unattended, previous }) => {
     const book = read();
     const { cfg } = book;
-    const order = cfg.sessions?.fallbackOrder;
-    const rows = fallbackRows(cfg);
+    const preset = model.fallbackPreset;
+    const ordered = onPreset(cfg, preset);
+    const order = ordered.sessions?.fallbackOrder;
+    const rows = fallbackRows(ordered);
     const check = new Set();
     const place = placeOfName(cfg, inner(pick.name));
     const agent = isAgentUpstream(place?.up) ? agentKey(place?.up) : null;
@@ -76,7 +78,7 @@ export function createFallback({ read, wall, fresh, refresh, lastSuccess }) {
       const key = JSON.stringify([name, effort, speed, ids]);
       if (!cache.has(key)) {
         const automatic = agentKey(placeOfName(cfg, inner(name))?.up);
-        const result = accountChoices({ model: inner(name), automatic, order: ids, effort, codexSpeed: speed },
+        const result = accountChoices({ model: inner(name), automatic, order: ids, preset, effort, codexSpeed: speed },
           { ...book, payments: { problem: () => null } });
         cache.set(key, result?.rows || []);
       }
@@ -113,7 +115,7 @@ export function createFallback({ read, wall, fresh, refresh, lastSuccess }) {
         if (own || localEndpoint(dest.up)) return { ...row, at: lastSuccess?.(id) || 0 };
       }
       if (billing === "plan") return { ...row, at };
-      const skip = paidUseBlock(cfg, id);
+      const skip = paidUseBlock(ordered, id);
       const why = skip || book.payments?.problem(id, billing);
       return { ...row, at, paid: true, allowed: !!book.payments && !why,
         reason: skip || (why && why !== PAYMENT_REQUIRED ? why : null) };
@@ -136,8 +138,9 @@ export function createFallback({ read, wall, fresh, refresh, lastSuccess }) {
     async choose(input) {
       if (fresh) {
         const { cfg } = read();
+        const rows = fallbackRows(onPreset(cfg, input.model.fallbackPreset));
         const first = placeOfName(cfg, inner((input.own || input.model).name))?.up;
-        const ids = new Set(fallbackRows(cfg).map(r => r.upstream).filter(id => isLogin(cfg, id)));
+        const ids = new Set(rows.map(r => r.upstream).filter(id => isLogin(cfg, id)));
         if (isAgentUpstream(first)) ids.add(first.id);
         if (ids.size) await fresh([...ids]);
       }

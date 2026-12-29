@@ -1,5 +1,6 @@
 // @ts-check
-// The Fallback order (the owner's design of 12-19, boards 1–2): one order for every chat on this machine. A row names a
+// The Fallback order (the owner's design of 12-19, boards 1–2): the order every chat on this machine uses, and those
+// saved beside it under names of their own (the owner's of 12-30), which a chat takes in its place. A row names a
 // connection and, for a coding agent's login, no model — the chat's own model goes on there, as it is tuned — or the
 // model it goes on with, as the model picker names it, with its effort and context window. The order itself is the
 // consent to use its rows; paid use stays per row.
@@ -16,11 +17,13 @@ export const PAID_USE = Object.freeze(["skip", "ask"]);
  * there. `window`: the context window it works in there, in tokens; none, the chat's own where that model offers it.
  * @typedef {{ upstream: string, model: string | null, effort?: string | null, window?: number | null }} FallbackRow
  * @typedef {{ rows: FallbackRow[], then: "next" | "ask", goBack: boolean, goOn: boolean, paid: Record<string, "skip" | "ask"> }} FallbackOrder
+ * @typedef {FallbackOrder & { id: string, name: string }} FallbackPreset
  * @typedef {{ returnToPrimary: boolean, onPaymentDenied: "stop" | "skip" }} OrderRules
  * @typedef {OrderRules & { order: string[] }} LoginPolicy
  */
 
 const ROW_KEYS = Object.freeze(["upstream", "model", "effort", "window"]);
+const SKIPPED = "Your Fallback order skips paid use of this connection.";
 
 const record = (/** @type {unknown} */ v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
@@ -44,20 +47,77 @@ export const fallbackRows = (cfg) => {
   return Array.isArray(rows) ? rows : [];
 };
 
-/** Whether a row of the order names the connection `id`. @param {any} cfg @param {string} id */
-export const inFallbackOrder = (cfg, id) => fallbackRows(cfg).some((r) => r?.upstream === id);
+/** The orders saved under names of their own. @param {any} cfg @returns {FallbackPreset[]} */
+export const fallbackPresets = (cfg) => {
+  const list = cfg?.sessions?.fallbackPresets;
+  return Array.isArray(list) ? list : [];
+};
+
+/** Settings read as a chat on a preset reads them, by the settings they come of. @type {WeakMap<object, Map<string, any>>} */
+const seen = new WeakMap();
+/**
+ * The settings as a chat whose `model.fallbackPreset` is `id` reads its order: that preset in the place of the order
+ * every chat uses. The settings themselves where it names none, or one that is not here — deleted, or another machine's.
+ * For what reads the order alone: whoever asks whether the settings changed keeps the ones it was given.
+ * @template T @param {T} cfg @param {unknown} id @returns {T}
+ */
+export function onPreset(cfg, id) {
+  const preset = id ? fallbackPresets(cfg).find((p) => p?.id === id) : null;
+  if (!preset) return cfg;
+  const held = seen.get(/** @type {any} */ (cfg)) || new Map();
+  seen.set(/** @type {any} */ (cfg), held);
+  if (held.get(preset.id)?.sessions.fallbackOrder !== preset)
+    held.set(preset.id, { ...cfg, sessions: { .../** @type {any} */ (cfg).sessions, fallbackOrder: preset } });
+  return held.get(preset.id);
+}
+
+/** Every order a chat may be on. @param {any} cfg @returns {any[]} */
+const everyOrder = (cfg) => [cfg?.sessions?.fallbackOrder, ...fallbackPresets(cfg)].filter(record);
+/** @param {any} fo @param {string} id */
+const lists = (fo, id) => Array.isArray(fo.rows) && fo.rows.some((/** @type {any} */ r) => r?.upstream === id);
+
+/** Whether a row of an order a chat may be on names the connection `id`. @param {any} cfg @param {string} id */
+export const inFallbackOrder = (cfg, id) => everyOrder(cfg).some((fo) => lists(fo, id));
+
+/** Why no chat may pay for the connection `id`, whatever order it is on: every order that lists it skips that; else null. @param {any} cfg @param {string} id */
+export const paidUseShut = (cfg, id) => (everyOrder(cfg).every((fo) => !lists(fo, id) || fo.paid?.[id] === "skip") ? SKIPPED : null);
+
+/** An id for a new preset, from its name, that none had: chats may still name one deleted. @param {string} name */
+export const presetId = (name) =>
+  `${name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 32) || "preset"}-${Math.random().toString(36).slice(2, 8)}`;
 
 /**
  * What `sessions.fallbackOrder` breaks, in words, each with its path: its rows, each a connection that exists, at
  * most once with the same model, a row with no model on a coding agent's own login; its choices; its paid use, by
  * connection. A row whose model no longer leads to its connection is not refused here — a route edited later would
- * refuse every save —: a chat passes over it, and says why.
+ * refuse every save —: a chat passes over it, and says why. And what `sessions.fallbackPresets` breaks: each an order
+ * like it, under an id and a name no other has.
  * @param {any} cfg @returns {string[]}
  */
 export function fallbackOrderErrors(cfg) {
-  const fo = cfg?.sessions?.fallbackOrder;
-  if (fo === undefined) return [];
-  const at = "sessions.fallbackOrder";
+  const { fallbackOrder, fallbackPresets: presets } = cfg?.sessions || {};
+  const errors = fallbackOrder === undefined ? [] : orderErrors(cfg, fallbackOrder, "sessions.fallbackOrder");
+  if (presets === undefined) return errors;
+  const at = "sessions.fallbackPresets";
+  if (!Array.isArray(presets)) return [...errors, `${at} must be a list`];
+  const taken = new Set();
+  presets.forEach((/** @type {any} */ p, /** @type {number} */ i) => {
+    const where = `${at}[${i}]`;
+    if (!record(p)) return void errors.push(`${where} must be an object`);
+    if (typeof p.id !== "string" || !/^[a-z0-9][a-z0-9-]{0,39}$/.test(p.id)) errors.push(`${where}.id is lower-case letters, digits and dashes, 40 at most`);
+    if (typeof p.name !== "string" || !p.name.trim() || p.name.length > 40) errors.push(`${where}.name is 1 to 40 characters`);
+    else if (p.name.trim().toLowerCase() === "default") errors.push(`${where}.name: Default is the order every chat uses, so give this one another name`);
+    for (const key of [`id ${p.id}`, `name ${String(p.name).trim().toLowerCase()}`]) {
+      if (taken.has(key)) errors.push(`${where}: another preset has the ${key.split(" ")[0]} "${key.startsWith("id") ? p.id : p.name}"`);
+      taken.add(key);
+    }
+    errors.push(...orderErrors(cfg, p, where));
+  });
+  return errors;
+}
+
+/** What one order breaks, each with its path under `at`. @param {any} cfg @param {any} fo @param {string} at @returns {string[]} */
+function orderErrors(cfg, fo, at) {
   if (!record(fo)) return [`${at} must be an object`];
   const errors = [];
   if (!Array.isArray(fo.rows)) errors.push(`${at}.rows must be a list`);
@@ -109,7 +169,7 @@ export function fallbackOrderFrom(priorities) {
       rows.push({ upstream: id, model: null });
       if (p.blockPaid === true || Object.hasOwn(p, "monthlyLimitCents")) paid[id] = "skip";
     }
-  return { rows, then: policies.some((p) => p.onPaymentDenied === "stop") ? "ask" : "next", goBack: policies.every((p) => p.returnToPrimary === true), goOn: false, paid };
+  return { rows, then: policies.some((p) => p.onPaymentDenied === "stop") ? "ask" : "next", goBack: policies.every((p) => p.returnToPrimary === true), goOn: true, paid };
 }
 
 /**
@@ -135,7 +195,7 @@ export function loginOrder(cfg, agent) {
 
 /** Why paid use of the connection `id` is passed over, or null where the order asks first. @param {any} cfg @param {string} id */
 export function paidUseBlock(cfg, id) {
-  return cfg?.sessions?.fallbackOrder?.paid?.[id] === "skip" ? "Your Fallback order skips paid use of this connection." : null;
+  return cfg?.sessions?.fallbackOrder?.paid?.[id] === "skip" ? SKIPPED : null;
 }
 
 /**
@@ -174,7 +234,7 @@ export function withAccountOrder(cfg, agent, policy) {
     rows: [...kept.slice(0, place), ...listed, ...kept.slice(place)],
     then: policy?.onPaymentDenied === undefined ? (fo.then ?? "next") : policy.onPaymentDenied === "stop" ? "ask" : "next",
     goBack: policy?.returnToPrimary ?? fo.goBack ?? true,
-    goOn: fo.goOn ?? false,
+    goOn: fo.goOn ?? true,
     paid,
   };
 }
@@ -184,24 +244,32 @@ const canon = (/** @type {unknown} */ v) => JSON.stringify(v, (_, x) => (record(
 /**
  * Whether the order `now` lets a chat do more by itself than `was` did — the press rule's (session-settings.js
  * `configAsksLess`): a row added or moved up, going on with the next row where it asked first, going on after a cut,
- * paid use asked about where it was passed over. Rows taken out, asking first and passing over paid use ask less.
+ * paid use asked about where it was passed over; so for each preset, one new to the list weighed against none. Rows
+ * taken out, asking first and passing over paid use ask less.
  * @param {any} was @param {any} now
  */
 export function orderWidens(was, now) {
-  const [a, b] = [was?.sessions?.fallbackOrder, now?.sessions?.fallbackOrder];
-  const [before, after] = [fallbackRows(was).map(canon), fallbackRows(now).map(canon)];
+  const had = new Map(fallbackPresets(was).map((p) => [p?.id, p]));
+  return widens(was?.sessions?.fallbackOrder, now?.sessions?.fallbackOrder) || fallbackPresets(now).some((p) => widens(had.get(p?.id) ?? null, p));
+}
+
+/** @param {any} a  an order as it was, null for one that was not there @param {any} b  as it is now */
+function widens(a, b) {
+  const rows = (/** @type {any} */ fo) => (Array.isArray(fo?.rows) ? fo.rows : []);
+  const [before, after] = [rows(a).map(canon), rows(b).map(canon)];
   let i = 0;
   for (const row of after) {
     while (i < before.length && before[i] !== row) i++;
     if (i++ >= before.length) return true;
   }
+  if (!after.length && a === null) return false;
   if ((b?.then ?? "next") === "next" && (a?.then ?? "next") !== "next") return true;
-  if (b?.goOn === true && a?.goOn !== true) return true;
-  return fallbackRows(now).some((r) => !paidUseBlock(now, r.upstream) && paidUseBlock(was, r.upstream));
+  if (b?.goOn !== false && a?.goOn === false) return true;
+  return rows(b).some((/** @type {any} */ r) => b.paid?.[r.upstream] !== "skip" && a?.paid?.[r.upstream] === "skip");
 }
 
 /**
- * The order without the connections `ids` (core/routing.js `withoutUpstreams`): their rows and their paid use go.
+ * An order without the connections `ids` (core/routing.js `withoutUpstreams`): their rows and their paid use go.
  * @param {any} fo @param {ReadonlySet<string>} ids
  */
 export function orderWithout(fo, ids) {
@@ -217,7 +285,18 @@ export function orderWithout(fo, ids) {
  * Whether a chat goes on in a new turn on another login when a confirmed plan limit cuts a turn short: the order's
  * `goOn`, or the chat's own consent (`model.accountRecovery`) given before the one order. @param {any} cfg @param {any} session the chat's own layer
  */
-export const goesOnAfterCut = (cfg, session) => cfg?.sessions?.fallbackOrder?.goOn === true || session?.model?.accountRecovery === true;
+export const goesOnAfterCut = (cfg, session) => goesDownOrder(cfg, session) || session?.model?.accountRecovery === true;
+
+/**
+ * Whether it goes on by the order itself: on whichever row the order goes to next, another model's too, and where the
+ * work done so far could not be checked, which its turn is told. The chat's own older consent goes as far as another
+ * login with the work checked. @param {any} cfg @param {any} session the chat's own layer
+ */
+export function goesDownOrder(cfg, session) {
+  if (session?.model?.fallbackOrder !== true) return false;
+  const on = onPreset(cfg, session.model.fallbackPreset);
+  return fallbackRows(on).length > 0 && on.sessions.fallbackOrder.goOn !== false;
+}
 
 /**
  * `runs`: what a chat would run at on a row that names its own model (app/sessions/fallback.js `tuningOn`).

@@ -6775,6 +6775,7 @@ export function createAcpTurn(deps) {
               // and the copy follows (the lead's X12 A3), though the turn drops out.
               followCompaction(own, mem.prep);
             }
+            if (!accountRecovery && limited && !stoppedNow()) accountRoute?.spentUnworked?.(e);
             if (accountRecovery) {
               const work = run.agent.recoveryWork();
               const interruption = !limited || stoppedNow() ? null : accountRoute?.prepareInterruption(e, () => work);

@@ -238,7 +238,7 @@ import { WAKE_AGAIN_MS, createWaker } from "./app/sessions/wake.js";
 import { createChatArrival } from "./app/sessions/chat-arrival.js";
 import { createChatPackages } from "./app/sessions/chat-package.js";
 import { createIdleWaker } from "./app/sessions/idle-wake.js";
-import { OWED_HOLD_MAX_MS, OWED_STAGGER_MS, createOwedKeeper, restoreOwed, staleWords, wakeOwedAtStart } from "./app/sessions/owed-wakes.js";
+import { OWED_CUT_AGE_MS, OWED_HOLD_MAX_MS, OWED_STAGGER_MS, createOwedKeeper, restoreOwed, staleWords, wakeOwedAtStart } from "./app/sessions/owed-wakes.js";
 import { createSpaceSync } from "./app/space-sync.js";
 import { createSpaceNews } from "./app/space-news.js";
 import { createSpaceLanes, placeFiles } from "./app/space-lanes.js";
@@ -2111,6 +2111,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       remoteThreads?.unarchived(chainId);
     }
     // An archived chat waits on no thread: nothing of it goes on by itself (sessions/service.js `notByItself`).
+    if (payload.archived) sessions.cutLetGo(chainId, "The chat was stopped or archived.");
     if (payload.archived || payload.unarchived) waitsMoved(chainId);
   };
   // The sessions list moved by no turn nor a chat's settings — a chat deleted, moved or forked, a project's change, an
@@ -2662,7 +2663,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   };
   const payments = createAccountPayments({ config, accounts, approved: () => wakesEased() });
   const fallbackPins = createFallbackPins({ config: config.get, payments,
-    marker: (id) => memory.archive?.metaOf(id, ["fallback"])?.fallback });
+    marker: (id) => memory.archive?.metaOf(id, ["fallback"])?.fallback, preset: (id) => memory.archive?.chainSettings(id)?.model?.fallbackPreset });
   /** @type {import("./app/deps.js").AppDeps} */
   const deps = {
     fallbackCall: fallbackPins.call,
@@ -3131,6 +3132,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // with no turn of the thread's — the person's Stop of its last command, a wake of it come to nothing —, what its lead
   // waits on is said again and the lead's stretch weighed again, as at a thread's turn's start and end.
   const stopThreadStretches = events.subscribe("compactions", (/** @type {any} */ e) => {
+    // A chat that waited to go on after a plan limit does not any more.
+    if (e?.type === "switch" && e.accountRecovery?.goes === false) return rests(String(e.chainId));
     if (e?.type !== "stretch" || !e.chainId) return;
     letters.stir(String(e.chainId));
     if (!e.since) rests(String(e.chainId));
@@ -3627,7 +3630,13 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     post: postWake,
     due: wakeOwed,
     attended: (session) => shellsAttended(session) || subagents.turnRuns(session),
-    idle: (session) => sessions.stretchCheck(session),
+    // A chat that waited to go on after a plan limit (sessions/account-recovery.js) goes on by itself no more once its wake
+    // is given up, and its cut turn says so.
+    idle: (session, left) => {
+      if (left) sessions.cutLetGo(session, "Filament could not send the chat its next turn.");
+      sessions.stretchCheck(session);
+    },
+    gaveUp: (session) => sessions.cutLetGo(session, "Filament tried again, and nothing in your Fallback order took the turn."),
     moved: sayWaiting,
     log,
     againMs: wakeAgainMs,
@@ -3682,8 +3691,10 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // What held a chat's model back may lift before its time — a provider's wall goes (a success there, a fix in Settings,
   // Reset on the Providers page), a coding agent's plan has room again, the person picks another model, edits the order or
   // approves a payment —: each chat whose wake waits out a hold is weighed again, and goes at the later of its own wait
-  // and what holds its model now (wake.js `eased`).
+  // and what holds its model now (wake.js `eased`). One that waits to go on after a plan limit goes on by what stands now
+  // (`cutWeigh`): off the order, or on another model the person picked, it waits for them.
   const wakesEased = () => {
+    for (const { session } of waker.waiting()) if (sessions.cutWeigh(session) && !wakeOwed(session)) waker.letGo(session);
     for (const by of [waker, goalWaker]) for (const w of by.waiting()) by.eased(w.session, wakeHold(w.session));
   };
   const stopEasingOnWalls = health.onWallLifted(wakesEased);
@@ -3834,15 +3845,19 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // A chat the person left over a day ago (owed-wakes.js `staleWords`): measured from their own message — where the
     // chat kept none, from its newest turn that Filament did not start by itself, and where it holds none of theirs (a
     // routine's run, an ask's), from when it began (`personLast`) —, and from a come-back it set.
-    return staleWords({ ...sessions.personLast(chainId), comeBackAt: comeBackAtStart.get(chainId) || 0, now: Date.now() });
+    // One that waits for its plan's reset was left to go on by itself, and a week's window is as long as that takes.
+    const cutAt = sessions.cutSince(chainId);
+    return staleWords({ ...sessions.personLast(chainId), comeBackAt: Math.max(comeBackAtStart.get(chainId) || 0, cutAt), now: Date.now(), ...(cutAt && { maxAgeMs: OWED_CUT_AGE_MS }) });
   };
   /**
    * Why a chat the start owes a wake now is not woken at the sweep's turn for it, though the start goes on with it, or
    * null: the account its model runs on is out of quota — a wall its provider said (an earlier wake of the sweep's may
    * have just run into it), or a coding agent's plan spent for its model, as its plan's windows say (`planStopOf`). Its
-   * timers armed again for later wake it as they come: the quota may be back by then. @param {string} chainId
+   * timers armed again for later wake it as they come: the quota may be back by then. Not a chat that waits to go on after
+   * a plan limit: its wake weighs the whole Fallback order as it goes, and waits out the reset. @param {string} chainId
    */
   const quotaSkip = (chainId) => {
+    if (sessions.cutSince(chainId)) return null;
     const cfg = config.get();
     const name = String(sessions.effectiveOf(chainId)?.model?.name || memory.archive?.chainHead(String(chainId))?.model || "").trim();
     const inner = parseAgentModel(name)?.model || name;
@@ -3939,6 +3954,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
         why = `what it stands on could not be read (${e?.message || e})`;
       }
       if (!why) continue;
+      sessions.cutLetGo(chainId, "Filament restarted while the chat waited, and does not go on with it by itself.");
       heldAtStart.set(chainId, { why, gave: restoredAtStart.get(chainId) ?? new Set() });
       if (!owedNow.has(chainId)) log("info", `sessions: ${chainId} is not gone on with as Filament started: ${why}. What its timers bring as they come${goalsHeld.includes(chainId) ? ", and the goal's round its threads held," : ""} waits for the chat's next turn`);
     }

@@ -147,6 +147,8 @@ describe("what starts a program is a press, on one Filament", () => {
     /** @type {[string, string, any][]} */
     const rows = [
       [`${S(id)}/settings`, "PATCH", { patch: { model: { accountRecovery: true } } }],
+      [`${S(id)}/settings`, "PATCH", { patch: { model: { fallbackOrder: true, fallbackPreset: "night" } } }],
+      [`${S(id)}/settings`, "PATCH", { unset: ["model.fallbackPreset"] }],
       [`${S(id)}/settings`, "PATCH", { patch: hook }],
       [`${S(id)}/settings`, "PATCH", hook],
       [`${S(id)}/settings`, "PATCH", { patch: { "loop.verify.afterEdits": "node -e 0" } }],
@@ -171,7 +173,8 @@ describe("what starts a program is a press, on one Filament", () => {
     assert.deepEqual([now.hooks, now["loop.verify.afterEdits"] ?? null, now["plugins.mcp"], now["plugins.on"], now["lsp.servers"]], [[], null, [], [], []], "the chat starts nothing it did not");
     assert.deepEqual((await call("/api/defaults/settings")).json.flat?.hooks ?? [], [], "nor your defaults");
     // One emptied, taken back or switched off, a pick, a write that names no such knob, and the chat on the Fallback order —
-    // itself the person's consent to its rows (the owner's of 12-19): no key.
+    // itself the person's consent to its rows (the owner's of 12-19): no key. Another of their orders than the one it is on is
+    // a press, above: it may go on where that one asks them.
     for (const change of [
       { patch: { hooks: [] } },
       { unset: ["hooks", "plugins.mcp"] },

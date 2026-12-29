@@ -3116,6 +3116,12 @@ export class Archive {
       AND COALESCE(${jsonAt("c.settings_json", "model.fallbackOrder")}, 0) = 0 AND ${jsonAt("c.settings_json", "model.meta")} IS NULL
       ORDER BY c.last_at DESC`).all(...args)).map((r) => ({ id: String(r.id) }));
   }
+  /** How many chats not archived are on each preset of the Fallback order, by its id. @returns {Record<string, number>} */
+  chatsByPreset() {
+    const { where, args } = chainFilter({ kinds: ["interactive", "fork"] });
+    return Object.fromEntries(/** @type {any[]} */ (this.#q(`SELECT ${jsonAt("c.settings_json", "model.fallbackPreset")} AS id, COUNT(*) AS n FROM chains c WHERE ${where.join(" AND ")}
+      AND ${jsonAt("c.settings_json", "model.fallbackOrder")} = 1 AND ${jsonAt("c.settings_json", "model.fallbackPreset")} IS NOT NULL GROUP BY 1`).all(...args)).map((r) => [String(r.id), Number(r.n)]));
+  }
   /** The chats whose own settings say they use the Fallback order. @returns {string[]} */
   chatsOnOrder() {
     return /** @type {any[]} */ (this.#q(`SELECT c.id FROM chains c WHERE ${jsonAt("c.settings_json", "model.fallbackOrder")} = 1`).all()).map((r) => String(r.id));

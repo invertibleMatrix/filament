@@ -716,7 +716,7 @@ test("machines that join in any order, with a history and things of their own, l
 const OWN = {
   "what agents may do unasked, and what they reach": ["agentLoop.permissions", "agentLoop.learnedPermissions.", "agentLoop.web.", "agentLoop.subagents.ask", "agentLoop.envPass", "experimental.parallelizeTasks", "loop.permissions", "loop.secondLook", "loop.tools", "loop.rules", "loop.learnedPermissions.", "loop.cardWait", "loop.verify.afterEdits", "hooks", "plugins.", "lsp.servers", "privacy.bashDeny", "privacy.redact"],
   "folders and files": ["agentLoop.roots", "memory.folder", "memory.backups.", "memory.capture.", "memory.engine.", "memory.privacy.", "loop.addedFolders", "worktree.copy", "instructions.files", "instructions.userFiles"],
-  "models, which its accounts offer, and how many run at once": ["agentLoop.readerModel", "agentLoop.subagents.slots", "agentLoop.subagents.worktree", "memory.models.", "ui.newChatModel", "sessions.fallbackOrder.", "loop.readerModel", "context.compaction.model", "subagents.ask", "rules.resilience."],
+  "models, which its accounts offer, and how many run at once": ["agentLoop.readerModel", "agentLoop.subagents.slots", "agentLoop.subagents.worktree", "memory.models.", "ui.newChatModel", "sessions.fallbackOrder.", "sessions.fallbackPresets", "loop.readerModel", "context.compaction.model", "subagents.ask", "rules.resilience."],
   "limits, spend and versions": ["alerts.dailyCostUsd", "memory.curator.maxCalls", "codingAgents.newest"],
   "this machine's own story": ["ui.welcome.", "ui.notices.", "ui.coach.", "ui.desk.hidden", "memory.enabled", "memory.rules.", "memory.learn", "memory.index", "privacy.learn", "privacy.index", "rules.headers.", "sessions.defaults", "plugins.accounts"],
 };

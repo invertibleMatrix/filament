@@ -2,7 +2,7 @@
 // The Fallback order in words, the same in the model picker's foot, the menu that pins a chat, the order's sheet, the
 // card over the message box and the line in the chat: who a row is, what it runs, how much of its plan is used, and how
 // a chat goes on there. DOM-free.
-import { accountName, accountState, fullestOf, gaugeOf, glanceOf, maskEmail, percentWords, planTag, readsAs, whenWords, whoOf, windowName } from "../../lib/accounts.js";
+import { accountName, accountState, fullestOf, gaugeOf, glanceOf, maskEmail, paymentExpiry, percentWords, planTag, readsAs, whenWords, whoOf, windowName } from "../../lib/accounts.js";
 import { familyName, levelWords, locate, prettyModel, windowWords } from "./families.js";
 import { makerOf, providerMaker } from "./makers.js";
 
@@ -66,6 +66,29 @@ export function rowNames(book) {
     /** "Work → Personal → Codex → OpenRouter". */
     chain: () => (book.rows || []).map(short).join(" → "),
   };
+}
+
+/**
+ * The orders a chat can be on, as GET /fallback-order says them: the default one (`id` null), then the presets, each with
+ * its rows as they stand (`rows`). @param {any} view @returns {{ id: string | null, name: string, order: any, rows: any[] }[]}
+ */
+export function ordersOf(view) {
+  const presets = view.presets || [];
+  return [{ id: null, name: presets.length ? "Default order" : "Fallback order", order: view.order, rows: view.rows || [] },
+    ...presets.map((/** @type {any} */ p) => ({ id: p.id, name: p.name, order: p, rows: view.presetRows?.[p.id] || [] }))];
+}
+
+/**
+ * What would leave a chat on an order waiting for the person while nobody watches, each in a few words; none where it
+ * goes on by itself. @param {{ order: any, rows: any[] }} of @param {ReturnType<typeof rowNames>} names @param {number} now @returns {string[]}
+ */
+export function waitsFor({ order, rows }, names, now) {
+  if (!order.rows.length) return ["nothing in it to go on with"];
+  const out = rows.filter((r) => { const a = names.login(r.upstream); return r.reason || (a && ["out", "off"].includes(accountState(a))); });
+  const paid = [...new Set(rows.filter((r) => !out.includes(r) && ["extra", "metered"].includes(r.payment?.billing) && order.paid?.[r.upstream] !== "skip" && !((paymentExpiry(r.payment, now) || 0) > now)).map((r) => names.full(r)))];
+  const asks = order.rows.some((/** @type {Row} */ r) => names.login(r.upstream)?.priority?.askHandoff);
+  return [...(asks ? ["Ask before a handoff is on"] : []), ...(order.then === "ask" ? ["it asks before it goes to the next"] : []), ...out.map((r) => `${names.full(r)} ${r.reason ? "can't run now" : accountState(/** @type {AgentRow} */ (names.login(r.upstream))) === "off" ? "is off" : "is signed out"}`),
+    ...(paid.length ? [`${listed(paid)} asks for paid use`] : []), ...(order.goOn ? [] : ["a turn a limit cuts short waits for you"])];
 }
 
 /** Who a login runs as: "d••@studio.dev · Max", or why nobody does. @param {AgentRow} row */

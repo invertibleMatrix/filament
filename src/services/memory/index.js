@@ -1861,6 +1861,13 @@ export class MemoryService {
       const base = (name) => readModelName(this.getConfig(), String(name || "").replace(/^agent\//, "")).base;
       return base(c.from) !== base(c.to);
     })) this.archive?.updateMeta(chainId, (meta) => { delete meta.fallback; delete meta.fallbackReturn; }, ["fallback", "fallbackReturn"]);
+    // Another preset of the order: what the chat goes back to from a fallback goes on with it.
+    const preset = r.changes.find((c) => c.path === "model.fallbackPreset");
+    if (preset && via !== "fallback") this.archive?.updateMeta(chainId, (meta) => {
+      if (!meta.fallback?.from) return;
+      if (preset.to) meta.fallback.from.fallbackPreset = preset.to;
+      else delete meta.fallback.from.fallbackPreset;
+    }, ["fallback"]);
     // Another agent picked, or none: what the agent the chat was started as held it to ends (core/meta-words.js `cardHold`).
     if (r.changes.some((c) => c.path === "model.meta")) this.archive?.updateMeta(chainId, (meta) => { delete meta.sentAs; delete meta.readOnlyMeta; if (!held) delete meta.heldTo; }, ["sentAs", "readOnlyMeta", "heldTo"]);
     this.#mirrorSession(chainId, r.changes);

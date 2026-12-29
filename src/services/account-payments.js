@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { accountStyle, agentKey } from "../core/catalogues.js";
 import { automaticBilling, billingCurrent, currentReading } from "../core/account-priority.js";
-import { inFallbackOrder, paidUseBlock } from "../core/fallback-order.js";
+import { inFallbackOrder, paidUseShut } from "../core/fallback-order.js";
 import { findUpstream } from "../core/routing.js";
 import { isAgentUpstream, isMachineUpstream } from "../core/schema.js";
 import { loopbackHost } from "./config/paths.js";
@@ -33,7 +33,7 @@ export function createAccountPayments({ config, accounts, approved = () => {}, n
     const t = now();
     const reason = !listed ? "Outside your Fallback order."
       : billing !== "metered" && billing !== "extra" ? "No automatic payment is available for this account."
-      : paidUseBlock(cfg, id);
+      : paidUseShut(cfg, id);
     const changed = (entry) => reason || entry.billing !== billing || !isDeepStrictEqual(entry.up, up) ||
       !isDeepStrictEqual(entry.identity, account?.identity);
     const grant = grants.get(id);

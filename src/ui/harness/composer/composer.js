@@ -352,6 +352,12 @@ export function createComposer(host, cb) {
       }),
     };
   };
+  /** The preset of the Fallback order the chat is on; null on the default one, where the one it names is gone too. */
+  const presetOn = () => {
+    const chat = currentChat();
+    const id = chat?.chainId ? effModel()?.fallbackPreset : chat?.held?.["model.fallbackPreset"];
+    return (id && (/** @type {any} */ (state.config)?.sessions?.fallbackPresets || []).find((/** @type {any} */ p) => p.id === id)) || null;
+  };
   /**
    * The coding agent whose logins in the order the chat walks on its model (core/account-priority.js `orderOf`), where it
    * uses the order: the server's read for a started chat (`orderAgent`); for one not yet started, which uses it unless
@@ -361,6 +367,11 @@ export function createComposer(host, cb) {
     const chat = currentChat();
     if (chat?.chainId) return viewSettings?.orderAgent ?? null;
     if (chat?.held?.["model.fallbackOrder"] === false) return null;
+    const preset = presetOn();
+    if (preset) {
+      const agent = accounts.find((r) => r.upstream === model.family()?.upstream)?.agent;
+      return agent && preset.rows.some((/** @type {any} */ r) => !r.model && accounts.find((a) => a.upstream === r.upstream)?.agent === agent) ? agent : null;
+    }
     return accounts.find((r) => r.upstream === model.family()?.upstream && r.priority?.policy)?.agent ?? null;
   };
   /** @returns {import("./model.js").AccountChoice | null} */
@@ -375,6 +386,7 @@ export function createComposer(host, cb) {
     // One not yet started is put on the order as it is made, where there is one (sessions `create`).
     const onOrder = session ? eff?.fallbackOrder === true : chat.held?.["model.fallbackOrder"] ?? !!(/** @type {any} */ (state.config)?.sessions?.fallbackOrder?.rows?.length);
     const recovery = session ? eff?.accountRecovery : chat.held?.["model.accountRecovery"];
+    const preset = presetOn();
     const tune = session ? null : tuningNow()?.tuning;
     const order = () => {
       const upstream = model.family()?.upstream;
@@ -384,13 +396,13 @@ export function createComposer(host, cb) {
     };
     const before = order();
     return {
-      session, automatic, recovery, onOrder, upstream: model.family()?.upstream, model: session && eff?.name || name,
+      session, automatic, recovery, onOrder, preset: preset?.id ?? null, ...(preset && { presetName: preset.name }), upstream: model.family()?.upstream, model: session && eff?.name || name,
       effort: tune?.effort, codexSpeed: tune?.codexSpeed,
-      async save(agent, resume, policy, target) {
+      async save(agent, resume, policy, target, to = null) {
         const latest = accountChoice();
         const now = order();
         if (!latest || chat !== currentChat() || session !== latest.session || name !== model.name() ||
-            onOrder !== latest.onOrder || automatic !== latest.automatic || recovery !== latest.recovery || (agent && (before.route !== now.route ||
+            onOrder !== latest.onOrder || latest.preset !== (preset?.id ?? null) || automatic !== latest.automatic || recovery !== latest.recovery || (agent && (before.route !== now.route ||
               (before.policy !== now.policy && JSON.stringify(policy) !== now.policy)))) {
           cb.onToast?.("The chat or account choice changed. Open the model picker again.");
           return false;
@@ -402,12 +414,16 @@ export function createComposer(host, cb) {
         if (session) {
           const eff = effModel() || {};
           const plan = f ? planWrite(f, want, { eff: { ...eff, name: eff.name || name }, thinkingBudget: Number(eff.thinking?.budget) || undefined }).patch?.model : target && { name: target.model };
-          return await cb.onSettingsWrite?.({ patch: { model: { fallbackOrder: !!agent, ...plan } }, ...(!agent && { unset: ["model.accountRecovery"] }) }) !== false;
+          const had = effModel()?.fallbackPreset || null;
+          const unset = [...(agent ? [] : ["model.accountRecovery"]), ...(had && !(agent && to) ? ["model.fallbackPreset"] : [])];
+          return await cb.onSettingsWrite?.({ patch: { model: { fallbackOrder: !!agent, ...(agent && to && to !== had && { fallbackPreset: to }), ...plan } }, ...(unset.length && { unset }) }) !== false;
         }
         const pin = target && (target.model !== name || target.effort != null || !!target.window);
         chat.held ??= {};
         chat.model = pin ? target.model : name;
         chat.held["model.fallbackOrder"] = !!agent;
+        if (agent && to) chat.held["model.fallbackPreset"] = to;
+        else delete chat.held["model.fallbackPreset"];
         if (agent && resume) chat.held["model.accountRecovery"] = true;
         else if (!agent) delete chat.held["model.accountRecovery"];
         model.set(chat.model);

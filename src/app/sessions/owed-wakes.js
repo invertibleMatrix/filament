@@ -32,6 +32,8 @@ export const OWED_STAGGER_MS = 3000;
  * spend a turn on it.
  */
 export const OWED_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+/** …and how long after a plan limit cut its turn, where it waits to go on by itself at the reset: a week's window, and a day. */
+export const OWED_CUT_AGE_MS = 8 * OWED_MAX_AGE_MS;
 /**
  * How long the start holds the wakes asked for while it settles, at most, for the turns a restart cut to go on first
  * (FabeleHelper's of 11-10: one cut turn that compacts held every chat's wakes as long).

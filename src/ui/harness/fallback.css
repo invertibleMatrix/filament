@@ -17,6 +17,15 @@
 .fb-foot { display: flex; flex: none; align-items: center; gap: 8px; padding: 11px 18px; border-top: 1px solid var(--inst-sep); color: var(--aq-label-2); font-size: var(--text-ui-caption); line-height: 1.45; }
 .fb-foot b { color: var(--aq-label); font-weight: 600; }
 .fb-state { font-size: var(--text-ui-sm); }
+.fb-presets { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-bottom: 8px; }
+.fb-names { display: flex; flex: 1; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.fb-names .pt-chip { overflow: hidden; text-overflow: ellipsis; }
+.fb-new { background: none; }
+.fb-does { display: inline-flex; flex: none; gap: 2px; }
+.fb-name-field { flex: 0 1 260px; min-width: 0; }
+.fb-waits { margin-top: 10px; }
+.fb-pin .fb-waits { margin-top: 1px; }
+.fb-waits.is-amber { color: var(--aq-needs-text); }
 .fb-alone { margin-bottom: 4px; }
 .fb-alone svg { display: block; width: 14px; height: 14px; }
 .fb-rows { padding: 4px; }
@@ -62,6 +71,7 @@
 @container fallback (max-width: 560px) {
   .fb-scroll { padding: 0 14px 18px; }
   .fb-order-h, .fb-row > :is(.fb-grip, .fb-use, .fb-carry, .fb-bill, .fb-out), .fb-who > :is(.fb-name, .fb-sub) { display: none; }
+  .fb-name-field { flex: 1 1 140px; }
   .fb-alone { flex-wrap: wrap; margin-bottom: 10px; }
   .fb-rows { padding: 0; overflow: hidden; }
   .fb-row { gap: 0 10px; padding: 9px 12px; border-radius: 0; grid-template-columns: 10px 20px minmax(0, 1fr); }

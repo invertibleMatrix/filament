@@ -16,6 +16,8 @@ export const WATCH_WAKE_LINE =
   "[Filament: a background command you watch printed lines you watch for; they are above. Go on with your work where it was waiting on them; if nothing was, say so in a line.]";
 /** Its words where what came is the time the agent set to come back (hands.js `wakeLater`, the owner's word of 10-27). */
 export const TIME_WAKE_LINE = "[Filament: the time you set to come back has come; your note is above. Go on with the work you set it for.]";
+/** Its words where a plan limit cut the turn before short, and the Fallback order goes on (account-recovery.js). */
+export const LIMIT_WAKE_LINE = "[Filament: a plan limit cut your last turn short, and the chat's Fallback order has room for it to go on. What is known of that turn is above. Go on with its work.]";
 /**
  * Its words where what came is another agent's report or result, for the agent to read now (subagents.js
  * `reportsDue`; the owner's of 10-28: "if envelope arrives with an intention of you reading it then you should wake").
@@ -68,7 +70,7 @@ const idleWakeLine = (alone) =>
   `[Filament: you ended your turn while a background command of yours still runs${alone ? ", and nothing came since" : ""}; Filament's check-in is above. Read its output so far and say in a line where it stands: wait on if it is working, or stop it if it hangs and go on with your work.]`;
 export const IDLE_WAKE_LINE = idleWakeLine(true);
 export const IDLE_BESIDE_WAKE_LINE = idleWakeLine(false);
-const WAKE_LINES = new Set([WAKE_LINE, WATCH_WAKE_LINE, TIME_WAKE_LINE, REPORT_WAKE_LINE, CHECK_WAKE_LINE, COMMAND_WAKE_LINE, MERGE_WAKE_LINE, CARD_WAKE_LINE, ANY_WAKE_LINE, LETTER_WAKE_LINE, LETTERS_WAKE_LINE, SEALED_LETTER_WAKE_LINE, IDLE_WAKE_LINE, IDLE_BESIDE_WAKE_LINE]);
+const WAKE_LINES = new Set([WAKE_LINE, WATCH_WAKE_LINE, TIME_WAKE_LINE, LIMIT_WAKE_LINE, REPORT_WAKE_LINE, CHECK_WAKE_LINE, COMMAND_WAKE_LINE, MERGE_WAKE_LINE, CARD_WAKE_LINE, ANY_WAKE_LINE, LETTER_WAKE_LINE, LETTERS_WAKE_LINE, SEALED_LETTER_WAKE_LINE, IDLE_WAKE_LINE, IDLE_BESIDE_WAKE_LINE]);
 /**
  * What a graph's word may be about (subagents.js `Delivery.about`), each said by a wake line of its own: a check's
  * verdict, a command task's end, an apply's verdict, the person's answer to the side-by-side card. A waiting message
@@ -81,11 +83,11 @@ const AGENTS_WAKE_LINES = /** @type {Record<string, string>} */ ({ report: REPOR
 /**
  * The words of the turn that wakes a chat, by what came (hands.js `wakeKindOf`, and what the queued messages are about,
  * subagents.js `dueKinds`): a command's end, the lines a watch caught, the time the agent set, Filament's check-in on a
- * command that still runs, another agent's report, a check's verdict, a command task's end, an apply's verdict, the
+ * command that still runs, a turn a plan limit cut short, another agent's report, a check's verdict, a command task's end, an apply's verdict, the
  * person's answer to the side-by-side card, or several of them. @param {string | null | undefined} kind
  */
 export const wakeLineFor = (kind) =>
-  kind === "lines" ? WATCH_WAKE_LINE : kind === "wake" ? TIME_WAKE_LINE : kind === "idle" ? IDLE_WAKE_LINE : kind && AGENTS_WAKE_LINES[kind] ? AGENTS_WAKE_LINES[kind] : kind === "mixed" ? ANY_WAKE_LINE : WAKE_LINE;
+  kind === "lines" ? WATCH_WAKE_LINE : kind === "wake" ? TIME_WAKE_LINE : kind === "limit" ? LIMIT_WAKE_LINE : kind === "idle" ? IDLE_WAKE_LINE : kind && AGENTS_WAKE_LINES[kind] ? AGENTS_WAKE_LINES[kind] : kind === "mixed" ? ANY_WAKE_LINE : WAKE_LINE;
 
 /**
  * Whether a user message is one Filament sends when something the agent waited on came: its last text block is one of
@@ -150,11 +152,12 @@ const TIMER_MOST_MS = 2 ** 31 - 1;
  * moves and ends (`moved`: its time, null once it is over — the try begins, a turn the history keeps ends it, the
  * person's Stop lets it go, its hold eases), and listed (`waiting`): the page says when the chat is tried again.
  * A post refused as walled (`wake: "wall"`, `until` where that is known: nothing the chat may run on can take a turn
- * now) waits the same way and uses up no try: what is owed is a turn no model saw yet.
+ * now) waits the same way and uses up no try: what is owed is a turn no model saw yet. `gaveUp` hears a chat whose turns
+ * failed so past the last try, or whose model is held until it is fixed.
  * `words`: the log's words, where it sends a turn of another kind (a goal's round).
- * @param {{ post: (session: string) => Promise<{ status: number, body: any }>, due: (session: string) => boolean, attended: (session: string) => boolean, idle?: (session: string, gaveUp: boolean) => void, moved?: (session: string, until: number | null) => void, log?: (level: string, msg: string) => void, settleMs?: number, retryMs?: number, tries?: number, againMs?: readonly number[], wallMs?: number, words?: { came: (session: string) => string, waits: string } }} o
+ * @param {{ post: (session: string) => Promise<{ status: number, body: any }>, due: (session: string) => boolean, attended: (session: string) => boolean, idle?: (session: string, gaveUp: boolean) => void, gaveUp?: (session: string) => void, moved?: (session: string, until: number | null) => void, log?: (level: string, msg: string) => void, settleMs?: number, retryMs?: number, tries?: number, againMs?: readonly number[], wallMs?: number, words?: { came: (session: string) => string, waits: string } }} o
  */
-export function createWaker({ post, due, attended, idle = () => {}, moved = () => {}, log = () => {}, settleMs = WAKE_SETTLE_MS, retryMs = WAKE_RETRY_MS, tries = WAKE_TRIES, againMs = WAKE_AGAIN_MS, wallMs = WAKE_WALL_MS, words = WAKE_WORDS }) {
+export function createWaker({ post, due, attended, idle = () => {}, gaveUp = () => {}, moved = () => {}, log = () => {}, settleMs = WAKE_SETTLE_MS, retryMs = WAKE_RETRY_MS, tries = WAKE_TRIES, againMs = WAKE_AGAIN_MS, wallMs = WAKE_WALL_MS, words = WAKE_WORDS }) {
   /** The chats a wake is on its way to. @type {Set<string>} */
   const waking = new Set();
   /**
@@ -308,11 +311,13 @@ export function createWaker({ post, due, attended, idle = () => {}, moved = () =
       const n = f?.n || 0;
       if (n >= againMs.length) {
         failing.set(session, { n, until: 0 });
+        gaveUp(session);
         log("warn", `sessions: Filament's turn in ${session} failed before its model did any work, ${againMs.length} tries after the first; what it carried waits untold for the chat's next turn, and Filament wakes the chat for it no more by itself`);
         return;
       }
       if (hold && hold.until == null) {
         failing.set(session, { n: againMs.length, until: 0 });
+        gaveUp(session);
         log("warn", `sessions: Filament's turn in ${session} failed before its model did any work, and ${hold.why}; what it carried waits untold for the chat's next turn, and Filament wakes the chat for it no more by itself`);
         return;
       }

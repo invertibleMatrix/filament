@@ -4092,13 +4092,39 @@ the order, in the model picker or with **Use the order in them**. New chats you 
 | Ask before switching or go on automatically | `filament fallback then ask` or `filament fallback then next` |
 | Skip paid use on a connection | `filament fallback paid <connection> skip` |
 | Return to the original pick once it has room | `filament fallback back on` |
-| Continue verified work after a limit on another login of the same model | `filament fallback continue on` |
+| Leave a turn a limit cut short for you to look at | `filament fallback continue off` |
+| Keep a second order under a name, a copy of the first to change | `filament fallback presets new Night` |
+| Change that one instead of the first | `filament fallback add codex codex/gpt-6-astra --preset night` |
+| Put a chat on it, or back on the first | `filament fallback use night <chat>` or `filament fallback use default <chat>` |
 | Count the chats that run on one connection alone, or put them on the order | `filament fallback chats` |
 
 Repeat with `--yes` to save. The desktop may still require your approval. Paid API rows need a separate
 approval for up to an hour. A background turn can only use an approved paid row. The order changes no
 payment approvals. Forks start with the original pick. Use `filament set model.fallbackOrder false --chat <id>`
 to keep one chat on its own model. A saved agent card with its own list uses that list.
+
+### Orders for the day and for the night
+
+Keep more than one Fallback order and pick the one a chat follows. In the order's sheet, **+ New preset** copies
+the order you see under a name of its own. The names stand at the top: press one to see and change its rows and
+its rules, and **Rename** or **Delete** it there. A deleted preset puts its chats back on the default order.
+
+Press **Fallback order** in the model picker to choose the order for the chat, a new one too. Each is listed with its
+rows. The line under it says **Goes on by itself while you are away**, or **Could stop:** and why. It could be a
+row whose account is signed out, paid use you have not allowed, or a rule that asks you first.
+
+### When a limit cuts a turn short
+
+A chat on the order goes on by itself. Another login of the same model takes it over once the finished work is
+checked. Where that is not possible, the order's next row does, another model too, at the effort and context window
+of the row or of the chat. The agent is told where the last turn ended and to look at the state before it acts. If nothing
+in the order has room, the chat waits for the first account that has and goes on then, after a restart too. The
+chat says when it tries again. **Stop** ends the wait. A Goal goes on the same way.
+
+It stops for you where **Then** is **Stop and ask me**, where **Ask before a handoff** is on, where the next row needs paid
+use you have not allowed, and after a turn that was planning or could only read. While it waits it goes by what you set
+now: take the chat off the order, turn going on off or pick another model, and it waits for your message. Turn off
+**Go on in a new turn when a limit cuts a turn short** to look at each cut turn yourself.
 
 ### Choosing a fallback account or model
 
@@ -4153,8 +4179,7 @@ A queued message stays in the queue, which pauses and names the next account. **
 
 If the plan runs out before work begins, Filament can try another eligible account. A busy server or a
 generic rate limit alone won’t trigger that switch. **Switch to** resends the original message when
-available. After work has begun, the optional continuation checkbox allows one new turn on a different
-account if Filament can verify what finished and transfer the history safely. The original turn shows
+available. After work has begun, the chat goes on as **When a limit cuts a turn short** says. The original turn shows
 where work continued or why it paused. Check the latest turn with `filament chats recovery <id>`.
 An empty result doesn’t prove that nothing ran. Check edits and tool results before sending a new
 message that describes only what remains.
@@ -4174,7 +4199,7 @@ that `until` is now null. Work already sent may still cost money.
 `filament agents preview codex model <model>` checks
 a model alone. Chat previews show the current account when known, what Automatic would pick, and any
 eligible backup. Both previews can refresh readings. Neither sends a message or reserves an account. The next turn
-checks again. While the desktop app is running, enable Automatic and continuation there.
+checks again.
 
 **A project's Space** is where the project's chats and you plan together: who works where, on what, and what
 happened. A project has none until you add something to it: right-click the project in the left bar (or its **⋯**)

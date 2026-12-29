@@ -9,7 +9,7 @@ import { state as page } from "../state.js";
 import { addFallback } from "./add-fallback.js";
 import { modelChip } from "./fallback-model.js";
 import { api } from "./api.js";
-import { briefCarry, carryLines, identityWords, leftWords, rowNames, sameRow, usageOf } from "./fallback-words.js";
+import { briefCarry, carryLines, identityWords, leftWords, ordersOf, rowNames, sameRow, usageOf, waitsFor } from "./fallback-words.js";
 import { ICONS } from "./icons.js";
 import { makerGlyph } from "./makers.js";
 import { changePaidUse, dollars } from "./paid-use.js";
@@ -24,9 +24,10 @@ import { dialog, toast as pageToast } from "./ui.js";
 
 /** @param {AgentRow} row @param {AccountChoice} choice @param {AccountOrder | null} was @param {typeof api} [call] */
 export function previewAccounts(row, choice, was, call = api) {
-  const { session, model, effort, codexSpeed } = choice;
+  const { session, model, effort, codexSpeed, preset } = choice;
+  // The accounts carry their place in the default order alone: a preset is previewed as it stands.
   return call(`/account-priorities/${encodeURIComponent(row.agent)}/preview`, {
-    method: "POST", body: session ? { session, model, was } : { model, effort, codexSpeed, was },
+    method: "POST", body: session ? { session, model, preset: preset || null, ...(!preset && { was }) } : { model, effort, codexSpeed, ...(preset ? { preset } : { was }) },
   });
 }
 
@@ -42,9 +43,9 @@ export async function whereNext(group, choice, call = api, each = false) {
     const stays = view.kind === "stay";
     return { now: view.current, stays, view, to: stays ? view.rows.find((/** @type {any} */ r) => !r.reason && !r.unknown && !sameRow(r, view.current)) || null : view.row };
   }
-  const account = group.find((r) => r.agent === choice.automatic && r.priority?.policy);
-  if (!account?.priority?.policy) return null;
-  const result = await previewAccounts(account, choice, account.priority.policy, call);
+  const account = group.find((r) => r.agent === choice.automatic && (choice.preset || r.priority?.policy));
+  if (!account) return null;
+  const result = await previewAccounts(account, choice, account.priority?.policy || null, call);
   if (result.error) throw new Error(result.error);
   const row = (/** @type {string | null | undefined} */ id) => (id ? { upstream: id, model: null } : null);
   const next = result.chosen?.upstream;
@@ -54,8 +55,7 @@ export async function whereNext(group, choice, call = api, each = false) {
 
 /** Approves an hour of paid use for the row a send stopped at (`fallbackQuestion.next`). @param {any} q @param {ReturnType<typeof rowNames>} names @param {any} [io] */
 export async function approveFallback(q, names, io = {}) {
-  const { rows } = await (io.api || api)("/fallback-order");
-  const match = rows.find((/** @type {any} */ r) => sameRow(r, q.next));
+  const match = ordersOf(await (io.api || api)("/fallback-order")).flatMap((o) => o.rows).find((/** @type {any} */ r) => sameRow(r, q.next));
   if (!match) throw new Error("The order changed. Review it before sending.");
   const row = { upstream: q.next.upstream, label: names.full(q.next), priority: { payment: match.payment } };
   return changePaidUse(/** @type {AgentRow} */ (/** @type {unknown} */ (row)), false, { ...io, facts: { model: names.model(q.next), cost: q.cost, month: match.month } });
@@ -79,6 +79,14 @@ export function accountOrderDialog(group, io = {}) {
   /** @type {any[]} */
   let info = [], models = [], families = [];
   let alone = 0;
+  /** The orders saved under names of their own, and which one shows: null, the default. @type {any[]} */
+  let presets = [];
+  /** @type {string | null} */
+  let shown = choice?.onOrder && choice.preset || null;
+  /** How many chats are on each preset. @type {Record<string, number>} */
+  let onEach = {};
+  /** A name being typed: a new preset's, or the shown one's. @type {"new" | "rename" | null} */
+  let naming = null;
   /** The row being moved: where it was and where it is now. @type {{ from: number, to: number } | null} */
   let lift = null;
   let dragged = -1;
@@ -90,6 +98,8 @@ export function accountOrderDialog(group, io = {}) {
   let where = null;
   /** @type {any} */
   let timer;
+  /** The orders as last read. @type {any} */
+  let read = null;
 
   const list = m("div", { class: "fb-panel" });
   const next = m("div", { class: "fb-next pt-grow", role: "status" });
@@ -100,7 +110,7 @@ export function accountOrderDialog(group, io = {}) {
     m("div", { class: "fb-foot" }, next, state, pill(m, "Done", () => d.close()), live));
   const d = (io.dialog || dialog)({
     title: "Fallback order", cls: "fb-sheet",
-    description: "A chat keeps the account it runs on. When that is out of room or fails, Filament goes on with the first row that has room. Every chat on the order uses it.",
+    description: "A chat keeps the account it runs on. When that is out of room or fails, Filament goes on with the first row that has room. Save other orders as presets, and pick one for a chat in its model picker.",
     body,
     guard: () => {
       if (busy && order) return false;
@@ -146,7 +156,7 @@ export function accountOrderDialog(group, io = {}) {
       again = false;
       const of = order;
       try {
-        const found = choice?.onOrder ? await (pending || whereNext(group, choice, call, true)) : null;
+        const found = ours() ? await (pending || whereNext(group, /** @type {AccountChoice} */ (choice), call, true)) : null;
         if (closed) break;
         if (!again && of === order) {
           where = found;
@@ -161,9 +171,11 @@ export function accountOrderDialog(group, io = {}) {
     }
     checking = false;
   }
+  /** Whether the chat the sheet was opened from is on the order that shows. */
+  const ours = () => !!choice?.onOrder && (choice.preset || null) === shown;
   function drawNext() {
     if (!order) return;
-    if (!where && choice?.onOrder) return next.replaceChildren();
+    if (!where && ours()) return next.replaceChildren();
     const row = where ? (where.stays ? where.now : where.to) : order.rows.find((r) => {
       const a = names().login(r.upstream);
       return !info.find((x) => sameRow(x, r))?.reason && (!a || hasRoom(a));
@@ -176,8 +188,12 @@ export function accountOrderDialog(group, io = {}) {
   /** @param {any} data */
   function accept(data) {
     if (!data?.order || !Array.isArray(data.order.rows)) throw new Error("Couldn’t read the Fallback order.");
-    order = data.order;
-    info = data.rows || [];
+    presets = data.presets || [];
+    const at = ordersOf(data).find((o) => o.id === shown) || ordersOf(data)[0];
+    shown = at.id;
+    order = at.order;
+    info = at.rows;
+    read = data;
     conflict = false;
     error.replaceChildren();
   }
@@ -195,6 +211,7 @@ export function accountOrderDialog(group, io = {}) {
       models = (listed.models || []).filter((/** @type {any} */ r) => !r.machine && r.answers !== false).map((/** @type {any} */ r) => ({ ...r, upstreamName: r.upstreamName || called.get(r.upstream) }));
       families = listed.families || [];
       alone = chats?.alone || 0;
+      onEach = chats?.presets || {};
       accept(view);
       lift = null;
       state.replaceChildren();
@@ -204,8 +221,8 @@ export function accountOrderDialog(group, io = {}) {
     } catch (e) { fail(e); } finally { working(false); }
   }
 
-  /** Saves the order as it now stands, and offers the way back. @param {Order} to @param {number} [focus] @param {boolean} [undoing] */
-  async function save(to, focus = -1, undoing = false) {
+  /** Saves the order as it now stands, and offers the way back. @param {Order} to @param {number} [focus] */
+  async function save(to, focus = -1) {
     if (busy || conflict || closed || !order) return;
     const was = order;
     back = focused();
@@ -216,13 +233,13 @@ export function accountOrderDialog(group, io = {}) {
     working(true);
     state.replaceChildren("Saving…");
     try {
-      const data = await call("/fallback-order", { method: "PUT", body: { was, order: to } });
+      const body = shown ? { was: presets, presets: presets.map((p) => (p.id === shown ? to : p)) } : { was, order: to };
+      const data = await call("/fallback-order", { method: "PUT", body });
       if (closed) return;
       accept(data);
       state.replaceChildren("Saved");
       const said = JSON.stringify(was.rows) === JSON.stringify(to.rows) || !to.rows.length ? "Fallback order saved" : `Order saved: ${names().chain()}`;
-      if (undoing) say("Change undone");
-      else say(said, "", { action: { label: "Undo", onClick: () => void undo(was, data.order) } });
+      say(said, "", { action: { label: "Undo", onClick: () => void undo(body, data) } });
       drawNext();
       void check();
     } catch (e) {
@@ -236,14 +253,98 @@ export function accountOrderDialog(group, io = {}) {
       if (!closed) draw(focus);
     }
   }
-  /** The toast's Undo outlives the sheet: with the sheet gone, the order goes back all the same. A later change is never undone with it. @param {Order} was @param {Order} saved */
-  async function undo(was, saved) {
-    if (!closed && !busy && JSON.stringify(order) === JSON.stringify(saved)) return save(was, -1, true);
+  /**
+   * The toast's Undo outlives the sheet: with the sheet gone, what was saved goes back all the same. A later change is
+   * never undone with it. @param {any} body  the save it takes back @param {any} saved  what the save answered
+   */
+  async function undo(body, saved) {
+    const list = Object.hasOwn(body, "presets");
+    const [stands, back] = list ? [saved.presets, { was: saved.presets, presets: body.was }] : [saved.order, { was: saved.order, order: body.was }];
     try {
-      if (!closed) throw new Error("The order changed since, so nothing was undone.");
-      await call("/fallback-order", { method: "PUT", body: { was: saved, order: was } });
+      if (!closed && (busy || JSON.stringify(list ? read.presets : read.order) !== JSON.stringify(stands))) throw new Error("The order changed since, so nothing was undone.");
+      working(true);
+      const data = await call("/fallback-order", { method: "PUT", body: back });
       say("Change undone");
-    } catch (e) { say(e instanceof Error ? e.message : String(e), "err"); }
+      if (closed) return;
+      accept(data);
+      state.replaceChildren("Saved");
+      where = null;
+      draw();
+      drawNext();
+      void check();
+    } catch (e) { say(e instanceof Error ? e.message : String(e), "err"); } finally { working(false); }
+  }
+  /** Shows another of the orders. @param {string | null} id */
+  function show(id) {
+    if (busy || lift || id === shown) return;
+    shown = id;
+    where = null;
+    expanded = null;
+    naming = null;
+    accept(read);
+    state.replaceChildren();
+    draw();
+    drawNext();
+    void check();
+  }
+  /** Saves the list of presets, showing `id` after, the last where none is said. @param {any[]} to @param {string | null | undefined} id @param {string} said */
+  async function savePresets(to, id, said) {
+    if (busy || conflict || closed) return;
+    working(true);
+    state.replaceChildren("Saving…");
+    try {
+      const body = { was: presets, presets: to };
+      const data = await call("/fallback-order", { method: "PUT", body });
+      if (closed) return;
+      shown = id === undefined ? data.presets.at(-1).id : id;
+      naming = null;
+      where = null;
+      accept(data);
+      state.replaceChildren("Saved");
+      say(said, "", { action: { label: "Undo", onClick: () => void undo(body, data) } });
+      drawNext();
+      void check();
+    } catch (e) {
+      if (closed) return;
+      fail(e);
+      state.replaceChildren("Not saved");
+    } finally {
+      working(false);
+      if (!closed) draw();
+    }
+  }
+  /** Names a new preset, a copy of the order that shows, or the one that shows. @param {string} typed */
+  function named(typed) {
+    const name = typed.trim();
+    const was = presets.find((p) => p.id === shown);
+    if (!name || !order || (naming === "rename" && name === was?.name)) { naming = null; return draw(); }
+    if (naming === "rename") return void savePresets(presets.map((p) => (p === was ? { ...p, name } : p)), shown, `Preset renamed: ${name}`);
+    const { rows, then, goBack, goOn, paid } = order;
+    void savePresets([...presets, { name, rows, then, goBack, goOn, paid }], undefined, `Preset saved: ${name}`);
+  }
+  function deletePreset() {
+    const was = presets.find((p) => p.id === shown);
+    if (!was) return;
+    const n = onEach[was.id] || 0;
+    void savePresets(presets.filter((p) => p !== was), null, `${was.name} deleted${n ? ` · ${n} chat${n === 1 ? " uses" : "s use"} the default order now` : ""}`);
+  }
+  /** The orders by name, the one that shows pressed, and what can be done with it. */
+  function presetsBar() {
+    if (naming) {
+      const field = m("input", { class: "fb-search fb-name-field", type: "text", maxlength: "40", placeholder: "Night", value: naming === "rename" ? presets.find((p) => p.id === shown)?.name || "" : "", "aria-label": naming === "rename" ? "The preset's name" : "The new preset's name",
+        onkeydown: (/** @type {KeyboardEvent} */ e) => {
+          if (e.key === "Enter") named(/** @type {any} */ (field).value);
+          else if (e.key === "Escape") { naming = null; draw(); } else return;
+          e.preventDefault();
+          e.stopPropagation();
+        } });
+      return m("div", { class: "fb-presets" }, field, pill(m, naming === "rename" ? "Rename" : "Save", () => named(/** @type {any} */ (field).value)), pill(m, "Cancel", () => { naming = null; draw(); }, { class: "is-ghost" }),
+        naming === "new" ? m("span", { class: "pt-d" }, "A copy of the order below, to change as you like.") : null);
+    }
+    return m("div", { class: "fb-presets" }, m("div", { class: "fb-names", role: "group", "aria-label": "Your orders" },
+      ...[{ id: null, name: "Default" }, ...presets].map((p) => m("button", { type: "button", class: `pt-chip${p.id === shown ? " is-blue" : ""}`, "aria-pressed": String(p.id === shown), onclick: () => show(p.id) }, p.name)),
+      m("button", { type: "button", class: "pt-chip fb-new", onclick: () => { naming = "new"; draw(); } }, "+ New preset")),
+    shown ? m("span", { class: "fb-does" }, pill(m, "Rename", () => { naming = "rename"; draw(); }, { class: "is-ghost" }), pill(m, "Delete", deletePreset, { class: "is-ghost", label: `Delete · ${presets.find((p) => p.id === shown)?.name}` })) : null);
   }
   const change = (/** @type {Partial<Order>} */ part) => void (order && save({ ...order, ...part }));
 
@@ -419,8 +520,10 @@ export function accountOrderDialog(group, io = {}) {
     const out = group.filter((a) => a.priority && !a.off && !ids.includes(a.upstream) && (!rows.length || agents.includes(a.agent)));
     const paid = ids.map(paidBlock).filter(Boolean);
     const rule = (/** @type {"goBack" | "goOn"} */ key, /** @type {string} */ label, sub = "") => switchRow(m, { label, sub, on: order?.[key] === true, onChange: (on) => change({ [key]: on }), class: `fb-${key}` });
+    const waits = rows.length ? waitsFor({ order, rows: info }, names(), clock()) : [];
     list.replaceChildren(...[
-      alone && rows.length ? m("div", { class: "pt-note fb-alone" }, m("span", { "aria-hidden": "true", html: ICONS.warning }),
+      presetsBar(),
+      alone && rows.length && !shown ? m("div", { class: "pt-note fb-alone" }, m("span", { "aria-hidden": "true", html: ICONS.warning }),
         m("span", { class: "pt-grow" }, m("b", {}, `${alone} chat${alone === 1 ? " runs" : "s run"} on one account alone`), `, so ${alone === 1 ? "it won't" : "they won't"} fall back.`),
         pill(m, `Use the order in ${alone === 1 ? "it" : "them"}`, () => void useInAll())) : null,
       m("div", { class: "pt-h fb-order-h" }, "Order", rows.length ? m("span", { class: "pt-faint fb-hint" }, "Drag, or focus a row: ", kbd(m, "Space"), " picks up · ", kbd(m, "↑"), kbd(m, "↓"), " move · ", kbd(m, "Esc"), " puts back · ", kbd(m, "Del"), " leaves out") : null),
@@ -430,6 +533,7 @@ export function accountOrderDialog(group, io = {}) {
         h: m, dialog: io.dialog, popover: io.popover, group, models, families, order, clock, onLeave: () => d.close(),
         onAdd: (row) => void (order && save({ ...order, rows: [...order.rows, row] }, order.rows.length)),
       }), { class: "is-outline" })),
+      rows.length ? m("div", { class: `fb-waits pt-d${waits.length ? " is-amber" : ""}` }, waits.length ? "While you are away, a chat could stop here: " : "While you are away, a chat goes on by itself down this order.", waits.length ? `${waits.join(" · ")}.` : "") : null,
       m("div", { class: "fb-cols" },
         m("section", { class: "fb-rules" }, m("div", { class: "pt-h" }, "When one runs out"), m("div", { class: "pt-grp" },
           m("div", { class: "pt-r fb-then" }, words(m, "Then", "what a chat does when the row it runs on has no room"), segments(m, {
@@ -437,9 +541,10 @@ export function accountOrderDialog(group, io = {}) {
             options: [{ id: "next", label: "Go to the next" }, { id: "ask", label: "Stop and ask me" }],
           })),
           rule("goBack", "Go back to your pick when it has room", "at the start of the chat's next turn"),
-          rule("goOn", "Go on in a new turn when a limit cuts a turn short"))),
+          rule("goOn", "Go on in a new turn when a limit cuts a turn short", "by itself, also while you are away"))),
         paid.length ? m("div", { class: "fb-paids" }, ...paid) : null),
     ].filter(Boolean));
+    if (naming) return /** @type {any} */ (list.querySelector(".fb-name-field"))?.focus();
     if (focus >= 0) /** @type {any} */ (list.querySelectorAll(".fb-row"))[focus]?.focus();
     else stood?.()?.focus();
     if (!busy) back = null;
