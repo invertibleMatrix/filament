@@ -122,6 +122,17 @@ test("on a phone a flow that asks is a row beside its chat's own, and marks its 
   assert.deepEqual([...marks], [["m:pc/chat:apps", "needs"]]);
 });
 
+test("on a phone each row of Now is told by itself too: a lead's threads, a folded Now's, and those of a machine left out", () => {
+  const told = readDesk({ here: {}, machines: [
+    { id: "pc", name: "PC", status: "online", rows: { needs: [rowThere("child", "asks")], works: [rowThere("lead", "step 3")], done: [rowThere("docs", "finished")] }, recent: [chatThere("lead", 0), chatThere("child", 1, { threadOf: "lead" }), chatThere("docs", 2)] },
+    { id: "mac", name: "Mac", status: "online", rows: { needs: [rowThere("apps", "failed", { tone: "error" })] }, recent: [chatThere("apps", 3)] },
+  ] });
+  assert.ok(told);
+  const { rows, needs, apart } = phoneNow(told, { open: false, earlier: false, opened: null, places: NO_PLACES, now: AT, hidden: new Set(["mac"]) });
+  assert.deepEqual([rows, needs], [{ needs: [], works: [], done: [] }, 1]);
+  assert.deepEqual([apart.needs, apart.works, apart.done].map((g) => g.map((r) => [r.key, r.ofWords]).sort()), [[["m:mac/chat:apps", ""], ["m:pc/chat:child", "Thread of lead"]], [["m:pc/chat:lead", ""]], [["m:pc/chat:docs", ""]]]);
+});
+
 test("on a phone a folded Now draws no agent's row, and counts it all the same", () => {
   const look = looks(() => [{ id: "pc", name: "PC", status: "online", rows: { needs: [rowThere("apps", "asks", { thread: "t1" })] }, recent: [chatThere("apps", 8)] }]);
   assert.deepEqual(look(AT, { open: false }), { now: [], home: ["apps"], earlier: 0, again: null, needs: 1 });

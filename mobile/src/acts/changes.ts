@@ -7,10 +7,12 @@ import { createStore, derive, steady, type Reads } from "../store/store";
 type By = Readonly<Record<string, Feed>>;
 type Rows = Feed["rows"];
 /**
- * `row`: what its row says now. `seen`: finished, and read. `gone`: it left the lists. `back`: it is in them again, as it was.
+ * `row`: what its row says now, and `beside` it the rows of it that had gone and are back. `seen`: finished or failed, and read.
+ * `gone`: it left the lists. `back`: it is in them again, as it was. `answered`: an ask of its, which waits no more. `agent`:
+ * one of its that failed, and was seen.
  * `project`: one, by its id in the chat's place, was archived with its chats, or stands in the lists again, or went with them.
  */
-export type Change = { row: Readonly<Record<string, unknown>> } | { seen: true } | { gone: true } | { back: Row } | { project: "shelved" | "listed" | "gone" };
+export type Change = { row: Readonly<Record<string, unknown>>; beside?: readonly Row[] } | { seen: true } | { answered: string } | { agent: string } | { gone: true } | { back: Row } | { project: "shelved" | "listed" | "gone" };
 /** A chat, by the machine whose record it is. */
 export type Place = { machine: string; chain: string };
 /** `early`: the feed said it before it was done, of a time before the last press: its word is no answer to this one yet. */
@@ -29,21 +31,30 @@ const insideId = (chain: string) => `inside:${chain}`;
 /** A chat's row, wherever its machine's lists have it. */
 export const rowIn = (rows: Rows, chain: string): Row | undefined => rows[chatId(chain)] ?? rows[shelfId(chain)] ?? rows[insideId(chain)];
 const nowId = (chain: string) => `now:chat:${chain}`;
+const agentId = (agent: string) => `now:thread:${agent}`;
+const askId = (ask: string) => `ask:${ask}`;
+/** A chat's row in Now that goes once the person has read what it says. */
+const isRead = (row: Row | undefined) => row?.group === "done" || (row?.group === "needs" && row.tone === "error");
+/** What of a chat goes and comes back with its unread mark: its row in Now, and its last words. */
+export const besideIn = (rows: Rows, chain: string): Row[] => [rows[nowId(chain)], rows[`end:${chain}`]].filter((row) => !!row);
 const alike = (a: Place, b: Place) => a.machine === b.machine && a.chain === b.chain;
 const is = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 /** Whether the feed itself says it. */
 function said(rows: Rows, { chain, change }: Laid) {
   if ("project" in change) return !rows[projectId(chain)] || (change.project !== "gone" && !!rows[projectId(chain)]!.archived === (change.project === "shelved"));
+  if ("answered" in change) return !rows[askId(change.answered)];
+  if ("agent" in change) return !rows[agentId(change.agent)];
   const row = rowIn(rows, chain);
   if ("gone" in change) return !row;
   if ("back" in change) return !!rows[chatId(chain)];
-  if ("seen" in change) return !row?.unread && rows[nowId(chain)]?.group !== "done";
-  return !row || Object.entries(change.row).every(([key, value]) => is(row[key], value));
+  if ("seen" in change) return !row?.unread && !isRead(rows[nowId(chain)]);
+  return !row || (Object.entries(change.row).every(([key, value]) => is(row[key], value)) && (change.beside ?? []).every(({ id }) => rows[id]));
 }
 
 /** What of a chat's row a change is about: a newer word on it stands alone. */
-const about = (change: Change) => ("row" in change ? Object.keys(change.row) : "seen" in change ? ["unread"] : "project" in change ? ["project"] : ["listed"]);
+const about = (change: Change) =>
+  "row" in change ? Object.keys(change.row) : "seen" in change ? ["unread"] : "project" in change ? ["project"] : "answered" in change ? [askId(change.answered)] : "agent" in change ? [agentId(change.agent)] : ["listed"];
 
 function laidOver(rows: Rows, all: readonly Laid[], was: Rows | undefined): Rows {
   const next = { ...rows };
@@ -74,8 +85,13 @@ function laidOver(rows: Rows, all: readonly Laid[], was: Rows | undefined): Rows
     }
     else if ("seen" in change) {
       put(chatId(chain), { unread: false });
-      if (next[nowId(chain)]?.group === "done") delete next[nowId(chain)];
-    } else {
+      if (isRead(next[nowId(chain)])) delete next[nowId(chain)];
+    }
+    // Kept, and said to be answered: its chat's row in Now still says that it asks, and would stand for another ask.
+    else if ("answered" in change) put(askId(change.answered), { answered: true });
+    else if ("agent" in change) delete next[agentId(change.agent)];
+    else {
+      for (const row of change.beside ?? []) next[row.id] ??= row;
       putBoth(chain, change.row);
     }
   }

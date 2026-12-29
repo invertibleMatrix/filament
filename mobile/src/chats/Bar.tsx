@@ -32,7 +32,7 @@ const STAY = { autoscrollToTopThreshold: 24, animateAutoScrollToBottom: false };
 export function Bar({ onOpen }: { onOpen: (chat: string) => void }) {
   const c = useColors();
   const { desk, lines } = useLists();
-  const hands = useHands();
+  const hands = useHands(lines);
   const { open } = useMenu();
   const still = useMenuOpen();
   const { top, bottom } = useSafeAreaInsets();
@@ -53,7 +53,7 @@ export function Bar({ onOpen }: { onOpen: (chat: string) => void }) {
   const render = useCallback(({ item }: { item: Line }) => <Row line={item} touch={touch} />, [touch]);
   const room = useMemo(() => ({ paddingTop: top + TOP_ROOM, paddingBottom: Math.max(bottom, 14) + DOCK_ROOM }), [top, bottom]);
   return (
-    <View style={styles.whole} onTouchStart={hands.on} onTouchEnd={hands.lifted} onTouchCancel={hands.off}>
+    <View style={styles.whole} {...hands.touch}>
       <FlashList
         testID="bar"
         data={shown}
@@ -64,11 +64,7 @@ export function Bar({ onOpen }: { onOpen: (chat: string) => void }) {
         maintainVisibleContentPosition={STAY}
         scrollEnabled={!still}
         renderScrollComponent={Scroll}
-        // On Android the touch is said to be over as the drag begins.
-        onScrollBeginDrag={hands.on}
-        onScrollEndDrag={hands.off}
-        onMomentumScrollBegin={hands.flung}
-        onMomentumScrollEnd={hands.off}
+        {...hands.scroll}
         drawDistance={500}
       />
       <Top over={c.bar}><ListTop /></Top>

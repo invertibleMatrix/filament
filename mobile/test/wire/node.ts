@@ -66,14 +66,19 @@ export function overNode() {
       const { token, print } = rowOf(machine);
       const socket = new WebSocket(origin.replace("https", "wss") + path, { rejectUnauthorized: false, headers: signed(token) });
       let open = false;
+      /** What came with the answer that is lost is lost with it. */
+      let gone = false;
       const end = (why: any, status = 0) => { if (under.delete(id)) tell({ id, end: why, status }); };
       under.set(id, () => { end("cancelled"); socket.terminate(); });
       sockets.set(id, socket);
       socket.on("upgrade", (message) => { if (printOf(message.socket as TLSSocket) !== print) { end("trust"); socket.terminate(); } });
       socket.on("open", () => { open = true; if (under.has(id)) tell({ id, open: true }); });
       socket.on("message", (data) => {
-        if (lost.delete(JSON.parse(String(data)).key)) return socket.terminate();
-        if (under.has(id)) tell({ id, text: String(data) });
+        if (lost.delete(JSON.parse(String(data)).key)) {
+          gone = true;
+          socket.terminate();
+        }
+        if (!gone && under.has(id)) tell({ id, text: String(data) });
       });
       socket.on("unexpected-response", (_req, res) => end("refused", res.statusCode));
       socket.on("close", (code) => end(code === 1006 ? "cut" : "closed"));

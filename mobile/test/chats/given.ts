@@ -7,6 +7,7 @@ import type { Acts } from "../../src/chats/desk";
 import { createDesk } from "../../src/chats/gather";
 import { FIRST_VIEW, type View } from "../../src/chats/types";
 import { MACHINES, sampleRows } from "../../src/sample/desk";
+import { createInbox } from "../../src/inbox/gather";
 import type { Row } from "../../src/store/disk";
 import type { Feed } from "../../src/store/feeds";
 import type { Known } from "../../src/store/library";
@@ -16,6 +17,7 @@ import type { Phone } from "../../src/wire/phone";
 
 export const fakeActs = () => ({
   about: jest.fn(() => ABOUT), pin: jest.fn(), archive: jest.fn(), unread: jest.fn(), clearDone: jest.fn(), projects: jest.fn((): ProjectAt[] => []), inProject: jest.fn(), ask: jest.fn(),
+  seen: jest.fn(), answer: jest.fn(), again: jest.fn(async () => {}),
 }) satisfies Acts;
 /** What the acts say of a chat that nothing stands in the way of. */
 export const ABOUT = { folder: "C:/work", away: "", noChild: null as string | null, viewOnly: false, threads: false, row: { native: true, project: "p", cwd: "C:/work" } as Record<string, any>, targets: [] as ReturnType<typeof moveTargets> };
@@ -33,6 +35,7 @@ export function given({ all = MACHINES, rows = sampleRows(Date.now(), 0), view: 
   const lacks = createStore<{ by: Readonly<Record<string, Lacks>> }>({ by: {} });
   const { desk, clear, close } = createDesk({ machines, feeds: changes.now, library, view, phone, lacks: derive([lacks], () => lacks.get().by) });
   return {
+    inbox: createInbox({ feeds: changes.now, desk, view }),
     desk, clear, view, machines, feeds, changes, library, lacks,
     close() {
       close();

@@ -1,9 +1,12 @@
 // What the person does to a chat from a list, done where the chat is. Each shows at once; one that comes to nothing is
 // put back, and its promise fails with why, in words. Nothing here draws or asks: the menus and sheets do.
 import type { Machine } from "../../modules/filament-transport";
+import { transcriptTurns } from "../../../src/ui/harness/conversation/history.js";
+import { messageContent } from "../../../src/ui/harness/lib/attached.js";
 import { PROJECT_ARCHIVED, deleteProjectWords, deleteSpaceWords, spaceDeletedWords, spaceMadeWords } from "../../../src/ui/harness/lib/bar-menus.js";
-import { forkTreeWords, placeName } from "../../../src/ui/harness/lib/labels.js";
+import { againOf, forkTreeWords, placeName } from "../../../src/ui/harness/lib/labels.js";
 import { isUnderWay, moveCalls, moveCardOf, type MoveCalls } from "../../../src/ui/harness/lib/move-on.js";
+import { overrulesSent } from "../../../src/ui/harness/lib/overrules.js";
 import { listKey, projectKey } from "../../../src/ui/harness/lib/phone-bar.js";
 import { exactReturn, movedWords, moveCancelledWords, moveTargets } from "../../../src/ui/harness/lib/project-move.js";
 import { backWords } from "../../../src/ui/harness/lib/space-view.js";
@@ -12,13 +15,14 @@ import { childProblem } from "../../../src/ui/harness/lib/thread-drop.js";
 import { otherPlaces } from "../../../src/ui/harness/lib/worktree-words.js";
 import { taughtElsewhere } from "../../../src/ui/lib/claims.js";
 import { mergeKey } from "../../../src/ui/rules/family.js";
+import type { Answer, Ask } from "../asks/ask";
 import type { createDesk } from "../chats/gather";
 import type { Row } from "../store/disk";
 import type { Feed } from "../store/feeds";
 import type { Known } from "../store/library";
 import type { Shelf } from "../store/shelf";
 import type { Reads } from "../store/store";
-import { rowIn, type Change, type Changes, type Place } from "./changes";
+import { besideIn, rowIn, type Change, type Changes, type Place } from "./changes";
 import { Refused, type Send } from "./send";
 
 /** What was done, for the person to read, and how it is taken back where it can be. */
@@ -51,6 +55,8 @@ export type Going = MoveCalls & { end: (transfer: string) => Promise<Done> };
 export type Forkable = { turn: number; carry: string; files: ReturnType<typeof forkTreeWords> | null };
 export type Folders = { parent: string | null; dirs: readonly { name: string; path: string }[] };
 export type Fork = { turn: number; carry: string; results: "keep" | "line" | null; files: boolean };
+/** What a finished turn left behind: how much it changed in how many files, and how many things it made. */
+export type Outcome = { files: number; added: number; removed: number; made: number };
 /** What a chat's menu goes by that its row does not say. */
 export type About = {
   /** Where it is worked on. */
@@ -75,6 +81,11 @@ const AT_ONCE = 8;
 /** How often a move to another machine is looked after. */
 const MOVES_MS = 4000;
 const at = (chain: string) => encodeURIComponent(chain);
+/** What the machine says of an ask that nothing waits on any more. */
+const isOver = (why: unknown) => why instanceof Refused && why.status === 409 && / waits no more/.test(why.message);
+/** A mark the person made: it stands until they open the chat. */
+const UNREAD = { unread: true, unreadStays: true };
+const newSend = () => `phone-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
 
 export function createActs({ send, changes, desk, machines, library, shelf }: {
   send: Send; changes: Changes; shelf: Pick<Shelf, "again">; desk: Pick<ReturnType<typeof createDesk>, "clear">;
@@ -166,6 +177,24 @@ export function createActs({ send, changes, desk, machines, library, shelf }: {
     return { words: said.over ? "No move of this chat waits any more" : moveCancelledWords(said) };
   }
 
+  /** Whether nothing waits for that answer any more. A machine that says neither leaves it at its refusal. */
+  const wentBy = async (ask: Pick<Ask, "id" | "machine" | "chain">, why: unknown) =>
+    isOver(why) || (why instanceof Refused && (why.status === 404 || why.status === 409) &&
+      (await read(ask, `/sessions/${at(ask.chain)}/asks`).then(({ asks }) => !asks.some(({ id }: { id: string }) => id === ask.id), () => false)));
+
+  /** Marks chats read or not, each on its own machine, so many at once. What was not marked is put back, and why is said. */
+  async function mark(all: readonly Place[], unread: boolean, laid: ReturnType<Changes["lay"]>) {
+    const left = [...all];
+    const why: unknown[] = [];
+    await Promise.all(Array.from({ length: AT_ONCE }, async () => {
+      for (let chat = left.shift(); chat; chat = left.shift()) {
+        const one = chat;
+        await inTurn(one, () => show(one, unread ? UNREAD : { unread })).then(() => laid.done(one), (e) => { laid.undone(one); why.push(e); });
+      }
+    }));
+    if (why.length) throw new Refused(`${why.length === all.length ? "" : `${why.length} of ${all.length} were not marked ${unread ? "unread" : "seen"}. `}${(why[0] as Error).message}`);
+  }
+
   const gone = ({ status }: Refused) => (status === 404 ? {} : undefined);
   const spaceAt = ({ project }: ProjectAt) => `/space/${encodeURIComponent(project)}`;
   async function pressProject({ machine, project }: ProjectAt, as: "shelved" | "listed" | "gone", run: () => Promise<unknown>) {
@@ -240,7 +269,7 @@ export function createActs({ send, changes, desk, machines, library, shelf }: {
       };
     },
     pin: (chat: Place, on: boolean) => set(chat, { pinned: on }),
-    unread: (chat: Place) => set(chat, { unread: true }, { unread: true, unreadStays: true }),
+    unread: (chat: Place) => set(chat, { unread: true }, UNREAD),
     rename: (chat: Place, title: string) => set(chat, { title }),
     async detach(chat: Place): Promise<Done> {
       const words = `${titleOf(chat)} is a chat of its own now`;
@@ -340,24 +369,73 @@ export function createActs({ send, changes, desk, machines, library, shelf }: {
       return { words: spaceDeletedWords(at.name), undo: () => bringSpace(at) };
     },
 
-    /** Every chat that is done, marked seen, but on a machine this phone may only look at. */
-    async clear() {
+    /** These chats, or every one that is done, marked seen, but on a machine this phone may only look at. */
+    async clear(these?: readonly Place[]): Promise<Done> {
+      const may = (chat: Place) => !viewOnly(chat.machine) && (!these || these.some(({ machine, chain }) => machine === chat.machine && chain === chat.chain));
+      const { by } = feeds.get();
       let all!: readonly Place[];
       let laid!: ReturnType<Changes["lay"]>;
-      desk.clear((machine) => !viewOnly(machine), (chats) => {
-        all = chats;
-        laid = changes.lay(chats, () => ({ seen: true }));
+      desk.clear(may, (chats) => {
+        all = these ? these.filter(may) : chats;
+        laid = changes.lay(all, () => ({ seen: true }));
       });
       if (!all.length) throw new Refused("This phone may only look there: what is done is marked seen on the computer.");
-      const left = [...all];
-      const why: unknown[] = [];
-      await Promise.all(Array.from({ length: AT_ONCE }, async () => {
-        for (let chat = left.shift(); chat; chat = left.shift()) {
-          const one = chat;
-          await inTurn(one, () => show(one, { unread: false })).then(() => laid.done(one), (e) => { laid.undone(one); why.push(e); });
+      await mark(all, false, laid);
+      const were = new Map(all.map(({ machine, chain }) => [chain, besideIn(by[machine]?.rows ?? {}, chain)]));
+      return {
+        words: all.length === 1 ? `${titleOf(all[0]!)} is marked seen` : `${all.length} chats are marked seen`,
+        async undo() {
+          await mark(all, true, changes.lay(all, (chain) => ({ row: { unread: true }, beside: were.get(chain) })));
+          return { words: "" };
+        },
+      };
+    },
+    /** A failed agent of a chat's, seen: it asks for nothing more. */
+    async seeAgent(chat: Place, agent: string) {
+      await press(chat, [chat.chain], () => ({ agent }), () => send(chat.machine, `/sessions/${at(chat.chain)}/subagents/${at(agent)}/seen`, { method: "POST", body: {}, again: { been: gone } }));
+    },
+
+    /** The person's answer to an ask. Its chat goes on there; one that was answered on another screen meanwhile is as good as done. */
+    async answer(ask: Pick<Ask, "id" | "machine" | "chain">, answer: Answer): Promise<Done> {
+      const laid = changes.lay([ask], () => ({ answered: ask.id }));
+      try {
+        // Asked twice, the first may have been heard: the second then finds nothing that waits.
+        await send(ask.machine, `/sessions/${at(ask.chain)}/asks/${encodeURIComponent(ask.id)}/answer`, { method: "POST", body: { ...answer, stream: true }, begins: true, again: { been: (refusal) => (isOver(refusal) ? {} : undefined) } });
+        laid.done();
+        return { words: "" };
+      } catch (why) {
+        if (await wentBy(ask, why)) {
+          laid.done();
+          return { words: "It waits no more: it was answered already, or what asked it ended" };
         }
-      }));
-      if (why.length) throw new Refused(`${why.length === all.length ? "" : `${why.length} of ${all.length} were not marked seen. `}${(why[0] as Error).message}`);
+        laid.undone();
+        throw why;
+      }
+    },
+    /** The message of a chat's newest turn, which failed, sent again: as the computer's own Retry sends it. */
+    async again(chat: Place, turn: number): Promise<Done> {
+      // Not a page of it, whose pictures are left where they are: they go again with the words.
+      const failed = transcriptTurns(await read(chat, `/sessions/${at(chat.chain)}/transcript?limit=1&work=0`)).at(-1);
+      if (failed?.n !== turn || failed.status !== "error") throw new Refused("The chat went on since: open it to see how it stands");
+      const { text, attachments, brief, wake } = againOf(failed);
+      if (!wake && !text && !brief && !attachments.length) throw new Refused("This message is not sent again from here: open its chat on the computer");
+      await press(chat, [chat.chain], () => ({ seen: true }), () =>
+        wake
+          ? send(chat.machine, `/space/${encodeURIComponent(wake.project)}/routines/${encodeURIComponent(wake.id)}/run`, { method: "POST", body: { again: wake.turn } })
+          : send(chat.machine, `/sessions/${at(chat.chain)}/turns`, {
+              method: "POST", begins: true, headers: { "x-filament-asks": "none" },
+              body: { content: messageContent(text, attachments, brief ?? null), continues: turn, sendId: newSend(), stream: true, ...(brief ? { thread: true } : {}), ...(failed.overrules ? { overrules: overrulesSent(failed.overrules) } : {}) },
+              again: { been: ({ body }) => (body?.sent ? {} : undefined) },
+            }));
+      return { words: `${titleOf(chat)} goes on` };
+    },
+    /** What a finished turn of a chat's changed and made. */
+    async outcome(chat: Place, turn: number): Promise<Outcome> {
+      // Nothing to read is nothing; a machine that did not answer is asked another time.
+      const told = (path: string) => read(chat, path).catch((why: Refused) => { if (!why.status) throw why; });
+      const [changed, made] = await Promise.all([told(`/memory/sessions/${at(chat.chain)}/changes?turn=${turn}&first=1`), told(`/sessions/${at(chat.chain)}/made`)]);
+      const { files = 0, added = 0, removed = 0 } = changed?.totals ?? {};
+      return { files, added, removed, made: (made?.made ?? []).filter((one: { turn?: number; closed?: boolean }) => one.turn === turn && !one.closed).length };
     },
   };
 }

@@ -10,17 +10,19 @@ import { Asking, Lists } from "./src/acts/doing";
 import { ChatPage } from "./src/chat/ChatPage";
 import { ChatLater } from "./src/chat/Later";
 import { Bar } from "./src/chats/Bar";
-import { useDesk, useLists } from "./src/chats/desk";
+import { useLists } from "./src/chats/desk";
 import { ownKey } from "./src/chats/types";
+import { Inbox } from "./src/inbox/Inbox";
 import { LookProvider, useLook } from "./src/look/Look";
 import { Gone } from "./src/machines/MachineSheet";
-import { MineProvider, type Mine } from "./src/machines/mine";
+import { MineProvider, useMine, type Mine } from "./src/machines/mine";
 import { DeepPages } from "./src/move/Deep";
 import { PageRow, PagesProvider, usePages } from "./src/move/Pages";
 import { Dock } from "./src/parts/Dock";
 import { MenuProvider } from "./src/parts/Menu";
 import { SheetProvider } from "./src/parts/Sheet";
 import { ToastProvider } from "./src/parts/Toast";
+import { useStore } from "./src/store/store";
 import { touched } from "./src/wire/phone";
 
 /** `Talk`: what stands behind an open chat, where there is something yet: the samples'. */
@@ -68,14 +70,14 @@ function Phone({ Talk }: Given) {
 function Pages({ chat }: { chat: ReactNode }) {
   const { go } = usePages();
   const { desk, view, acts } = useLists();
-  const needs = useDesk((desk) => desk.needs);
+  const needs = useStore(useMine().inbox, (now) => now.needs);
   const open = useCallback((key: string) => {
     const row = desk.get().chats[key];
     // An agent's work is read in its chat, and so is what a flow asks.
     view.set({ chat: row ? ownKey(row) : key });
     go(2);
   }, [desk, go, view]);
-  const pages = useMemo(() => [<View key="inbox" />, <Bar key="chats" onOpen={open} />, chat, <View key="panes" />], [chat, open]);
+  const pages = useMemo(() => [<Inbox key="inbox" onOpen={open} />, <Bar key="chats" onOpen={open} />, chat, <View key="panes" />], [chat, open]);
   return <PageRow pages={pages} dock={<Dock needs={needs} onSearch={() => acts.ask("search", "")} onNew={() => acts.ask("new-chat", "")} />} />;
 }
 

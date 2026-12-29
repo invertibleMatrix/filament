@@ -7,6 +7,8 @@ export const SPRING = { mass: 1, stiffness: 440, damping: 41 } as const;
 export const SLOP = 7;
 /** Held this long, a press opens the menu. */
 export const HOLD = 380;
+/** Nobody reads what stands before them and presses it in less: what is there so short was not what the finger went for. */
+export const SURE = 500;
 /** A page let go at this speed (points a second) goes on by itself. */
 const PAGE_FLICK = 300;
 const SHEET_FLICK = 450;

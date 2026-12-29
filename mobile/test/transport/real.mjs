@@ -17,12 +17,21 @@ const { connectTo } = await import("../../../src/services/machines/remotes.js");
 const say = console.log;
 console.log = console.info = console.warn = () => {};
 
-// Its model says one thing, once told to where the message asks it to wait.
+// Its model says one thing, once told to where the message asks it to wait. Told to RUN, it asks to run a command whose
+// result makes it wait; told to PICK, it asks a question; and one message has it fail for as long as it is broken.
 let answer = null;
+let broken = false;
+const uses = (name, input) => anthropicReply("", { model: "m-1", stop: "tool_use", blocks: [{ type: "tool_use", id: "c1", name, input }] });
 const model = await fakeUpstream(async (call) => {
   if (call.kind !== "anthropic") return undefined;
-  if (JSON.stringify(call.body?.messages?.at(-1) ?? "").includes("wait")) await new Promise((done) => (answer = done));
-  return anthropicReply("Here it is.", { model: "m-1" });
+  const said = JSON.stringify(call.body?.messages?.at(-1) ?? "");
+  if (said.includes("BREAK") && broken) return { status: 400, json: { type: "error", error: { type: "invalid_request_error", message: "The model is broken" } } };
+  if (!said.includes("tool_result")) {
+    if (said.includes("RUN")) return uses("bash", { command: `node -e "console.log('wait')"` });
+    if (said.includes("PICK")) return uses("ask", { question: "Which colour?", options: [{ label: "Red (Recommended)", description: "Warm" }, { label: "Blue" }] });
+  }
+  if (said.includes("wait")) await new Promise((done) => (answer = done));
+  return anthropicReply(said.includes("tool_result") ? `It said: ${/Blue|Red|wait|denied/i.exec(said)?.[0]}` : "Here it is.", { model: "m-1" });
 });
 const app = await startApp({
   memory: true,
@@ -32,16 +41,35 @@ const app = await startApp({
     config.server.lan = { enabled: true, port: 0 };
     config.upstreams = [{ id: "m", name: "m", type: "anthropic", baseUrl: model.url, apiKey: "s", enabled: true }];
     config.routes = [{ match: "m-1", upstream: "m", upstreamModel: "{model}", enabled: true }];
+    config.agentLoop = { ...config.agentLoop, enabled: true, permissions: "edit", roots: [scratch], readerModel: "" };
   },
 });
 const { listening, fingerprint } = app.started.lan;
 const ask = async (method, path, body) => (await fetch(app.url + path, { method, headers: { "content-type": "application/json" }, body: body && JSON.stringify(body) })).json();
 
+const PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 const TELL = {
   "/code": async () => (await ask("POST", "/api/remote/pair", { scope: "full" })).code,
   "/code-view": async () => (await ask("POST", "/api/remote/pair", { scope: "view" })).code,
   "/links": async () => (await ask("POST", "/api/remote/pair", { scope: "full" })).links,
   "/chat": async () => (await ask("POST", "/api/sessions", { cwd: scratch, model: "m-1" })).id,
+  // A chat of Filament's own agent, given that to do.
+  "/agent": async (words) => {
+    const { id } = await ask("POST", "/api/sessions", { cwd: scratch, model: "agent/m-1", preset: "plain" });
+    void ask("POST", "/api/sessions/" + id + "/turns", { content: words, stream: false }).catch(() => {});
+    return id;
+  },
+  // One it was sent with a picture, which fails while the model is broken.
+  "/pictured": async () => {
+    const { id } = await ask("POST", "/api/sessions", { cwd: scratch, model: "agent/m-1", preset: "plain" });
+    const content = [{ type: "image", source: { type: "base64", media_type: "image/png", data: PIXEL } }, { type: "text", text: "BREAK" }];
+    void ask("POST", "/api/sessions/" + id + "/turns", { content, stream: false }).catch(() => {});
+    return id;
+  },
+  // How many pictures the newest message of a chat holds.
+  "/pictures": async (id) => (await ask("GET", "/api/sessions/" + id + "/transcript?work=0&limit=1")).turns.at(-1).user.content.filter((block) => block.type === "image").length,
+  "/broken": (on) => void (broken = on === "yes"),
+  "/turns": async (id) => (await ask("GET", "/api/sessions/" + id + "/transcript?work=0")).turns.length,
   // The transcript of a loop's round, which is no chat of the person's.
   "/round": async () => {
     const id = await TELL["/chat"]();
@@ -71,7 +99,11 @@ const TELL = {
   // A turn of that chat, begun on the computer itself: over once it has its answer.
   "/turn": (id) => ask("POST", "/api/sessions/" + id + "/turns", { content: "wait", stream: false }),
   "/waits": async () => !!answer,
-  "/answer": async () => answer(),
+  "/answer": async () => {
+    const go = answer;
+    answer = null;
+    go();
+  },
   "/devices": async () => (await ask("GET", "/api/remote/devices")).devices.filter((d) => d.revokedAt == null).map((d) => d.name),
   "/revoke": async () => {
     for (const { id } of (await ask("GET", "/api/remote/devices")).devices) await ask("DELETE", "/api/remote/devices/" + id);

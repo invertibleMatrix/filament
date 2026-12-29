@@ -2,7 +2,8 @@
 // three of the design, at work, and one more to pair with. For that one any address and any code do, and a code that
 // begins with "no" is refused.
 import type { Machine, Reply, SocketEvent, Transport } from "../../modules/filament-transport";
-import { MACHINES, sampleLists, sampleRows, stepped } from "./desk";
+import type { Row } from "../store/disk";
+import { MACHINES, sampleDone, sampleLists, sampleOutcome, sampleRows, stepped } from "./desk";
 
 const PRINT = "4c1f9ae077b25d08a36ef129c48b10de53970abc621df845e9307ec1842b96af";
 const LAN = "https://192.168.1.24:20343";
@@ -23,17 +24,39 @@ export function sampleTransport(paired = true): Transport {
   /** Each open socket, with whose it is and the feed it follows. */
   const open = new Map<string, { machine: string; feed: string | null }>();
   const rows = sampleRows();
+  for (const [id, done] of Object.entries(sampleDone())) rows[id]!.push(...done);
+  /** The rows that a chat's Clear took out of its machine's feed. */
+  const cleared = new Map<string, Row[]>();
   let all: readonly Machine[] = paired ? MACHINES : [];
   let version = 1;
   const feed = (id: string, key: string, whole: boolean, said: unknown[]) => tell({ id, text: JSON.stringify({ key, feed: { version: `sample.${version}`, whole, rows: said, gone: [] } }) });
-  setInterval(() => {
+  /** A machine's rows as they are from here on: those that moved, and those that went. */
+  function told(machine: string, moved: readonly Row[], gone: readonly string[] = []) {
+    if (!moved.length && !gone.length) return;
     version++;
-    for (const machine of Object.keys(rows)) {
-      const moved = stepped(rows[machine]!);
-      rows[machine] = rows[machine]!.map((row) => moved.find((one) => one.id === row.id) ?? row);
-      if (moved.length) for (const [id, socket] of open) if (socket.machine === machine && socket.feed) feed(id, socket.feed, false, moved);
-    }
-  }, STEP_MS);
+    const was = rows[machine]!.filter((row) => !gone.includes(row.id));
+    rows[machine] = [...was.map((row) => moved.find((one) => one.id === row.id) ?? row), ...moved.filter((one) => !was.some((row) => row.id === one.id))];
+    for (const [id, socket] of open) if (socket.machine === machine && socket.feed) tell({ id, text: JSON.stringify({ key: socket.feed, feed: { version: `sample.${version}`, whole: false, rows: moved, gone } }) });
+  }
+  setInterval(() => { for (const machine of Object.keys(rows)) told(machine, stepped(rows[machine]!)); }, STEP_MS);
+  /** What a machine does with a call, and answers. */
+  function done(machine: string, method: string, path: string, body: any): unknown {
+    const chain = /^\/api\/(?:memory\/)?sessions\/([^/]+)/.exec(path)?.[1] ?? "";
+    const row = (id: string) => rows[machine]?.find((one) => one.id === id);
+    const goes = (): Row[] => (row(`now:chat:${chain}`) ? [{ ...row(`now:chat:${chain}`)!, group: "works", fact: "step 1", tone: "", at: Date.now() }] : []);
+    if (path.includes("/asks/")) return told(machine, goes(), [`ask:${decodeURIComponent(path.split("/")[5]!)}`]);
+    if (method === "POST" && path.endsWith("/turns")) return told(machine, goes(), [`end:${chain}`]);
+    if (path.includes("/transcript")) return { turns: [{ n: 3, turnId: "t3", user: { role: "user", content: [{ type: "text", text: "Again" }] }, open: true, facts: { error: "no answer" } }] };
+    if (path.includes("/changes")) return { totals: { files: sampleOutcome[chain]?.added ? 2 : 0, ...sampleOutcome[chain] } };
+    if (path.endsWith("/made")) return { made: Array.from({ length: sampleOutcome[chain]?.made ?? 0 }, () => ({ turn: Number(row(`end:${chain}`)?.turn) })) };
+    const unread = body?.patch?.display?.unread;
+    if (unread === false) {
+      cleared.set(chain, [`now:chat:${chain}`, `end:${chain}`].flatMap((id) => row(id) ?? []));
+      told(machine, [{ ...row(`chat:${chain}`)!, unread }], cleared.get(chain)!.map(({ id }) => id));
+    } else if (unread) told(machine, [{ ...row(`chat:${chain}`)!, unread }, ...(cleared.get(chain) ?? [])]);
+    else if (body?.patch?.display) told(machine, [{ ...row(`chat:${chain}`)!, ...body.patch.display }]);
+    return {};
+  }
   return {
     phone: async () => "Galaxy S22 Ultra",
     certificate: () => after(500, PRINT),
@@ -58,9 +81,14 @@ export function sampleTransport(paired = true): Transport {
       if (open.has(id)) tell({ id, open: true });
     },
     async send(id, text) {
-      const { op, key } = JSON.parse(text);
+      const { op, key, method, path, body } = JSON.parse(text);
       const socket = open.get(id);
       if (op === "here") tell({ id, text: JSON.stringify({ key, here: true }) });
+      if (op === "ask" && socket) {
+        await after(250, null);
+        const said = done(socket.machine, method, path, body && JSON.parse(body));
+        for (const piece of [{ head: { status: 200, words: "OK", headers: {} } }, { text: JSON.stringify(said ?? {}) }, { end: true }]) tell({ id, text: JSON.stringify({ key, ...piece }) });
+      }
       if (op !== "feed" || !socket) return;
       socket.feed = key;
       feed(id, key, true, rows[socket.machine] ?? []);

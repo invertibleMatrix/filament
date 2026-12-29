@@ -55,7 +55,7 @@ export const Row = memo(function Row({ line, touch }: { line: Line; touch: Touch
 const STATE = { needs: "waits for you", err: "failed", unread: "not read yet" } as const;
 const heard = (title: string, { badge, running }: { badge?: Badge; running: boolean }, ...more: string[]) =>
   [title, badge ? STATE[badge] : running ? "at work" : "", ...more].filter(Boolean).join(", ");
-const where = (runs: RunsOn | null) => (runs ? `${runs.going ? "going to" : "on"} ${runs.name}` : "");
+export const where = (runs: RunsOn | null) => (runs ? `${runs.going ? "going to" : "on"} ${runs.name}` : "");
 const SILENT = "its machine does not answer";
 const INSIDE = { round: "a round's", agent: "an agent's" } as const;
 
@@ -70,7 +70,7 @@ const useTold = (key: string) => useLast(key, useDesk((desk) => desk.told[key] a
 /** Whether the machine that says this of its chat does not answer: the row is as it last stood. */
 const useAway = (machine = "") => useDesk((desk) => !!desk.machines?.find((m) => m.id === machine)?.away);
 
-function On({ runs, size = 15 }: { runs: RunsOn | null; size?: number }) {
+export function On({ runs, size = 15 }: { runs: RunsOn | null; size?: number }) {
   const c = useColors();
   if (!runs) return null;
   const icon = <Icon name={runs.icon} size={size} color={runs.off ? c.l3 : c[runs.tone]} />;
@@ -266,7 +266,7 @@ export function NowRow({ line, touch, lifted }: Held<"now">) {
   );
 }
 
-function Chip({ name }: { name: string }) {
+export function Chip({ name }: { name: string }) {
   const c = useColors();
   const color = c[chipTone(name) as Tone];
   return <View style={[styles.chip, { backgroundColor: soft(color, 0.17) }]}><Words size={11.5} weight={600} color={color} numberOfLines={1}>{name}</Words></View>;
@@ -373,13 +373,13 @@ function GroupHead({ group }: { group: Group }) {
     <View style={styles.group}>
       {group === "works" ? <Arc size={10} width={1.6} color={c.l3} /> : <View style={[styles.dot, { backgroundColor: group === "needs" ? c.fill : c.green }]} />}
       <Words size={12.5} weight={600} tone="l3">{GROUP[group]}</Words>
-      {group === "done" ? <Press label="Clear what is done" slop={8} onPress={acts.clearDone} style={styles.clear}><Words size={12.5} weight={500} tone="l2">Clear</Words></Press> : null}
+      {group === "done" ? <Press label="Clear what is done" slop={8} onPress={() => acts.clearDone()} style={styles.clear}><Words size={12.5} weight={500} tone="l2">Clear</Words></Press> : null}
     </View>
   );
 }
 
 /** The first thing the app shows: with no computer there is nothing to list. */
-function Alone() {
+export function Alone() {
   const { open } = useSheet();
   return (
     <View style={styles.alone}>
@@ -391,7 +391,7 @@ function Alone() {
   );
 }
 /** A machine that has told no chat yet, and why. */
-function Unheard({ id }: { id: string }) {
+export function Unheard({ id }: { id: string }) {
   const machine = useMachines((now) => now.all?.find((one) => one.id === id));
   return machine ? <UnheardOf machine={machine} /> : null;
 }

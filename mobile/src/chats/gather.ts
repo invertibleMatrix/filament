@@ -24,7 +24,7 @@ import type { Known } from "../store/library";
 import { MOST, type Lacks } from "../store/shelf";
 import { createStore, derive, steady, type Reads } from "../store/store";
 import type { Phone } from "../wire/phone";
-import type { Chat, Desk, Family, Group, Machine, NowRow, Project, RunsOn, Space, Told, Under, View } from "./types";
+import type { Alone, Chat, Desk, Family, Group, Machine, NowRow, Project, RunsOn, Space, Told, Under, View } from "./types";
 
 /** A machine that stopped answering is given this long before its rows are greyed: a line that comes back is no news. */
 const AWAY_MS = 6_000;
@@ -34,7 +34,7 @@ const GROUPS: readonly Group[] = ["needs", "works", "done"];
 const BADGE: Readonly<Record<string, Badge | undefined>> = { needs: "needs", failed: "err", unread: "unread" };
 /** What no one said the model of. */
 const NOTHING: RanOn = {};
-const EMPTY: Desk = { chats: {}, told: {}, machines: null, unheard: [], now: [], needs: 0, earlier: 0, quiet: true, pinned: [], spaces: [], projects: [], times: [], perMachine: [], none: "", library: [] };
+const EMPTY: Desk = { chats: {}, told: {}, machines: null, unheard: [], now: [], needs: 0, earlier: 0, quiet: true, apart: { needs: [], done: [], works: {} }, pinned: [], spaces: [], projects: [], times: [], perMachine: [], none: "", library: [] };
 
 type Look = { id: string; name: string; color: string; icon: string; status: string };
 type Kinds = { chat: Row[]; now: Row[]; project: Row[]; shelf: Row[]; inside: Row[] };
@@ -193,6 +193,10 @@ export function createDesk({ machines, feeds, library, view, phone, lacks }: Giv
       needs: stands.needs,
       earlier: stands.earlier,
       quiet: !stands.needs && !stands.works && !stands.done,
+      apart: {
+        needs: stands.apart.needs.map(aloneOf), done: stands.apart.done.map(aloneOf),
+        works: Object.fromEntries(looks.map(({ id }) => [id, new Set(stands.apart.works.filter((r) => r.machine.id === id).map((r) => r.chain)).size])),
+      },
       pinned: home.pinned,
       spaces: home.spaces,
       projects: home.projects,
@@ -205,11 +209,12 @@ export function createDesk({ machines, feeds, library, view, phone, lacks }: Giv
 
   return {
     desk: desk as Reads<Desk>,
-    /** Done's Clear, on the machines where the phone `may`. `seen` marks its chats so; then they leave at once, without their quiet minute. */
-    clear(may: (machine: string) => boolean, seen: (chats: readonly Place[]) => void) {
+    /** Done's Clear, of the chats it `may`. `seen` marks its chats so; then they leave at once, without their quiet minute. */
+    clear(may: (chat: Place) => boolean, seen: (chats: readonly Place[]) => void) {
       desk.get();
-      const rows = finished.filter((r) => may(r.machine.id));
-      seen(rows.map((r) => ({ machine: r.machine.id, chain: r.there.chain })));
+      const at = (r: DeskRow) => ({ machine: r.machine.id, chain: r.there.chain });
+      const rows = finished.filter((r) => may(at(r)));
+      seen(rows.map(at));
       places = { ...places, placed: clearedPlaces(places.placed, rows) };
       look();
     },
@@ -326,6 +331,10 @@ function atHome({ desk, listed: lists, projects, rowOf, hidden, inNow, marks, na
     }),
   };
 }
+
+const aloneOf = (r: DeskRow): Alone => ({
+  key: r.key, chat: r.chain, machine: r.machine.id, chain: r.there.chain, agent: r.thread, title: r.title, project: r.project, of: r.ofWords ?? "", on: r.ranOn ?? NOTHING, at: r.at, fact: r.fact, failed: r.tone === "error",
+});
 
 /** Now's rows, what each of them says beside its chat, and the chats with those only Now knows of. */
 function nowRows(groups: ReturnType<typeof phoneNow>["rows"], home: Readonly<Record<string, Chat>>, on: (machine: DeskRow["machine"]) => RunsOn | null) {

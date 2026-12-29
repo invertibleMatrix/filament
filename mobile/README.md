@@ -17,6 +17,8 @@ words out of `../src/ui`, a plain helper out of `../src/core`, and its tests use
 | `src/machines/` | Pairing with a computer by the code it shows, and the machines this phone is paired with: where each answers, how it stands, forgetting it |
 | `src/chats/` | The left bar: every machine's chats as one list, by the desktop's own rules. `gather.ts` makes its facts of the feeds, `lines.ts` its lines of those, `Rows.tsx` draws a line. What did not move stays the same object through all three, so a chat's next step draws one row |
 | `src/acts/` | What the person does to a chat or a project from a list. `acts.ts` does it on the machine that has it, `changes.ts` shows it at once and puts it back where it came to nothing, `doing.tsx` and the sheets ask what must be asked first. A call whose answer was lost is made again only where doing it twice is the same as once |
+| `src/asks/` | What an agent waits on, as the person sees and answers it: a yes to a command, a choice, their own words. The Inbox shows it, and it knows nothing of the page around it |
+| `src/inbox/` | What waits for the person on every machine, and what is done and not read. `gather.ts` makes its cards of what `src/chats/` gathered, and `Inbox.tsx` keeps them still under a finger |
 | `src/sample/` | Made-up machines with chats at work, for a browser and for trying the app without a computer |
 | `src/look/` | Colors, fonts, icons and maker marks. Icons and marks are the desktop's own files |
 | `src/words/` | An answer from its Markdown, while it is written too. `Answer` is the only file that knows the library that draws it |

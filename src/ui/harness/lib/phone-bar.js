@@ -23,8 +23,9 @@ export const NO_PLACES = Object.freeze({ placed: new Map(), withLead: new Map() 
  * Now as it is drawn: `rows`, a lead's threads in its row (now.js `withThreads`), Done's those that stand here;
  * `needs`, `works`, `done`: how many groups wait for you, work and are done, drawn or folded; `earlier`: how many done ones stand at home,
  * past the newest three; `shown`: the chats that stand here, by key, and so in no other list; `marks`: how each chat that
- * waits or works stands; `finished`: every chat done, drawn or not, which Clear marks seen; `places`, and `again`: when to
- * look again though nothing moved, null for never.
+ * waits or works stands; `finished`: every chat done, drawn or not, which Clear marks seen; `apart`: each row by itself, a
+ * lead's threads too, on every machine, one left out here among them, for a list that is not grouped (a phone's Inbox);
+ * `places`, and `again`: when to look again though nothing moved, null for never.
  * @param {Desk} desk
  * @param {{ hidden?: ReadonlySet<string>, open: boolean, earlier: boolean, opened: string | null, places: Places, now: number }} o
  *   `open`: Now is not folded; `earlier`: Earlier was pressed; `opened`: the chat last opened, by key, which stays till
@@ -38,6 +39,9 @@ export function phoneNow(desk, { hidden = new Set(), open, earlier, opened, plac
   const { chats } = led;
   const made = /** @type {(chain: string) => DeskRow} */ (led.made);
   const grouped = withThreads({ needs: led.needs, works: led.works, done: led.done }, { chats, made });
+  const alone = deskGroups(desk, new Set(), ofNone, (m, chain) => standIns(m, chain) || moved.gone(m, chain));
+  /** Whose thread it is, said on its row. @param {DeskRow} r */
+  const byline = (r) => ({ ...r, ofWords: led.led(kin.rows.get(r.chain) ?? r.chain)?.ofWords ?? "" });
   const s = settlePlaces(places, { wanted: wantedIn(grouped, earlier), chats, holds: () => true, gone: (c) => !chats(c), opened, home: null, open, until: 0, now });
   const rows = placedRows(grouped, {
     placed: s.placed, chats, made,
@@ -53,6 +57,7 @@ export function phoneNow(desk, { hidden = new Set(), open, earlier, opened, plac
     shown: new Set([...s.placed.keys(), ...s.withLead.keys()]),
     marks: deskMarks(theirs),
     finished: deskRowsIn(/** @type {DeskRow[]} */ (grouped.done)).filter((r) => !r.stay),
+    apart: { needs: alone.needs.map(byline), works: alone.works.map(byline), done: alone.done.map(byline) },
     places: { placed: s.placed, withLead: s.withLead },
     again: s.again,
   };

@@ -47,7 +47,8 @@ export function Lists({ children }: { children: ReactNode }) {
       screen.current?.show();
     };
     const told = (done: Done | null | void) => { if (done?.words) say(done.words, done.undo && (() => run(done.undo!())), done.back); };
-    const run = (done: Promise<Done | null | void>) => void done.then(told, (why: Error) => say(why.message));
+    const over = (done: Promise<Done | null | void>) => done.then(told, (why: Error) => say(why.message));
+    const run = (done: Promise<Done | null | void>) => void over(done);
     const silent = (done: Promise<unknown>) => run(done.then(() => {}));
     const copy = (text: string, what: string) => silent(Clipboard.setStringAsync(text).then(() => say(`Copied ${what}`), () => { throw new Error(`Could not copy ${what}`); }));
 
@@ -126,7 +127,10 @@ export function Lists({ children }: { children: ReactNode }) {
       pin: (key, pinned) => on((chat) => silent(doing.pin(chat, pinned)))(key),
       unread: on((chat) => silent(doing.unread(chat))),
       archive: on(archive),
-      clearDone: () => silent(doing.clear()),
+      clearDone: (chats) => run(doing.clear(chats)),
+      seen: (chat, agent) => run(agent ? doing.seeAgent(chat, agent) : doing.clear([chat])),
+      answer: (ask, answer) => run(doing.answer(ask, answer)),
+      again: (chat, turn) => over(doing.again(chat, turn)),
       ask: (what, about) => (Object.hasOwn(asks, what) ? on(asks[what]!)(about) : later(what)),
       projects: (project) => {
         const { machine: only, archived } = view.get();

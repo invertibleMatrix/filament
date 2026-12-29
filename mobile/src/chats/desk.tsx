@@ -4,17 +4,25 @@ import type { GestureResponderEvent } from "react-native";
 import { comeBackInShort, type ComeBack } from "../../../src/ui/harness/lib/come-back.js";
 import { sessionAge } from "../../../src/ui/harness/lib/labels.js";
 import type { About, ProjectAt } from "../acts/acts";
+import type { Place } from "../acts/changes";
+import type { Answer, Ask } from "../asks/ask";
 import { derive, useStore, type Reads, type Store } from "../store/store";
 import { barLines, keepLines, type Line } from "./lines";
-import type { Chat, Desk, View } from "./types";
+import type { Desk, View } from "./types";
 
 /** What only the chat's own machine can do. Each says for itself how it went. */
 export type Acts = {
-  about: (chat: Pick<Chat, "machine" | "chain">) => About;
+  about: (chat: Place) => About;
   pin: (chat: string, on: boolean) => void;
   archive: (chat: string) => void;
   unread: (chat: string) => void;
-  clearDone: () => void;
+  /** Those given, or every one Now has. */
+  clearDone: (chats?: readonly Place[]) => void;
+  /** Something that failed, a chat or an agent of one, waits for nobody any more. */
+  seen: (chat: Place, agent: string | null) => void;
+  answer: (ask: Ask, answer: Answer) => void;
+  /** The message whose turn failed, sent again: over once that is done, or came to nothing. */
+  again: (chat: Place, turn: number) => Promise<void>;
   /** A project of the lists, as each machine shown that has it does. */
   projects: (project: string) => ProjectAt[];
   /** An item of its menu, on one of them. */
@@ -42,33 +50,41 @@ export const useView = <P,>(pick: (now: View) => P) => useStore(useLists().view,
 const LET_GO_MS = 90;
 /** The longest a fling goes on. */
 const FLING_MS = 5_000;
-/** Holds the list's rows where they are while a finger is on them, or they fly from one. */
-export function useHands() {
-  const { lines } = useLists();
+/**
+ * Holds a list's rows where they are while a finger is on them, or they fly from one. `touch` is for what the list
+ * stands in, `scroll` for what scrolls it.
+ */
+export function useHands(rows: { hold: (on: boolean) => void }) {
   const hands = useMemo(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const until = (ms: number) => {
       clearTimeout(timer);
-      timer = setTimeout(() => lines.hold(false), ms);
+      timer = setTimeout(() => rows.hold(false), ms);
+    };
+    const on = () => {
+      clearTimeout(timer);
+      rows.hold(true);
+    };
+    const off = () => until(LET_GO_MS);
+    const flung = () => {
+      rows.hold(true);
+      until(FLING_MS);
     };
     return {
-      on() {
-        clearTimeout(timer);
-        lines.hold(true);
+      touch: {
+        onTouchStart: on,
+        /** A finger went, and another may be on it still. */
+        onTouchEnd: ({ nativeEvent }: GestureResponderEvent) => { if (!nativeEvent.touches.length) off(); },
+        onTouchCancel: off,
       },
-      flung() {
-        lines.hold(true);
-        until(FLING_MS);
-      },
-      off: () => until(LET_GO_MS),
-      /** A finger went, and another may be on it still. */
-      lifted: ({ nativeEvent }: GestureResponderEvent) => { if (!nativeEvent.touches.length) until(LET_GO_MS); },
+      // On Android the touch is said to be over as the drag begins.
+      scroll: { onScrollBeginDrag: on, onScrollEndDrag: off, onMomentumScrollBegin: flung, onMomentumScrollEnd: off },
       leave() {
         clearTimeout(timer);
-        lines.hold(false);
+        rows.hold(false);
       },
     };
-  }, [lines]);
+  }, [rows]);
   useEffect(() => hands.leave, [hands]);
   return hands;
 }

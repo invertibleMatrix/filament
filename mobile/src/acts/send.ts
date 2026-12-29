@@ -18,6 +18,9 @@ export type Ask = {
    * the second time as the first having done it, for its answer then.
    */
   again?: { been?: (refusal: Refused) => unknown };
+  /** It begins a turn: the answer comes as the turn is taken, and the turn is the machine's from there. */
+  begins?: boolean;
+  headers?: Record<string, string>;
 };
 
 /** The answer did not come. The machine may have heard it. */
@@ -27,9 +30,20 @@ export function createSend({ wire, machines }: { wire: Pick<Wire, "at">; machine
   const nameOf = (id: string) => machines.get().all?.find((machine) => machine.id === id)?.name ?? "That computer";
 
   /** As the machine's own list writes: it takes the chat over from no window that writes in it. */
-  async function once(line: Line, path: string, { method = "GET", body }: Ask) {
+  async function once(line: Line, path: string, { method = "GET", body, begins, headers }: Ask) {
+    const letGo = new AbortController();
+    let taken = false;
     const { status, body: text } = await line.call(`/api${path}`, {
-      method, headers: { "x-filament-tab": "", ...(body ? { "content-type": "application/json" } : {}) }, body: body && JSON.stringify(body),
+      method, headers: { "x-filament-tab": "", ...(body ? { "content-type": "application/json" } : {}), ...headers }, body: body && JSON.stringify(body), signal: letGo.signal,
+    }, {
+      head(status) {
+        if (!begins || status < 200 || status >= 300) return;
+        taken = true;
+        letGo.abort();
+      },
+    }).catch((why) => {
+      if (!taken) throw why;
+      return { status: 200, body: "null" };
     });
     let said: any = null;
     try {

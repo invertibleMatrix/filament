@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 import { Icon } from "../look/Icon";
 import { useColors } from "../look/Look";
@@ -38,13 +38,14 @@ export function Count({ n, color = "#1c1200", fill }: { n: number; color?: strin
 }
 
 /** A button with words in it. `main` is what is most likely wanted. */
-export function Button({ children, icon, onPress, main, bad, grow, small, label, disabled }: {
-  children?: ReactNode; icon?: IconName; onPress: () => void; main?: boolean; bad?: boolean; grow?: boolean; small?: boolean; label?: string; disabled?: boolean;
+export function Button({ children, icon, onPress, main, bad, grow, small, label, disabled, ref }: {
+  children?: ReactNode; icon?: IconName; onPress: () => void; main?: boolean; bad?: boolean; grow?: boolean; small?: boolean; label?: string; disabled?: boolean; ref?: Ref<View>;
 }) {
   const c = useColors();
   const color = main ? "#fff" : bad ? c.red : c.l1;
   return (
     <Press
+      ref={ref}
       sinks
       label={label}
       disabled={disabled}

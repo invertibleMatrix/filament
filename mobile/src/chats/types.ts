@@ -43,6 +43,12 @@ export const ownKey = ({ machine, chain }: Chat) => chatKey(machine, chain);
 /** What a row in Now says beside that. `at`: when it came to be so. */
 export type Told = { fact: string; tone: "" | "needs" | "err"; at: number; due?: ComeBack; running: boolean; badge?: Badge };
 
+/**
+ * A row of Now by itself, whichever machine's, drawn in Now or not: a chat's, an agent's of one (`agent`), or a flow's that
+ * asks. `chat`: the chat it is of, by its key. `of`: whose thread that one is, in words.
+ */
+export type Alone = Pick<Chat, "key" | "machine" | "chain" | "agent" | "title" | "project" | "on" | "at"> & { chat: string; of: string; fact: string; failed: boolean };
+
 export type Group = "needs" | "works" | "done";
 /** A row under another: how many steps in, and whose thread it is where that is not the row above it. */
 export type Under = { key: string; step: number; of?: string };
@@ -77,6 +83,8 @@ export type Desk = {
   needs: number;
   earlier: number;
   quiet: boolean;
+  /** What waits for you and what is done, each row by itself on every machine, and how many chats of each work: the Inbox's. */
+  apart: { needs: readonly Alone[]; done: readonly Alone[]; works: Readonly<Record<string, number>> };
   pinned: readonly Family[];
   spaces: readonly Space[];
   projects: readonly Project[];

@@ -15,22 +15,31 @@ const MODELS = {
 };
 const NAMES = { pc: "Main PC", mac: "MacBook Pro", srv: "build-1 server" };
 type At = keyof typeof NAMES;
-/** `now`: its row in Now, its group and what it says there. `of`: the chat it is a thread of. */
+/** `now`: its row in Now, its group and what it says there. `of`: the chat it is a thread of. `ask`: what it waits on; `end`: its last words, or why it failed. */
 type Given = {
   t: string; p: string; m: keyof typeof MODELS; w: At; ago: number;
   of?: string; now?: ["needs" | "works" | "done", string, ("asks" | "error")?]; pinned?: boolean; failed?: boolean; unread?: boolean; branch?: string; ahead?: number;
+  ask?: Row; end?: string;
 };
+const ALLOW = [{ id: "allow", label: "Allow" }, { id: "deny", label: "Deny" }];
 
 const CHATS: Record<string, Given> = {
-  touch: { t: "Touch controls on phones", p: "orbit-drift", m: "anthropic", w: "pc", ago: 0, now: ["needs", "Asks to run a command", "asks"] },
+  touch: { t: "Touch controls on phones", p: "orbit-drift", m: "anthropic", w: "pc", ago: 0, now: ["needs", "Asks to run a command", "asks"],
+    ask: { id: "touch-1", kind: "permission", from: "chat", tool: "bash", question: "May it run this command?", command: "npx playwright test touch.spec.js", options: ALLOW, words: true } },
   mob: { t: "Filament mobile apps", p: "filament", m: "anthropic", w: "mac", ago: 0, now: ["works", "step 4"] },
-  night: { t: "Nightly builds for both stores", p: "filament", m: "anthropic", w: "srv", ago: 4 * MIN, of: "mob", now: ["needs", "asks which channel", "asks"] },
+  night: { t: "Nightly builds for both stores", p: "filament", m: "anthropic", w: "srv", ago: 4 * MIN, of: "mob", now: ["needs", "asks which channel", "asks"],
+    ask: { id: "night-1", kind: "question", from: "chat", tool: "ask", question: "Which channel should the nightly go to?", words: true, options: [
+      { id: "1", label: "Internal testers (Recommended)", description: "Up to 100 people you name. No store review." },
+      { id: "2", label: "Closed track", description: "Store review once, then a link for anyone you invite." },
+    ] } },
   and: { t: "Android app", p: "filament", m: "anthropic", w: "mac", ago: MIN, of: "mob", now: ["works", "step 31"] },
   ios: { t: "iOS app", p: "filament", m: "anthropic", w: "mac", ago: 2 * MIN, of: "mob", now: ["works", "step 18"] },
   sync: { t: "Shared sync core", p: "filament", m: "openai", w: "pc", ago: 3 * MIN, of: "mob", now: ["works", "testing"], branch: "feat/sync-core", ahead: 2 },
   bake: { t: "Bake the arena lighting", p: "orbit-drift", m: "openai", w: "pc", ago: 8 * MIN, now: ["works", "step 12"] },
-  store: { t: "Store page and screenshots", p: "filament", m: "anthropic", w: "mac", ago: 12 * MIN, unread: true, now: ["done", "finished"] },
-  crab: { t: "Make the crab boss bigger", p: "crab-game", m: "deepseek", w: "srv", ago: HOUR, failed: true, now: ["needs", "The last run failed", "error"] },
+  store: { t: "Store page and screenshots", p: "filament", m: "anthropic", w: "mac", ago: 12 * MIN, unread: true, now: ["done", "finished"],
+    end: "Eight screenshots, **two feature graphics** and the copy are ready. I kept every line under the store's limit." },
+  crab: { t: "Make the crab boss bigger", p: "crab-game", m: "deepseek", w: "srv", ago: HOUR, failed: true, unread: true, now: ["needs", "The last run failed", "error"],
+    end: "DeepSeek stopped answering after 40 s. Its work up to then is kept." },
   arena: { t: "Arena level", p: "orbit-drift", m: "anthropic", w: "mac", ago: 2 * HOUR, pinned: true },
   props: { t: "Props and collisions", p: "orbit-drift", m: "anthropic", w: "mac", ago: 3 * HOUR, of: "arena" },
   sky: { t: "Sky and fog", p: "orbit-drift", m: "openai", w: "pc", ago: 4 * HOUR, of: "arena" },
@@ -58,7 +67,7 @@ export function sampleRows(now = Date.now(), many = 500): Record<string, Row[]> 
       ...(i % 6 === 5 ? { branch: `feat/part-${i}`, ahead: (i % 5) + 1 } : null),
     };
   const rows: Record<string, Row[]> = { pc: [], mac: [], srv: [] };
-  for (const [chain, { t: title, p: project, m, w, ago, of, now: row, failed, unread = false, pinned = false, branch, ahead }] of Object.entries(chats)) {
+  for (const [chain, { t: title, p: project, m, w, ago, of, now: row, failed, unread = false, pinned = false, branch, ahead, ask, end }] of Object.entries(chats)) {
     const lead = of ? chats[of]! : null;
     const ranOn = { model: MODELS[m] };
     const place = branch ? { where: { text: branch, title: "" }, apart: { text: `↑${ahead}`, title: `${ahead} commits not on main` } } : {};
@@ -68,6 +77,8 @@ export function sampleRows(now = Date.now(), many = 500): Record<string, Row[]> 
       ...said, ...place, id: `chat:${chain}`, chain, unread, pinned, threadOf: near ? of ?? null : null, from: near ? "" : NAMES[lead.w],
       ...(near ? {} : { leadThere: { machine: lead.w, chat: of } }), ...(failed ? { last: { fact: "failed", failed: true, at: now - ago } } : {}),
     });
+    if (ask) rows[w]!.push({ id: `ask:${ask.id}`, chain, ask: { ...ask, at: now - ago } });
+    if (end) rows[w]!.push({ id: `end:${chain}`, chain, turn: 3, at: now - ago, text: failed ? "" : end, ...(failed ? { failed: true, why: end } : {}) });
     // A lead's machine keeps a row of its own for a thread that runs on another.
     if (!near) rows[lead.w]!.push({ ...said, id: `chat:${chain}-there`, chain: `${chain}-there`, unread: false, pinned: false, threadOf: of, from: "", runsOn: { machine: { id: w, name: NAMES[w] }, chat: chain, state: row?.[0] === "needs" ? "asks" : row ? "works" : "rests" } });
     if (!row) continue;
@@ -79,6 +90,23 @@ export function sampleRows(now = Date.now(), many = 500): Record<string, Row[]> 
   rows.pc!.push({ id: "project:launch-week", project: "launch-week", name: "Launch week", seen: now - DAY, remoteKey: null });
   return rows;
 }
+
+/** Two chats more that are done, with their last words, for a page that is tried. */
+export const sampleDone = (now = Date.now()): Record<string, Row[]> => {
+  const done = (chain: keyof typeof CHATS, ago: number, text: string): Row[] => {
+    const { t: title, p: project, m } = CHATS[chain]!;
+    return [
+      { id: `now:chat:${chain}`, key: `chat:${chain}`, chain, thread: null, group: "done", title, project, fact: "finished", tone: "", tile: "model", at: now - ago, under: [], ranOn: { model: MODELS[m] } },
+      { id: `end:${chain}`, chain, turn: 2, at: now - ago, text },
+    ];
+  };
+  return {
+    mac: done("props", 3 * HOUR, "Crates no longer catch the ship's wing. I split the rock colliders into convex pieces."),
+    pc: done("press", 3 * HOUR, "The press kit is one page, with a zip of logos and six captions."),
+  };
+};
+/** What such a chat's last turn changed, and how many things it made. */
+export const sampleOutcome: Readonly<Record<string, { added?: number; removed?: number; made?: number }>> = { props: { added: 96, removed: 31 }, store: { made: 10 }, press: { made: 2 } };
 
 /** The samples at work: a machine's rows that took a step more since they were last told. */
 export function stepped(rows: readonly Row[]): Row[] {
