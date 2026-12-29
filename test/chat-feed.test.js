@@ -519,7 +519,8 @@ describe("against the app", () => {
     try {
       const first = back.got[0].feed;
       assert.equal(first.whole, false);
-      assert.deepEqual([...first.gone].sort(), [`chat:${ids[2]}`, `now:chat:${ids[0]}`].sort());
+      assert.deepEqual(first.gone, [`chat:${ids[2]}`]);
+      assert.equal(first.rows.find((/** @type {any} */ r) => r.id === `now:chat:${ids[0]}`)?.group, "done", "its turn's end, seen by nobody yet");
       assert.equal(first.rows.find((/** @type {any} */ r) => r.id === `chat:${ids[1]}`)?.pinned, true);
       assert.ok(first.rows.length < 5, `only what moved: ${first.rows.map((/** @type {any} */ r) => r.id)}`);
       const now = await (await t.api("/api/feed")).json();

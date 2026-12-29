@@ -853,6 +853,7 @@ const stillMarked = (repo, path) => {
  * @property {Made[]} [made]
  * @property {Exchange["moved"]} [moved]
  * @property {SentIn} [sentIn]
+ * @property {true} [seen]
  * @property {{ report: string, error: string | null, ms: number, rounds: number, toolCalls: number, tokensIn: number, tokensOut: number, spentUsd: number, wrote: boolean, stoppedBy?: string | null, failure?: import("../../core/failure.js").Failure | null, fromLog?: boolean, held?: AgentHeld } | null} outcome
  *   null while it runs: found so after a restart, it was cut
  */
@@ -1397,6 +1398,7 @@ const heldKept = (v) => (Number(v?.tokens) > 0 ? { held: { tokens: Number(v.toke
  *   it on in this exchange, in order, each with why and its run: the message went on to the next (`CardModels`)
  * @property {SentIn} [sentIn]  the turn that sent it and the round of that turn, where a turn's call did: the agents one
  *   reply sent stand side by side in the picture of the main agent's own work (HarnessV4_OneAgent_Plan L47)
+ * @property {true} [seen]  it failed, and the person has opened its thread since (`see`)
  */
 /**
  * @typedef {{ run: string, round: number | null }} SentIn  a turn's run, and its round where the turn counts rounds (a
@@ -2898,6 +2900,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       ...(x.made?.length ? { made: x.made } : {}),
       ...(x.moved?.length ? { moved: x.moved } : {}),
       ...(x.sentIn ? { sentIn: x.sentIn } : {}),
+      ...(x.seen ? { seen: true } : {}),
       outcome: x.outcome
         ? { report: x.outcome.report, error: x.outcome.error, ms: x.outcome.ms, rounds: x.outcome.rounds, toolCalls: x.outcome.toolCalls, tokensIn: x.outcome.tokensIn, tokensOut: x.outcome.tokensOut, spentUsd: x.outcome.spentUsd, wrote: x.outcome.wrote, stoppedBy: x.outcome.stoppedBy ?? null, ...(x.outcome.failure ? { failure: x.outcome.failure } : {}), ...(x.outcome.fromLog ? { fromLog: true } : {}), ...(x.outcome.held ? { held: x.outcome.held } : {}), ...answeredKept(x.outcome) }
         : null,
@@ -2980,6 +2983,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       ...(madeOf(x.made).length ? { made: madeOf(x.made) } : {}),
       ...(Array.isArray(x.moved) && x.moved.length ? { moved: x.moved.map((m) => ({ model: String(m?.model || ""), why: String(m?.why || ""), runId: m?.runId ? String(m.runId) : null })) } : {}),
       ...(sentInOf(x.sentIn) ? { sentIn: /** @type {SentIn} */ (sentInOf(x.sentIn)) } : {}),
+      ...(x.seen === true ? { seen: true } : {}),
       outcome: x.outcome
         ? { status: String(x.status), ok: x.status === "done", report: String(x.outcome.report || ""), error: x.outcome.error ?? null, ms: Number(x.outcome.ms) || 0, rounds: Number(x.outcome.rounds) || 0, toolCalls: Number(x.outcome.toolCalls) || 0, tokensIn: Number(x.outcome.tokensIn) || 0, tokensOut: Number(x.outcome.tokensOut) || 0, spentUsd: Number(x.outcome.spentUsd) || 0, roundIds: [], wrote: !!x.outcome.wrote, stoppedBy: x.outcome.stoppedBy ?? null, taskReport: null, ...(x.outcome.failure ? { failure: x.outcome.failure } : {}), ...(x.outcome.fromLog ? { fromLog: true } : {}), ...heldKept(x.outcome.held), ...answeredKept(x.outcome) }
         : { status: "aborted", ok: false, report: "", error: CUT_BY_RESTART, ms: 0, rounds: 0, toolCalls: 0, tokensIn: 0, tokensOut: 0, spentUsd: 0, roundIds: [], wrote: false, stoppedBy: null, taskReport: null },
@@ -4338,9 +4342,11 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
         ...(x.moved?.length ? { moved: x.moved.map((m) => ({ ...m })) } : {}),
         // The reply that sent it (HarnessV4_OneAgent_Plan L47): the picture of the main agent's own work groups by it.
         ...(x.sentIn ? { sentIn: { ...x.sentIn } } : {}),
+        // Its failure was seen (`see`): Now asks for it no more.
+        ...(x.seen ? { seen: /** @type {const} */ (true) } : {}),
         // An exchange that failed says why in one shape (HarnessV3-FailurePoints §5.2), for the surfaces to show.
         ...(x.outcome
-          ? { report: cut(x.outcome.report, chars), error: x.outcome.error, rounds: x.outcome.rounds, toolCalls: x.outcome.toolCalls, tokensIn: x.outcome.tokensIn, tokensOut: x.outcome.tokensOut, spentUsd: x.outcome.spentUsd, ms: x.outcome.ms, ...(x.outcome.fromLog ? { fromLog: true } : {}), ...(x.outcome.failure ? { failure: x.outcome.failure } : {}), ...answeredKept(x.outcome) }
+          ? { report: cut(x.outcome.report, chars), error: x.outcome.error, rounds: x.outcome.rounds, toolCalls: x.outcome.toolCalls, tokensIn: x.outcome.tokensIn, tokensOut: x.outcome.tokensOut, spentUsd: x.outcome.spentUsd, ms: x.outcome.ms, ...(x.outcome.fromLog ? { fromLog: true } : {}), ...(x.outcome.failure ? { failure: x.outcome.failure } : {}), ...(x.outcome.stoppedBy ? { stoppedBy: x.outcome.stoppedBy } : {}), ...answeredKept(x.outcome) }
           : {}),
       })),
       // The context its first message opened with: a brief a fresh start's message opened with is that exchange's.
@@ -9926,6 +9932,23 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   }
 
   /**
+   * The person opened a failed thread where its Retry is: Now asks for that failure no more, on any page, the desktop
+   * app or a phone (the phone's plan of 12-28). A retry that fails is a new one.
+   * @param {string} id @param {string} chainId @returns {{ ok: true } | { ok: false, error: string }}
+   */
+  function see(id, chainId) {
+    recall(chainId);
+    const sa = subs.get(id);
+    if (!sa || sa.chainId !== chainId) return { ok: false, error: `no sub-agent ${id} in this session` };
+    const last = sa.exchanges.at(-1);
+    if (last?.outcome && !last.outcome.ok && !last.seen) {
+      last.seen = true;
+      changed(sa);
+    }
+    return { ok: true };
+  }
+
+  /**
    * A foreground launch's result: the report, then Filament's line, which ends with the session's count. One the agent
    * stopped itself while this call waited (`agentStop`) says so, as its report by a message does.
    * @param {Subagent} sa @param {Outcome} o @param {LiveTurn} live
@@ -10078,6 +10101,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     },
     send,
     detach,
+    see,
     cacheOf,
     /** The resting sub-agents whose cards ask for it compacted now: Filament is asked to stop. → how many are being compacted. */
     compactIdleNow: () => idleWorkers.now(),

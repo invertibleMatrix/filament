@@ -25,6 +25,9 @@ const CHATS = /** @type {Record<string, import("../src/ui/harness/lib/now.js").C
   c: { title: "Bench v2", project: "filament", when: NOW - 3_000, unread: true },
 });
 
+/** A failed agent whose thread the person has opened since. @param {any} r */
+const opened = (r) => ({ ...r, exchanges: [...r.exchanges.slice(0, -1), { ...r.exchanges.at(-1), seen: true }] });
+
 /** Now's groups over the given parts; nothing else on. @param {Partial<Parameters<typeof nowRows>[0]>} o */
 const groups = (o) => nowRows({ runs: [], folds: new Map(), threads: new Map(), chats: (c) => CHATS[c] || null, unread: new Set(), holders: new Map(), now: NOW, ...o });
 
@@ -127,8 +130,9 @@ describe("Now: what it follows", () => {
     const helpersOwn = agentRow("h1", { origin: "agent", status: "done", work: { pending: 1 } });
     const failed = agentRow("f1", { status: "failed", error: "it broke" });
     const threads = new Map([["asks", [asks]], ["waits", [waits]], ["agents", [helpersOwn]], ["failed", [failed]], ["quiet", [agentRow("q1")]]]);
-    assert.deepEqual(chainsThatNeed(threads, () => false), ["asks", "waits", "failed"], "the main agent's own helper's work is its agent's");
-    assert.deepEqual(chainsThatNeed(threads, (r) => r.id === "f1"), ["asks", "waits"], "a failure you saw lets it go");
+    assert.deepEqual(chainsThatNeed(threads), ["asks", "waits", "failed"], "the main agent's own helper's work is its agent's");
+    threads.set("failed", [opened(failed)]);
+    assert.deepEqual(chainsThatNeed(threads), ["asks", "waits"], "a failure you saw lets it go");
   });
 
   // (fails before: yes — every chat's threads were read at once, beside the runs list and the folds, over six connections)
@@ -358,7 +362,7 @@ describe("Now: sub-agents", () => {
   /** One of the main agent's agents, started `ago` ms before now. @param {string} id @param {number} ago @param {Record<string, any>} [over] */
   const mine = (id, ago, over = {}) => agentRow(id, { origin: "agent", status: "running", startedAt: NOW - ago, exchanges: [{ description: `Job ${id}`, startedAt: NOW - ago, endedAt: null, delivery: "auto" }], ...over });
   /** One that ended as `status` says, its try's outcome `outcome`. @param {string} id @param {string} status @param {any} outcome @param {Record<string, any>} [over] */
-  const ended = (id, status, outcome, over = {}) => mine(id, 90_000, { status, exchanges: [{ description: `Job ${id}`, startedAt: NOW - 90_000, endedAt: NOW - 30_000, delivery: "auto", outcome }], ...over });
+  const ended = (id, status, outcome, over = {}) => mine(id, 90_000, { status, exchanges: [{ description: `Job ${id}`, startedAt: NOW - 90_000, endedAt: NOW - 30_000, delivery: "auto", ...outcome }], ...over });
   const RESET = { report: "", error: "round 2's model call failed", stoppedBy: null, failure: { what: "round 2's model call", where: "glm-5.3-flash at zai", said: "the connection was reset", at: NOW - 30_000 } };
 
   // (fails before: yes — they were a count on the row alone, "· 2 agents")
@@ -397,17 +401,18 @@ describe("Now: sub-agents", () => {
     const threads = new Map([["a", [ended("f1", "failed", RESET), ended("f2", "aborted", { stoppedBy: null }), ended("f3", "aborted", { stoppedBy: null }, { cut: true })]]]);
     const g = groups({ threads });
     assert.deepEqual([g.needs, g.works, g.done], [[], [], []]);
-    assert.deepEqual(chainsThatNeed(threads, () => false), []);
+    assert.deepEqual(chainsThatNeed(threads), []);
   });
 
   test("the latest attempt owns its failure, including a helper whose report you took over", () => {
     const retry = (/** @type {string} */ origin, /** @type {string} */ by) => ended(by, "failed", RESET, {
-      origin, exchanges: [{ by: origin }, { by, outcome: RESET }],
+      origin, exchanges: [{ by: origin }, { by, ...RESET }],
     });
-    const taken = ended("taken", "failed", RESET, { aside: true, exchanges: [{ by: "agent", delivery: "held", outcome: RESET }] });
+    const taken = ended("taken", "failed", RESET, { aside: true, exchanges: [{ by: "agent", delivery: "held", ...RESET }] });
     const threads = new Map([["a", [retry("agent", "owner"), retry("agent", "command"), retry("owner", "agent"), taken]]]);
     assert.deepEqual(groups({ threads }).needs.map((r) => r.thread).sort(), ["command", "owner", "taken"]);
-    assert.deepEqual(chainsThatNeed(threads, (r) => r.id !== "agent"), []);
+    threads.set("a", (threads.get("a") || []).map(opened));
+    assert.deepEqual(chainsThatNeed(threads), []);
   });
 
   test("one you started that failed or was cut off needs you, in its failure's own words, until its try was seen", () => {
@@ -425,7 +430,11 @@ describe("Now: sub-agents", () => {
       ["Builder · for Fix the rail", "failed", "error", "agent", "f4", NOW - 30_000],
     ]);
     // Seen — its thread opened in the Agents tab since — it goes; the others stay.
-    assert.deepEqual(groups({ threads, seen: (r) => r.id === "f1" }).needs.map((r) => r.thread), ["f2", "f3", "f4"]);
+    const [f1, ...rest] = threads.get("a") || [];
+    assert.deepEqual(groups({ threads: new Map([["a", [opened(f1), ...rest]]]) }).needs.map((r) => r.thread), ["f2", "f3", "f4"]);
+    const retried = opened(f1);
+    retried.exchanges.push({ ...retried.exchanges[0], seen: undefined });
+    assert.deepEqual(groups({ threads: new Map([["a", [retried]]]) }).needs.map((r) => r.thread), ["f1"], "asked again and failed again, it is new");
     // Ends that need nothing of you.
     for (const r of [
       ended("s1", "aborted", { report: "", stoppedBy: "owner" }),
@@ -456,7 +465,7 @@ describe("Now: sub-agents", () => {
       ["Builder · for Fix the rail", "failed: the connection was reset", "error", "o1"],
       ["Builder · for Fix the rail", "cut off: Filament restarted before it finished", "error", "c1"],
     ], "your stop needs nothing of you, and one that started by itself is left to its next start");
-    assert.deepEqual(groups({ threads, seen: (r) => r.id === "o1" }).needs.map((r) => r.thread), ["c1"], "seen, it goes");
+    assert.deepEqual(groups({ threads: new Map([["a", (threads.get("a") || []).map((r) => (r.id === "o1" ? opened(r) : r))]]) }).needs.map((r) => r.thread), ["c1"], "seen, it goes");
     assert.deepEqual([g.works, g.done], [[], []]);
   });
 });

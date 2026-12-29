@@ -30,7 +30,7 @@ const letGoOfRun = (_c, t, events) => !!t.alignCache && letGoOfLog(t.alignCache,
 
 /** The page's state, with one chat and the session list. @param {any[]} [sessions] */
 function pageState(sessions = []) {
-  return { currentId: /** @type {string | null} */ (null), chats: new Map(), sessions, unreadChains: new Set(), terminals: [], compactingHeard: new Map(), commands: new Map(), holders: new Map() };
+  return { currentId: /** @type {string | null} */ (null), chats: new Map(), sessions, terminals: [], compactingHeard: new Map(), commands: new Map(), holders: new Map() };
 }
 
 /** A store of the agents' lists: `setChain` with a session reads its list, as the page's do. @param {string[]} calls @param {string} name */

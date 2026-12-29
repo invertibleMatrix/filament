@@ -6,6 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fakeH, fakeDrawIn, textOf } from "./helpers/fake-dom.js";
+import { until } from "./helpers/wait.js";
 import { createNow } from "../src/ui/harness/now-list.js";
 
 const mk = /** @type {any} */ (fakeH);
@@ -92,13 +93,13 @@ test("the mark is the page's: a chat open behind a Space is not marked in Now, a
 
 test("only your own failed launch needs you until seen, even alongside a failed helper in the same chat", async () => {
   const t = Date.now();
-  const failed = { id: "f1", origin: "agent", status: "failed", card: { tag: "helper", name: "Helper" }, description: "Check the tests", startedAt: t - 90_000, progress: null, exchanges: [{ description: "Check the tests", startedAt: t - 90_000, endedAt: t - 30_000, outcome: { report: "", stoppedBy: null, failure: { said: "the connection was reset" } } }] };
+  const failed = { id: "f1", origin: "agent", status: "failed", card: { tag: "helper", name: "Helper" }, description: "Check the tests", startedAt: t - 90_000, progress: null, exchanges: [{ description: "Check the tests", startedAt: t - 90_000, endedAt: t - 30_000, report: "", failure: { said: "the connection was reset" } }] };
   /** @param {string} p */
-  const call = async (p) => (p.startsWith("/sessions/c1/subagents") ? { subagents: [failed, { ...failed, id: "mine", origin: "owner" }] } : { events: [] });
-  const seen = new Set();
+  const call = async (p) => (p.startsWith("/sessions/c1/subagents") ? { subagents: [failed, mine] } : { events: [] });
+  const mine = { ...failed, id: "mine", origin: "owner" };
   /** @type {[string, string | null][]} */
   const opened = [];
-  const now = createNow({ h: mk, drawIn: fakeDrawIn, call: /** @type {any} */ (call), chats: (c) => (c === "c1" ? { title: "Fix the rail", project: "filament", when: t, unread: false } : null), unread: () => new Set(), holders: () => new Map(), onOpen: (r) => void opened.push([r.chain, r.thread]), onSeen: () => {}, seen: (r) => seen.has(r.id) });
+  const now = createNow({ h: mk, drawIn: fakeDrawIn, call: /** @type {any} */ (call), chats: (c) => (c === "c1" ? { title: "Fix the rail", project: "filament", when: t, unread: false } : null), unread: () => new Set(), holders: () => new Map(), onOpen: (r) => void opened.push([r.chain, r.thread]), onSeen: () => {} });
   await now.update(/** @type {any} */ ([{ id: "s1", kind: "subagent", status: "failed", startedAt: t - 90_000, endedAt: t - 30_000, events: 1, meta: { chain: "c1" } }]));
   const row = () => every(now.el, "now-row").find((r) => String(r.attrs.class).includes("is-needs"));
   assert.equal(now.needs, 1);
@@ -109,11 +110,11 @@ test("only your own failed launch needs you until seen, even alongside a failed 
   await now.update([]);
   assert.equal(now.needs, 1);
   // Seen in the Agents tab: it goes, and with no run of the chat's in the list its threads are let go.
-  seen.add("mine");
-  now.refresh();
-  assert.equal(now.needs, 0);
+  mine.exchanges = [{ .../** @type {any} */ (mine.exchanges[0]), seen: true }];
+  now.threadsMoved("c1");
+  await until(() => now.needs === 0, "seen");
   await now.update([]);
-  seen.clear();
+  mine.exchanges = failed.exchanges;
   now.refresh();
   assert.equal(now.needs, 0, "its threads let go: nothing of it is left to show");
 });
@@ -181,22 +182,5 @@ test("folded, the bar's Now's head says what needs you as the runs list moves, a
   } finally {
     if (had) g.localStorage = had.v;
     else delete g.localStorage;
-  }
-});
-
-// (fails before: yes — nothing kept which failures were seen)
-test("a failure seen is kept by this browser, by its try: one asked again and failed again is new", async () => {
-  /** @type {Map<string, string>} */
-  const store = new Map();
-  /** @type {any} */ (globalThis).localStorage = { getItem: (/** @type {string} */ k) => store.get(k) ?? null, setItem: (/** @type {string} */ k, /** @type {string} */ v) => void store.set(k, v) };
-  try {
-    const { failureSeen, markFailureSeen } = await import("../src/ui/harness/lib/failures-seen.js");
-    const once = { id: "f1", exchanges: [{}] };
-    assert.equal(failureSeen(once), false);
-    markFailureSeen(once);
-    assert.deepEqual([failureSeen(once), JSON.parse(String(store.get("harness.failuresSeen")))], [true, ["f1:0"]]);
-    assert.equal(failureSeen({ id: "f1", exchanges: [{}, {}] }), false, "its second try's failure is new");
-  } finally {
-    delete (/** @type {any} */ (globalThis)).localStorage;
   }
 });

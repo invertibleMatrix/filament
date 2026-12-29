@@ -290,6 +290,10 @@ test("a chat's menu there: each write as that machine's own list makes it, takin
   assert.deepEqual((await ask({ op: "child", title: "", tell: true })).json, { chat: "c9" }, "its thread's id alone");
   assert.equal((await ask({ op: "detach" })).words, "Mac mini answered: it is no thread");
   await ask({ op: "delete" });
+  // A Filament that sets marks of its own keeps the person's apart; one from before that takes no such word.
+  const newer = scripted({ me: { who: "device", device: { id: "d-window", scope: "full" }, machine: { id: "m-mac", name: "Mac mini" }, pages: ["new"], desk: ["marks-unread"] }, on: () => answer(200, { ok: true }) });
+  await deskOver(newer).desk.call({ machine: "m-mac", chat: "c1", op: "unread" });
+  assert.deepEqual(newer.sent().map((c) => c.body), [{ patch: { display: { unread: true, unreadStays: true } } }]);
   assert.deepEqual(there.sent().map((c) => [c.method, c.path, c.body]), [
     ["PATCH", "/sessions/c1/settings", { patch: { display: { pinned: true } } }],
     ["PATCH", "/sessions/c1/settings", { patch: { display: { unread: true } } }],

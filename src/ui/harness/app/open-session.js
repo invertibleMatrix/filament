@@ -126,8 +126,8 @@ export function createOpenSession(page) {
   }
 
   /**
-   * A task is being read: its unread mark, local and persisted, goes — in one write. The sessions list's row says whether
-   * it is unread; a chat the list holds no row for says so on the row it was opened from.
+   * A task is being read: its unread mark goes, in one write. The sessions list's row says whether it is unread; a chat
+   * the list holds no row for says so on the row it was opened from.
    * @param {{ id: string, unread?: boolean }} s  the row opened
    */
   function markRead(s) {
@@ -135,11 +135,10 @@ export function createOpenSession(page) {
     if (!chainId) return;
     const row = (state.sessions || []).find((/** @type {any} */ x) => x.id === chainId);
     // It moved while nobody looked: the line that offers to catch you up.
-    if (row?.unread || state.unreadChains.has(chainId)) movedChains.add(chainId);
+    if (row?.unread) movedChains.add(chainId);
     // A view-only device's page keeps its own: the chat's mark is written from a page that may.
     // Opening a chat is no act of writing it: its mark takes nothing over (lib/api.js `taking`).
-    if (!viewOnlyPage() && ((row ? row.unread : s.unread) || state.unreadChains.has(chainId))) api(`/sessions/${encodeURIComponent(chainId)}/settings`, { method: "PATCH", body: { patch: { display: { unread: false } } }, take: false }).catch(() => {});
-    state.unreadChains.delete(chainId);
+    if (!viewOnlyPage() && (row ? row.unread : s.unread)) api(`/sessions/${encodeURIComponent(chainId)}/settings`, { method: "PATCH", body: { patch: { display: { unread: false } } }, take: false }).catch(() => {});
     if (row) row.unread = false;
   }
 

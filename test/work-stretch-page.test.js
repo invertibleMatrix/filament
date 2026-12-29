@@ -1,9 +1,9 @@
 // @ts-check
 // A chat's work stretch on the page (the owner's of 11-03): the left bar keeps each chat's stretch as the events feed says
 // it begins, goes on with a turn and ends, and as the five-second holders read sets it right — a read asked before the
-// feed's word keeps that word —, and its Now counts the chat's row from it. A turn that ends while its stretch goes on
-// has not finished the chat: its unread dot waits for the stretch's end. The left bar is drawn here, on the stub
-// document, with the feed and the admin API stood in.
+// feed's word keeps that word —, and its Now counts the chat's row from it. (Its unread mark waits for the stretch's end
+// on the server: test/chat-seen.test.js.) The left bar is drawn here, on the stub document, with the feed and the admin
+// API stood in.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { stubDocument } from "./helpers/dom-stub.js";
@@ -13,8 +13,8 @@ import { until } from "./helpers/wait.js";
 const all = (el, cls) => [...(el.classList?.contains(cls) ? [el] : []), ...[...(el.children || [])].flatMap((k) => all(k, cls))];
 
 // (fails before: yes — the page heard no stretch: the bar's Now said the woken turn's own age, "1h"; a read asked before
-// the feed's word undid it; and the chat took its "finished" dot as its turn ended, its work going on)
-test("the bar keeps each chat's stretch as the feed says it and the holders read sets it right — not over a newer word of the feed's —, counts the chat's row from it, and holds its dot until the stretch ends", async () => {
+// the feed's word undid it)
+test("the bar keeps each chat's stretch as the feed says it and the holders read sets it right — not over a newer word of the feed's —, and counts the chat's row from it", async () => {
   const doc = stubDocument();
   const g = /** @type {any} */ (globalThis);
   const had = { EventSource: g.EventSource, fetch: g.fetch, addEventListener: g.addEventListener, removeEventListener: g.removeEventListener, localStorage: g.localStorage };
@@ -40,15 +40,12 @@ test("the bar keeps each chat's stretch as the feed says it and the holders read
   const turn = { id: "r2", kind: "coding-agent", status: "running", startedAt: t - 3_600_000, endedAt: /** @type {number | null} */ (null), events: 1, meta: { chain: "c1", model: "opus" } };
   /** The holders reads on their way, each answered by the test. @type {((body: any) => void)[]} */
   const reads = [];
-  /** The chats the page marked unread on the server. @type {string[]} */
-  const marked = [];
-  g.fetch = async (/** @type {string} */ url, /** @type {any} */ init) => {
+  g.fetch = async (/** @type {string} */ url) => {
     const u = String(url);
     if (u.includes("/sessions/holders")) {
       const body = await new Promise((r) => reads.push(r));
       return { ok: true, status: 200, json: async () => body };
     }
-    if (u.includes("/settings") && /"unread":true/.test(String(init?.body || ""))) marked.push(decodeURIComponent(u.split("/sessions/")[1].split("/")[0]));
     const body = u.includes("/runs?limit") ? { runs: [turn] } : u.includes("/events?") ? { events: [] } : { sessions, projects: [{ id: "p1", name: "/x" }], runs: [] };
     return { ok: true, status: 200, json: async () => body };
   };
@@ -89,16 +86,6 @@ test("the bar keeps each chat's stretch as the feed says it and the holders read
     reads.shift()?.({ holders: [], stretches: [] });
     await newer;
     assert.equal(state.stretches.get("c1")?.since, since, "so does a start");
-
-    // Its turn ends while the stretch goes on: no dot; the stretch's end gives it one.
-    turn.status = "done";
-    turn.endedAt = Date.now();
-    await sb.loadRuns();
-    assert.deepEqual([state.unreadChains.has("c1"), marked], [false, []], "its work goes on: not finished");
-    say({ type: "stretch", chainId: "c1", since: null });
-    assert.equal(state.unreadChains.has("c1"), true, "its stretch over: finished since you looked");
-    await until(() => marked.length, "the server told so");
-    assert.deepEqual(marked, ["c1"]);
   } finally {
     for (const [k, v] of Object.entries(had)) {
       if (v === undefined) delete g[k];

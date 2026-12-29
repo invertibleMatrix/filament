@@ -244,22 +244,24 @@ export function contextGauge(p) {
  * @typedef {{ prompt: string, description: string, by: "agent" | "owner" | "command" | "self", runId: string | null, status: string, startedAt: number,
  *   endedAt: number | null, delivery: "tool" | "auto" | "held" | "sent" | "back" | "weighed" | null, unread?: true, report?: string, error?: string | null,
  *   rounds?: number, toolCalls?: number, tokensIn?: number, tokensOut?: number, spentUsd?: number, ms?: number,
- *   failure?: { head?: string, more?: string } | null, handed?: { source: string, files: number | null },
+ *   failure?: { said?: string, head?: string, more?: string } | null, stoppedBy?: string, handed?: { source: string, files: number | null },
  *   pictures?: string[], files?: string[],
  *   fresh?: "restart" | "let-go", why?: string, drew?: Drew[],
- *   made?: Made[], sentIn?: { run: string, round: number | null }, fromLog?: boolean, mirror?: string,
+ *   made?: Made[], sentIn?: { run: string, round: number | null }, fromLog?: boolean, mirror?: string, seen?: true,
  *   codexSpeed?: { choice: string, inherited?: string, thread: string | null, served: null }, agentModel?: string, otherModel?: { chosen: string, answered: string }, promptHead?: boolean, reportHead?: boolean }} SubagentExchange
  *   `promptHead`, `reportHead`: the list carries its asking, its answer, as a head (the list's `heads`), read whole where
  *   shown whole;
  *   `agentModel`: the model its coding agent says answered it; `otherModel`: both names where that is not the model
  *   it was launched on (the server's word);
  *   `failure`: why it failed, in the one shape — its words' two parts are the failure card's (lib/failure.js);
+ *   `stoppedBy`: whose stop ended it, where one did;
  *   `handed`: the change its message carried as a patch, as it was named, and how many files that was;
  *   `fresh`: a fresh agent took the thread up with this message, and why; `why`: why Filament started it itself (`by`
  *   is then "self"); `drew`: the pictures it drew in this exchange, in the order drawn
  *   (HarnessV4_Visuals_Plan VS-D50); `made`: the artifacts it published, each once (HarnessV4_Artifacts_Plan AFC-100);
  *   `sentIn`: the turn that sent it and that turn's round, where a turn's call did (HarnessV4_OneAgent_Plan L47);
- *   `mirror`: one on another machine, the run here that shows its turn there as it works, its words streamed (s2e)
+ *   `mirror`: one on another machine, the run here that shows its turn there as it works, its words streamed (s2e);
+ *   `seen`: it failed, and you have opened its thread since
  */
 /**
  * A picture a helper drew, by where it is kept: on the turn that launched it (`turn`), or on the session (`session`),
@@ -546,6 +548,8 @@ export function subagentRoutes(chainId) {
      * @param {string} id @param {boolean} [report]
      */
     detach: (id, report = true) => post(`/${encodeURIComponent(id)}/detach`, { report }),
+    /** Its failure is seen: Now asks for it no more. @param {string} id */
+    see: (id) => api(`${base}/${encodeURIComponent(id)}/seen`, { method: "POST", body: {}, take: false }),
     /** Continue a sub-agent's conversation. @param {string} id @param {string} prompt @returns {Promise<SubagentRow>} */
     followUp: async (id, prompt) => (await post(`/${encodeURIComponent(id)}/follow-up`, { prompt })).subagent,
     /**

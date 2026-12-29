@@ -33,7 +33,6 @@ import { chipTone } from "./lib/bar-rows.js";
 import { makerMark, makerNamed, makerOf, makerTile } from "./lib/makers.js";
 import { DONE_SHOWN, FOLD_TAIL, ageOf, behindItsRun, blankFold, chainsThatNeed, chainsWithThreads, foldEvents, nowKey, nowRows, quietWords, readInTurns, runsToFold, stayRow, withThreads } from "./lib/now.js";
 import { clearedPlaces, drawnIn, placedRows, settlePlaces, wantedIn } from "./lib/now-place.js";
-import { failureSeen } from "./lib/failures-seen.js";
 import { comeBackInShort } from "./lib/come-back.js";
 import { readAgents } from "./lib/agents-since.js";
 import { standingOf } from "./lib/subagents.js";
@@ -62,7 +61,7 @@ const NONE_SHOWN = new Set();
  *   apps?: () => readonly import("./lib/now.js").AppRun[], asked?: () => ReadonlyMap<string, { line: string, at: number, working?: boolean }>,
  *   compacting?: () => ReadonlyMap<string, { at: number }>, there?: () => ReadonlyMap<string, { state: string, machine: { name: string } }>,
  *   onOpen: (row: NowRow) => void, onSeen: (chains: string[]) => void,
- *   onCount?: (needs: number, works: number) => void, onRows?: () => void, current?: () => string | null, marked?: () => string | null, seen?: (r: any) => boolean,
+ *   onCount?: (needs: number, works: number) => void, onRows?: () => void, current?: () => string | null, marked?: () => string | null,
  *   call?: typeof api, h?: typeof h,
  *   drawIn?: (host: any, nodes: any[]) => void,
  *   place?: boolean, held?: () => number, onMoved?: () => void, paint?: (draw: () => void) => void,
@@ -104,8 +103,7 @@ const NONE_SHOWN = new Set();
  *   with this computer's, as Now's head counts them; `onRows`: what a row shows moved, drawn — a lead's Threads pane and
  *   its button read each thread's state from the rows (sidebar.js `chatNow`); `current`: the chain of
  *   the chat open now, which stays placed, and whose own row (not its threads') is marked — unless `marked` says
- *   another, or none (a Space on screen: the reviewer of 10-29); `seen`: whether a thread's failure was seen
- *   (lib/failures-seen.js, the page's own); `h`: what draws its
+ *   another, or none (a Space on screen: the reviewer of 10-29); `h`: what draws its
  *   elements (the page's, or a test's fake DOM; the tray's card draws the same rows, HarnessV3-Native NA3b); `drawIn`:
  *   how a draw goes into its host — in place (dom.js `morphChildren`, the page's: a row drawn again is the element
  *   that stood, so the pointer resting on it keeps its hover and a press on it lands; the owner's of 11-01), or a fake
@@ -123,7 +121,6 @@ export function createNow(o) {
   const call = o.call || api;
   const mk = o.h || h;
   const drawIn = o.drawIn || morphChildren;
-  const seen = o.seen || failureSeen;
   /** runId → its fold. @type {Map<string, import("./lib/now.js").RunFold>} */
   const folds = new Map();
   /** chain → its threads, as the list route last answered. @type {Map<string, any[]>} */
@@ -292,7 +289,7 @@ export function createNow(o) {
       for (const id of [...folds.keys()]) if (!follow.some((r) => r.id === id)) folds.delete(id);
       for (const id of [...eventsHeard.keys()]) if (!follow.some((r) => r.id === id)) eventsHeard.delete(id);
       // A chat whose thread needs you, or whose agent's failure you have not seen, is read on, its run gone from the list or not.
-      const chains = [...new Set([...chainsWithThreads(runs), ...chainsThatNeed(threads, seen)])];
+      const chains = [...new Set([...chainsWithThreads(runs), ...chainsThatNeed(threads)])];
       for (const c of [...threads.keys()]) if (!chains.includes(c)) { threads.delete(c); threadsAt.delete(c); threadsSaw.delete(c); }
       for (const c of [...threadsHeard.keys()]) if (!chains.includes(c)) threadsHeard.delete(c);
       for (const k of [...threadStands.keys()]) if (!chains.includes(k.slice(0, k.indexOf("\n")))) threadStands.delete(k);
@@ -330,7 +327,7 @@ export function createNow(o) {
    */
   function refresh(force = false) {
     theirs = o.more?.() || null;
-    const all = nowRows({ runs, folds, threads, chats: o.chats, unread: o.unread(), holders: o.holders(), commands: o.commands?.() || new Map(), comeBacks: o.comeBacks?.() || new Map(), idleWakes: o.idleWakes?.() || new Map(), wakesAgain: o.wakesAgain?.() || new Map(), stretches: o.stretches?.() || new Map(), flows: o.flows?.() || new Map(), apps: o.apps?.() || [], asked: o.asked?.() || new Map(), compacting: o.compacting?.() || new Map(), there: o.there?.() || new Map(), seen, now: Date.now() });
+    const all = nowRows({ runs, folds, threads, chats: o.chats, unread: o.unread(), holders: o.holders(), commands: o.commands?.() || new Map(), comeBacks: o.comeBacks?.() || new Map(), idleWakes: o.idleWakes?.() || new Map(), wakesAgain: o.wakesAgain?.() || new Map(), stretches: o.stretches?.() || new Map(), flows: o.flows?.() || new Map(), apps: o.apps?.() || [], asked: o.asked?.() || new Map(), compacting: o.compacting?.() || new Map(), there: o.there?.() || new Map(), now: Date.now() });
     const shows = o.shows;
     groups = shows ? { needs: all.needs.filter((r) => shows(r)), works: all.works.filter((r) => shows(r)), done: all.done.filter((r) => shows(r)) } : all;
     const whole = withThreads(theirs ? { needs: [...groups.needs, ...theirs.needs], works: [...groups.works, ...theirs.works], done: [...groups.done, ...theirs.done] } : groups, { chats: factsOf, made: madeRow });

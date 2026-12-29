@@ -85,7 +85,7 @@ describe("Catch me up's quiet line (wireframe 4.6)", () => {
 
   test("the page: the line shows for a session that was unread when opened or whose turn ended while the window was hidden; typing, sending, × and Catch me up sent take it away (case 32)", () => {
     const app = appSource();
-    assert.ok(app.includes("if (row?.unread || state.unreadChains.has(chainId)) movedChains.add(chainId);"), "opened unread");
+    assert.ok(app.includes("if (row?.unread) movedChains.add(chainId);"), "opened unread");
     assert.match(app, /if \(document\.hidden && chat\.chainId\) \{\n\s*movedChains\.add\(chat\.chainId\);\n\s*paintCatchUp\(\);/);
     assert.ok(app.includes('composer.box.addEventListener("input", () => caughtUp(chatOf(state.currentId)?.chainId));'), "whoever types is caught up");
     assert.match(app, /\/\/ Whoever sends is caught up\.\n\s*caughtUp\(chat\.chainId\);/);

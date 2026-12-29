@@ -400,9 +400,8 @@ describe("the notification switches (HS-D73)", () => {
   test("each way a run ends has its own switch, all off until turned on; a tab in sight is never notified", () => {
     const n = browser("granted");
     /** @type {any} */ (doc.document).hidden = true;
-    for (const status of ["done", "error", "paused", "question"]) notifyRunEnded({ title: "t", status, chainId: `c-${status}` });
+    for (const status of ["done", "error", "paused", "question"]) notifyRunEnded({ title: "t", status });
     assert.deepEqual(n.raised, [], "nothing switched on");
-    assert.ok(state.unreadChains.has("c-done"), "the unread dot comes whatever the switches say");
     prefs.set("notifyFailed", true);
     prefs.set("notifyAsks", true);
     for (const status of ["done", "error", "question"]) notifyRunEnded({ title: status, status });
@@ -458,9 +457,8 @@ describe("the notification switches (HS-D73)", () => {
       prefs.set("notifyAsks", true);
       /** @type {any} */ (doc.document).hidden = true;
       const granted = browser("granted");
-      notifyRunEnded({ title: "t", status: "error", chainId: "c-app" });
+      notifyRunEnded({ title: "t", status: "error" });
       assert.deepEqual(granted.raised, [], "the app tells it, not the page");
-      assert.ok(state.unreadChains.has("c-app"), "the unread dot comes all the same");
       const asking = browser("default");
       ensureNotificationPermission();
       assert.equal(asking.asked(), 0, "the browser's permission is never asked in the app");

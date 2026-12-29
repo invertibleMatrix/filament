@@ -197,6 +197,7 @@ import { createAsksWaiting } from "./app/asks-waiting.js";
 import { createAtWork } from "./app/at-work.js";
 import { createChatsListed } from "./app/chats-listed.js";
 import { FEED_EVERY, createFeedReads } from "./app/feed-reads.js";
+import { createFinishedMarks, endedWell } from "./app/chats-finished.js";
 import { createPlaceMarks } from "./app/place-marks.js";
 import { createChatFeed } from "./services/chat-feed.js";
 import { FEED_RULES } from "./ui/harness/lib/feed-rows.js";
@@ -2092,10 +2093,10 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   let threadViews = null;
   // A chat's settings written: the feed's `settings` word (above), which says too whether the write put the chat in the
   // archive or brought it back (`archived`, `unarchived`) — a page's chats that name it among their threads hold it so
-  // at once (ui/harness/app.js `threadArchivedNow`) —, and the thread's folder put away or made again.
+  // at once (ui/harness/app.js `threadArchivedNow`) —, or moved its unread mark (`unread`), and the thread's folder put away or made again.
   memory.onSessionEvent = (chainId, payload) => {
     if (payload?.type !== "settings") return;
-    const moved = payload.archived ? { archived: true } : payload.unarchived ? { unarchived: true } : {};
+    const moved = { ...(payload.archived ? { archived: true } : payload.unarchived ? { unarchived: true } : {}), ...("unread" in payload ? { unread: payload.unread } : {}) };
     events.publish("settings", { type: "settings", chainId, hash: resolveChainSettings(/** @type {NonNullable<typeof memory.archive>} */ (memory.archive), config.get(), chainId)?.hash || null, ...moved });
     switchWeigh(chainId);
     // A thread on another machine archived or brought back here: its chat there with it (app/remote-threads.js).
@@ -4908,6 +4909,25 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     load: () => machineLoad.read(),
   });
   const chatFeed = createChatFeed({ events, ...feedReads, every: FEED_EVERY, log });
+  // A chat whose work ends with no window of the person's showing it takes its unread mark here, whatever is open.
+  const finishedMarks = createFinishedMarks({
+    events, log, leaving: () => draining,
+    chat: (chain) => {
+      const a = memory.archive;
+      const m = a?.metaOf(chain, ["archived", "unread", "unreadStays"]);
+      if (!a || !m || m.archived || chatOwners.awayOf(chain)) return null;
+      const lead = a.threadStarters([chain]).get(chain);
+      const away = lead ? a.archivedStarters([chain]).get(chain) : null;
+      return { unread: !!m.unread, stays: !!m.unreadStays, thread: !!lead, led: !!lead && (away ? !!away.under : !!a.chainHead(lead)) };
+    },
+    busy: (chain) => !!sessionTurns.holder(String(memory.archive?.chainHead(chain)?.key)) || sessions.asking(chain),
+    seenNow: (chain) => sessionWriters.seenNow(chain),
+    mark: (chain, display) => void memory.patchSessionSettings(chain, { patch: { display } }, { via: "finished" }),
+    quiet: () => (memory.archive ? memory.sessions("", { kinds: ["interactive", "fork"], archived: "exclude", internal: "exclude", limit: 500 }) : []).filter((/** @type {any} */ s) => s.threadOf && s.unread && !s.unreadStays && endedWell(memory.archive?.getTurns(String(s.id), { last: 1 })[0])).map((/** @type {any} */ s) => String(s.id)),
+  });
+  sessionWriters.onSeen = (chain, ms) => finishedMarks.cameToSight(chain, ms);
+  sessionWriters.onAway = (chain, ms) => finishedMarks.leftAlone(chain, ms);
+  sessionWriters.onLost = (chain, ms) => finishedMarks.wentQuiet(chain, ms);
   const handleAdmin = createAdminHandler({
     chatFeed,
     remoteKeys: folderKeys,
@@ -5252,7 +5272,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // stream — which answers every other upgrade, refusing what is none of them. A viewer's app's link carries its pages'
   // streams to this machine's loopback (b-tunnel), never to a port Filament listens on.
   const hostUpgrade = browserUpgrade({ config, browserHost, devices, tunnels: tunnelsFor({ places: ownPlaces, name: () => machine.get().name }) });
-  const runsUpgrade = runSocketUpgrade({ config, runs, liveWords, sseClients, devices, browsers, chatFeed, archive: () => memory.archive });
+  const runsUpgrade = runSocketUpgrade({ config, runs, liveWords, sseClients, devices, browsers, chatFeed, sessionWriters, here: () => machine.get()?.name || "", archive: () => memory.archive });
   const termUpgrade = terminalUpgrade({ config, terminal, devices });
   // An upgrade whose target no address reads is refused on the raw socket before any of them parses it: a throw there
   // would leave the socket open and unanswered.
@@ -5658,6 +5678,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
         for (let i = keptAtStart.length - 1; i >= 0; i--) if (out(keptAtStart[i].chainId)) keptAtStart.splice(i, 1);
       };
       const going = new Set(plan.map((p) => p.chainId));
+      finishedMarks.cutOff(keptAtStart.map((k) => k.chainId));
       for (const k of keptAtStart) if (!going.has(k.chainId)) spaceAsks?.released(k.chainId);
       letGo((chainId) => !going.has(chainId));
       // Each turn that goes on is noted until it has, before its run is ended: this machine may die in between.
@@ -6069,6 +6090,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           ownTimes.stop();
           // The threads on other machines are followed no more: none writes its cursor after memory closes.
           remoteThreads?.stop();
+          finishedMarks.stop();
           // Awaited BEFORE the flush below. memory.shutdown() now waits for the engine's async stop(), which records
           // the last operation the engine will ever emit; flushing first lost it. Found by watching a real scratch
           // shut down gracefully and finding no stop operation in ops.jsonl.

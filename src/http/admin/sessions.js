@@ -1186,6 +1186,15 @@ export function sessionRoutes(a) {
         return out.ok ? sendJson(r.res, 200, { ok: true }) : sendJson(r.res, 409, { error: out.error });
       }),
     ],
+    // A failed sub-agent's thread opened: its failure is seen on every page (lib/now.js `agentFailure`).
+    [
+      "POST",
+      "/sessions/:id/subagents/:sid/seen",
+      guard((r) => {
+        const out = subagentsOn().see(r.params.sid, r.params.id);
+        return out.ok ? sendJson(r.res, 200, { ok: true }) : sendJson(r.res, 404, { error: out.error });
+      }),
+    ],
     // The developer's own words to a running sub-agent, past its lead (HarnessV4_Tasks decision 10): `{ text }`, read at
     // its next step as their message, and its lead — the session's agent — told whom they told what. `told`: "turn"
     // where the lead's turn runs and reads it at its next step, "queue" where its next turn will; `asking`: the call
@@ -2123,7 +2132,10 @@ export function sessionRoutes(a) {
         if (!tab) return sendJson(r.res, 400, { error: "x-filament-tab is required: the tab that shows the session" });
         if (!sessionWriters) return sendJson(r.res, 200, { chainId: b.chainId ?? null, writer: tab, you: true, where: null, here: null, takesFrom: true, guards: GUARDS });
         const takeFrom = typeof b.takeFrom === "string" ? b.takeFrom.slice(0, 80) : "";
-        return sendJson(r.res, 200, { ...sessionWriters.open(tab, typeof b.chainId === "string" && b.chainId ? b.chainId : null, { take: b.take === true, takeFrom, peek: b.peek === true }), takesFrom: true, guards: GUARDS });
+        // A website's visitor sees their chat, not the person.
+        const hidden = b.hidden === true || r.who?.kind === "guest";
+        const msOf = (/** @type {unknown} */ v) => Math.max(0, Number(v) || 0);
+        return sendJson(r.res, 200, { ...sessionWriters.open(tab, typeof b.chainId === "string" && b.chainId ? b.chainId : null, { take: b.take === true, takeFrom, peek: b.peek === true, hidden, awayMs: msOf(b.awayMs), leftMs: msOf(b.leftMs) }), takesFrom: true, guards: GUARDS });
       }),
     ],
     [

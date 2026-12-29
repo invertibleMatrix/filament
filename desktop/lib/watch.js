@@ -324,8 +324,9 @@ export function createWatch({ call, now = () => Date.now(), outageMs = OUTAGE_MS
       turns.set(chain, { id: r.id, status: String(r.status) });
       if (!primed || !before || before.id !== r.id || before.status !== "running") continue;
       if (r.status === "running" || r.status === "paused") continue;
-      // Its end marks it unread there in a moment — its page, or this app's `markUnread` —: its row is read again at the
-      // next look, so the desk's Done has it then, not at the list's next minute (the review of s1a).
+      // Its end marks it unread there in a moment — its Filament does, or this app for one from before it did
+      // (`markUnread`) —: its row is read again at the next look, so the desk's Done has it then, not at the list's
+      // next minute (the review of s1a).
       moved.add(chain);
       if (r.status === "stopped" || r.status === "aborted") continue;
       const failed = r.status === "error" || r.status === "failed";
@@ -740,8 +741,8 @@ export function createFleet({ machines, cookieOf, keepSignIn = async () => {}, p
         });
     },
     /**
-     * A chat of that machine's marked unread there, as its harness's page marks a turn that ended where no page of it is
-     * open: a view-only device's mark is refused there, and that is all. A machine removed since its look is written
+     * A chat of that machine's marked unread there, for a Filament that marks none itself (main.js `marksItself`): a turn
+     * that ended where no page of it is open. A view-only device's mark is refused there, and that is all. A machine removed since its look is written
      * nothing (the review of p3-watch).
      * @param {string} id @param {string} chain
      */

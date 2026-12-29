@@ -20,7 +20,7 @@ import { renderYourSpace } from "../space/your-space.js";
 export function createRouter(page) {
   const { ALONE, POPPED, VIEW_CHAT_ONLY_WORDS, accountKeeper, accountWord, actOn, agentsKeeper, alertKeeper,
     askInChat, composer, continueChat, fullPage, goToCrafter, handFromSpace, installAgent, kept, modelNameOf, newChat,
-    openOverviewAt, openSession, openTour, projectOfChat, refreshSessionDoc, reproduceIn, sayChat, selectChat, shell,
+    openOverviewAt, openSession, openTour, outOfSight, projectOfChat, refreshSessionDoc, reproduceIn, sayChat, selectChat, shell,
     sidebar, signInTo, spaceCallbacks, spaceModels, startWithWords, toast, transcript, useResetCredit, viewOnlyPage,
     views, wstore } = page;
 
@@ -167,6 +167,7 @@ export function createRouter(page) {
     // A full-frame screen owns the frame, the header and the panes with it: they wait under it as they are — a pane's
     // page keeps what it holds, and the window's room fits them meanwhile — until the chat returns.
     shell.setScreen(isScreen(route.kind));
+    outOfSight(isScreen(route.kind), "screen");
     sidebar.atLibrary(route.kind === "library" ? route.page : route.kind === "artifacts" || route.kind === "artifact" ? "artifacts" : null);
     sidebar.atSpace(route.kind === "space" ? route.id : null, route.kind === "space" ? route.tab : null);
     sidebar.atYourSpace(route.kind === "your-space");

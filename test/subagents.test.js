@@ -3300,6 +3300,30 @@ test("a sub-agent's ceiling is kept with its thread: after a restart it goes on 
   assert.deepEqual(kept, ["1h", "5m"], "how long every sub-agent keeps its cache, as its launch read it");
 });
 
+// (fails before: yes — which failures were seen was each browser's own)
+test("a failure seen is kept with its try, across a restart; a retry that fails is a new one, and there is nothing to see in one that ended well", async () => {
+  const store = threadStore();
+  const serve = async (/** @type {any} */ { n }) => (n === 3 ? { report: "FINE" } : { status: "failed", error: "overloaded", report: "" });
+  const first = scripted(serve, store);
+  const r = await first.registry.launch({ origin: "owner", chainId: "c1", prompt: "review it" });
+  const id = r.ok ? r.id : "";
+  await (r.ok && r.done);
+  assert.deepEqual(first.registry.see(id, "c2"), { ok: false, error: `no sub-agent ${id} in this session` });
+  first.published.length = 0;
+  for (const _ of [1, 2]) assert.deepEqual(first.registry.see(id, "c1"), { ok: true });
+  assert.equal(first.published.length, 1, "said once");
+  const again = first.registry.followUp(id, { prompt: "", chainId: "c1", again: true });
+  await (again.ok && again.done);
+  const seen = (/** @type {any} */ reg) => reg.list("c1")[0].exchanges.map((/** @type {any} */ x) => !!x.seen);
+  assert.deepEqual(seen(first.registry), [true, false]);
+  first.registry.see(id, "c1");
+  const more = first.registry.followUp(id, { prompt: "", chainId: "c1", again: true });
+  await (more.ok && more.done);
+  first.registry.see(id, "c1");
+  assert.deepEqual(seen(first.registry), [true, true, false]);
+  assert.deepEqual(seen(scripted(serve, store).registry), [true, true, false], "after a restart");
+});
+
 // (fails before: yes — HarnessV4_Tasks E15 step 5 (BW-10): the registry held every sub-agent in memory alone, so a
 // restart emptied the session's list, and a message to one answered "no sub-agent … none outlives a restart")
 test("a session keeps each sub-agent's thread: after a restart it is in the list with its words and figures, and where its conversation is not there whole its next message starts a fresh agent that reads the session and the thread", async () => {

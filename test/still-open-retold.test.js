@@ -444,11 +444,11 @@ test("failures count from the newest summary in force an agent's session reads: 
 // (fails before: yes — the chat's status listed the agents at work, its own tasks and its commands, never a change that
 // waits for the agent or an agent that failed, and its capsule hid with only those left)
 test("the chat's status: a change that waits for the agent and a failure you have not opened are still open — never the person's own kept aside, a graph task's, one that started by itself or a team's worker — and the capsule says each as it is", () => {
-  const row = (/** @type {string} */ id, /** @type {Record<string, any>} */ over) => ({ id, origin: "agent", status: "done", description: id, card: { tag: "helper", name: "Helper" }, team: null, task: null, aside: false, work: null, exchanges: [{ description: id, outcome: { failure: { said: "the provider refused" } } }], ...over });
+  const row = (/** @type {string} */ id, /** @type {Record<string, any>} */ over) => ({ id, origin: "agent", status: "done", description: id, card: { tag: "helper", name: "Helper" }, team: null, task: null, aside: false, work: null, exchanges: [{ description: id, failure: { said: "the provider refused" } }], ...over });
   const rows = [
     row("sa_w", { work: { pending: 2 } }),
     row("sa_f", { origin: "owner", status: "failed" }),
-    row("sa_seen", { origin: "command", status: "failed" }),
+    row("sa_seen", { origin: "command", status: "failed", exchanges: [{ description: "sa_seen", failure: { said: "the provider refused" }, seen: true }] }),
     row("sa_helper", { status: "failed" }),
     row("sa_cut", { status: "aborted", cut: true }),
     row("sa_r", { status: "running", work: { pending: 1 } }),
@@ -459,7 +459,7 @@ test("the chat's status: a change that waits for the agent and a failure you hav
     row("sa_team", { team: { key: "builders", name: "Builders", role: "builder" }, work: { pending: 3 } }),
     row("sa_d", {}),
   ];
-  const open = stillOpenRows(rows, (r) => r.id === "sa_seen");
+  const open = stillOpenRows(rows);
   assert.deepEqual(open.map((o) => [o.row.id, o.fact, o.tone]), [
     ["sa_w", "its change waits for the agent to apply it — 2 files", "warn"],
     ["sa_f", "failed: the provider refused — open its thread to try again", "error"],

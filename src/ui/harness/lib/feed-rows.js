@@ -51,7 +51,7 @@ export const FEED_RULES = Object.freeze({
    * The chats whose agents are read: those with one's run among the newest, and those an agent of which still waits for
    * the person. @param {readonly any[]} runs @param {ReadonlyMap<string, readonly any[]>} threads @returns {string[]}
    */
-  crews: (runs, threads) => [...new Set([...chainsWithThreads(runs.slice(0, CREWS_RUNS)), ...chainsThatNeed(threads, () => true)])],
+  crews: (runs, threads) => [...new Set([...chainsWithThreads(runs.slice(0, CREWS_RUNS)), ...chainsThatNeed(threads)])],
   /**
    * The folders whose branches the newest chats' rows say: each chat's own, read whole where it is apart, and those its
    * agents wrote in. @param {ReadonlyMap<string, any>} sessions @returns {{ folder: string, apart: boolean, chain: string }[]}

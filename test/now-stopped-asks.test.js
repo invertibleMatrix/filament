@@ -239,25 +239,6 @@ test("a message a card stopped, gone again: its mark says room was made for it, 
   assert.match(app, /onCompact: \(chat, turn, choice, once, carry\) => compactAndSend\(chat, turn, choice, once, carry\),/);
 });
 
-// (fails before: yes — the review of 11-01: stopped while the page was out of sight, the chat was marked unread, and
-// after Not now Done read it as finished)
-test("Not now marks the chat read: nothing ran, so nothing finished since you looked", () => {
-  for (const unread of [true, false]) {
-    const turn = stopped();
-    const chat = { chainId: "c1", turns: [{ n: 1, status: "done" }, turn] };
-    /** @type {string[]} */
-    const calls = [];
-    const { takeBackAsked } = lift(["takeBackAsked"], {
-      state: { currentId: "a", unreadChains: new Set(unread ? ["c1"] : []) }, chatOf: () => chat, withoutAsked, againOf,
-      composer: { draft: () => "", setDraft() {}, takeBack() {} },
-      markRead: (/** @type {any} */ s) => void calls.push(`read:${s.id}`),
-      sidebar: { drawOpen() {}, homeChat: (/** @type {string} */ c) => void calls.push(`home:${c}`) },
-    });
-    takeBackAsked(chat, turn);
-    assert.deepEqual(calls, unread ? ["read:c1", "home:c1"] : ["home:c1"]);
-  }
-});
-
 // (fails before: yes — the chat stayed in Now, open, under Done · finished)
 test("Not now sends the chat home: the left bar's Now is told, by the chat's id", () => {
   const turn = stopped();
@@ -265,7 +246,7 @@ test("Not now sends the chat home: the left bar's Now is told, by the chat's id"
   /** @type {string[]} */
   const home = [];
   const { takeBackAsked } = lift(["takeBackAsked"], {
-    state: { currentId: "a", unreadChains: new Set() }, chatOf: () => chat, withoutAsked, againOf,
+    state: { currentId: "a" }, chatOf: () => chat, withoutAsked, againOf,
     composer: { draft: () => "", setDraft() {}, takeBack() {} },
     sidebar: { drawOpen() {}, homeChat: (/** @type {string} */ c) => void home.push(c) },
   });
@@ -284,7 +265,7 @@ test("Not now sends the chat home before anything draws the bar again", () => {
     calls.length = 0;
     const chat = { chainId: "c1", turns };
     const { takeBackAsked } = lift(["takeBackAsked"], {
-      state: { currentId: "a", unreadChains: new Set() }, chatOf: () => chat, withoutAsked, againOf,
+      state: { currentId: "a" }, chatOf: () => chat, withoutAsked, againOf,
       composer: { draft: () => "", setDraft() {}, takeBack: note("box") },
       transcript: { dropTurn: note("dropTurn") }, drawChat: note("drawChat"), setTitle: note("title"), paintStatus: note("status"),
       sidebar: { drawOpen: note("drawOpen"), homeChat: (/** @type {string} */ c) => void calls.push(`home:${c}`) },

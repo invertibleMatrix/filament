@@ -7,12 +7,15 @@
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
+import { Duplex } from "node:stream";
 import { startApp } from "./helpers/app.js";
 import { until } from "./helpers/wait.js";
 import { pageEvents } from "./helpers/page-events.js";
 import { fakeRunSocket } from "./helpers/run-socket.js";
 import { followRun } from "../src/ui/harness/lib/api.js";
 import { artifactAddress } from "../src/core/artifacts.js";
+import { runSocketUpgrade } from "../src/http/admin/run-socket.js";
+import { SessionWriters } from "../src/services/session-writers.js";
 
 // The followers hold their streams while the page is shown (ui/lib/put-away.js): the page's events, stood in.
 const page = pageEvents();
@@ -216,4 +219,37 @@ test("the page's follows hold one socket between them and no HTTP connection; th
     for (const f of follows) f.stop();
     await server.close();
   }
+});
+
+// (fails before: yes — a phone whose network dropped with no word of it had its chat in sight here for as long as this
+// machine's own network waited on it: what finished meanwhile was told to nobody)
+test("a socket that counts as a window and answers no ping is closed, its chat in sight no more since it was last heard; one that answers stays, and one that counts as none", (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000_000 });
+  const writers = new SessionWriters();
+  /** @type {[string, number][]} */
+  const lost = [];
+  writers.onLost = (chain, ms) => void lost.push([chain, ms]);
+  const upgrade = runSocketUpgrade({ config: { get: () => ({ server: { loopbackTrust: "legacy", maxBodyBytes: 1024 } }) }, runs: /** @type {any} */ ({}), sessionWriters: writers });
+  /** A client's frame: masked, as a browser's is. @param {number} opcode @param {string} [text] */
+  const frame = (opcode, text = "") => Buffer.concat([Buffer.from([0x80 | opcode, 0x80 | text.length, 0, 0, 0, 0]), Buffer.from(text)]);
+  const opened = (/** @type {string} */ tab) => {
+    const socket = new Duplex({ read() {}, write: (_chunk, _enc, done) => done() });
+    const req = /** @type {any} */ ({ url: "/api/runs/socket", method: "GET", headers: { host: "127.0.0.1:1", "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==" }, socket: { remoteAddress: "127.0.0.1" } });
+    assert.equal(upgrade(req, socket, tab ? frame(1, JSON.stringify({ op: "tab", key: "t", tab })) : Buffer.alloc(0)), true);
+    if (tab) writers.open(tab, `chat of ${tab}`);
+    return socket;
+  };
+  const [gone, there, page] = [opened("gone"), opened("there"), opened("")];
+  assert.deepEqual([writers.live("gone"), writers.live("there")], [true, true]);
+  for (let i = 0; i < 4; i++) {
+    assert.equal(gone.destroyed, false);
+    there.emit("data", frame(10));
+    t.mock.timers.tick(15_000);
+  }
+  assert.deepEqual([gone.destroyed, there.destroyed, page.destroyed], [true, false, false]);
+  assert.deepEqual([lost, writers.live("gone"), writers.seenNow("chat of there")], [[["chat of gone", 60_000]], false, true]);
+  // One whose page says it is over was heard until then.
+  there.emit("data", frame(8));
+  assert.deepEqual([writers.live("there"), lost.length], [false, 1]);
+  for (const s of [there, page]) s.destroy();
 });

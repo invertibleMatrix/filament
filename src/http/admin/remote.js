@@ -647,9 +647,10 @@ export const PAGES = Object.freeze(["new", "new-folder"]);
  * (ui/harness/lib/router.js `TASK_ACTS`), the desk's left bar's for a chat there. `group`: it is one of the person's
  * machines by its keys, added once for all of them (group.js). `group-phone`: so is a phone, which opens each of them and
  * whose agents work on none, as it has none (a Filament from before let them). `feed`: it keeps its chats, its Now and
- * its asks as rows, told whole once and then as they move (feed.js, and the run socket's `feed`).
+ * its asks as rows, told whole once and then as they move (feed.js, and the run socket's `feed`). `marks-unread`: it marks its own chats
+ * unread as their work ends (app/chats-finished.js), which an app marked for a Filament from before.
  */
-export const DESK = Object.freeze(["remote-key", "ask-events", "events-only", "chat-only", "person-copy", "tunnel-device", "move", "load", "chat-acts", "group", "group-phone", "feed"]);
+export const DESK = Object.freeze(["remote-key", "ask-events", "events-only", "chat-only", "person-copy", "tunnel-device", "move", "load", "chat-acts", "group", "group-phone", "feed", "marks-unread"]);
 
 /** The claim's path, answered before any caller is known (index.js). */
 export const CLAIM_PATH = "/remote/claim";

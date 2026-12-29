@@ -397,7 +397,7 @@ test("app.js: the desk's guest made on This computer's own page alone, over the 
     'import { createDeskGuest } from "./lib/desk-guest.js";',
     "if (!ALONE && !POPPED) {\n  const machines = /** @type {any} */ (globalThis).filamentMachines;\n  deskGuest = createDeskGuest({\n    bridge: machines,\n    stage: shell.contentCol,",
     "    onMoved: (g) => sidebar.showingThere(g),",
-    "    onShown: (s) => shell.setGuest(s),",
+    '    onShown: (s) => {\n      shell.setGuest(s);\n      outOfSight(!!s, "guest");\n    },',
     // A key handed over is run, and the keys go back to the chat (`handed`).
     "    if (!DESK_KEYS.includes(id)) return;\n    onShortcutKey(null, id);\n    deskGuest?.handed();",
     "function selectChat(id, opts = {}) {\n  // A chat of this computer's chosen: another machine's shown in place beside the bar goes (lib/desk-guest.js).\n  deskGuest?.close();\n  state.currentId = id;",
