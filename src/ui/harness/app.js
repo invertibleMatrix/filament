@@ -2218,7 +2218,7 @@ let deskGuest = null;
 function openWholeOn(machine, route, name = "That machine") {
   if (typeof appBridge?.openOn !== "function") return;
   void Promise.resolve(appBridge.openOn(machine, route)).then(
-    (ok) => void (ok === false && toast(`${name} is not in this window now: its chat did not open`, "err")),
+    (ok) => void (ok === false && toast(`${name} is not in this window now: it did not open`, "err")),
     () => {},
   );
 }
@@ -2246,6 +2246,7 @@ const sidebar = createSidebar(shell.sidebarHost, {
     if (deskGuest) void deskGuest.open(m, route);
     else openWholeOn(m.id, route, m.name);
   }),
+  openWhole: (m, route) => openWholeOn(m.id, route, m.name),
   // A click here that opens a task leaves a full-frame screen (Settings, a control room) for it — and opens on its Chat,
   // whatever tab it was left on (the owner's words of 10-29: "every click should open the chat tab"); an address that
   // names a view, Back and Forward keep theirs. A page that holds unsaved work is asked first (`leaving`): Keep editing

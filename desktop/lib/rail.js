@@ -56,6 +56,8 @@ const HARNESS_HASH = /^#\/[^\s#]*$/;
  * id>`, an id as a chat on another machine is named (http/admin/remote.js `LEAD_CHAT`).
  */
 export const CHAT_HASH = /^#\/task\/[A-Za-z0-9_-]{1,64}$/;
+/** A project's Space's address in a harness (src/ui/harness/lib/router.js `routeFor`), at one of its tabs or none. */
+const SPACE_HASH = /^#\/space\/[\w.:%-]{1,120}(?:\/[\w.:%-]{1,120})?$/;
 
 /**
  * What This computer's page asks to show in place (harness-preload.cjs `showChat`), read as the app takes it: the
@@ -2295,17 +2297,18 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     },
     openOn,
     /**
-     * A chat another machine's page names on a machine by that machine's Filament's id (machine-preload.cjs `openOn`: a
-     * thread's lead, on the machine whose agents started it there): `here` where the id is This computer's own Filament's
+     * A chat, or a project's Space, another machine's page names on a machine by that machine's Filament's id
+     * (machine-preload.cjs `openOn`: a thread's lead, on the machine whose agents started it there; a row of its left
+     * bar's): `here` where the id is This computer's own Filament's
      * (`hereId`), which the app opens in its own page; `there` once the window's machine of that id shows at it
      * (`openOn`); null where it opens nowhere — the page not the machine before the person (`showing`), no press of
-     * theirs in it just now (`PRESSED_MS`), an address that is no chat's (`CHAT_HASH`), an id the window keeps no
+     * theirs in it just now (`PRESSED_MS`), an address that is neither's (`CHAT_HASH`, `SPACE_HASH`), an id the window keeps no
      * machine of, or one the person disconnected, which a page never connects again.
      * @param {string | null} from  the page's machine (`hearsPage`) @param {string} id @param {string} hash @param {string} hereId
      * @returns {"here" | "there" | null}
      */
     openNamed: (from, id, hash, hereId) => {
-      if (gone || !from || from === LOCAL_ID || showing() !== from || !CHAT_HASH.test(String(hash))) return null;
+      if (gone || !from || from === LOCAL_ID || showing() !== from || ![CHAT_HASH, SPACE_HASH].some((x) => x.test(String(hash)))) return null;
       if (now() - (views.get(from)?.pressed || 0) >= PRESSED_MS) return null;
       const at = String(id || "").toLowerCase();
       if (!at) return null;

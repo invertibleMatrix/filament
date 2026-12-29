@@ -6,7 +6,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
-/** @typedef {{ rows: import("./watch.js").NowGroups, recent: import("./watch.js").DeskChat[], flags: string[] }} DeskLook */
+/** @typedef {Pick<import("./watch.js").Look, "rows" | "recent" | "projects" | "flags">} DeskLook */
 
 /** How long a look that moved is held before it is written: a machine at work moves at every look. */
 export const WRITE_MS = 30_000;
@@ -14,7 +14,7 @@ export const WRITE_MS = 30_000;
 /** A look as the file holds it, or null for what is none; what its rows say is the page's to check (src/ui/harness/lib/desk.js `readDesk`). @param {any} v @returns {DeskLook | null} */
 const lookOf = (v) => {
   const lists = [v?.rows?.needs, v?.rows?.works, v?.rows?.done, v?.recent, v?.flags];
-  return lists.every(Array.isArray) ? { rows: { needs: v.rows.needs, works: v.rows.works, done: v.rows.done }, recent: v.recent, flags: v.flags } : null;
+  return lists.every(Array.isArray) ? { rows: { needs: v.rows.needs, works: v.rows.works, done: v.rows.done }, recent: v.recent, projects: Array.isArray(v.projects) ? v.projects : [], flags: v.flags } : null;
 };
 
 /** @param {{ file: string, log?: (line: string) => void, writeMs?: number }} o */

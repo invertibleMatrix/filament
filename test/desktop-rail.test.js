@@ -625,6 +625,8 @@ describe("the rail, run", () => {
     box.emit("input-event", {}, { type: "keyDown" });
     assert.equal(t.r.openNamed("m-box", here.toUpperCase(), "#/task/lead0001", here), "here", "This computer's own Filament's id");
     assert.equal(t.r.active(), "m-box", "the app opens it in its own page: the rail moves nothing");
+    // A row of its left bar's: a project's Space, at one of its tabs (fails before: yes — nothing opened).
+    assert.equal(t.r.openNamed("m-box", here, "#/space/0a1b2c3d4e5f/pulse", here), "here");
     assert.equal(t.r.openNamed("m-box", "M-MAC", "#/task/lead0001", here), "there");
     await t.settle();
     assert.equal(t.r.active(), "m-mac", "shown");
@@ -635,6 +637,7 @@ describe("the rail, run", () => {
     assert.equal(t.r.openNamed(LOCAL_ID, "m-box", "#/task/c1", here), null, "This computer's page opens its own");
     assert.equal(t.r.openNamed(null, "m-box", "#/task/c1", here), null, "no machine's page");
     for (const bad of ["#/settings", "#/new/x", "#/task/a b", "#/task/c1/side", "#/task/", "javascript:alert(1)", ""]) assert.equal(t.r.openNamed("m-mac", "m-box", bad, here), null, bad);
+    for (const bad of ["#/space/", "#/space/a/b/c", "#/space/a b", "#/space/../x/y"]) assert.equal(t.r.openNamed("m-mac", "m-box", bad, here), null, bad);
     assert.equal(t.r.openNamed("m-mac", "m-none", "#/task/c1", here), null, "an id the window keeps no machine of");
     assert.equal(t.r.openNamed("m-mac", "", "#/task/c1", ""), null, "no id: This computer's neither");
     off("m-box", true);

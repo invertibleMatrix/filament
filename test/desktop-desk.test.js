@@ -174,7 +174,7 @@ test("a sign-in a machine sends again on the desk's and the watch's calls is kep
 test("the table alone: an operation not in it, a path, a name off the prototype, a machine not kept or This computer, a field that does not fit — refused here, nothing sent", async () => {
   const there = scripted();
   const { desk } = deskOver(there, { machines: () => [kept(), { ...kept({ id: "local", name: "This computer" }), local: true }] });
-  assert.deepEqual([...DESK_OPS].sort(), ["archive", "archive-plan", "chats", "child", "create", "delete", "detach", "holders", "live-state", "me", "mode", "pin", "rename", "search", "stop", "turn", "unread"]);
+  assert.deepEqual([...DESK_OPS].sort(), ["about", "archive", "archive-plan", "archived", "chats", "child", "create", "delete", "detach", "holders", "live-state", "me", "mode", "pin", "project-archive", "project-delete", "project-goes", "rename", "search", "space-back", "space-delete", "space-make", "stop", "turn", "unarchive", "unread"]);
   for (const op of ["fetch", "/sessions", "GET /memory/sessions", "__proto__", "constructor", "toString", "hasOwnProperty", ""]) {
     const a = await desk.call({ op, machine: "m-mac", path: "/remote/devices" });
     assert.equal(a.ok, false, op);
@@ -214,6 +214,13 @@ test("the table alone: an operation not in it, a path, a name off the prototype,
     [{ op: "archive", chat: "c1", threads: "yes" }, /threads is whether its threads are archived/],
     [{ op: "child", chat: "c1", title: "x".repeat(201), tell: false }, /title is the thread's name/],
     [{ op: "child", chat: "c1", title: "" }, /tell is whether the chat's agent is told/],
+    [{ op: "archived", page: -1 }, /page is a whole number under 10/],
+    [{ op: "archived", page: 10 }, /page is a whole number under 10/],
+    [{ op: "archived", project: "../x" }, /project is the id of a project there/],
+    [{ op: "unarchive", chat: ".." }, /chat is the id/],
+    [{ op: "about", chat: "c1/../x" }, /chat is the id/],
+    // Every project's op: an id of dots would step up its path, and the chats of no project are no project.
+    ...["project-archive", "project-goes", "project-delete", "space-make", "space-delete", "space-back"].flatMap((op) => ["..", "a/b", "", "none"].map((project) => /** @type {[any, RegExp]} */ ([{ op, project }, /project is the id of a project there/]))),
   ];
   for (const [p, words] of unfit) assert.match(String((await desk.call({ machine: "m-mac", ...p })).words), words, JSON.stringify(p));
   assert.deepEqual(there.calls, [], "nothing reached the machine");
@@ -313,6 +320,61 @@ test("a chat's menu there: each write as that machine's own list makes it, takin
   const lost = deskOver(cut);
   assert.equal((await lost.desk.call({ op: "child", machine: "m-mac", chat: "c1", title: "", tell: false })).unsure, true);
   assert.deepEqual(lost.told, [moved("c1")]);
+});
+
+// (fails before: yes — the page's bridge dropped `project` and `page`, so every act on a project there was refused)
+test("every field an operation reads is one the page's bridge hands over (harness-preload.cjs `DESK_FIELDS`), a number as its words", async () => {
+  const desk = readFileSync(new URL("../desktop/lib/desk.js", import.meta.url), "utf8");
+  const preload = readFileSync(new URL("../desktop/harness-preload.cjs", import.meta.url), "utf8");
+  const passed = [...(preload.match(/DESK_FIELDS = \[([^\]]*)\]/)?.[1] || "").matchAll(/"(\w+)"/g)].map((m) => m[1]);
+  const read = new Set([...desk.slice(0, desk.indexOf("export const DESK_OPS")).matchAll(/\bp\??\.([a-z]\w*)/g)].map((m) => m[1]));
+  assert.ok(read.has("project") && read.has("chat"), "the operations' fields are read as p.<field>");
+  assert.deepEqual([...read].filter((k) => !passed.includes(k) && k !== "tune"), []);
+  const there = scripted({ on: () => answer(200, { sessions: [] }) });
+  assert.equal((await deskOver(there).desk.call({ op: "archived", machine: "m-mac", page: "2" })).ok, true);
+  assert.match(String(there.sent().at(-1)?.path), /&offset=400$/);
+});
+
+// (fails before: yes — a project only another machine has took no menu here, and its archived chats were out of reach)
+test("a project's menu there, its archived chats and what a chat's card says once more: each by the route its own bar takes, its answer cut; a project moved has its machine's whole list read again", async () => {
+  const page = Array.from({ length: 200 }, (_, i) => ({ id: `a${i}`, title: `Old ${i}`, archived: true, project: "p1", lastAt: 200 - i, secret: 1 }));
+  const there = scripted({ on: (method, path) =>
+    path.includes("&archived=only") ? answer(200, { sessions: path.includes("offset=200") ? [{ id: "a200", title: "Oldest", archived: true }] : page })
+      : path.includes("&archived=all&project=") ? answer(200, { sessions: [{ id: "s1", title: "In a put-away project" }] })
+      : path.includes("&ids=c1") ? answer(200, { sessions: [{ id: "c1", turns: 7, state: `Shaders\u0007ported. ${"x".repeat(2000)}`, cwd: "/secret" }] })
+      : path === "/space/p1/goes" ? answer(200, { words: "Its Space goes too: 3 tasks", kept: "", more: 1 })
+      : path === "/space/p1" && method === "POST" ? answer(200, { ok: true, tasks: 2, space: { big: 1 } })
+      : path === "/space/p1/back" ? answer(200, { ok: true, takenOut: ["Pulse"], space: {} })
+      : path === "/sessions/c1/settings" ? answer(200, { ok: true, threadsBack: ["c2", "../x"], foldersNotMade: [{ folder: "/w/a", branch: "b", error: "taken", x: 1 }] })
+      : answer(200, { ok: true }) });
+  const { desk, told } = deskOver(there);
+  const ask = (/** @type {any} */ p) => desk.call({ machine: "m-mac", ...p });
+  const first = (await ask({ op: "archived" })).json;
+  assert.deepEqual([first.chats.length, first.more, first.chats[0].archived, "secret" in first.chats[0]], [200, true, true, false]);
+  assert.deepEqual([(await ask({ op: "archived", page: 1 })).json].map((j) => [j.chats[0].title, j.more]), [["Oldest", false]]);
+  assert.deepEqual((await ask({ op: "archived", project: "p9" })).json.chats.map((/** @type {any} */ c) => [c.title, c.archived]), [["In a put-away project", undefined]]);
+  const about = (await ask({ op: "about", chat: "c1" })).json;
+  assert.deepEqual([about.turns, about.last.slice(0, 16), about.last.length, Object.keys(about)], [7, "Shaders ported. ", 1000, ["turns", "last"]]);
+  assert.deepEqual(told, [], "a read moves nothing");
+  assert.deepEqual((await ask({ op: "unarchive", chat: "c1" })).json, { threadsBack: ["c2"], foldersNotMade: [{ folder: "/w/a", branch: "b", error: "taken" }] });
+  assert.deepEqual((await ask({ op: "project-goes", project: "p1" })).json, { words: "Its Space goes too: 3 tasks", kept: "" });
+  assert.deepEqual((await ask({ op: "space-make", project: "p1" })).json, { tasks: 2 });
+  assert.deepEqual((await ask({ op: "space-back", project: "p1" })).json, { takenOut: ["Pulse"] });
+  for (const op of ["space-delete", "project-archive", "project-delete"]) assert.equal((await ask({ op, project: "p1" })).ok, true, op);
+  assert.deepEqual(there.sent().slice(4).map((c) => [c.method, c.path, c.body]), [
+    ["PATCH", "/sessions/c1/settings", { patch: { display: { archived: false } } }],
+    ["GET", "/space/p1/goes", undefined],
+    ["POST", "/space/p1", {}],
+    ["POST", "/space/p1/back", {}],
+    ["DELETE", "/space/p1", {}],
+    ["POST", "/memory/projects/p1/archive", { archived: true }],
+    ["POST", "/memory/projects/p1/delete", {}],
+  ]);
+  const whole = { machine: "m-mac", type: "moved", chains: [], asked: true, whole: true };
+  assert.deepEqual(told, [{ machine: "m-mac", type: "moved", chains: ["c1", "c2"], asked: true }, whole, whole, whole, whole, whole]);
+  // Another machine's page, whose person pressed nothing a moment ago: it reads, and writes none of them.
+  assert.equal((await desk.call({ op: "archived", machine: "m-mac" }, () => false)).ok, true);
+  for (const op of ["unarchive", "space-delete", "project-archive", "project-delete"]) assert.match(String((await desk.call({ op, machine: "m-mac", chat: "c1", project: "p1" }, () => false)).words), /^Press it again/, op);
 });
 
 // (fails before: yes for the tuning — the review of x21: Run on dropped the composer's effort and tuning without a word)
@@ -721,7 +783,7 @@ test("close during a stream's wait to join again ends it there: no stream asked 
 test("main.js: the desk's bridge heard from Filament's own page in the harness window alone; its frames have the machine looked at again; reach is lib/reach.js's", () => {
   const main = readFileSync(new URL("../desktop/main.js", import.meta.url), "utf8");
   assert.match(main, /ipcMain\.handle\("filament:desk-call", \(e, p\) => \{\n\s+const from = deskFrom\(e\);\n\s+return from \? desk\.call\(p, from\.pressed\) : null;/, "This computer's page, or the person's own machine's shown whole, not a popped pane's (the hunt on s1e)");
-  assert.match(main, /if \(f\.type === "moved"\) fleet\.reread\(f\.machine, f\.chains\);\n\s+if \(f\.type !== "writer" && f\.type !== "down"\) lookSoon\(f\.machine, f\.type === "moved" && f\.asked \? ASKED_MS : SOON_MS\);/);
+  assert.match(main, /else if \(f\.type === "moved"\) fleet\.reread\(f\.machine, f\.chains, f\.whole\);\n\s+if \(f\.type !== "writer" && f\.type !== "down"\) lookSoon\(f\.machine, f\.type === "moved" && f\.asked \? ASKED_MS : SOON_MS\);/);
   assert.match(main, /machineBrowsers\.sync\(\);\n\s+nearPorts\.sync\(\);\n\s+desk\.sync\(\);/, "its streams follow the machines kept, at each look");
   assert.match(main, /machineBrowsers\.destroy\(\);\n\s+nearPorts\.destroy\(\);\n\s+desk\.close\(\);/, "and end as the app does");
   const agents = readFileSync(new URL("../desktop/lib/machine-agents.js", import.meta.url), "utf8");

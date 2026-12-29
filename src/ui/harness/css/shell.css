@@ -316,7 +316,7 @@ html.app-frame-left .view-bar { padding-left: calc(var(--wco-l) + 10px); }
 @media (prefers-reduced-motion: reduce) { .sess-title.is-named, .now-title.is-named, .c-title.is-named { animation: none; } }
 .sess-age { color: var(--color-foreground-subtle); font-size: var(--text-ui-sm); white-space: nowrap; flex: none; }
 .live-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--color-border); flex: none; }
-.sess-row:not(.desk-row):hover .sess-age { display: none; }
+.sess-row:not(.desk-row.is-away):hover .sess-age { display: none; }
 
 /* The left bar's sections (proposal_ux §3.2, §4.1): Now, Projects and the Library under one small capitalised name. */
 .lb-sec { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; padding: 0 6px 0 10px; border: 0; background: none; font: inherit; color: var(--color-foreground-subtlest); text-align: left; }

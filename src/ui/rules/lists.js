@@ -12,7 +12,7 @@ import { pinnedRows, threadParent, threadsFinished, threadsNested } from "./thre
 /** @template {Chat} C @typedef {import("./family.js").Moved<C>} Moved */
 /** @template {Chat} C @typedef {import("./family.js").Kin<C>} Kin */
 /** The machine a chat says it is on. @template {Chat} C @typedef {C["machine"]} On */
-/** A project of the machines' with none here: its key, its name ("" for a chat in no folder), the machines that have it, its chats, and when it was last worked in. @template {Chat} C @typedef {{ key: string, name: string, merge: string | null, machines: On<C>[], chats: C[], at: number }} Apart */
+/** A project of the machines' with none here: its key, its name ("" for a chat in no folder), the machines that have it, each of its projects on them by its id there (a repository's checkouts on one machine are more than one), its chats, and when it was last worked in. @template {Chat} C @typedef {{ key: string, name: string, merge: string | null, machines: On<C>[], projects: { machine: On<C>, id: string }[], chats: C[], at: number }} Apart */
 /** Where the machines' chats stand (`deskProjects`). @template {Chat} C @typedef {{ pinned: C[], led: { lead: string, chat: C }[], joined: Map<string, C[]>, apart: Apart<C>[] }} Placed */
 
 /**
@@ -55,8 +55,9 @@ export function deskProjects(desk, ownKeys, hidden = new Set(), { merge = true, 
   /** A chat's project's group here, where no project here has its repository. @param {On<C>} m @param {C} c */
   const groupOf = (m, c) => {
     const key = merge && c.merge ? `repo:${c.merge}` : `m:${m.id}/project:${c.projectId || c.project || "none"}`;
-    const g = apart.get(key) || { key, name: c.project, merge: c.merge, machines: [], chats: [], at: 0 };
+    const g = apart.get(key) || { key, name: c.project, merge: c.merge, machines: [], projects: [], chats: [], at: 0 };
     if (!g.machines.some((x) => x.id === m.id)) g.machines.push(m);
+    if (c.projectId && c.projectId !== "none" && !g.projects.some((p) => p.machine.id === m.id && p.id === c.projectId)) g.projects.push({ machine: m, id: c.projectId });
     g.at = Math.max(g.at, c.when);
     apart.set(key, g);
     return g;

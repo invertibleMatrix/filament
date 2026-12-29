@@ -232,7 +232,7 @@ test("app.js: a chat opened on another machine's whole page that the app would n
   const app = appSource();
   for (const said of [
     "function openWholeOn(machine, route, name = \"That machine\") {",
-    "(ok) => void (ok === false && toast(`${name} is not in this window now: its chat did not open`, \"err\")),",
+    "(ok) => void (ok === false && toast(`${name} is not in this window now: it did not open`, \"err\")),",
     "    else openWholeOn(m.id, route, m.name);",
     "    openWhole: (machine, route, name) => openWholeOn(machine, route, name),",
   ])

@@ -554,7 +554,7 @@ describe("Now: one chat, one place in the left bar", () => {
     assert.match(bar, /place: true,\n(?:\s+\/\/[^\n]*\n)?\s+hearsProgress: true,\n\s+held: \(\) => hold\.held\(\),/);
     // A pinned chat under Pinned with its threads (thread-fold.test.js), the rest by time.
     assert.match(bar, /const \{ pinned, apart \} = pinnedRows\(sessions\.filter\(home\)\);/);
-    assert.match(bar, /const rest = sessions\.filter\(\(s\) => !apart\.has\(String\(s\.id\)\) && home\(s\)\)\.sort\(byTime\);/);
+    assert.match(bar, /const rest = sessions\.filter\(\(s\) => !apart\.has\(String\(s\.id\)\) && !guests\.has\(String\(s\.id\)\) && home\(s\)\)\.sort\(byTime\);/);
     assert.match(bar, /const before = moving\(\) && pageShown\(\) && layout === laidOut \? notePlaces\(host\) : new Map\(\);/, "still while the page first places what already works, and while it is hidden");
     assert.match(bar, /playMoves\(host, fly, before, \{ homeOf \}\);/);
     assert.match(bar, /"data-flip": f\.there \|\| `chat:\$\{f\.id\}`,/, "a chat's row keyed the same in either place, one another machine has as its row there");

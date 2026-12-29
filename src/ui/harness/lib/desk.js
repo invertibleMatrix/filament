@@ -25,6 +25,9 @@ const STATUSES = ["online", "reconnecting", "offline", "disconnected"];
 /** The most rows of a group, and chats, read from one machine: what a list shows and more, its older pinned chats and their threads among them. */
 const ROWS_MOST = 50;
 const RECENT_MOST = 800;
+/** The most projects of a machine, and apps of one Space. */
+const PROJECTS_MOST = 300;
+const APPS_MOST = 30;
 /** The most machines read: more than anyone keeps. */
 const MACHINES_MOST = 32;
 /** The longest words kept: a title, a fact, a name. */
@@ -57,11 +60,12 @@ const NAME_MOST = 80;
  * chat, so the desk's projects list it not at all; `shelved`: its project is archived there, so they list it neither.
  * `ranOn`: what its newest turn ran on, whose maker's mark leads its row (lib/makers.js). `last`: how that turn ended,
  * where it failed or was stopped. `fresh`: no turn of it ran yet. `away`: the machine that has the chat, where this one holds a copy of it.
+ * `archived`: it is one of its archived, which its Archived view's read alone tells (`readDeskChats`).
  * `where`, `apart`, `branch`: where it works there and what that place holds not on main yet, as its own bar says them, and
  * its folder's branch. `runsOn`: a thread of a chat there that runs on another machine, of which that machine keeps this row beside its lead
  * (a stand-in); `leadThere`: the machine and its chat that started this one as a thread (rules/family.js `kinOf` joins the two).
  * @typedef {{ id: string, key: string, chain: string, title: string, project: string, projectId: string, cwd: string, when: number,
- *   unread: boolean, pinned: boolean, fresh: boolean, from: string, remoteKey: string | null, merge: string | null, aside: boolean, shelved: boolean,
+ *   unread: boolean, pinned: boolean, fresh: boolean, from: string, remoteKey: string | null, merge: string | null, aside: boolean, shelved: boolean, archived: boolean,
  *   threadOf: string | null, threadUnder: string | null, threadOfName: string, last: { fact: string, failed: boolean, at: number } | null,
  *   ranOn: import("./makers.js").RanOn | null, away: DeskAway | null, where: Said | null, apart: Said | null, branch: string, runsOn: RunsOn | null, leadThere: LeadThere | null, machine: DeskMachine, there: There }} DeskChat
  * @typedef {{ text: string, title: string }} Said  words, and what their hover says
@@ -69,8 +73,14 @@ const NAME_MOST = 80;
  * @typedef {{ machine: string, chat: string }} LeadThere
  */
 /**
+ * A project of another machine's: its id, name and folder there, whether it is archived or a Space of the person's own,
+ * its Space's rows as its own bar says them (null: none), and whether a deleted one waits to be brought back.
+ * @typedef {{ open: number, apps: import("./space-dashboards.js").AppSaid[], routines: { failed: boolean } | null, watchers: { failed: boolean } | null }} DeskSpace
+ * @typedef {{ id: string, name: string, cwd: string, archived: boolean, own: boolean, space: DeskSpace | null, back: boolean }} DeskProject
+ */
+/**
  * @typedef {{ needs: DeskRow[], works: DeskRow[], done: DeskRow[] }} DeskGroups
- * @typedef {DeskMachine & { flags: string[], rows: DeskGroups, recent: DeskChat[] }} DeskMachineSaid
+ * @typedef {DeskMachine & { flags: string[], rows: DeskGroups, recent: DeskChat[], projects: DeskProject[] }} DeskMachineSaid
  * @typedef {DeskGroups & { chats: (key: string) => import("./now.js").ChatFacts | null, made: (id: string) => DeskRow | null, led: (id: string) => { threadOf?: string, startedBy?: string, ofWords?: string, threads: string[] } | null }} DeskNow  their Now and what it is grouped by (`deskLed`)
  * @typedef {{ here: { id: string, machine: string, name: string, color: string, icon: string }, machines: DeskMachineSaid[] }} Desk
  *   `here.machine`: this computer's id as the other machines know it, that a chat of theirs names in its `away`; "" from
@@ -200,6 +210,7 @@ function chatOf(c, m) {
     merge: mergeKey(remoteKey),
     aside: c.kind === "team",
     shelved: c.shelved === true,
+    archived: c.archived === true,
     threadOf: threadOf ? chatKey(m.id, threadOf) : null,
     threadUnder: threadUnder ? chatKey(m.id, threadUnder) : null,
     threadOfName: words(c.threadOfName),
@@ -216,13 +227,32 @@ function chatOf(c, m) {
   };
 }
 
+/** @param {any} p @returns {DeskProject | null} */
+function projectOf(p) {
+  const id = idOf(p?.id);
+  if (!id) return null;
+  const s = p.space && typeof p.space === "object" ? p.space : null;
+  const fails = (/** @type {any} */ x) => (x && typeof x === "object" ? { failed: x.failed === true } : null);
+  const app = (/** @type {any} */ a) =>
+    words(a?.key) ? [{ key: words(a.key), label: words(a.label), tip: words(a.tip), draft: a.draft === true, paused: a.paused === true, fault: a.fault === true, held: a.held === true, app: a.app === true }] : [];
+  return {
+    id,
+    name: words(p.name),
+    cwd: words(p.cwd),
+    archived: p.archived === true,
+    own: p.own === true,
+    space: s && { open: Math.max(0, Math.trunc(Number(s.open)) || 0), apps: (Array.isArray(s.apps) ? s.apps.slice(0, APPS_MOST) : []).flatMap(app), routines: fails(s.routines), watchers: fails(s.watchers) },
+    back: p.back === true,
+  };
+}
+
 /**
- * A machine's chats as one of its lists answered them (the desk's `search`, desktop/lib/desk.js: chat-rows.js `deskChats`'s
- * shape), read as its rows are: each field checked or dropped, `ROWS_MOST` at most. @param {unknown} list @param {DeskMachine} m
- * @returns {DeskChat[]}
+ * A machine's chats as one of its lists answered them (the desk's `search` and `archived`, desktop/lib/desk.js:
+ * chat-rows.js `deskChats`'s shape), read as its rows are: each field checked or dropped, `most` at most.
+ * @param {unknown} list @param {DeskMachine} m @param {number} [most] @returns {DeskChat[]}
  */
-export const readDeskChats = (list, m) =>
-  (Array.isArray(list) ? list.slice(0, ROWS_MOST) : []).map((c) => chatOf(c, m)).filter(/** @returns {c is DeskChat} */ (c) => !!c);
+export const readDeskChats = (list, m, most = ROWS_MOST) =>
+  (Array.isArray(list) ? list.slice(0, most) : []).map((c) => chatOf(c, m)).filter(/** @returns {c is DeskChat} */ (c) => !!c);
 
 /**
  * The desk as the app told it, read: This computer's name and look, and each other machine with its rows and chats —
@@ -245,6 +275,7 @@ export function readDesk(raw) {
       flags: Array.isArray(x.flags) ? x.flags.filter((/** @type {unknown} */ f) => typeof f === "string" && /^[a-z][a-z0-9-]{0,39}$/.test(f)).slice(0, 32) : [],
       rows: { needs: group("needs"), works: group("works"), done: group("done") },
       recent: m.refused || !Array.isArray(x.recent) ? [] : x.recent.slice(0, RECENT_MOST).map((/** @type {any} */ c) => chatOf(c, m)).filter(/** @returns {c is DeskChat} */ (c) => !!c),
+      projects: m.refused || !Array.isArray(x.projects) ? [] : x.projects.slice(0, PROJECTS_MOST).map(projectOf).filter(/** @returns {p is DeskProject} */ (/** @type {DeskProject | null} */ p) => !!p),
     });
   }
   return { here, machines };
@@ -353,7 +384,7 @@ export function offWords(m) {
 export const awayWords = (m) => (m.status === "online" ? "" : `${offWords(m)}: its chats as they last stood`);
 
 /** What a chat's row is drawn from, in a word. @param {DeskChat} c */
-const rowKey = (c) => [c.key, c.title, c.project, c.projectId, c.when, c.unread, c.pinned, c.merge, c.aside, c.shelved, c.from, c.threadOf, c.threadUnder, c.threadOfName, !!c.last?.failed, onKey(c.ranOn), c.where?.text, c.apart?.text, c.branch, c.runsOn && [c.runsOn.machine.id, c.runsOn.machine.name, c.runsOn.chat, c.runsOn.state], c.away && [c.away.standing, c.away.to.id, c.away.at]];
+const rowKey = (c) => [c.key, c.title, c.project, c.projectId, c.when, c.unread, c.pinned, c.merge, c.aside, c.shelved, c.archived, c.from, c.threadOf, c.threadUnder, c.threadOfName, !!c.last?.failed, onKey(c.ranOn), c.where?.text, c.apart?.text, c.branch, c.runsOn && [c.runsOn.machine.id, c.runsOn.machine.name, c.runsOn.chat, c.runsOn.state], c.away && [c.away.standing, c.away.to.id, c.away.at]];
 
 /**
  * What this computer's rows wear of chats another machine has (`movedChats` `live`, `kinOf` `twins`) and stand under of
@@ -365,8 +396,8 @@ export const wornKey = (moved, kin, inNow, marks) =>
 
 /**
  * What the projects' list draws of the desk, in a word: each machine as it looks and stands, and its chats as their
- * rows say them — the list is drawn again when it moved, not at each word another machine's agent says (the review of
- * s1b: every tick drew the bar whole), and which stand in Now and which of theirs wait or work (`marks`). A machine
+ * rows say them, its projects and their Spaces — the list is drawn again when it moved, not at each word another
+ * machine's agent says (the review of s1b: every tick drew the bar whole), and which stand in Now and which of theirs wait or work (`marks`). A machine
  * left out (`hidden`) counts only with the chats `kept` keeps, so its moves draw nothing; a chat a stand-in here shows
  * (`standIns`) counts in none, nor once its stand-in comes.
  * @param {Desk | null} desk @param {ReadonlySet<string>} inNow @param {ReadonlyMap<string, string>} marks
@@ -377,7 +408,7 @@ export function deskListKey(desk, inNow, marks, hidden = new Set(), kept = ofNon
   return JSON.stringify([
     (desk?.machines || [])
       .filter((m) => deskShows(m, hidden, kept))
-      .map((m) => [m.id, m.name, m.color, m.icon, m.status, m.recent.filter((c) => stands(m, c)).map(rowKey)]),
+      .map((m) => [m.id, m.name, m.color, m.icon, m.status, m.recent.filter((c) => stands(m, c)).map(rowKey), m.projects]),
     [...inNow].sort(),
     [...marks].sort(),
   ]);

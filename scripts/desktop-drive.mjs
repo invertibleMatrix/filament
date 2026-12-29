@@ -452,8 +452,9 @@ async function driveDesk() {
   const doneS = await chatOn("DESK-HELLO");
   const askS = await chatOn("DESK-ASK", { loop: { permissions: "ask" } });
   const menuS = await chatOn("DESK-MENU");
+  const putS = await chatOn("DESK-ARCHIVE");
   // Seen there: a turn nobody saw stands in Now's Done, not under its project.
-  for (const id of [doneS, menuS]) await call(portS, `/api/sessions/${encodeURIComponent(id)}/settings`, { patch: { display: { unread: false } } }, "PATCH");
+  for (const id of [doneS, menuS, putS]) await call(portS, `/api/sessions/${encodeURIComponent(id)}/settings`, { patch: { display: { unread: false } } }, "PATCH");
 
   // Every machine in one list: the one that asks in Now's Needs you, the one that answered (seen: no row of Now's) under
   // Projects, Studio's name on each.
@@ -569,6 +570,62 @@ async function driveDesk() {
     "35. a right-click on Studio's chat: a chat's whole menu, each item done on Studio, its row here moved at once; what asks, asks on Studio's own page of it",
     whole35.slice(1).map((i) => i.label).join(", ") === MENU35 && whole35.every((i) => !i.off) && [pin35, named35, under35, deleted35].every((ms) => ms >= 0) && !!child35 && Object.values(sheets).every(Boolean),
     `${whole35.map((i) => `${i.label}${i.off ? " (off)" : ""}`).join(", ")}; pinned after ${pin35} ms, named after ${named35} ms, thread ${child35 ? "in place" : "not in place"} and listed after ${under35} ms, deleted after ${deleted35} ms; ${Object.keys(sheets).join("; ")}`,
+  );
+
+  // The project only Studio has: its own menu, a Space made there and its row here, a row's card with what Studio says of
+  // the chat, a chat archived there found under Show archived and brought back, and theirs in the list by time.
+  const groupS = `[...document.querySelectorAll(".sess-group.desk-group")].find((d) => d.querySelector(".proj")?.textContent === "studio-own")`;
+  /** A menu's item pressed by its words, the menu opened by `js`. @param {string} js @param {string} label */
+  const pressOf = async (js, label) => {
+    await inD(`(${js}, true)`);
+    return inD(`(() => { const i = ${menuItems}.find((x) => (${itemWords})(x) === ${JSON.stringify(label)}); i?.click(); return !!i })()`);
+  };
+  const right = (/** @type {string} */ el) => `${el}.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 60, clientY: 200 }))`;
+  const filter = `document.querySelector('[aria-label="Filter and sort"]').click()`;
+  const closeMenus = () => inD(`(document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })), window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })), true)`);
+  await inD(`(${right(`${groupS}.querySelector("summary")`)}, true)`);
+  const project35 = await inD(`${menuItems}.map(${itemWords}).join(", ")`);
+  await new Promise((ok) => setTimeout(ok, 400));
+  await picture(harnessD, "35-project-menu");
+  await inD(`(${menuItems}.find((x) => (${itemWords})(x) === "Make a Space")?.click(), true)`);
+  const space35 = await until(async () => (await pagesOf(debugD)).find((p) => p.url.startsWith(`${atS}/ui/harness.html`) && !p.url.includes("only=chat") && p.url.includes("#/space/")) ?? null, 5000, "the Space made there, on Studio's page").catch(() => null);
+  const said35 = space35 ? "" : String(await inD(`[...document.querySelectorAll(".zc-toast, .toast")].map((t) => t.textContent).join(" | ")`));
+  if (space35) {
+    await until(() => evalIn(space35, `!!document.querySelector(".hdr-machine:not(.hidden)") || null`), 20000, "Studio's button").catch(() => null);
+    await picture(space35, "35-project-space");
+    await evalIn(space35, `(document.querySelector(".hdr-machine").click(), true)`).catch(() => null);
+    await until(() => inRail(`document.body.classList.contains("pop") || null`), 10000, "the popover").catch(() => null);
+    await inRail(`(document.querySelector('[data-machine="local"]').click(), true)`);
+  }
+  const spaceRow35 = await took(() => inD(`!!${groupS}?.querySelector(".space-row")`), "its Space's row here");
+  const at35 = /** @type {any} */ (await inD(`(() => { const e = document.querySelector(${JSON.stringify(rowSel(doneS))}); e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(); return { x: r.left + 60, y: r.top + r.height / 2 } })()`));
+  await sendIn(harnessD, "Input.dispatchMouseEvent", { type: "mouseMoved", ...at35 }).catch(() => null);
+  const card35 = String(await until(() => inD(`(() => { const t = document.querySelector(".chat-card")?.textContent || ""; return /1 turn/.test(t) ? t : null })()`), 10000, "its card, with its turns").catch(() => inD(`document.querySelector(".chat-card")?.textContent || "no card"`)));
+  await picture(harnessD, "35-project-card");
+  await sendIn(harnessD, "Input.dispatchMouseEvent", { type: "mouseMoved", x: at35.x + 700, y: at35.y }).catch(() => null);
+  const putRow = `document.querySelector(${JSON.stringify(rowSel(putS))})`;
+  await pressOf(right(putRow), "Archive");
+  const away35 = await took(() => inD(`!${putRow}`), "the archived chat's row gone");
+  await pressOf(filter, "Show archived");
+  await closeMenus();
+  const shown35 = await took(() => inD(`!!${putRow}?.querySelector(".row-archived")`), "it under Show archived");
+  await picture(harnessD, "35-archived-there");
+  await pressOf(right(putRow), "Unarchive");
+  const back35 = await took(() => inD(`!${putRow}`), "it brought back");
+  await pressOf(filter, "Show archived");
+  await closeMenus();
+  const again35 = await took(() => inD(`!!${putRow} && !${putRow}.querySelector(".row-archived")`), "its row again");
+  await pressOf(filter, "Time");
+  await closeMenus();
+  const byTime35 = await took(() => inD(`!!document.querySelector(${JSON.stringify(`${rowSel(doneS)}.tl`)})`), "theirs by time");
+  await picture(harnessD, "35-by-time");
+  await pressOf(filter, "Project");
+  await closeMenus();
+  await until(() => inD(`!!${groupS} || null`), 10000, "by project again").catch(() => null);
+  check(
+    "35. a project only Studio has: its menu, done on Studio; its Space's row, a row's card, its archived chats and its chats by time, as this computer's own",
+    project35 === "Open its page, Make a Space, Copy path, Archive project, Delete project" && !!space35 && [spaceRow35, away35, shown35, back35, again35, byTime35].every((ms) => ms >= 0) && /On Studio/.test(card35) && /1 turn/.test(card35),
+    `menu: ${project35}; its Space ${space35 ? "made and opened there" : `not opened ("${said35}")`}, its row after ${spaceRow35} ms; card: "${card35.slice(0, 160)}"; archived: gone after ${away35} ms, listed after ${shown35} ms, back after ${back35} ms, its row again after ${again35} ms; by time after ${byTime35} ms`,
   );
 
   // The one that asks: its row alone in Needs you, nothing to answer in the bar; pressed, its chat is in place.

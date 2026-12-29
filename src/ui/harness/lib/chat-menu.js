@@ -153,17 +153,16 @@ const COMING = Object.freeze({ cancel: { label: "Cancel coming here", icon: "x" 
 /**
  * The menu of another machine's chat this computer has nothing of (the owner's of 12-25): a chat's own, each item done
  * there, and Continue here…; or what the move it comes by asks, while that is under way.
- * @param {{ machine: string, pinned: boolean, live: boolean, away: string, thread: boolean, silent: string, lacks: string, card: { words: string, acts: ("cancel" | "again" | "dismiss")[] } | null, pressed: boolean }} c
- *   `machine`: its name; `away`: the one it moved on to from there; `silent`: why that machine does nothing now, "" where
+ * @param {{ machine: string, pinned: boolean, archived?: boolean, live: boolean, away: string, thread: boolean, silent: string, lacks: string, card: { words: string, acts: ("cancel" | "again" | "dismiss")[] } | null, pressed: boolean }} c
+ *   `machine`: its name; `archived`: it is one of its archived; `away`: the one it moved on to from there; `silent`: why that machine does nothing now, "" where
  *   it answers; `lacks`: why an act of its is not given; `card`: the move's (lib/move-on.js `moveCardOf`); `pressed`: one
  *   of its acts is on its way
- * @param {{ take: () => void, act: (act: "cancel" | "again" | "dismiss") => void, acts: Omit<MenuActs, "unarchive"> }} a
+ * @param {{ take: () => void, act: (act: "cancel" | "again" | "dismiss") => void, acts: MenuActs }} a
  *   `acts`: what each item does there (far-chat.js) @returns {any[]}
  */
-export function thereMenuItems({ machine, pinned, live, away, thread, silent, lacks, card, pressed }, a) {
+export function thereMenuItems({ machine, pinned, archived = false, live, away, thread, silent, lacks, card, pressed }, a) {
   if (card?.acts.length) return card.acts.map((act, i) => ({ ...COMING[act], disabled: pressed, desc: i ? "" : card.words, onClick: () => a.act(act) }));
-  const comeHere = { why: card?.words || (away ? `it went on from ${machine} to ${away}` : ""), run: a.take };
-  // Its list tells no archived chat: none is brought back from here.
-  const items = chatMenuItems({ has: true, pinned, archived: false, thread, live, away, lacks, viewOnly: false }, { ...a.acts, unarchive: () => {}, comeHere });
+  const comeHere = { why: card?.words || (away ? `it went on from ${machine} to ${away}` : archived ? "bring it back first, with Unarchive" : ""), run: a.take };
+  const items = chatMenuItems({ has: true, pinned, archived, thread, live, away, lacks, viewOnly: false }, { ...a.acts, comeHere });
   return silent ? [{ type: "label", label: silent }, ...items.map((i) => (i.type ? i : { ...i, disabled: true, desc: "" }))] : items;
 }

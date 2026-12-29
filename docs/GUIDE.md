@@ -706,7 +706,13 @@ item done on the machine that has the chat, and **Continue here…** with them: 
 thread… and Delete chat… ask here if they ask at all; Fork…, Move to project…, Move to a worktree…, Continue on another
 machine… and Watch this chat… open the chat in place, with their question on it, so they name that machine's folders and
 projects. While that machine does not answer they are off, and the menu says so; one whose Filament is older has the
-last five off until it is updated. Go to another chat of that machine's from inside it and the bar
+last five off until it is updated. The rest of the row is yours too: its Pin, the Delete key, and the card on hover,
+whose turns and last words are read from its machine as it shows. A project only another machine has stands here as it
+does there: its Space's row first, with its routines and apps, each opening that machine's page of it, and a menu (its
+⋯, or a right-click) with **Open its Space** or **Make a Space**, **Bring back its Space**, **Copy path**, **Delete
+Space…**, **Archive project** and **Delete project**, done on that machine and asked about here, in the words that
+machine gives for what goes with it. A repository two of them have, and this computer has not, has each one's part of
+the menu under its name. Go to another chat of that machine's from inside it and the bar
 follows; choose one of this computer's and it goes — pressed while Settings, the Library or a Space is up, it leaves
 them, as this computer's chats do. A menu, a dialog, Ctrl+K or Settings of this computer's opens over it — it steps out
 of sight meanwhile —, and Ctrl+K, Ctrl+B, Alt+N, Ctrl+N, Ctrl+O and Ctrl+Shift+[ and ] pressed in it are the left bar's,
@@ -732,8 +738,9 @@ it, until they are back; Run on's Auto weighs the work on it as on any machine. 
 (`ui.desk.hidden`), so every window of the app says the same, and the same switch is a machine's **⋯ › Show chats in
 the left bar**, its **List its chats in the left bar** in Settings › Machines and `filament desk hide|show <machine>`
 (`filament desk` lists each); a move in one shows in the others at once. **Group by** gains
-**Machine**: This computer's projects first, then each other machine's under its name. Grouped by time, and in the
-Archived view, the other machines' chats show in Now alone. A chat of theirs under Pinned or a project wears its mark
+**Machine**: This computer's projects first, then each other machine's under its name. Grouped by time, every machine's
+chats stand in one list, by when they were last used, and **Show archived** lists every machine's archived chats, each
+with **Unarchive** in its menu; a machine whose archived chats could not be read is named, with why. A chat of theirs under Pinned or a project wears its mark
 there too — waiting for you, working, failed — while Now is folded. Ctrl+Shift+[ and ] move through the chats the bar
 lists, another machine's shown in place as they come — not one whose machine does not answer. Another machine's page in
 the window lists its own chats alone. A machine on Filament 0.9.85 or older says no repository for its

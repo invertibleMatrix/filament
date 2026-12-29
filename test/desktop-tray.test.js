@@ -1561,12 +1561,12 @@ describe("every machine, watched", () => {
   // (fails before: yes — the remote desk of 11-22: the watch's rows never left main.js)
   test("the desk: each other machine's rows as its last look found them — kept while it is away, none once it signs this window out, is disconnected or removed — told to this computer's page where they moved", () => {
     const main = readFileSync(new URL("../desktop/main.js", import.meta.url), "utf8");
-    assert.match(main, /for \(const m of others\) if \(m\.look && !m\.refused\) deskLooks\.set\(m\.id, \{ rows: m\.look\.rows, recent: m\.look\.recent, flags: m\.look\.flags \}\);\n/, "one that did not look this tick keeps its last");
+    assert.match(main, /for \(const m of others\) if \(m\.look && !m\.refused\) deskLooks\.set\(m\.id, \{ rows: m\.look\.rows, recent: m\.look\.recent, projects: m\.look\.projects, flags: m\.look\.flags \}\);\n/, "one that did not look this tick keeps its last");
     assert.match(main, /deskLooks\.only\(\(id\) => kept\.some\(\(k\) => k\.id === id && !k\.off\) && !others\.some\(\(o\) => o\.id === id && o\.refused\)\);\n\s+tellDesk\(\);/);
     assert.match(main, /const deskLooks = createDeskLooks\(\{ file: join\(own, "desk-looks\.json"\)/, "kept over the app's restart");
     assert.match(main, /pageKeep\.flush\(\);\n\s+deskLooks\.flush\(\);/, "and written as it quits");
     assert.match(main, /const had = k\.off \|\| refused \? null : deskLooks\.get\(k\.id\);/);
-    assert.match(main, /recent: had\?\.recent \?\? \[\], flags: had\?\.flags \?\? \[\] \};/, "its desk flags: none until a look read them");
+    assert.match(main, /recent: had\?\.recent \?\? \[\], projects: had\?\.projects \?\? \[\], flags: had\?\.flags \?\? \[\] \};/, "its desk flags: none until a look read them");
     assert.match(main, /const said = JSON\.stringify\(d\);\n\s+if \(said === deskSaid\) return;/, "told only what moved");
     // Before the tick's notification, which may end the tick early.
     const tickAt = main.indexOf("async function watchLook({ only = null } = {})");

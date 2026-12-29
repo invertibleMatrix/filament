@@ -17,7 +17,7 @@ ipcRenderer.on("filament:other-desktop", (_event, away) => {
 });
 
 /** The fields a desk operation may carry (desktop/lib/desk.js `OPS`, which checks each again). */
-const DESK_FIELDS = ["op", "machine", "chat", "q", "after", "cwd", "title", "model", "mode", "content", "on", "threads", "tell"];
+const DESK_FIELDS = ["op", "machine", "chat", "q", "after", "cwd", "title", "model", "mode", "content", "on", "threads", "tell", "project", "page"];
 /** The fields of a new chat's tuning there (desk.js `create`'s `tune`, which checks each again): Auto's effort is null. */
 const TUNE_FIELDS = ["effort", "fast", "flex", "codexSpeed", "window", "thinking"];
 /** A rectangle as plain numbers. @param {any} r */

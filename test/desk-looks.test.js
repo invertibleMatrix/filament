@@ -11,7 +11,7 @@ import { awayWords, readDesk } from "../src/ui/harness/lib/desk.js";
 import { scratchDir } from "./helpers/scratch.js";
 
 /** A look at a machine with one chat. @param {string} title */
-const look = (title) => /** @type {any} */ ({ rows: { needs: [], works: [], done: [] }, recent: [{ chain: "c1", title, project: "shop", projectId: "p1", cwd: "/w/shop", when: 1_700_000_000_000, unread: false, pinned: false, threadOf: null, kind: "interactive" }], flags: ["marks-unread"] });
+const look = (title) => /** @type {any} */ ({ rows: { needs: [], works: [], done: [] }, recent: [{ chain: "c1", title, project: "shop", projectId: "p1", cwd: "/w/shop", when: 1_700_000_000_000, unread: false, pinned: false, threadOf: null, kind: "interactive" }], projects: [{ id: "p1", name: "shop", cwd: "/w/shop", space: { open: 2, apps: [] } }], flags: ["marks-unread"] });
 
 // (fails before: yes — the looks were in memory alone: a machine off as the app started had no rows)
 test("a machine off as the app starts again stands with its chats as they last stood, and says so", () => {
@@ -26,6 +26,7 @@ test("a machine off as the app starts again stands with its chats as they last s
   // As the page reads it, before that machine was ever reached.
   const desk = readDesk({ here: { id: "local" }, machines: [{ id: "m-mac", name: "Mac", status: "offline", refused: false, color: "teal", icon: "laptop", ...had }] });
   assert.equal(desk?.machines[0].recent[0].title, "Port the shaders");
+  assert.deepEqual(desk?.machines[0].projects.map((p) => [p.id, p.cwd, p.space?.open]), [["p1", "/w/shop", 2]]);
   assert.equal(awayWords(/** @type {any} */ (desk?.machines[0])), "Mac is offline: its chats as they last stood");
 });
 
@@ -60,7 +61,7 @@ test("a file that is damaged, or a look in it that is none, costs only that", ()
     writeFileSync(file, bad);
     assert.equal(createDeskLooks({ file }).get("m-mac"), undefined, bad);
   }
-  writeFileSync(file, JSON.stringify({ "m-mac": { rows: null }, "m-lab": null, "m-pc": look("Bake the lights") }));
+  writeFileSync(file, JSON.stringify({ "m-mac": { rows: null }, "m-lab": null, "m-pc": { ...look("Bake the lights"), projects: undefined } }));
   const looks = createDeskLooks({ file });
-  assert.deepEqual([looks.get("m-mac"), looks.get("m-lab"), looks.get("m-pc")?.recent.length], [undefined, undefined, 1]);
+  assert.deepEqual([looks.get("m-mac"), looks.get("m-lab"), looks.get("m-pc")?.recent.length, looks.get("m-pc")?.projects], [undefined, undefined, 1, []], "one kept before projects were");
 });

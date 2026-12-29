@@ -22,7 +22,7 @@ export const markOf = (el) => {
   return mark ? mark.getAttribute("data-b") || (mark.classList.contains("run") ? "run" : "") : "";
 };
 
-/** @typedef {{ sessions: any[], projects: any[], runs: any[], places?: Record<string, any> }} Filament  `places`: its folders' branches, as `/git/where` reads them */
+/** @typedef {{ sessions: any[], projects: any[], runs: any[], places?: Record<string, any>, spaces?: any }} Filament  `places`: its folders' branches, as `/git/where` reads them; `spaces`: its Spaces, as `/spaces` says them */
 /** @typedef {{ id: string, name: string, color?: string, icon?: string }} Machine */
 
 /** A machine's Filament, as its admin API answers. @param {Filament} f @returns {(path: string) => any} */
@@ -30,6 +30,7 @@ export const api = (f) => (path) => {
   const u = new URL(`http://x${path}`);
   if (u.pathname === "/memory/sessions") return { sessions: (u.searchParams.get("kind") || "").includes("interactive") && !Number(u.searchParams.get("offset")) ? structuredClone(f.sessions).filter((s) => !!s.archived === (u.searchParams.get("archived") === "only")) : [] };
   if (u.pathname === "/memory/projects") return { projects: structuredClone(f.projects) };
+  if (u.pathname === "/spaces" && f.spaces) return structuredClone(f.spaces);
   if (u.pathname === "/git/where") return { places: Object.fromEntries(u.searchParams.getAll("cwd").map((cwd) => [cwd, f.places?.[cwd] || null])) };
   if (u.pathname === "/runs") return { runs: structuredClone(f.runs) };
   return { sessions: [], projects: [], runs: [], places: {}, events: [], subagents: [] };
@@ -48,7 +49,7 @@ export async function deskOf(here, others) {
       await new Promise((r) => setImmediate(r));
       look = await watch?.look();
     }
-    return { color: "teal", icon: "laptop", ...m, status, refused: false, rows: look?.rows || { needs: [], works: [], done: [] }, recent: look?.recent || [], flags: [] };
+    return { color: "teal", icon: "laptop", ...m, status, refused: false, rows: look?.rows || { needs: [], works: [], done: [] }, recent: look?.recent || [], projects: look?.projects || [], flags: [] };
   }));
   return JSON.parse(JSON.stringify({ here: { color: "blue", icon: "monitor", ...here, id: "local", machine: here.id }, machines: list }));
 }

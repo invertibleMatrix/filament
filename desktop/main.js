@@ -2126,7 +2126,7 @@ async function run() {
   /** The desk as this computer's page last heard it, and as sent. @type {any} */
   let deskNow = null;
   let deskSaid = "";
-  /** This computer's own Now, chats and desk flags as its last look found them: what another machine's page lists them from. @type {{ rows: any, recent: any[], flags: string[] } | null} */
+  /** This computer's own Now, chats and desk flags as its last look found them: what another machine's page lists them from. @type {{ rows: any, recent: any[], projects: any[], flags: string[] } | null} */
   let deskHere = null;
   /**
    * The other machine whose page, shown whole, lists every machine's chats as its own app would there: one of the
@@ -2157,7 +2157,7 @@ async function run() {
       const row = machineRows.find((r) => r.id === k.id);
       const refused = !k.off && !!row?.refused;
       const had = k.off || refused ? null : deskLooks.get(k.id);
-      return { id: k.id, name: k.name, status: k.off ? "disconnected" : (row?.status ?? "reconnecting"), refused, color: colorOf(k), icon: iconOf(k), rows: had?.rows ?? { needs: [], works: [], done: [] }, recent: had?.recent ?? [], flags: had?.flags ?? [] };
+      return { id: k.id, name: k.name, status: k.off ? "disconnected" : (row?.status ?? "reconnecting"), refused, color: colorOf(k), icon: iconOf(k), rows: had?.rows ?? { needs: [], works: [], done: [] }, recent: had?.recent ?? [], projects: had?.projects ?? [], flags: had?.flags ?? [] };
     }),
   });
   /**
@@ -2168,7 +2168,7 @@ async function run() {
     const { machines } = deskOf();
     const it = machines.find((m) => m.id === id);
     const up = localWatched().status;
-    const here = { id: hereId(), name: ownName() || LOCAL_NAME, status: up, refused: false, ...hereLook(), ...(deskHere ?? { rows: { needs: [], works: [], done: [] }, recent: [], flags: [] }) };
+    const here = { id: hereId(), name: ownName() || LOCAL_NAME, status: up, refused: false, ...hereLook(), ...(deskHere ?? { rows: { needs: [], works: [], done: [] }, recent: [], projects: [], flags: [] }) };
     return { here: { id: LOCAL_ID, machine: id, name: it?.name ?? "", color: it?.color, icon: it?.icon }, machines: [here, ...machines.filter((m) => m.id !== id)] };
   };
   /** The desk as another machine's page last heard it: whose, and as sent. */
@@ -2258,8 +2258,10 @@ async function run() {
     keepSignIn,
     learn: async (m, r) => void (m.id !== hereId() && (await learner.learn(m, r))),
     tell: (f) => {
-      if (f.type === "moved" && f.machine === hereId()) for (const c of f.chains) watch.reread(c);
-      else if (f.type === "moved") fleet.reread(f.machine, f.chains);
+      if (f.type === "moved" && f.machine === hereId()) {
+        if (f.whole) watch.rereadWhole();
+        for (const c of f.chains) watch.reread(c);
+      } else if (f.type === "moved") fleet.reread(f.machine, f.chains, f.whole);
       if (f.type !== "writer" && f.type !== "down") lookSoon(f.machine, f.type === "moved" && f.asked ? ASKED_MS : SOON_MS);
       // What it is overloaded in, until its stream is down: what stands then is said by its next hello.
       if (f.machine !== hereId() && (f.type === "hello" || f.type === "overload" || f.type === "down")) {
@@ -2328,8 +2330,8 @@ async function run() {
     if (rail.isMine(e.sender)) openWindow("harness", /^#\/\S*$/.test(String(route)) ? String(route) : "#/");
     else rail.openOn(id, String(route ?? ""));
   });
-  // A machine's page naming a chat on a machine by that machine's Filament's id (machine-preload.cjs `openOn`: a thread's
-  // lead, on the machine whose agents started it there), from the page before the person alone: This computer's opens
+  // A machine's page naming a chat or a Space on a machine by that machine's Filament's id (machine-preload.cjs `openOn`: a
+  // thread's lead, on the machine whose agents started it there; a row of its left bar's), from the page before the person alone: This computer's opens
   // in its page, another kept machine's shows at it (rail.js `openNamed`).
   ipcMain.handle("filament:machines-open-on", (e, p) => {
     const route = String(p?.route ?? "");
@@ -2445,7 +2447,7 @@ async function run() {
       const [w, others] = await Promise.all([up && (!only || only.has(hereId())) ? watch.look().catch(() => null) : null, fleet.look({ only }).catch(() => [])]);
       if (quitting) return;
       if (w) needsCount = w.needs;
-      if (w) deskHere = { rows: w.rows, recent: w.recent, flags: [...w.flags] };
+      if (w) deskHere = { rows: w.rows, recent: w.recent, projects: w.projects, flags: [...w.flags] };
       // The machines as kept now: one removed, disconnected or added while the looks were under way is said as it stands.
       const kept = readKept(machinesFile);
       // The turns at work on each, where its look landed: a machine not read since keeps what it said last.
@@ -2459,7 +2461,7 @@ async function run() {
         rail?.paint();
       }
       // The desk: each machine's rows as its look found them — one that did not look this tick keeps its last.
-      for (const m of others) if (m.look && !m.refused) deskLooks.set(m.id, { rows: m.look.rows, recent: m.look.recent, flags: m.look.flags });
+      for (const m of others) if (m.look && !m.refused) deskLooks.set(m.id, { rows: m.look.rows, recent: m.look.recent, projects: m.look.projects, flags: m.look.flags });
       deskLooks.only((id) => kept.some((k) => k.id === id && !k.off) && !others.some((o) => o.id === id && o.refused));
       tellDesk();
       // A Filament from before it marked its own chats unread (`marks-unread`): a turn that ended where no page of its
