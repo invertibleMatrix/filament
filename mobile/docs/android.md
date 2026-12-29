@@ -1,6 +1,45 @@
-# Android development on macOS
+# Android development
 
-## Prerequisites
+The app is built on Windows and tried on a phone. The part for macOS below it does the same with an emulator.
+
+## On Windows
+
+Needs JDK 17 (Temurin) and an Android SDK with `platforms;android-37.0`, `build-tools;36.0.0`,
+`build-tools;37.0.0`, `cmake;3.22.1`, `ndk;27.1.12297006` and `platform-tools`. Without that NDK, Gradle stops with
+"NDK not configured" before it compiles anything. Install a part, once its licence is accepted by the person whose
+computer it is, with `sdkmanager --sdk_root=<the SDK> "ndk;27.1.12297006"`.
+
+In Git Bash, from `mobile/`:
+
+```sh
+export JAVA_HOME='C:\Program Files\Eclipse Adoptium\jdk-17.0.17.10-hotspot'
+export ANDROID_HOME='H:\AndroidSDK\SDK'
+export GRADLE_USER_HOME="$(cygpath -w "$PWD/.gradle/home")"
+export TMP="$(cygpath -w "$LOCALAPPDATA/Temp")" TEMP="$(cygpath -w "$LOCALAPPDATA/Temp")"
+export CI=1 EXPO_NO_TELEMETRY=1 NODE_ENV=production CMAKE_BUILD_PARALLEL_LEVEL=4
+npx expo prebuild --platform android --no-install
+(
+  cd android &&
+  ./gradlew --no-daemon --max-workers=4 -Pandroid.builder.sdkDownload=false \
+    -Pexpo.android.cmakeObjectPathMax=0 -PreactNativeArchitectures=arm64-v8a :app:assembleRelease
+)
+```
+
+The app is then `android/app/build/outputs/apk/release/app-release.apk`. `sdkDownload=false` keeps Gradle from
+installing parts of the SDK by itself. `cmakeObjectPathMax=0` has CMake shorten the names of what it compiles: the
+ninja that comes with CMake 3.22.1 takes none over 260 characters, and Expo tells CMake not to mind. `prebuild` is
+needed again only when `app.json`, a plugin or a native dependency changed.
+
+**Code colours.** `react-native-enriched-markdown` fetches the grammars it colours code with as it is installed, and in
+Git Bash that fails without a word: its `tar` takes `C:` for another computer. Gradle then stops and says the grammars
+are missing. Fetch them after each `npm install` or `npm ci`, with `TMP` and `TEMP` as above:
+
+```sh
+INIT_CWD="$(cygpath -w "$PWD")" PATH="/c/Windows/System32:$PATH" "$(command -v node)" \
+  node_modules/react-native-enriched-markdown/postinstall.mjs
+```
+
+## Prerequisites on macOS
 
 Use an Apple Silicon Mac with Node.js, npm and Python 3.8 or later. Keep
 the Android tools in `$HOME/Library/Developer/FilamentMobile` (`$FM`) and
