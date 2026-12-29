@@ -787,6 +787,20 @@ export class MemoryService {
     const keep = !!this.archive && this.#archiveWith === archiveWith;
     this.stop({ keepArchive: keep });
     this.openedWith = signature;
+    try {
+      this.#open(keep, archiveWith);
+    } catch (e) {
+      // Cut short, it is not open with these settings: the next start opens it, rather than find them unchanged.
+      this.openedWith = null;
+      throw e;
+    }
+  }
+  /**
+   * What `start` opens, by the settings as they are: the archive, unless `keep` says the one open stays, then the engine
+   * and the brain over it. @param {boolean} keep @param {string} archiveWith  what the archive opens with
+   */
+  #open(keep, archiveWith) {
+    const m = this.cfg();
     // The archive opens whether memory is on or off: it is the record every native session, transcript and
     // inspector reads (HarnessV2 D6, "recording never stops"). The switch decides what rides on top of it — the
     // engine, the learner, the injections, the tools — exactly as the per-session knob does (off = muted).

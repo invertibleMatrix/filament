@@ -3,6 +3,7 @@
 // test/chat-seen.test.js), and the page says with the chat it shows whether anyone has it in sight (lib/in-sight.js).
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { mockTimers } from "./helpers/clock.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { until } from "./helpers/wait.js";
 import { BACK_MS, createInSight } from "../src/ui/harness/lib/in-sight.js";
@@ -77,7 +78,7 @@ test("a chat's unread mark is drawn as the feed says it: a finished thread stand
 
 // (fails before: yes — nothing said it: a chat left open on a screen nobody sat at was read as seen, and a phone was told nothing)
 test("the page says it is out of sight as it is hidden, and once nobody has touched it for a while; a touch, or shown again, takes it back", (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+  mockTimers(t.mock.timers, { apis: ["setTimeout", "Date"], now: 1_000_000 });
   const target = new EventTarget();
   /** @type {any[]} */
   const said = [];
