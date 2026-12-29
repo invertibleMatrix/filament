@@ -80,6 +80,27 @@ describe("the store: on disk with the chat, a folder a task", () => {
     assert.equal(existsSync(join(dir, "c1")), false);
   });
 
+  // (fails before: yes — the owner's agent, 12-30: `Tools/Agent/README.md` and `Docs/UISpec/README.md` were both kept as
+  // README.md, the second in place of the first)
+  test("two files of one name from two folders are both kept, and each opens by its name or its path; the same path again replaces its own", () => {
+    const dir = tempDir("twins");
+    const s = createTaskNotes({ dir, now: () => T0 });
+    const keep = (/** @type {string} */ from, /** @type {string} */ words) => s.keepFile("c1", T0, "t1", { name: from.split("/").at(-1) || "", data: Buffer.from(words), by: "a", from });
+    const at = (/** @type {string} */ key) => readFileSync(/** @type {any} */ (s.file("c1", T0, "t1", key)).path, "utf8");
+    assert.deepEqual(keep("Tools/Agent/README.md", "tools"), { ok: true, name: "README.md", replaced: null });
+    assert.deepEqual(keep("Docs/UISpec/README.md", "spec"), { ok: true, name: "UISpec-README.md", replaced: null });
+    assert.deepEqual(keep("Old/UISpec/README.md", "old"), { ok: true, name: "Old-UISpec-README.md", replaced: null });
+    assert.deepEqual([at("README.md"), at("UISpec-README.md"), at("Tools/Agent/README.md"), at("Docs\\UISpec\\README.md"), at("/work/Old/UISpec/README.md")], ["tools", "spec", "tools", "spec", "old"]);
+    assert.equal(s.file("c1", T0, "t1", "Elsewhere/README.md"), null, "a path none was kept from is no other folder's file");
+    assert.deepEqual(keep("./Docs/UISpec/README.md", "spec, newer"), { ok: true, name: "UISpec-README.md", replaced: 4 });
+    assert.deepEqual(keep("/work/Tools/Agent/README.md", "tools, whole path"), { ok: true, name: "README.md", replaced: 5 });
+    assert.deepEqual(s.list("c1", T0, "t1").files.map((x) => x.name), ["README.md", "UISpec-README.md", "Old-UISpec-README.md"]);
+    assert.equal(s.forget("c1", T0, "t1", "Docs/UISpec/README.md"), "file");
+    assert.deepEqual([at("README.md"), s.file("c1", T0, "t1", "UISpec-README.md")], ["tools, whole path", null]);
+    // Read back from disk by a store that starts again.
+    assert.equal(readFileSync(/** @type {any} */ (createTaskNotes({ dir }).file("c1", T0, "t1", "Old/UISpec/README.md")).path, "utf8"), "old");
+  });
+
   // (fails before: yes — no limits existed)
   test("its limits are refused in words, and a store with no folder, or a name no folder of its own, keeps nothing", () => {
     const s = createTaskNotes({ dir: tempDir("limits") });
@@ -259,7 +280,7 @@ describe("the runner: keep and read change nothing in the graph, and let go of n
     ok(r.runner.apply("c1", { action: "keep", title: "The plan", text: "Every control stays on screen.\nThen the mocks." }));
     // The list: notes and files, a line each.
     const list = ok(r.runner.apply("c1", { action: "read", id: "t1" }));
-    assert.equal(list.text, `Kept behind t1: 1 note, 2 files.\nNotes:\n- "Designer review" — 150,000 characters, kept 2026-10-24 12:00 UTC by the agent: line 0: the Designer's review says every control stays on screen.\nFiles:\n- shot.png — ${PNG.length} bytes, kept 2026-10-24 12:00 UTC by the agent\n- login_wireframe.html — 16 bytes, kept 2026-10-24 12:00 UTC by the agent\nRead one: tasks read with id t1 and its title — a note's, or a file's name.\nKept elsewhere in this graph: the graph itself (1 note).`);
+    assert.equal(list.text, `Kept behind t1: 1 note, 2 files.\nNotes:\n- "Designer review" — 150,000 characters, kept 2026-10-24 12:00 UTC by the agent: line 0: the Designer's review says every control stays on screen.\nFiles:\n- shot.png — ${PNG.length} bytes, kept 2026-10-24 12:00 UTC by the agent\n- login_wireframe.html — 16 bytes, kept 2026-10-24 12:00 UTC by the agent\nRead one: tasks read with id t1 and its title — a note's, or a file's name or path.\nKept elsewhere in this graph: the graph itself (1 note).`);
     // The note, whole, in parts.
     /** @type {string[]} */
     const parts = [];

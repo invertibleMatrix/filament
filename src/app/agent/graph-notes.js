@@ -13,7 +13,7 @@ import { readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, relative, resolve } from "node:path";
 import { IMAGE_MAX_BYTES, imageBlock, imageTypeOf, sizeWords } from "../../core/media.js";
 import { FIND_HITS, foundLine, holdsAll } from "../../core/task-graph.js";
-import { NOTES_LIMITS } from "../../services/task-notes.js";
+import { fileName, NOTES_LIMITS } from "../../services/task-notes.js";
 import { folderVerdict } from "./turn.js";
 
 /** How much of a note or a text file one answer carries: under the loop's guard on a result (hands.js), with room for its lines. */
@@ -100,8 +100,8 @@ export function createGraphNotes({ notes, fileFrom = null, pictureFrom = null })
         not.push(`${path}: ${f.error}`);
         continue;
       }
-      const r = s.keepFile(chainId, a.graph, a.task, { name: f.name, data: f.data, by });
-      if (r.ok) did.push(`kept the file ${r.name}, ${sizeWords(f.data.length)}${r.replaced === null ? "" : ` — in place of the one of that name, ${sizeWords(r.replaced)}`}`);
+      const r = s.keepFile(chainId, a.graph, a.task, { name: f.name, data: f.data, by, from: path });
+      if (r.ok) did.push(`kept the file ${r.name}${r.name === fileName(f.name) ? "" : `, which is ${path}`}, ${sizeWords(f.data.length)}${r.replaced === null ? "" : ` — in place of the one kept before, ${sizeWords(r.replaced)}`}`);
       else not.push(`${path}: ${r.error}`);
     }
     if (a.picture) {
@@ -131,8 +131,8 @@ export function createGraphNotes({ notes, fileFrom = null, pictureFrom = null })
     if (!l.notes.length && !l.files.length) return { ok: true, text: [`Nothing is kept ${behind(a)} yet: tasks keep keeps a note there — title and text — or files, or a picture by its name.`, also].filter(Boolean).join("\n"), kept: false };
     const out = [`Kept ${behind(a)}: ${countWords({ notes: l.notes.length, files: l.files.length })}.`];
     if (l.notes.length) out.push("Notes:", ...l.notes.map((n) => `- "${n.title}" — ${chars(n.chars)}, kept ${when(n.at)} by ${n.by}${n.first ? `: ${n.first}` : ""}`));
-    if (l.files.length) out.push("Files:", ...l.files.map((x) => `- ${x.name} — ${sizeWords(x.bytes)}, kept ${when(x.at)} by ${x.by}`));
-    out.push(`Read one: ${readHow(a)} and its title — a note's, or a file's name.`);
+    if (l.files.length) out.push("Files:", ...l.files.map((x) => `- ${x.name}${x.from && !x.from.replace(/\\/g, "/").endsWith(x.name) ? ` (${x.from})` : ""} — ${sizeWords(x.bytes)}, kept ${when(x.at)} by ${x.by}`));
+    out.push(`Read one: ${readHow(a)} and its title — a note's, or a file's name or path.`);
     if (also) out.push(also);
     return { ok: true, text: out.join("\n"), kept: false };
   };
