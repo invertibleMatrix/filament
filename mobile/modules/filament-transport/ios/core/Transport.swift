@@ -4,9 +4,7 @@ import Foundation
 private let textMost = 32 * 1024 * 1024
 /// The most a machine may say of itself, which anyone at an address is asked.
 private let whoMost = 64 * 1024
-private let messageMost = 64 * 1024 * 1024
 private let pairLimit = 20_000
-private let upgradeLimit = 12_000
 
 /// Where a machine is met for the first time: `print` is its certificate's, which an address on the tailnet does without.
 struct Target {
@@ -264,7 +262,7 @@ final class Transport {
   }
 
   /// Its files. A machine names itself, so its name is no folder's.
-  private func folder(_ id: String) -> URL { files.appendingPathComponent(hash(Data(id.utf8)), isDirectory: true) }
+  private func folder(_ id: String) -> URL { files.appendingPathComponent(sha256(Data(id.utf8)), isDirectory: true) }
 
   func request(_ id: String, _ machine: String, _ ask: Ask, _ done: @escaping (Result<Reply, Fault>) -> Void) {
     asked(done) { [self] in
@@ -272,7 +270,7 @@ final class Transport {
       var (line, request) = try signed(book.get(machine), ask.origin, ask.path, ask.headers)
       request.httpMethod = ask.method
       let body = ask.method == "GET" ? nil : Data((ask.body ?? "").utf8)
-      let file = ask.file ? folder(machine).appendingPathComponent(hash(Data(ask.path.utf8))) : nil
+      let file = ask.file ? folder(machine).appendingPathComponent(sha256(Data(ask.path.utf8))) : nil
       try go(id, machine, line, request, body: body, limit: ask.limit, to: file, done)
     }
   }

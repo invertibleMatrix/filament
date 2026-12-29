@@ -2,6 +2,9 @@ import Foundation
 
 /// How often a socket is asked whether its machine is still there: one that slept, or a network that went, says no end.
 private let pingEvery = 20
+/// The largest message a socket takes, and how long one may take to open.
+private let messageMost = 64 * 1024 * 1024
+private let upgradeLimit = 12_000
 
 /// What comes on a socket, its end last and once.
 enum Said {
@@ -141,7 +144,7 @@ final class Line: NSObject, URLSessionDataDelegate, URLSessionWebSocketDelegate 
       return completionHandler(.cancelAuthenticationChallenge, nil)
     }
     if looks {
-      shown = Pin.leaf(trust).map { hash(SecCertificateCopyData($0) as Data) }
+      shown = Pin.leaf(trust).map { sha256(SecCertificateCopyData($0) as Data) }
       return completionHandler(.cancelAuthenticationChallenge, nil)
     }
     guard let known = pin else { return completionHandler(.performDefaultHandling, nil) }

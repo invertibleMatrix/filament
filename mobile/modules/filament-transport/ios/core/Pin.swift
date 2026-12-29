@@ -12,7 +12,7 @@ struct Fault: Error {
   }
 }
 
-func hash(_ bytes: Data) -> String { SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined() }
+func sha256(_ bytes: Data) -> String { SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined() }
 
 /// Who a machine is on a network: the certificate it said it has as it was paired, and that certificate's own key.
 /// SHA-256 each, in hex.
@@ -36,7 +36,7 @@ struct Pin: Codable, Equatable {
     guard let leaf = Pin.leaf(trust) else { return nil }
     let shown = Pin.key(of: leaf)
     if let key { return key == shown ? self : nil }
-    return hash(SecCertificateCopyData(leaf) as Data) == cert ? Pin(cert: cert, key: shown) : nil
+    return sha256(SecCertificateCopyData(leaf) as Data) == cert ? Pin(cert: cert, key: shown) : nil
   }
 
   static func leaf(_ trust: SecTrust) -> SecCertificate? { (SecTrustCopyCertificateChain(trust) as? [SecCertificate])?.first }
@@ -49,6 +49,6 @@ struct Pin: Codable, Equatable {
     guard let key = SecCertificateCopyKey(leaf), let point = SecKeyCopyExternalRepresentation(key, nil) as Data?,
       let kind = SecKeyCopyAttributes(key) as? [CFString: Any], kind[kSecAttrKeyType] as? String == kSecAttrKeyTypeECSECPrimeRandom as String, point.count == 65
     else { return nil }
-    return hash(p256 + point)
+    return sha256(p256 + point)
   }
 }
