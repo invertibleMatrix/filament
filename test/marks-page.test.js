@@ -140,7 +140,7 @@ test("Mark as unread draws the chat as the server's answer has it", async () => 
     itemOf("Mark as unread").click();
     await until(() => writes.length === 1, "the write");
     await new Promise((r) => setImmediate(r));
-    assert.deepEqual(writes[0][1], { display: { unread: true } });
+    assert.deepEqual(writes[0][1], { display: { unread: true, unreadStays: true } }, "the mark is the person's own, and stays until the chat is opened");
     assert.equal(rowOf(host, "c1").classList.contains("unr"), false, "the server's answer: read");
   });
 });

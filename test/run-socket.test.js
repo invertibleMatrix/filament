@@ -8,6 +8,7 @@ import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { Duplex } from "node:stream";
+import { mockTimers } from "./helpers/clock.js";
 import { startApp } from "./helpers/app.js";
 import { until } from "./helpers/wait.js";
 import { pageEvents } from "./helpers/page-events.js";
@@ -224,7 +225,7 @@ test("the page's follows hold one socket between them and no HTTP connection; th
 // (fails before: yes — a phone whose network dropped with no word of it had its chat in sight here for as long as this
 // machine's own network waited on it: what finished meanwhile was told to nobody)
 test("a socket that counts as a window and answers no ping is closed, its chat in sight no more since it was last heard; one that answers stays, and one that counts as none", (t) => {
-  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000_000 });
+  mockTimers(t.mock.timers, { apis: ["setInterval", "Date"], now: 1_000_000 });
   const writers = new SessionWriters();
   /** @type {[string, number][]} */
   const lost = [];
