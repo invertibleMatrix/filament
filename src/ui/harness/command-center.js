@@ -13,7 +13,7 @@
 // one's: its page is asked for them, and does them (lib/chat-ask.js).
 import { h } from "../lib/dom.js";
 import { listedProjectName } from "./state.js";
-import { readDeskChats } from "./lib/desk.js";
+import { offWords, readDeskChats } from "./lib/desk.js";
 import { api } from "./lib/api.js";
 import { store } from "../lib/store.js";
 import { dialog, pills } from "./lib/ui.js";
@@ -354,7 +354,10 @@ export function createCommandCenter(cb) {
         const insert = (/** @type {string} */ path) => (far ? doThere({ op: "insert", text: `${fileTag(path)} ` }) : cb.onInsert?.(`${fileTag(path)} `));
         // The other machines searched for what is typed, those that answer now: after this computer's own parts, so
         // none of theirs holds its rows back (a part is drawn below the ones that came), once typing rests.
-        const machines = want("tasks") && raw && cb.deskCall ? (cb.machines?.() || []).filter((m) => m.status === "online" && !m.refused) : [];
+        const listed = want("tasks") && raw && cb.deskCall ? cb.machines?.() || [] : [];
+        const machines = listed.filter((m) => !offWords(m));
+        // One that does not answer is said to be left out, but where the person disconnected it.
+        const away = listed.filter((m) => offWords(m) && m.status !== "disconnected");
         const rested = machines.length ? new Promise((r) => setTimeout(r, THERE_WAIT_MS)).then(() => mine === seq) : Promise.resolve(false);
         /** Why a machine's search found nothing, by its id: said under its name. @type {Map<string, string>} */
         const thereWhy = new Map();
@@ -411,7 +414,7 @@ export function createCommandCenter(cb) {
           const localOut = came.slice(0, LOCAL_PARTS).indexOf(null);
           if (localOut < 0) machines.forEach((_, j) => void (came[LOCAL_PARTS + j] !== null && !order.includes(j) && order.push(j)));
           const facts = far ? null : cb.settings?.() || null;
-          draw(raw, actions, came, localOut < 0 ? LOCAL_PARTS : localOut, { machines, thereWhy, order, said: far ? farSaid : facts && settingsSaid(raw, facts), onSet: far ? (row) => doThere({ op: "set", row }) : (row) => cb.onSetting?.(row) });
+          draw(raw, actions, came, localOut < 0 ? LOCAL_PARTS : localOut, { machines, away, thereWhy, order, said: far ? farSaid : facts && settingsSaid(raw, facts), onSet: far ? (row) => doThere({ op: "set", row }) : (row) => cb.onSetting?.(row) });
           if (localOut >= 0) {
             await parts[localOut];
             continue;
@@ -426,14 +429,14 @@ export function createCommandCenter(cb) {
        * The list as the parts that came draw it, this computer's first `upto` of them: the empty line, the examples that
        * follow what was found and the history wait for the last.
        * `machines`: the other machines searched, whose parts follow this computer's, drawn in `order` once this
-       * computer's are; `thereWhy` why one found nothing. The history waits for this computer's parts alone; the empty
+       * computer's are; `thereWhy` why one found nothing; `away` those not searched, each a line saying so. The history waits for this computer's parts alone; the empty
        * line and the examples wait for every machine too, and a machine still out is a line naming it. `said`: what the
        * chat says of a setting typed, once its part came; `onSet`: one of its rows run.
        * @param {string} raw @param {CcRow[]} own @param {(CcRow[] | null)[]} came @param {number} upto
-       * @param {{ machines: readonly import("./lib/desk.js").DeskMachine[], thereWhy: ReadonlyMap<string, string>, order: readonly number[],
+       * @param {{ machines: readonly import("./lib/desk.js").DeskMachine[], away: readonly import("./lib/desk.js").DeskMachine[], thereWhy: ReadonlyMap<string, string>, order: readonly number[],
        *   said: ReturnType<typeof settingsSaid> | null, onSet: (row: import("./lib/setting-intents.js").SettingRow) => void }} o
        */
-      const draw = (raw, own, came, upto, { machines, thereWhy, order, said, onSet }) => {
+      const draw = (raw, own, came, upto, { machines, away, thereWhy, order, said, onSet }) => {
         const q = raw.toLowerCase();
         const [chatActs, taskRows, changeRows, fileRows] = came.slice(0, LOCAL_PARTS).map((got, k) => (k < upto && got) || []);
         const actions = [...own, ...chatActs];
@@ -470,6 +473,7 @@ export function createCommandCenter(cb) {
           out.length ? h("div", { class: "cc-why cc-there-wait", role: "status" }, `Searching ${out.map((m) => m.name).join(", ")}…`) : null,
           // Nothing typed in Settings is no search that failed: its examples alone.
           !whole || out.length || rows.length || set.why.length || (set.examples.length && !raw) ? null : h("div", { class: "cc-empty" }, "No related results"),
+          ...(whole ? away.map((m) => h("div", { class: "cc-why" }, `Not searched: ${offWords(m)}`)) : []),
           set.examples.length
             ? h("div", { class: "cc-also" },
                 h("div", { class: "cc-label" }, "Also type"),

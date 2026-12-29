@@ -64,6 +64,7 @@ import { createPageKeep } from "./lib/page-keep.js";
 import { createLoads } from "./lib/loads.js";
 import { createMachineMap } from "./lib/machine-map.js";
 import { createDesk } from "./lib/desk.js";
+import { createDeskLooks } from "./lib/desk-looks.js";
 import { createRouteLearner } from "./lib/learn-routes.js";
 import { createMachines } from "../src/services/machines/index.js";
 import { readSpells } from "../src/services/machines/gauges.js";
@@ -2118,10 +2119,10 @@ async function run() {
   // ---- the desk (the remote desk of 11-22) -----------------------------------------------------------------------------
   /**
    * Each other machine's Now, chats and desk flags as its last look found them, by its id: kept while it is away, so the
-   * desk greys its rows rather than losing them; none for one signed out here, disconnected or removed.
-   * @type {Map<string, { rows: import("./lib/watch.js").NowGroups, recent: import("./lib/watch.js").DeskChat[], flags: string[] }>}
+   * desk greys its rows rather than losing them, over the app's own restart too (lib/desk-looks.js); none for one signed
+   * out here, disconnected or removed.
    */
-  const deskLooks = new Map();
+  const deskLooks = createDeskLooks({ file: join(own, "desk-looks.json"), log: (line) => log.line(line) });
   /** The desk as this computer's page last heard it, and as sent. @type {any} */
   let deskNow = null;
   let deskSaid = "";
@@ -2411,7 +2412,7 @@ async function run() {
     const kept = readKept(machinesFile);
     const on = (/** @type {string} */ id) => kept.some((k) => k.id === id && !k.off);
     for (const id of [...workingOn.keys()]) if (!on(id)) workingOn.delete(id);
-    for (const id of [...deskLooks.keys()]) if (!on(id)) deskLooks.delete(id);
+    deskLooks.only(on);
     const here = machineRows.find((r) => r.local) ?? { id: LOCAL_ID, name: LOCAL_NAME, local: true, status: localWatched().status, needs: 0 };
     machineRows = machineRowsOf({ ...here, color: colorNow(LOCAL_ID) }, kept, { was: machineRows });
     paintTray();
@@ -2458,11 +2459,8 @@ async function run() {
         rail?.paint();
       }
       // The desk: each machine's rows as its look found them — one that did not look this tick keeps its last.
-      for (const m of others) {
-        if (m.refused) deskLooks.delete(m.id);
-        else if (m.look) deskLooks.set(m.id, { rows: m.look.rows, recent: m.look.recent, flags: m.look.flags });
-      }
-      for (const id of [...deskLooks.keys()]) if (!kept.some((k) => k.id === id && !k.off)) deskLooks.delete(id);
+      for (const m of others) if (m.look && !m.refused) deskLooks.set(m.id, { rows: m.look.rows, recent: m.look.recent, flags: m.look.flags });
+      deskLooks.only((id) => kept.some((k) => k.id === id && !k.off) && !others.some((o) => o.id === id && o.refused));
       tellDesk();
       // A Filament from before it marked its own chats unread (`marks-unread`): a turn that ended where no page of its
       // harness is open here takes its chat's mark there, as that page gave it where one was.
@@ -2741,6 +2739,7 @@ async function run() {
   app.on("will-quit", () => {
     tunnels.close();
     pageKeep.flush();
+    deskLooks.flush();
   });
   app.on("before-quit", (e) => {
     if (quitting) return;

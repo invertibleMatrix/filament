@@ -717,11 +717,13 @@ chat's title steps out of the bar's top row. Its header's **Open full page** —
 asked for there — shows that machine whole in the window, as Ctrl+2 does. A machine whose Filament cannot show a chat
 alone (0.9.85 or older) opens its whole page instead, and says so once, as you come back to this computer. A notification of its chat
 still shows that machine whole, at the chat. Ctrl+K searches every machine's chats the bar lists too, each under
-**On** its name ([A task, a session](#a-task-a-session)), and a machine that gave nothing says why under its name. One of theirs
+**On** its name ([A task, a session](#a-task-a-session)), and a machine that gave nothing says why under its name;
+one that does not answer now is named as not searched. One of theirs
 that asks you stands in **Needs you** with the mark this computer's own wear: press it, and answer in its chat.
 **Clear** under Done marks theirs seen on their machines too — one that does not answer then is told once
 it answers again, while the app runs. A machine that does
-not answer keeps its rows as they last stood, greyed, its words on hover. The filter menu's **Machines** says whose
+not answer keeps its rows as they last stood, greyed, its words on hover, also where the app starts again while it is
+off. The filter menu's **Machines** says whose
 chats the bar lists — This computer's alone (every machine the app keeps ticked out; one added after is listed), or
 **All machines**, each one ticked in or out. Every machine's chats are listed by default; one ticked out leaves the
 bar, Now, Needs you and Ctrl+K, while its chip in the machines menu still counts what waits there and picking it opens

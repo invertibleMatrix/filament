@@ -1561,8 +1561,10 @@ describe("every machine, watched", () => {
   // (fails before: yes — the remote desk of 11-22: the watch's rows never left main.js)
   test("the desk: each other machine's rows as its last look found them — kept while it is away, none once it signs this window out, is disconnected or removed — told to this computer's page where they moved", () => {
     const main = readFileSync(new URL("../desktop/main.js", import.meta.url), "utf8");
-    assert.match(main, /for \(const m of others\) \{\n\s+if \(m\.refused\) deskLooks\.delete\(m\.id\);\n\s+else if \(m\.look\) deskLooks\.set\(m\.id, \{ rows: m\.look\.rows, recent: m\.look\.recent, flags: m\.look\.flags \}\);\n\s+\}/, "one that did not look this tick keeps its last");
-    assert.match(main, /for \(const id of \[\.\.\.deskLooks\.keys\(\)\]\) if \(!kept\.some\(\(k\) => k\.id === id && !k\.off\)\) deskLooks\.delete\(id\);\n\s+tellDesk\(\);/);
+    assert.match(main, /for \(const m of others\) if \(m\.look && !m\.refused\) deskLooks\.set\(m\.id, \{ rows: m\.look\.rows, recent: m\.look\.recent, flags: m\.look\.flags \}\);\n/, "one that did not look this tick keeps its last");
+    assert.match(main, /deskLooks\.only\(\(id\) => kept\.some\(\(k\) => k\.id === id && !k\.off\) && !others\.some\(\(o\) => o\.id === id && o\.refused\)\);\n\s+tellDesk\(\);/);
+    assert.match(main, /const deskLooks = createDeskLooks\(\{ file: join\(own, "desk-looks\.json"\)/, "kept over the app's restart");
+    assert.match(main, /pageKeep\.flush\(\);\n\s+deskLooks\.flush\(\);/, "and written as it quits");
     assert.match(main, /const had = k\.off \|\| refused \? null : deskLooks\.get\(k\.id\);/);
     assert.match(main, /recent: had\?\.recent \?\? \[\], flags: had\?\.flags \?\? \[\] \};/, "its desk flags: none until a look read them");
     assert.match(main, /const said = JSON\.stringify\(d\);\n\s+if \(said === deskSaid\) return;/, "told only what moved");
@@ -1599,7 +1601,7 @@ describe("every machine, watched", () => {
       assert.ok(main.includes(hook), hook);
     assert.match(main, /const keptAnew = \(write\) => \{\n\s+const got = write\(\);\n\s+pageKeep\.only\([^\n]+\n\s+machinesMoved\(\);\n\s+return got;\n\s+\};/);
     const moved = main.slice(main.indexOf("const machinesMoved = () => {"), main.indexOf("const keptAnew = "));
-    for (const step of ["lineUp();", "keepAgentsWays();", "deskLooks.delete(id)", "machineRows = machineRowsOf(", "paintTray();", "tellDesk();"]) assert.ok(moved.includes(step), step);
+    for (const step of ["lineUp();", "keepAgentsWays();", "deskLooks.only(on)", "machineRows = machineRowsOf(", "paintTray();", "tellDesk();"]) assert.ok(moved.includes(step), step);
     assert.match(main, /const lineUp = \(\) => \{[^}]*machineBrowsers\.sync\(\);\n\s+nearPorts\.sync\(\);\n\s+desk\.sync\(\);\n\s+\};/, "the desk's streams held or let go");
     assert.match(main, /changed: \(\) => \{\n\s+if \(quitting\) return;\n\s+rail\?\.refresh\(\);\n\s+machinesMoved\(\);/, "its ways learned too");
     // The desk's Done cleared: that machine's chats read again soon, not at the next tick.
