@@ -7,6 +7,7 @@ import type { Reply } from "../../modules/filament-transport";
 import { LookProvider } from "../../src/look/Look";
 import { Gone, MachinesSheet } from "../../src/machines/MachineSheet";
 import { MineProvider, start, type Mine } from "../../src/machines/mine";
+import { noFiles } from "../../src/store/disk";
 import { SheetProvider, useSheet } from "../../src/parts/Sheet";
 import { ToastProvider } from "../../src/parts/Toast";
 import * as feel from "../../src/parts/feel";
@@ -45,7 +46,7 @@ const see = async (data: string) => {
 let sheets: ReturnType<typeof useSheet>;
 const Reach = () => { sheets = useSheet(); return null; };
 const show = async () => {
-  mine = start(there.transport);
+  mine = start(there.transport, noFiles);
   await render(
     <GestureHandlerRootView><SafeAreaProvider initialMetrics={metrics}><LookProvider theme="dark"><ToastProvider>
       <MineProvider mine={mine}><SheetProvider><Reach /><Gone /></SheetProvider></MineProvider>

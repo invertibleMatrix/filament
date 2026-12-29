@@ -6,11 +6,12 @@ import { createElement } from "react";
 import App from "./App";
 import { start } from "./src/machines/mine";
 import { sampleTransport } from "./src/sample/machines";
+import { noFiles } from "./src/store/disk";
 
 document.head.insertAdjacentHTML("beforeend", "<style>input:focus,textarea:focus{outline:none}</style>");
 const asked = new URLSearchParams(location.search).get("theme");
 const theme = asked === "light" || asked === "dark" ? asked : undefined;
-const mine = start(sampleTransport());
+const mine = start(sampleTransport(), noFiles);
 
 loadAsync({
   "Inter-Regular": require("./assets/fonts/Inter-Regular.ttf"),

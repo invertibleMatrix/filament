@@ -76,5 +76,8 @@ export type Transport = {
   addListener(name: "socket", listener: (event: SocketEvent) => void): { remove(): void };
 };
 
+const native = requireOptionalNativeModule<Transport & { folder: string | null }>("FilamentTransport");
 /** Null in a browser, which has no such connection. */
-export const transport = requireOptionalNativeModule<Transport>("FilamentTransport");
+export const transport: Transport | null = native;
+/** Where the app may keep what no backup of the phone takes along. Null where there is no such place. */
+export const folder = native?.folder ?? null;

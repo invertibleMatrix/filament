@@ -51,6 +51,7 @@ class FilamentTransportModule : Module() {
     }
     OnDestroy { if (::transport.isInitialized) transport.close() }
 
+    Constant("folder") { File(context.noBackupFilesDir, "store").path }
     AsyncFunction("phone") { -> Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME)?.ifBlank { null } ?: Build.MODEL }
     AsyncFunction("certificate") { id: String, origin: String, promise: Promise -> transport.certificate(id, origin, promise.answer { it }) }
     AsyncFunction("look") { id: String, target: TargetRecord, promise: Promise ->

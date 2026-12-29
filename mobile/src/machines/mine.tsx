@@ -1,22 +1,25 @@
 // The machines as the screens reach them.
 import { createContext, use, type ReactNode } from "react";
 import type { Machine, Transport } from "../../modules/filament-transport";
+import type { Files } from "../store/disk";
+import { createKept, type Kept } from "../store/kept";
 import { useStore, type Reads } from "../store/store";
 import type { Standing } from "../wire/line";
 import { phone } from "../wire/phone";
 import { createWire, type Wire } from "../wire/wire";
 import { createMachines, type Machines, type Now } from "./machines";
 
-export type Mine = { machines: Machines; wire: Wire };
+export type Mine = { machines: Machines; wire: Wire; kept: Kept };
 const Current = createContext<Mine | null>(null);
 export const MineProvider = ({ mine, children }: { mine: Mine; children: ReactNode }) => <Current value={mine}>{children}</Current>;
 
 /** Everything between the phone and its machines, from the app's start to its end. */
-export function start(transport: Transport): Mine {
+export function start(transport: Transport, files: Files): Mine {
   const wire = createWire({ transport, phone, tab: `phone-${Math.random().toString(36).slice(2, 10)}` });
   const machines = createMachines({ transport, wire });
+  const kept = createKept({ files, wire, machines: machines.now, phone });
   void machines.load().catch(() => {});
-  return { machines, wire };
+  return { machines, wire, kept };
 }
 
 export function useMine() {

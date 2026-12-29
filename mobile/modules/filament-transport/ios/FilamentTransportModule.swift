@@ -52,6 +52,7 @@ public final class FilamentTransportModule: Module {
     Events("socket")
     OnDestroy { self.transport.close() }
 
+    Constant("folder") { try? PrivateFile.folder().path }
     AsyncFunction("phone") { UIDevice.current.name }.runOnQueue(.main)
     AsyncFunction("certificate") { (id: String, origin: String, promise: Promise) in
       self.transport.certificate(id, origin, promise.settle { $0 })

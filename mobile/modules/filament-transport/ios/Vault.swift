@@ -9,6 +9,17 @@ struct PrivateFile: Shelf {
       .appendingPathComponent("filament.machines.json")
   }
 
+  /// A folder of the same kind, for the files the app's script keeps.
+  static func folder() throws -> URL {
+    var place = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+      .appendingPathComponent("store", isDirectory: true)
+    try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+    var kept = URLResourceValues()
+    kept.isExcludedFromBackup = true
+    try place.setResourceValues(kept)
+    return place
+  }
+
   func read() throws -> Data? {
     let file = try place()
     return FileManager.default.fileExists(atPath: file.path) ? try Data(contentsOf: file) : nil
