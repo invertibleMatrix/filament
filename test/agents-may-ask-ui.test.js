@@ -18,6 +18,7 @@ import { chipActions } from "../src/ui/harness/conversation/tools/layout.js";
 import { apartCall, apartRows, roundRows } from "../src/ui/harness/conversation/tools/render.js";
 import { userRow } from "../src/ui/harness/conversation/turn.js";
 import { deliveredWords, messageMarks } from "../src/ui/harness/lib/turn-words.js";
+import { reportSaid } from "../src/ui/harness/lib/turn-notes.js";
 import { transcriptTurns } from "../src/ui/harness/conversation/history.js";
 import { steerEl } from "../src/ui/harness/conversation/timeline.js";
 import { createOverruleLine } from "../src/ui/harness/composer/overrule-line.js";
@@ -89,10 +90,11 @@ describe("what the run's events say of an agent the main agent asked", () => {
     ]);
     assert.deepEqual(byRound.get(1).reports[0], { agentId: "sa_1", kind: "overrule", description: "PM" });
     assert.equal(byRound.get(1).reports[1].kind, "report");
-    const timeline = source("conversation/timeline.js");
-    assert.ok(timeline.includes('`The main agent read here that you overrule ${r.description || "a saved agent"}\'s answer`'), "the row's words");
-    assert.ok(timeline.includes("`${name} answered — its answer joined the conversation here`"), "the answer of a saved agent you asked is said by its name");
-    assert.match(timeline, /: known\?\.asked && known\.origin !== "agent"\n/, "one the main agent launched reports as a shipped one does, its task named");
+    const [overrule, answer] = byRound.get(1).reports;
+    const PM = { card: { name: "PM" }, status: "done", asked: { agent: "pm" } };
+    assert.equal(reportSaid(overrule, false).words, "The main agent read here that you overrule PM's answer", "the row's words");
+    assert.equal(reportSaid(answer, false, PM).words, "PM answered — its answer joined the conversation here", "the answer of a saved agent you asked is said by its name");
+    assert.equal(reportSaid(answer, false, { ...PM, origin: "agent" }).words, "PM “Quick” reported — its report joined the conversation here", "one the main agent launched reports as a shipped one does, its task named");
   });
 });
 

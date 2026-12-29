@@ -1,7 +1,7 @@
 // What a finger can press. The answer to a touch is native: it is there in the frame of the touch, whatever JavaScript
 // is busy with, and goes when the finger starts to scroll.
 import type { ReactNode, Ref } from "react";
-import type { AccessibilityState, StyleProp, View, ViewStyle } from "react-native";
+import { View, type AccessibilityState, type StyleProp, type ViewStyle } from "react-native";
 import { Touchable } from "react-native-gesture-handler";
 import { useColors } from "../look/Look";
 import { HOLD } from "../move/settle";
@@ -9,6 +9,7 @@ import { taken } from "../move/taken";
 import { heldTap } from "./feel";
 
 export type PressProps = {
+  /** Without it, and with nothing held, this is what it holds and no button. */
   onPress?: () => void;
   /** Held: opens what the desktop opens with a right click. */
   onHold?: () => void;
@@ -38,6 +39,7 @@ export function Press({ onPress, onHold, label, role = "button", state, disabled
     heldTap();
     onHold();
   });
+  if (!onPress && !onHold && !disabled) return <View ref={ref as never} testID={testID} style={style}>{children}</View>;
   return (
     <Touchable
       ref={ref as never}

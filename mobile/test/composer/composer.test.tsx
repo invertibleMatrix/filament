@@ -4,10 +4,12 @@ import * as keyboard from "react-native-keyboard-controller";
 import { getAnimatedStyle, makeMutable } from "react-native-reanimated";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ChatPage } from "../../src/chat/ChatPage";
+import { createOpenChats } from "../../src/chat/open";
 import { TalkProvider, type Talk, type TalkActs } from "../../src/chat/talk";
 import { ListsProvider } from "../../src/chats/desk";
 import { findChoices } from "../../src/composer/find";
 import { LookProvider } from "../../src/look/Look";
+import { MineProvider, type Mine } from "../../src/machines/mine";
 import { PagesProvider } from "../../src/move/Pages";
 import { MenuProvider } from "../../src/parts/Menu";
 import { SheetProvider } from "../../src/parts/Sheet";
@@ -39,12 +41,16 @@ const sheet = async (name: RegExp) => {
 const show = async (chat = "m:mac/chat:store") => {
   const { desk, view } = given({ view: { chat } });
   talk = createStore(sampleTalk(desk.get().chats[chat]!));
+  // What is said in it is another test's (test/chat): this one's machine answers nothing.
+  const wire = { at: () => ({ machine: () => ({ scope: "full" }), standing: createStore({ state: "off" }) }), show: async () => null };
+  const kept = { page: async () => null, keepPage: async () => {} };
+  const mine = { wire, chats: createOpenChats({ wire: wire as never, kept: kept as never, feeds: createStore({ by: {} }) }) } as unknown as Mine;
   await render(
-    <GestureHandlerRootView><SafeAreaProvider initialMetrics={metrics}><LookProvider theme="dark">
+    <GestureHandlerRootView><SafeAreaProvider initialMetrics={metrics}><LookProvider theme="dark"><MineProvider mine={mine}>
       <ListsProvider desk={desk} view={view} acts={lists}><TalkProvider talk={talk} acts={acts}>
         <PagesProvider><MenuProvider><SheetProvider><ChatPage /></SheetProvider></MenuProvider></PagesProvider>
       </TalkProvider></ListsProvider>
-    </LookProvider></SafeAreaProvider></GestureHandlerRootView>,
+    </MineProvider></LookProvider></SafeAreaProvider></GestureHandlerRootView>,
   );
   await settle();
 };
@@ -58,7 +64,7 @@ beforeEach(() => {
   acts = {
     tune: jest.fn((change) => talk.set(({ setup }) => ({ setup: { ...setup, ...change } }))),
     pick: jest.fn((choice) => talk.set(({ setup }) => ({ setup: setupOn(choice, setup) }))),
-    send: jest.fn(), stop: jest.fn(), open: jest.fn(), ask: jest.fn(),
+    send: jest.fn(), stop: jest.fn(), ask: jest.fn(),
   };
 });
 afterEach(() => jest.useRealTimers());

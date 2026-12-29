@@ -1,32 +1,100 @@
-// The third page: what was said, under the chat's own bar, with the composer riding the keyboard over its end.
-import { useCallback } from "react";
-import { StyleSheet, View } from "react-native";
+// The third page: what was said, under the chat's own bar. Where the phone can write in the chat, its composer rides the
+// keyboard over the end of it.
+import { useCallback, useEffect, useMemo } from "react";
+import { Linking, StyleSheet, View } from "react-native";
 import { useSharedValue } from "react-native-reanimated";
-import { useDesk, useView } from "../chats/desk";
-import { Composer, Strip, STRIP } from "../composer/Composer";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { chatKey } from "../../../src/ui/rules/family.js";
+import { useDesk, useLists, useView } from "../chats/desk";
+import { BOX, Composer, Strip, STRIP } from "../composer/Composer";
 import { EffortSheet } from "../composer/EffortSheet";
 import { ModelSheet } from "../composer/ModelSheet";
 import { ModeSheet } from "../composer/ModeSheet";
 import type { Opens } from "../composer/types";
+import { soft } from "../look/colors";
+import { useColors } from "../look/Look";
+import { Words } from "../look/Words";
+import { useMine } from "../machines/mine";
+import { usePages } from "../move/Pages";
 import { Riding, useRide } from "../move/Riding";
 import { useSheet } from "../parts/Sheet";
 import { Top } from "../parts/Top";
 import { ChatHead } from "./ChatHead";
-import { useTalk, useTalks } from "./talk";
+import { HereProvider, type Here } from "./here";
+import { useMaybeTalk, useTalk, useTalks } from "./talk";
 import { Transcript } from "./Transcript";
 
+/** The chat's page and its panes: on either, the chat is before the person. */
+const CHAT_PAGE = 2;
+
 export function ChatPage() {
-  const chat = useView((view) => view.chat);
-  const there = useDesk((desk) => !!desk.chats[chat]);
+  const key = useView((view) => view.chat);
+  const there = useDesk((desk) => !!desk.chats[key]);
+  if (!there) return <None />;
+  return <Open key={key} chat={key} />;
+}
+
+function None() {
+  return <View style={styles.none}><Words tone="l2">No chat is open.</Words></View>;
+}
+
+function Open({ chat: key }: { chat: string }) {
+  const { chats, wire } = useMine();
+  const { acts } = useLists();
+  const shown = usePages().here >= CHAT_PAGE;
+  const on = useDesk((desk) => desk.machines?.find((machine) => machine.id === desk.chats[key]?.machine)?.name) ?? "its computer";
+  const writes = !!useMaybeTalk();
+  const here = useMemo<Here | null>(() => {
+    const chat = chats.at(key);
+    if (!chat) return null;
+    const { machine } = chat.place;
+    return {
+      chat, key, on, viewOnly: wire.at(machine)?.machine().scope !== "full",
+      go: (goes) => ("web" in goes ? void Linking.openURL(goes.web).catch(() => {}) : acts.ask("chat", chatKey(machine, goes.chat))),
+      copy: (words) => acts.copy(words, "the answer"),
+      fork: (turn) => acts.forkAt(key, turn.n),
+    };
+  }, [acts, chats, key, on, wire]);
+  useEffect(() => {
+    chats.show(shown ? key : "");
+    return () => chats.show("");
+  }, [chats, key, shown]);
+  if (!here) return <None />;
+  return (
+    <HereProvider value={here}>
+      <View style={styles.whole}>
+        {writes ? <Writes /> : <Looks />}
+        <Top><ChatHead chat={key} /></Top>
+      </View>
+    </HereProvider>
+  );
+}
+
+function Writes() {
   const { up, part, under } = useRide(STRIP);
   const high = useSharedValue(0);
-  if (!there) return null;
+  const after = useTalks((now) => now.said);
   return (
-    <View style={styles.whole}>
-      <Transcript key={chat} high={high} under={under} />
+    <>
+      <Transcript high={high} foot={BOX + STRIP} under={under} after={after} />
       <Riding up={up} part={part} foot={<Under />} onHigh={(points) => { high.value = points; }}><Box /></Riding>
-      <Top><ChatHead chat={chat} /></Top>
-    </View>
+    </>
+  );
+}
+
+const LOOKS = 44;
+/** Until the phone can write in a chat. */
+function Looks() {
+  const c = useColors();
+  const { bottom } = useSafeAreaInsets();
+  const high = useSharedValue(LOOKS + bottom);
+  return (
+    <>
+      <Transcript high={high} foot={LOOKS} under={0} />
+      <View pointerEvents="none" style={[styles.looks, { height: LOOKS + bottom + 22, paddingBottom: bottom, backgroundImage: `linear-gradient(180deg, ${soft(c.bg, 0)}, ${c.bg} 26px)` }]}>
+        <Words size={13} tone="l3">Writing in a chat comes with the next part</Words>
+      </View>
+    </>
   );
 }
 
@@ -67,4 +135,8 @@ function Under() {
   return <Strip facts={facts} onOpen={useOpens()} />;
 }
 
-const styles = StyleSheet.create({ whole: { flex: 1 } });
+const styles = StyleSheet.create({
+  whole: { flex: 1 },
+  none: { flex: 1, alignItems: "center", justifyContent: "center" },
+  looks: { position: "absolute", left: 0, right: 0, bottom: 0, alignItems: "center", justifyContent: "flex-end", paddingTop: 22 },
+});

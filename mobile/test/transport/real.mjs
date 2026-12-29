@@ -1,13 +1,15 @@
 // A Filament of its own, on scratch data, for the phone's connection to pair with: what host.mjs plays, this is.
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import http from "node:http";
 import { once } from "node:events";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const scratch = mkdtempSync(join(tmpdir(), "filament-phone-"));
+// By its real name: a Mac's own temporary folder is a link, and the machine says where a thing truly is.
+const scratch = realpathSync(mkdtempSync(join(tmpdir(), "filament-phone-")));
 for (const name of ["FILAMENT_TEST_TMP", "TEMP", "TMP", "TMPDIR"]) process.env[name] = scratch;
 // A project that comes to a machine goes under its home.
 for (const name of ["HOME", "USERPROFILE"]) process.env[name] = scratch;
@@ -18,20 +20,24 @@ const say = console.log;
 console.log = console.info = console.warn = () => {};
 
 // Its model says one thing, once told to where the message asks it to wait. Told to RUN, it asks to run a command whose
-// result makes it wait; told to PICK, it asks a question; and one message has it fail for as long as it is broken.
+// result makes it wait; told to PICK, it asks a question; told to WRITE, it says so, writes a file and reads it again; and
+// one message has it fail for as long as it is broken.
 let answer = null;
 let broken = false;
-const uses = (name, input) => anthropicReply("", { model: "m-1", stop: "tool_use", blocks: [{ type: "tool_use", id: "c1", name, input }] });
+const uses = (name, input, { id = "c1", says = "" } = {}) => anthropicReply("", { model: "m-1", stop: "tool_use", blocks: [...(says ? [{ type: "text", text: says }] : []), { type: "tool_use", id, name, input }] });
+const NOTES = Array.from({ length: 500 }, (_, i) => `Line ${i + 1} of the notes`).join("\n");
 const model = await fakeUpstream(async (call) => {
   if (call.kind !== "anthropic") return undefined;
   const said = JSON.stringify(call.body?.messages?.at(-1) ?? "");
   if (said.includes("BREAK") && broken) return { status: 400, json: { type: "error", error: { type: "invalid_request_error", message: "The model is broken" } } };
   if (!said.includes("tool_result")) {
     if (said.includes("RUN")) return uses("bash", { command: `node -e "console.log('wait')"` });
+    if (said.includes("WRITE")) return uses("write", { path: "notes.txt", content: NOTES }, { id: "w1", says: "I write it first." });
     if (said.includes("PICK")) return uses("ask", { question: "Which colour?", options: [{ label: "Red (Recommended)", description: "Warm" }, { label: "Blue" }] });
   }
+  if (said.includes('"w1"')) return uses("read", { path: "notes.txt" }, { id: "r1", says: "Then I read it." });
   if (said.includes("wait")) await new Promise((done) => (answer = done));
-  return anthropicReply(said.includes("tool_result") ? `It said: ${/Blue|Red|wait|denied/i.exec(said)?.[0]}` : "Here it is.", { model: "m-1" });
+  return anthropicReply(said.includes("tool_result") ? `It said: ${/Blue|Red|wait|denied|Line \d+/i.exec(said)?.[0]}` : "Here it is.", { model: "m-1" });
 });
 const app = await startApp({
   memory: true,
@@ -59,6 +65,19 @@ const TELL = {
     void ask("POST", "/api/sessions/" + id + "/turns", { content: words, stream: false }).catch(() => {});
     return id;
   },
+  // One that wrote a file and read it, in a folder of its own.
+  "/worked": async () => {
+    const { id } = await ask("POST", "/api/sessions", { cwd: mkdtempSync(join(scratch, "work-")), model: "agent/m-1", preset: "plain" });
+    await TELL["/say"](id + " WRITE");
+    return id;
+  },
+  // Says that in a chat, and waits for its answer.
+  "/say": async (words) => {
+    const [, id, content] = /^(\S+) (.*)$/.exec(words);
+    await ask("POST", "/api/sessions/" + id + "/turns", { content, stream: false });
+  },
+  // Another effort for the turns to come.
+  "/effort": (id) => ask("PATCH", "/api/sessions/" + id + "/settings", { model: { effort: "high" } }),
   // One it was sent with a picture, which fails while the model is broken.
   "/pictured": async () => {
     const { id } = await ask("POST", "/api/sessions", { cwd: scratch, model: "agent/m-1", preset: "plain" });
@@ -120,7 +139,8 @@ process.stdin
   .on("close", async () => {
     await app.stop();
     await model.close();
-    rmSync(scratch, { recursive: true, force: true });
+    // Not in one go: Windows lets go of a watched folder only once this process has had a turn to.
+    await rm(scratch, { recursive: true, force: true, maxRetries: 20 });
     setTimeout(process.exit, 100, 0);
   })
   .resume();

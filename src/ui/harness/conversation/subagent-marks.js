@@ -10,19 +10,15 @@
 // agent you asked by its tag is a card of its own (agent-card.js): its question and its answer in one, drawn at the
 // mark it was sent off with.
 import { h, morphChildren } from "../../lib/dom.js";
-import { formatWorkedFor, subagentViewFact } from "../lib/labels.js";
 import { machineWords } from "../lib/agent-words.js";
 import { statusTone } from "../lib/subagents.js";
-import { handedWords } from "../lib/agent-cards.js";
 import { chipActions } from "./tools/layout.js";
-import { prettyModel } from "../lib/families.js";
 import { ICONS } from "../lib/icons.js";
 import { agentCardRow } from "./agent-card.js";
 import { waitsWords } from "../lib/apply-words.js";
 import { followWhileDrawn } from "../lib/follow-drawn.js";
-
-/** How an exchange ended, as the verb after the sub-agent's name. @type {Readonly<Record<string, string>>} */
-const ENDED_VERBS = Object.freeze({ done: "reported", failed: "failed", stopped: "was stopped", aborted: "was cut off", "budget-stopped": "stopped at a budget" });
+import { arrivalSaid, arrivalWhere, checkSaid, dispatchSaid, workerSaid } from "../lib/turn-notes.js";
+export { arrivalWhere } from "../lib/turn-notes.js";
 
 /**
  * A row follows the page's store of the session's agents until it is told to stop, or until the row has left the
@@ -106,20 +102,6 @@ function toneNow(m) {
 }
 
 /**
- * Where an arriving report went, after the sub-agent's name, for a report not kept aside: read at a step of the turn
- * it arrived in, or between turns with the next turn — "goes" until the turn that carried it is recorded, then "went"
- * (decision 23).
- * @param {SubagentMark} m @param {boolean} between
- */
-export function arrivalWhere(m, between) {
-  return m.read === "here" ? " — its report joined the conversation here"
-    : typeof m.read === "number" ? ` — the main agent read it before round ${m.read}`
-    : between && typeof m.carriedBy === "number" ? ` — its report went with ${m.carriedBy === Number(m.afterTurn) + 1 ? "the next turn" : `turn ${m.carriedBy}`}`
-    : between ? " — its report goes with the main agent's next turn"
-    : " — the main agent reads it at its next step";
-}
-
-/**
  * A mark's row. `between` says it stands between turns: its report, when it goes to the main agent, goes with the
  * main agent's next turn rather than at a next step. The mark of an agent asked by its tag is its card — and no row
  * at all for the answer's mark where the chat holds the question's, which draws both.
@@ -129,43 +111,31 @@ export function arrivalWhere(m, between) {
  */
 export function subagentMarkRow(m, { between = false, shown } = {}) {
   if (m.event === "worker") {
-    const [who, ...rest] = String(m.description).split(" started on ");
-    const kept = m.history === "shared" ? ", shown in the Codex app" : "";
-    const where = m.account ? `${m.account} · ${prettyModel(m.model) || m.model}${kept}` : rest.join(" started on ");
+    const { who, where } = workerSaid(m);
     return h("div", { class: "pt-note sub-note" }, h("span", { class: "sub-note-ic", "aria-hidden": "true", html: ICONS.bot }),
       h("span", { class: "sub-mark-text pt-grow" }, h("b", {}, who), where ? ` started on ${where}` : ""));
   }
   if (m.event === "check") {
-    const tone = m.status?.startsWith("passed") ? "is-ok" : m.status === "failed" ? "is-bad" : "is-warn";
-    const line = h("span", { class: "sub-mark-text pt-grow" }, h("b", {}, `Check ${m.status}`), ` · ${m.description}${m.ms ? ` · ${formatWorkedFor(m.ms)}` : ""}`);
+    const said = checkSaid(m);
+    const tone = `is-${said.tone}`;
+    const line = h("span", { class: "sub-mark-text pt-grow" }, h("b", {}, said.head), ` · ${said.words}`);
     const ic = h("span", { class: "sub-note-ic", "aria-hidden": "true" }, tone === "is-ok" ? "✓" : tone === "is-bad" ? "✕" : "!");
     return m.words ? h("details", { class: `pt-note sub-note check-result ${tone}` }, h("summary", {}, ic, line, h("span", { class: "check-output" }, "Output")), h("pre", {}, m.words))
       : h("div", { class: `pt-note sub-note check-result ${tone}` }, ic, line);
   }
   if (m.asked) return agentCardRow(m, { follow: (row, onChange, gone) => followStore(row, onChange, gone), shown });
-  const name = m.card?.name || "Agent";
-  const who = m.description ? `“${m.description}”` : m.agentId;
   const open = chipActions.openSubagent
     ? h("button", { class: "subagent-open", type: "button", title: "Open its conversation", onclick: () => chipActions.openSubagent?.(m.agentId) }, "Open")
     : null;
   if (m.event === "dispatch") {
-    const facts = [
-      m.model || "",
-      subagentViewFact(m.view),
-      m.may === "read" ? "read-only" : m.may === "copy" ? "in its own copy, nothing kept" : "",
-      handedWords(m.handed),
-      m.memory ? "memory brief" : "",
-      m.pause ? "the main agent waits for it" : "",
-      m.inform ? (m.told ? "the main agent was told" : "the main agent is told") : "",
-      m.deliver === false ? "report kept for you" : "",
-    ].filter(Boolean);
+    const { words, facts } = dispatchSaid(m);
     // One on another machine: its dot follows its run there, in the store, while the row stands, and its chat there opens.
     const at = machineAt(m, toneNow(m));
     const there = thereButton(m);
     const row = h("div", { class: "tool-note sub-mark is-dispatch" },
       h("span", { class: "sub-mark-ic", "aria-hidden": "true" }, "↗"),
       h("span", { class: "sub-mark-text" },
-        m.followUp ? `You asked ${name} ${who} again` : `You sent ${name} ${who} off`,
+        words,
         at ? h("span", { class: "sub-mark-facts" }, " · ", at.el) : null,
         facts.length ? h("span", { class: "sub-mark-facts" }, ` · ${facts.join(" · ")}`) : null),
       there?.el ?? null,
@@ -178,7 +148,7 @@ export function subagentMarkRow(m, { between = false, shown } = {}) {
     return row;
   }
   const status = m.status || "done";
-  const facts = [m.ms ? formatWorkedFor(m.ms) : "", m.rounds ? `${m.rounds} round${m.rounds === 1 ? "" : "s"}` : "", m.toolCalls ? `${m.toolCalls} tool call${m.toolCalls === 1 ? "" : "s"}` : ""].filter(Boolean);
+  const { words, facts } = arrivalSaid(m);
   const at = machineAt(m, statusTone(status));
   const there = thereButton(m);
   const where = h("span", { class: "sub-mark-where" });
@@ -187,7 +157,7 @@ export function subagentMarkRow(m, { between = false, shown } = {}) {
   const row = h("div", { class: `tool-note sub-mark is-arrival tone-${statusTone(status)}`, title: m.error || "" },
     h("span", { class: "sub-mark-ic", "aria-hidden": "true" }, status === "done" ? "✓" : "!"),
     h("span", { class: "sub-mark-text" },
-      `${name} ${who} ${ENDED_VERBS[status] || status}`,
+      words,
       at ? h("span", { class: "sub-mark-facts" }, " · ", at.el) : null,
       facts.length ? h("span", { class: "sub-mark-facts" }, ` · ${facts.join(" · ")}`) : null,
       where),

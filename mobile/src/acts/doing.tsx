@@ -76,6 +76,8 @@ export function Lists({ children }: { children: ReactNode }) {
       }) } : done);
       open(<MoveSheet chat={chat} to={to} targets={doing.about(chat).targets} plan={(where) => doing.planMove(chat, where)} move={(where, plan) => doing.move(chat, where, plan).then(moved)} />);
     }
+    const fork = (chat: Chat, turn?: number) =>
+      open(<ForkSheet chat={chat} read={() => doing.forkable(chat, turn)} make={(asked) => doing.fork(chat, asked).then((done) => { say(done.words); return done.chat; })} onMade={show} />);
     const asks: Record<string, (chat: Chat) => void> = {
       unarchive: (chat) => run(doing.unarchive(chat)),
       "move-project": (chat) => move(chat),
@@ -106,7 +108,7 @@ export function Lists({ children }: { children: ReactNode }) {
       },
       detach: (chat) => run(doing.detach(chat)),
       child: (chat) => open(<ChildSheet chat={chat} make={(title, tell) => doing.child(chat, title, tell)} onMade={show} />),
-      fork: (chat) => open(<ForkSheet chat={chat} read={() => doing.forkable(chat)} make={(fork) => doing.fork(chat, fork).then((done) => { say(done.words); return done.chat; })} onMade={show} />),
+      fork: (chat) => fork(chat),
       "copy-path": (chat) => copy(doing.about(chat).folder, "the path"),
       "copy-chat-path": (chat) => {
         const line = wire.at(chat.machine);
@@ -144,6 +146,8 @@ export function Lists({ children }: { children: ReactNode }) {
       seen: (chat, agent) => run(agent ? doing.seeAgent(chat, agent) : doing.clear([chat])),
       answer: (ask, answer) => run(doing.answer(ask, answer)),
       again: (chat, turn) => over(doing.again(chat, turn)),
+      forkAt: (key, turn) => on((chat) => fork(chat, turn))(key),
+      copy,
       ask: (what, about) => (Object.hasOwn(opens, what) ? opens[what]!(about) : Object.hasOwn(asks, what) ? on(asks[what]!)(about) : later(what)),
       projects: (project) => {
         const { machine: only, archived } = view.get();

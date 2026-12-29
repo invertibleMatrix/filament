@@ -23,6 +23,10 @@ export type Acts = {
   answer: (ask: Ask, answer: Answer) => void;
   /** The message whose turn failed, sent again: over once that is done, or came to nothing. */
   again: (chat: Place, turn: number) => Promise<void>;
+  /** A second chat from the end of one of its turns: asks how, first. */
+  forkAt: (chat: string, turn: number) => void;
+  /** Puts words on the phone's clipboard, and says what they were. */
+  copy: (words: string, what: string) => void;
   /** A project of the lists, as each machine shown that has it does. */
   projects: (project: string) => ProjectAt[];
   /** An item of its menu, on one of them. */

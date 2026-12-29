@@ -1329,7 +1329,7 @@ test("the windows name memory's brief: the viewer's block is Memory brief · N l
   assert.match(viewer, /html: b\.kind === "brief" \? ICONS\.brain : patch \? ICONS\.fileDiff : ICONS\.messageSquare \}\), h\("span", \{\}, openingWords\(b\)\)/);
   // The thread's head as a chip under the brain, as its block reads (the owner's of 12-04, design artifact agents-tab-redrawn-bryh).
   assert.match(viewer, /sa\.memory \? factChip\("brain", "Memory brief"\) : null/);
-  assert.match(readFileSync("src/ui/harness/conversation/subagent-marks.js", "utf8"), /m\.memory \? "memory brief" : ""/);
+  assert.match(readFileSync("src/ui/harness/lib/turn-notes.js", "utf8"), /m\.memory \? "memory brief" : ""/);
 });
 
 test("the sub-agent window offers Detach for a running foreground launch of the agent's, through the session's detach route", () => {

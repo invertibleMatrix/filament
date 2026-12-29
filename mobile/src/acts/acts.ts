@@ -50,8 +50,8 @@ export type Worktree = { place: string } | { name: string; made: boolean; copy?:
 export type ProjectAt = { machine: string; on: string; project: string; name: string; cwd: string; real: boolean; archived: boolean; space: boolean; back: boolean; viewOnly: boolean };
 /** A chat's move to another machine, asked of the one that has it. `end`: what came of one under way. */
 export type Going = MoveCalls & { end: (transfer: string) => Promise<Done> };
-/** `turn`: the newest finished one. `carry`: how the chat's own settings carry the turns before it. `files`: what the files of then hold and lack, null where nobody kept them. */
-export type Forkable = { turn: number; carry: string; files: ReturnType<typeof forkTreeWords> | null };
+/** `turn`: the one it goes on from. `newest`: it is the last that finished. `carry`: how the chat's own settings carry the turns before it. `files`: what the files of then hold and lack, null where nobody kept them. */
+export type Forkable = { turn: number; newest: boolean; carry: string; files: ReturnType<typeof forkTreeWords> | null };
 export type Folders = { parent: string | null; dirs: readonly { name: string; path: string }[] };
 export type Fork = { turn: number; carry: string; results: "keep" | "line" | null; files: boolean };
 /** What a finished turn left behind: how much it changed in how many files, and how many things it made. */
@@ -318,13 +318,14 @@ export function createActs({ send, changes, desk, machines, library, lists }: {
       const { at: machine, said } = await send(chat.machine, `/sessions/${at(chat.chain)}/child`, { method: "POST", body: { title, tell } });
       return { machine, chain: String(said.thread.id) };
     },
-    /** What a fork can be made of now. Fails where no turn of the chat is finished. */
-    async forkable(chat: Place): Promise<Forkable> {
+    /** What a fork can be made of now, from the end of a turn or of the newest finished one. Fails where none of the chat's is finished. */
+    async forkable(chat: Place, from?: number): Promise<Forkable> {
       const [transcript, settings] = await Promise.all([read(chat, `/sessions/${at(chat.chain)}/transcript?work=0&page=${TURNS}`), read(chat, `/sessions/${at(chat.chain)}/settings`).catch(() => null)]);
-      const turn = (transcript.turns as { n: number; open?: boolean }[]).findLast((t) => !t.open)?.n;
+      const newest = (transcript.turns as { n: number; open?: boolean }[]).findLast((t) => !t.open)?.n;
+      const turn = from ?? newest;
       if (!turn) throw new Refused("That chat has no finished turn to fork from");
       const tree = await read(chat, `/memory/sessions/${at(chat.chain)}/changes?turn=${turn}&head=1`).then((said) => said?.tree, () => null);
-      return { turn, carry: String(settings?.effective?.fork?.transcript ?? "ditto"), files: tree?.ref ? forkTreeWords(tree, turn) : null };
+      return { turn, newest: turn === newest, carry: String(settings?.effective?.fork?.transcript ?? "ditto"), files: tree?.ref ? forkTreeWords(tree, turn) : null };
     },
     /** A second chat from a turn on. This one stays as it is. */
     async fork(chat: Place, { turn, carry, results, files }: Fork): Promise<Done & { chat: Place }> {

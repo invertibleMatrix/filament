@@ -8,7 +8,7 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { Asking, Lists } from "./src/acts/doing";
 import { ChatPage } from "./src/chat/ChatPage";
-import { ChatLater } from "./src/chat/Later";
+import { ViewerProvider } from "./src/chat/Viewer";
 import { Bar } from "./src/chats/Bar";
 import { useLists } from "./src/chats/desk";
 import { ownKey } from "./src/chats/types";
@@ -25,7 +25,7 @@ import { ToastProvider } from "./src/parts/Toast";
 import { useStore } from "./src/store/store";
 import { touched } from "./src/wire/phone";
 
-/** `Talk`: what stands behind an open chat, where there is something yet: the samples'. */
+/** `Talk`: what a message written here goes to, where there is something yet: the samples'. */
 type Given = { theme?: "dark" | "light"; Talk?: ComponentType<{ children: ReactNode }> };
 
 export default function App({ mine, theme, Talk }: Given & { mine: Mine }) {
@@ -53,10 +53,12 @@ function Phone({ Talk }: Given) {
       <MenuProvider>
         <SheetProvider>
           <Gone />
-          <DeepPages>
-            <Asking />
-            <Pages chat={Talk ? <ChatPage key="chat" /> : <ChatLater key="chat" />} />
-          </DeepPages>
+          <ViewerProvider>
+            <DeepPages>
+              <Asking />
+              <Pages />
+            </DeepPages>
+          </ViewerProvider>
         </SheetProvider>
       </MenuProvider>
     </PagesProvider>
@@ -71,7 +73,7 @@ function Phone({ Talk }: Given) {
   );
 }
 
-function Pages({ chat }: { chat: ReactNode }) {
+function Pages() {
   const { go } = usePages();
   const { desk, view, acts } = useLists();
   const needs = useStore(useMine().inbox, (now) => now.needs);
@@ -81,7 +83,7 @@ function Pages({ chat }: { chat: ReactNode }) {
     view.set({ chat: row ? ownKey(row) : key });
     go(2);
   }, [desk, go, view]);
-  const pages = useMemo(() => [<Inbox key="inbox" onOpen={open} />, <Bar key="chats" onOpen={open} />, chat, <View key="panes" />], [chat, open]);
+  const pages = useMemo(() => [<Inbox key="inbox" onOpen={open} />, <Bar key="chats" onOpen={open} />, <ChatPage key="chat" />, <View key="panes" />], [open]);
   return <PageRow pages={pages} dock={<Dock needs={needs} onSearch={() => acts.ask("search", "")} onNew={() => acts.ask("new-chat", "")} />} />;
 }
 

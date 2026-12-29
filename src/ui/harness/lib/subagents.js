@@ -328,8 +328,7 @@ const STATUS_WORDS = Object.freeze({
 });
 /** @param {string} status */
 export const statusWord = (status) => STATUS_WORDS[status] || status;
-/** The tone a status draws in: running, fine, or a stop worth a look. @param {string} status @returns {"running" | "ok" | "warn" | "error"} */
-export const statusTone = (status) => (status === "running" ? "running" : status === "done" ? "ok" : status === "failed" || status === "aborted" ? "error" : "warn");
+export { statusTone } from "./agent-words.js";
 
 /**
  * Why a thread has no box to ask its agent more (HarnessV4_Tasks E15 AG-105), or null where you can: a saved agent the

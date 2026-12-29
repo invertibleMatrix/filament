@@ -1,53 +1,99 @@
-// What was said, from its end up: only what is near the screen is drawn, however long the chat. Its end follows the
-// composer, on the keyboard and as the box grows, by the same number.
+// What was said in a chat, from its end up: only what is near the screen is drawn, however long the chat. Older turns
+// come before it as they are neared, and what is looked at stays where it is. Its end follows the composer, on the
+// keyboard and as the box grows, by the same number.
 import { memo, useCallback, useEffect, useMemo, useRef } from "react";
-import { StyleSheet, View } from "react-native";
-import { FlashList, type FlashListRef } from "@shopify/flash-list";
+import { StyleSheet, View, type NativeSyntheticEvent } from "react-native";
+import { FlashList, type FlashListRef, type ViewToken } from "@shopify/flash-list";
 import { useDerivedValue, useSharedValue, type SharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { BOX, STRIP } from "../composer/Composer";
+import { useDesk } from "../chats/desk";
 import { useColors } from "../look/Look";
-import { Words } from "../look/Words";
+import { Arc } from "../look/Mark";
+import { digits, Words } from "../look/Words";
+import { useMine } from "../machines/mine";
 import { TOP_ROOM } from "../parts/Top";
+import { useStore } from "../store/store";
 import { Answer } from "../words/Answer";
 import { useFollow } from "./follow";
+import { useHere } from "./here";
+import { Link } from "./parts";
+import type { Turn } from "./reading";
 import { Rider, type RiderProps } from "./Rider";
-import { useTalk, useTalks, type Said } from "./talk";
+import { ChatRow, gapAfter } from "./ChatRow";
+import type { Row } from "./rows";
+import type { Said } from "./talk";
 
-const keyOf = (said: Said) => said.id;
-const kindOf = (said: Said) => (said.mine ? "mine" : "answer");
-const render = ({ item }: { item: Said }) => <Turn said={item} />;
-const FROM_ITS_END = { startRenderingFromBottom: true };
+const same = <T,>(now: T) => now;
+const keyOf = (row: Row) => row.key;
+/** Rows of one kind are about as high: by it the list guesses at those it has not drawn. Words are, that are about as long. */
+const kindOf = (row: Row) => [row.kind, row.step ? "in work" : "", "open" in row && row.open ? "open" : "", row.kind === "text" ? sizeOf(row.words) : row.kind === "mine" ? sizeOf(row.said.text) : ""].join(" ");
+const sizeOf = (words: string) => Math.ceil(Math.log2(1 + words.length / 60));
+const render = ({ item }: { item: Row }) => <ChatRow row={item} />;
+const Gap = ({ leadingItem, trailingItem }: { leadingItem: Row; trailingItem: Row }) => <View style={{ height: gapAfter(leadingItem, trailingItem) }} />;
+/** Work that is on its way to where something was unfolded. */
+const comes = (row: Row) => row.kind === "reading" && !row.said.action;
+const IN_SIGHT = { itemVisiblePercentThreshold: 1 };
+const NONE: readonly Said[] = [];
 
-/** `high`: how much of the page the composer takes. `under`: how much of a keyboard's height the page saves it. */
-export function Transcript({ high, under }: { high: SharedValue<number>; under: number }) {
+/**
+ * `high`: how much of the page the composer takes, `foot` how much of that it takes at rest. `under`: how much of a
+ * keyboard's height the page saves it. `after`: what was said since, that its machine has not told yet.
+ */
+export function Transcript({ high, foot: rests, under, after = NONE }: { high: SharedValue<number>; foot: number; under: number; after?: readonly Said[] }) {
   const { top, bottom } = useSafeAreaInsets();
-  const said = useTalks((now) => now.said);
-  const list = useRef<FlashListRef<Said>>(null);
-  const { heard, onContentInsetChange, take } = useFollow(list);
-  // What is written now, and what was sent into it, stand under the rows, not in one: it grows many times a second, and
-  // no row is measured for it.
-  const [rows, now] = useMemo(() => {
-    const live = said.findIndex((s) => s.live);
-    return live < 0 ? [said, []] : [said.slice(0, live), said.slice(live)];
-  }, [said]);
-  const foot = BOX + STRIP + bottom;
+  const { chat } = useHere();
+  const rows = useStore(chat.rows, same);
+  const list = useRef<FlashListRef<Row>>(null);
+  const { heard, onContentInsetChange, hold, opened, take } = useFollow(list);
+  const foot = rests + bottom;
   const more = useDerivedValue(() => Math.max(0, high.value - foot));
   // Until it stands at its end, a composer that grows does not move it: it would count from the top.
   const opening = useSharedValue(true);
-  const opened = () => requestAnimationFrame(() => {
-    void list.current?.scrollToEnd({ animated: false });
+  const stands = () => requestAnimationFrame(() => {
+    opened();
     opening.value = false;
   });
-  const room = useMemo(() => ({ paddingHorizontal: 18, paddingTop: top + TOP_ROOM + 12, paddingBottom: foot + 14 }), [top, foot]);
+  const room = useMemo(() => ({ paddingHorizontal: 18, paddingTop: top + TOP_ROOM, paddingBottom: foot + 14 }), [top, foot]);
   const scroller = useCallback((props: RiderProps) => <Rider {...props} offset={under} extraContentPadding={more} freeze={opening} onContentInsetChange={onContentInsetChange} />, [under, more, opening, onContentInsetChange]);
   // What was just sent is looked at, wherever the chat was scrolled to.
-  const mine = said.findLast((s) => s.mine)?.id;
+  const mine = after.findLast((s) => s.mine)?.id;
   const sent = useRef(mine);
   useEffect(() => {
     if (sent.current !== mine) take();
     sent.current = mine;
   }, [mine, take]);
+  useEffect(() => chat.unfolded.subscribe(() => hold(() => chat.rows.get().some(comes))), [chat, hold]);
+  const page = useRef(0);
+  const tall = useRef(0);
+  /** What stands behind the turns within a screen of sight is read, as on the desktop: come later, it would move what is looked at. */
+  const seen = useCallback(({ viewableItems }: { viewableItems: ViewToken<Row>[] }) => {
+    const all = chat.rows.get();
+    const at = viewableItems.flatMap(({ index }) => (index == null || !all[index] ? [] : [index]));
+    if (!at.length) return;
+    let [first, last] = [Math.min(...at), Math.max(...at)];
+    const top = (i: number) => list.current?.getLayout(i)?.y ?? 0;
+    const [from, to] = [top(first) - page.current, top(last) + page.current];
+    while (first > 0 && top(first) > from) first--;
+    while (last < all.length - 1 && top(last) < to) last++;
+    chat.near([...new Set<Turn>(all.slice(first, last + 1).map((row) => row.turn))]);
+  }, [chat]);
+  // A chat of a few short turns does not fill the page: nothing then nears its start.
+  const fill = useCallback(() => {
+    if (tall.current && tall.current < page.current && !chat.now.get().older) chat.older();
+  }, [chat]);
+  const grown = (width: number, height: number) => {
+    heard.onContentSizeChange(width, height);
+    tall.current = height;
+    fill();
+  };
+  // Nor does a page of turns that were all taken back, which are one line however many: it does not grow by them.
+  const earlier = useStore(chat.now, (now) => now.earlier);
+  const drawn = useRef(rows.length);
+  useEffect(() => {
+    if (drawn.current === rows.length) fill();
+    drawn.current = rows.length;
+  }, [earlier]);
+  if (!rows.length && !after.length) return <Nothing />;
   return (
     <FlashList
       ref={list}
@@ -56,22 +102,82 @@ export function Transcript({ high, under }: { high: SharedValue<number>; under: 
       renderItem={render}
       keyExtractor={keyOf}
       getItemType={kindOf}
+      ItemSeparatorComponent={Gap}
       contentContainerStyle={room}
-      maintainVisibleContentPosition={FROM_ITS_END}
+      initialScrollIndex={rows.length - 1}
       renderScrollComponent={scroller}
-      ListFooterComponent={now.length ? <>{now.map((s) => <Turn key={s.id} said={s} />)}</> : null}
+      ListHeaderComponent={<Earlier />}
+      ListFooterComponent={<Now after={after} />}
       {...heard}
+      onLayout={(e: NativeSyntheticEvent<{ layout: { height: number } }>) => { page.current = e.nativeEvent.layout.height; }}
+      onContentSizeChange={grown}
+      onViewableItemsChanged={seen}
+      viewabilityConfig={IN_SIGHT}
+      onStartReached={chat.older}
+      onStartReachedThreshold={2}
       drawDistance={900}
-      onLoad={opened}
+      onLoad={stands}
     />
   );
 }
 
-const Turn = memo(function Turn({ said: { mine, words, note, live } }: { said: Said }) {
+/** Over the first turn that is here. As high whatever it says, so that nothing under it moves. */
+function Earlier() {
   const c = useColors();
-  const { open } = useTalk().acts;
-  if (live) return <View style={styles.answer}><Answer live={live} onOpen={open} /></View>;
-  if (!mine) return <View style={styles.answer}><Answer words={words} onOpen={open} /></View>;
+  const { chat } = useHere();
+  const older = useStore(chat.now, (now) => now.older);
+  const earlier = useStore(chat.now, (now) => now.earlier);
+  return (
+    <View style={styles.earlier}>
+      {older === "failed" ? <Link onPress={chat.older}>The turns before could not be read. Try again</Link>
+        : earlier ? <><Arc size={14} color={c.l3} /><Words size={13} tone="l3" style={digits}>{`${earlier.toLocaleString("en-US")} earlier turn${earlier === 1 ? "" : "s"}`}</Words></> : null}
+    </View>
+  );
+}
+
+/** Under the last turn: what is said since, whether its agent works, and why nothing newer could be read. */
+function Now({ after }: { after: readonly Said[] }) {
+  const c = useColors();
+  const { chat, key, on } = useHere();
+  const running = useDesk((desk) => !!desk.chats[key]?.running);
+  const told = useDesk((desk) => desk.told[key]);
+  const why = useStore(chat.now, (now) => now.why);
+  const gone = useStore(chat.now, (now) => now.state === "gone");
+  const away = useDesk((desk) => !!desk.machines?.find((machine) => machine.id === chat.place.machine)?.away);
+  return (
+    <View style={styles.now}>
+      {after.map((said) => <Since key={said.id} said={said} />)}
+      {running && !after.some((said) => said.live) ? (
+        <View style={styles.works}><Arc size={15} color={c.blue} /><Words size={14.5} weight={500}>Working</Words><Words size={14.5} tone="l3" style={digits}>{told?.running ? told.fact : ""}</Words></View>
+      ) : null}
+      {gone ? <Words size={13} line={19} tone="l3">{`This chat is on ${on} no more. These are the words this phone kept of it.`}</Words>
+        : away ? <Words size={13} line={19} tone="l3">{`${on} does not answer. This is how the chat stood when it last did.`}</Words>
+        : why ? <Link onPress={chat.again}>{`${why}. Try again`}</Link> : null}
+    </View>
+  );
+}
+
+/** The page before there is a word to show, and why. */
+function Nothing() {
+  const c = useColors();
+  const { chat, on } = useHere();
+  const { machine } = chat.place;
+  const { state, why } = useStore(chat.now, same);
+  const away = useDesk((desk) => !!desk.machines?.find((one) => one.id === machine)?.away);
+  const words = state === "gone" ? `This chat is on ${on} no more.` : state === "there" ? "Nothing was said here yet." : away ? `${on} does not answer. What was said here is read once it does.` : why ? `${why}.` : "";
+  return (
+    <View style={styles.nothing}>
+      {words ? <Words tone="l2" line={22} style={styles.middle}>{words}</Words> : <Arc size={22} width={2} color={c.l3} />}
+      {why && !away ? <Link onPress={chat.again}>Try again</Link> : null}
+    </View>
+  );
+}
+
+const Since = memo(function Since({ said: { mine, words, note, live } }: { said: Said }) {
+  const c = useColors();
+  const { go } = useHere();
+  if (live) return <Answer live={live} onOpen={go} />;
+  if (!mine) return <Answer words={words} onOpen={go} />;
   return (
     <View style={[styles.mine, { backgroundColor: c.bubble }]}>
       <Words selectable line={23}>{words}</Words>
@@ -81,7 +187,11 @@ const Turn = memo(function Turn({ said: { mine, words, note, live } }: { said: S
 });
 
 const styles = StyleSheet.create({
-  answer: { paddingBottom: 12 },
-  mine: { alignSelf: "flex-end", maxWidth: "84%", marginTop: 14, marginBottom: 18, paddingVertical: 10, paddingHorizontal: 15, borderRadius: 20 },
+  earlier: { height: 40, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 9 },
+  now: { gap: 12, paddingTop: 12 },
+  works: { flexDirection: "row", alignItems: "center", gap: 9, height: 32 },
+  nothing: { flex: 1, alignItems: "center", justifyContent: "center", gap: 14, paddingHorizontal: 44 },
+  middle: { textAlign: "center" },
+  mine: { alignSelf: "flex-end", maxWidth: "84%", marginTop: 14, marginBottom: 6, paddingVertical: 10, paddingHorizontal: 15, borderRadius: 20 },
   note: { marginTop: 2 },
 });

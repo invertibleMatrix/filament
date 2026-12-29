@@ -10,6 +10,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { alignEvents } from "../src/ui/harness/lib/labels.js";
+import { snapshotSaid } from "../src/ui/harness/lib/call-change.js";
+import { detachWords, reportSaid } from "../src/ui/harness/lib/turn-notes.js";
 import { roundsToDraw } from "../src/ui/harness/lib/turn-order.js";
 import { appSource } from "./helpers/page-source.js";
 
@@ -31,9 +33,11 @@ test("a detach is a row of its own at the launching round, saying where the repo
   ]);
   const timeline = read("src/ui/harness/conversation/timeline.js");
   assert.match(timeline, /kept\("detach", cell\.detaches \|\| \[\], detachNote\)/);
-  assert.match(timeline, /You sent \$\{who\} to the background — it keeps running; its report joins the conversation when it finishes/);
-  assert.match(timeline, /You sent \$\{who\} to the background — it keeps running; its report comes to you/);
-  assert.doesNotMatch(timeline, /You detached/);
+  assert.match(timeline, /`↳ \$\{detachWords\(d\)\}`/);
+  assert.deepEqual(a.byRound.get(2)?.detaches.map(detachWords), [
+    "You sent “Long review” to the background — it keeps running; its report joins the conversation when it finishes",
+    "You sent “Other” to the background — it keeps running; its report comes to you",
+  ]);
   assert.deepEqual(roundsToDraw(new Map([[2, { ...a.byRound.get(2), order: [] }]]), false), [2], "a round with only such a row is still drawn");
 });
 
@@ -75,10 +79,12 @@ test("the status panel offers Run in background on a running launch the main age
 });
 
 test("a report that reached the main agent reads as an arrival, not a faint note", () => {
-  const timeline = read("src/ui/harness/conversation/timeline.js");
-  assert.match(timeline, /h\("div", \{ class: "tool-note sub-report sub-mark tone-ok" \},\s*\n\s*h\("span", \{ class: "sub-mark-ic" \}, "✓"\)/);
+  const REPORT = { agentId: "sa_1", kind: "report", description: "Long review" };
   // The arrival is named by the card the sub-agent ran as (HarnessV4_Tasks E15 step 4).
-  assert.match(timeline, /\$\{name \|\| "Agent"\} \$\{who\} reported — its report joined the conversation here/);
+  assert.deepEqual(reportSaid(REPORT, false, { card: { name: "Reviewer" }, status: "done" }), { mark: "✓", tone: "ok", words: "Reviewer “Long review” reported — its report joined the conversation here", opens: true });
+  assert.equal(reportSaid(REPORT, false).words, "Agent “Long review” reported — its report joined the conversation here");
+  const timeline = read("src/ui/harness/conversation/timeline.js");
+  assert.match(timeline, /if \(!w\.mark\) return h\("div", \{ class: `tool-note sub-report\$\{[^\n]*\n\s*return h\("div", \{ class: `tool-note sub-report sub-mark\$\{w\.tone \? ` tone-\$\{w\.tone\}` : ""\}` \},\s*\n\s*h\("span", \{ class: "sub-mark-ic" \}, w\.mark\)/);
 });
 
 test("an edit's chip counts lines from its own round's snapshot; one files card per turn", () => {
@@ -88,9 +94,10 @@ test("an edit's chip counts lines from its own round's snapshot; one files card 
   assert.match(render, /const round = Number\.isInteger\(t\.round\) \? t\.round : o\.round \?\? null;/);
   assert.match(render, /readChange\(runId, target, \{\s*\n\s*round,\s*\n\s*call,\s*\n\s*onCounts:/);
   assert.match(render, /o = \{ \.\.\.o, round: Number\.isInteger\(cell\.round\) \? cell\.round : null \};/);
-  const diff = read("src/ui/harness/lib/diff-render.js");
-  assert.match(diff, /const counts = !file\.binary && mine \? \[Number\(file\.added\) \|\| 0, Number\(file\.removed\) \|\| 0\] : null;/, "counts only for the call's own change");
-  assert.match(diff, /const own = round \? all\.filter\(\(\/\*\* @type \{any\} \*\/ x\) => x\.round === round\) : \[\];/);
+  const file = (/** @type {number} */ added) => ({ path: "src/a.js", added, removed: 1, patch: `+${added}` });
+  const j = { rounds: [{ round: 1, files: [file(2)] }, { round: 2, files: [file(5)] }] };
+  assert.deepEqual([snapshotSaid(j, "src/a.js", 2).counts, snapshotSaid(j, "src/a.js", 2).patch], [[5, 1], "+5"]);
+  assert.deepEqual([3, null].map((round) => snapshotSaid(j, "src/a.js", round).counts), [null, null], "counts only for the call's own change");
   const timeline = read("src/ui/harness/conversation/timeline.js");
   assert.match(timeline, /if \(s\.kind === "files"\) s\.el\.querySelector\?\.\("\.file-card"\)\?\.classList\.toggle\("hidden", !!v\.tree\);/);
 });

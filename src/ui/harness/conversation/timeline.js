@@ -12,7 +12,7 @@ import { onCodeClick } from "../lib/markdown-actions.js";
 import { tailOpen } from "../lib/stream.js";
 import { paintFences } from "../lib/highlighter.js";
 import { renderDiagrams } from "../lib/diagrams.js";
-import { AT_END_PX, tookStop, chatTagWords, toldWords, switchedWords, alignLate, alignOnto, letGoOfLog, leaveCallsApart, shellExitWords, shouldFollow, websiteCardsFrom, SELECTION_LIMITS, shimLineOf, liveWords, picturesApart, isPicture, replyTextOf, compactionWords, compactionFacts, undoWords, endedStatus, turnRecord, steerWords, boxSteers, canTakeBack, rewriteWords, roundCompactionWords, roundCompactingWords, turnPhaseWords, splitNote, foldHeader, drawingStartsOver, pauseOf, settingsRowWords, askWaitWords, openTurnWords, lookWords, placeName, movedWords, copiedWords, machineRowWords, steerFromWords, guideNoteWords, outsideGitWords, agentNoticeWords, ownCompacted, envelopeWords, envelopeOpenedWords, envelopeNoteWords, sentOnce, canResumeLimit } from "../lib/labels.js";
+import { AT_END_PX, tookStop, chatTagWords, toldWords, switchedWords, alignLate, alignOnto, letGoOfLog, leaveCallsApart, shouldFollow, websiteCardsFrom, SELECTION_LIMITS, shimLineOf, liveWords, picturesApart, isPicture, replyTextOf, undoWords, endedStatus, turnRecord, steerWords, boxSteers, canTakeBack, rewriteWords, roundCompactionWords, roundCompactingWords, turnPhaseWords, splitNote, foldHeader, drawingStartsOver, pauseOf, settingsRowWords, askWaitWords, openTurnWords, lookWords, placeName, movedWords, copiedWords, machineRowWords, steerFromWords, guideNoteWords, outsideGitWords, agentNoticeWords, ownCompacted, envelopeWords, envelopeOpenedWords, envelopeNoteWords, sentOnce, canResumeLimit } from "../lib/labels.js";
 import { roundRows, apartRows, planCard, archivedRows, turnPictures, pictureStrip, keptRow, outputToEnd } from "./tools/render.js";
 import { forgetWaiting } from "../lib/diff-render.js";
 import { pictureThumb, pictureUrl } from "../lib/picture-view.js";
@@ -20,9 +20,10 @@ import { chipActions } from "./tools/layout.js";
 import { askCard, errorBanner, limitCard, switchCard } from "./interaction.js";
 import { askFlag, askOf } from "../lib/room-ask.js";
 import { signedOutBanner } from "../../lib/accounts.js";
-import { loopWaitWords, taskNote, waitWords, workerCalled } from "../lib/agent-words.js";
+import { loopWaitWords, waitWords, workerCalled } from "../lib/agent-words.js";
 import { listEndsKey } from "../lib/subagents.js";
-import { engineDivider, engineDividers, engineSig, orderRows, orderRowsEl, teamMarkRow } from "./past-teams.js";
+import { engineDivider, engineSig, orderRows, orderRowsEl, teamMarkRow } from "./past-teams.js";
+import { compactionRowWords, detachWords, engineDividers, hookWords, reportSaid, settingsLine } from "../lib/turn-notes.js";
 import { api } from "../lib/api.js";
 import { claimWords } from "../../lib/claims.js";
 import { runChanges } from "../lib/turn-changes.js";
@@ -483,14 +484,6 @@ function compactionNote(k) {
 }
 
 /**
- * A compaction's row in words: what it did, its kind where it is not plain, then its figures (before → after, who
- * wrote it), else its summary's size. `here`: on the turn it fell in (compactionWords).
- * @param {any} b @param {{ here?: boolean }} [o]
- */
-const compactionRowWords = (b, o) =>
-  `⌁ ${compactionWords(b, o)}${b.kind && b.kind !== "plain" ? ` (${b.kind})` : ""}${compactionFacts(b) || (b.chars ? ` · ${b.chars >= 1000 ? `${Math.round(b.chars / 1000)}k` : b.chars} chars` : "")}`;
-
-/**
  * A coding agent's own compaction in the middle of a turn, where it happened (the owner's words of 10-18: "it should sit
  * where it happened"): the compaction's row in the turn's work, not between turns — shown the moment the agent's
  * compaction ends, kept on the turn after it ends with its work folded on either side (`foldParts`). While the turn
@@ -532,59 +525,14 @@ function ownCompactionRow(k, b) {
  * @param {boolean} lead
  */
 function reportNote(r, lead) {
-  // A background shell that ended unread (TL-D24): the shell, its command and its code, and that the agent was told.
-  if (r.kind === "shell") return h("div", { class: "tool-note sub-report" }, shellExitWords(r));
-  // Your overrule of a saved agent's answer (HarnessV4_Tasks E15 step 3): where the main agent read whose answer
-  // your words stand over.
-  if (r.kind === "overrule")
-    return h("div", { class: "tool-note sub-report sub-mark" },
-      h("span", { class: "sub-mark-ic" }, "↳"),
-      h("span", { class: "sub-mark-text" }, `The main agent read here that you overrule ${r.description || "a saved agent"}'s answer`));
-  const who = r.description ? `“${r.description}”` : r.agentId;
-  const open = chipActions.openSubagent
+  const w = reportSaid(r, lead, chipActions.subagentRow?.(r.agentId) || null);
+  const open = w.opens && chipActions.openSubagent
     ? h("button", { class: "subagent-open", type: "button", title: "Open its conversation", onclick: () => chipActions.openSubagent?.(r.agentId) }, "Open")
     : null;
-  // Filament's own notice — a flow's start, or the word of a flow it drives In place (HarnessV4_OneAgent_Plan OA3, OA4):
-  // no agent of yours to open.
-  if (r.kind === "notice" && !r.agentId) return h("div", { class: "tool-note sub-report is-filament" }, `↳ The main agent read Filament's word here: ${r.description || "a notice"}`);
-  if (r.kind === "notice") return h("div", { class: "tool-note sub-report" }, `↳ The main agent heard of your agent ${who} before this step`, open);
-  // Your apply of a sub-agent's changes (HarnessV4_Tasks E15 step 5, BW-8): where the main agent read which files
-  // changed under it.
-  if (r.kind === "applied") return h("div", { class: "tool-note sub-report" }, `↳ The main agent read here that you applied the changes of ${who}`, open);
-  // The folder's verdict after the lead's apply, where its call answered first (TG2-D55): where the lead read it.
-  if (r.kind === "check") return h("div", { class: "tool-note sub-report" }, `↳ The lead read here how Filament's check of the folder went with ${who}'s change`, open);
-  // Your words to one of its workers, past it (HarnessV4_Tasks decision 10): where the lead read what you told it.
-  if (r.kind === "told") return h("div", { class: "tool-note sub-report" }, `↳ ${lead ? "The lead" : "The main agent"} read here what you told ${who}`, open);
-  // A team's result or a flow's end (EN4): its card beside the chat is where it opens, not an agent of yours.
-  if (r.kind === "result")
-    return h("div", { class: "tool-note sub-report sub-mark tone-ok" },
-      h("span", { class: "sub-mark-ic" }, "✓"),
-      h("span", { class: "sub-mark-text" }, `The result of ${r.description || "a team beside this chat"} joined the conversation here`));
-  // The task graph's words reached whoever plans here (HarnessV3-TaskGraph G2-11, G3-7): a task's end — done, failed,
-  // or stopped and waiting again, its work or its review — with Open for the sub-agent or worker that ran it; or the
-  // tasks Filament started.
-  if (r.kind === "task") {
-    const w = taskNote(r, who, lead);
-    return h("div", { class: `tool-note sub-report sub-mark${w.tone ? ` tone-${w.tone}` : ""}` },
-      h("span", { class: "sub-mark-ic" }, w.ic),
-      h("span", { class: "sub-mark-text" }, w.text),
-      r.agentId ? open : null);
-  }
-  // A report reaching the main agent is an arrival, drawn as one — the green check of the arrival rows — not the faint
-  // line of a hook or a snapshot note (the owner "did not see a chip"; the UI/UX review, 2026-09-30). While Filament
-  // holds the agent it is said by its card's name (HarnessV4_Tasks E15): one you asked by its tag answered, any other
-  // reported.
-  const known = chipActions.subagentRow?.(r.agentId) || null;
-  const name = known?.card?.name || "";
-  const failed = known?.status === "failed";
-  const words = failed
-    ? `${name || "Agent"} ${who} failed — its error joined the conversation here`
-    : known?.asked && known.origin !== "agent"
-    ? r.sent ? `${name}'s answer, which you sent on, joined the conversation here` : `${name} answered — its answer joined the conversation here`
-    : r.sent ? `The report of ${name || "agent"} ${who} you sent on joined the conversation here` : `${name || "Agent"} ${who} reported — its report joined the conversation here`;
-  return h("div", { class: `tool-note sub-report sub-mark tone-${failed ? "error" : "ok"}` },
-    h("span", { class: "sub-mark-ic" }, failed ? "✗" : "✓"),
-    h("span", { class: "sub-mark-text" }, words),
+  if (!w.mark) return h("div", { class: `tool-note sub-report${w.filament ? " is-filament" : ""}` }, `↳ ${w.words}`, open);
+  return h("div", { class: `tool-note sub-report sub-mark${w.tone ? ` tone-${w.tone}` : ""}` },
+    h("span", { class: "sub-mark-ic" }, w.mark),
+    h("span", { class: "sub-mark-text" }, w.words),
     open);
 }
 
@@ -611,15 +559,10 @@ function lookNote(k, lead) {
  * @param {{ agentId: string, report: boolean, description: string }} d
  */
 function detachNote(d) {
-  const who = d.description ? `“${d.description}”` : d.agentId;
   const open = chipActions.openSubagent
     ? h("button", { class: "subagent-open", type: "button", title: "Open its conversation", onclick: () => chipActions.openSubagent?.(d.agentId) }, "Open")
     : null;
-  return h("div", { class: "tool-note sub-report" },
-    d.report
-      ? `↳ You sent ${who} to the background — it keeps running; its report joins the conversation when it finishes`
-      : `↳ You sent ${who} to the background — it keeps running; its report comes to you`,
-    open);
+  return h("div", { class: "tool-note sub-report" }, `↳ ${detachWords(d)}`, open);
 }
 
 /**
@@ -628,12 +571,8 @@ function detachNote(d) {
  * @param {any} k  a `hook` run event
  */
 function hookCard(k) {
-  const where = `${k.on}${k.tool ? `(${k.tool})` : ""}`;
-  const how = k.timedOut ? "timed out" : k.exit == null ? "did not run" : `exit ${k.exit}`;
-  const verdict = k.verdict === "block" ? "blocked" : k.rewrote ? "allowed, input rewritten" : "allowed";
-  const note = k.note ? String(k.note).split("\n")[0].slice(0, 200) : "";
   return h("div", { class: `tool-note hook ${k.verdict === "block" ? "veto" : ""}`, title: k.note ? String(k.note).slice(0, 1000) : "" },
-    `⚓ hook ${where}: ${k.builtin ? `Filament's ${k.builtin}` : String(k.command || "").slice(0, 80)} → ${verdict} (${how}, ${k.ms ?? 0} ms)${note ? ` — ${note}` : ""}`);
+    `⚓ ${hookWords(k)}`);
 }
 
 /** @typedef {{ path: string, oldPath?: string, place?: string, agent?: string, added?: number, removed?: number, via?: string, also?: boolean }} FileRow */
@@ -2150,13 +2089,12 @@ export function createTimeline(host, cb) {
     // whole history is. The document hashes are the machinery's, never shown.
     const words = settingsRowWords(b, divider);
     if (!words) return null;
-    const said = `${words.slice(0, 3).join(" · ")}${words.length > 3 ? ` · ${words.length - 3} more` : ""}`;
     const owner = chat;
     return h("button", {
       class: "boundary-row is-settings", type: "button",
       title: `${words.join("\n")}\nApplies from this turn. Open the settings history.`,
       onclick: () => cb.onInspector?.(owner, "history"),
-    }, h("span", { class: "boundary-label" }, h("span", { class: "boundary-ic", html: ICONS.slidersHorizontal }), said));
+    }, h("span", { class: "boundary-label" }, h("span", { class: "boundary-ic", html: ICONS.slidersHorizontal }), settingsLine(words)));
   }
 
   /**

@@ -91,7 +91,7 @@ export function ForkSheet({ chat, read, make: fork, onMade }: { chat: Chat; read
   return (
     <Sheet title="Fork this chat?" sub={chat.title}>
       <SheetScroll>
-        <Note>{from ? `A new chat starts with the conversation up to turn ${from.turn}, its newest finished one. This one stays as it is.` : "A new chat starts with the conversation up to its newest finished turn. This one stays as it is."}</Note>
+        <Note>{from ? `A new chat starts with the conversation up to turn ${from.turn}${from.newest ? ", its newest finished one" : ""}. This one stays as it is.` : "A new chat starts with the conversation up to a finished turn. This one stays as it is."}</Note>
         <Label>{CARRY_LABEL}</Label>
         <Well>{FORK_TRANSCRIPT_WORDS.map((way) => <Item key={way.id} title={way.name} sub={way.line} picked={way.id === chosen} onPress={() => setCarry(way.id)} />)}</Well>
         <Label>Tool results</Label>

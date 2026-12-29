@@ -42,7 +42,7 @@ export async function app(there: readonly Filament[], code: "/code" | "/code-vie
     line.standing.subscribe(() => { if (line.standing.get().state === "off") setTimeout(() => void line.call("/api/spaces").catch(() => {}), 50); });
   }
   return {
-    acts, desk, view, wire, net, machines, all, opened, inbox: createInbox({ feeds: changes.now, desk, view }),
+    acts, desk, view, wire, net, machines, all, opened, kept, inbox: createInbox({ feeds: changes.now, desk, view }),
     /** A chat's row as the lists have it, what it is made of there, and as its machine's own feed has it. */
     row: (chain: string, machine = all[0]!.id) => desk.get().chats[`m:${machine}/chat:${chain}`],
     changed: (chain: string, machine = all[0]!.id) => changes.now.get().by[machine]?.rows[`chat:${chain}`],

@@ -4,28 +4,34 @@
 import { useMemo, useRef, type RefObject } from "react";
 import type { NativeScrollEvent, NativeSyntheticEvent, ScrollViewInstance } from "react-native";
 import type { FlashListRef } from "@shopify/flash-list";
-import { shouldFollow } from "../../../src/ui/harness/lib/labels.js";
+import { AT_END_PX, shouldFollow } from "../../../src/ui/harness/lib/labels.js";
 import type { RiderProps } from "./Rider";
 
 /** How long the page slides to what was just sent; what grows meanwhile is slid to as well, not jumped to. */
 const SLIDE = 400;
 
 export function useFollow<T>(list: RefObject<FlashListRef<T> | null>) {
-  const now = useRef({ following: true, held: false, y: 0, below: 0, slides: 0 }).current;
+  const now = useRef({ following: true, held: false, still: null as (() => boolean) | null, y: 0, tall: 0, below: 0, slides: 0, own: Infinity }).current;
   return useMemo(() => {
-    const judge = ({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const judge = ({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }: NativeSyntheticEvent<NativeScrollEvent>, pulls = now.held) => {
       const up = contentOffset.y < now.y;
       now.y = contentOffset.y;
+      now.tall = layoutMeasurement.height;
+      // The list finds its end in a few steps, up and down: none of them is the person's.
+      if (!now.held && Date.now() < now.own) return;
       // The composer and the keyboard take room under the end that the page does not count.
       const left = contentSize.height + now.below - layoutMeasurement.height - contentOffset.y;
-      now.following = !(now.held && up) && shouldFollow(left, now.following, up);
+      now.following = !(pulls && up) && shouldFollow(left, now.following, up);
     };
     // Not the list's own way to its end: that goes by its last row, which what is written now can stand far under.
     const toEnd = (animated: boolean) => (list.current?.getNativeScrollRef() as ScrollViewInstance | null | undefined)?.scrollToEnd({ animated });
-    const held = () => { now.held = true; };
+    const held = () => {
+      now.held = true;
+      now.still = null;
+    };
     const letGo = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      judge(event, false);
       now.held = false;
-      judge(event);
     };
     return {
       /** What the list and its scroller tell. */
@@ -35,15 +41,27 @@ export function useFollow<T>(list: RefObject<FlashListRef<T> | null>) {
         onScrollEndDrag: letGo,
         onMomentumScrollBegin: held,
         onMomentumScrollEnd: letGo,
-        onContentSizeChange: () => {
-          if (now.following) toEnd(Date.now() < now.slides);
+        onContentSizeChange: (_width: number, height: number) => {
+          if (now.still) {
+            const comes = now.still();
+            now.following = !comes && height + now.below - now.tall - now.y <= AT_END_PX;
+            if (!comes) now.still = null;
+          } else if (now.following) toEnd(Date.now() < now.slides);
         },
       },
       onContentInsetChange: ((room) => { now.below = room.bottom; }) satisfies RiderProps["onContentInsetChange"],
+      /** What the person unfolds, or folds, opens where they pressed it: at the chat's end too. `comes`: more of it is still being read. */
+      hold: (comes: () => boolean = () => false) => { if (now.following) now.still = comes; },
+      /** The chat stands: it opens at its end, and follows it. */
+      opened: () => {
+        now.own = Date.now() + SLIDE;
+        if (now.following) toEnd(false);
+      },
       /** Slides to the end and follows it, wherever the chat was scrolled to. */
       take: () => {
         now.following = true;
-        now.slides = Date.now() + SLIDE;
+        now.still = null;
+        now.own = now.slides = Date.now() + SLIDE;
         toEnd(true);
       },
     };

@@ -5,20 +5,8 @@
 // posts the line-fork route and opens what comes back. The line the files card's Undo leaves, and its confirm's words,
 // live here too. DOM-free parameters in, one element out (the `h` injectable).
 import { api } from "../lib/api.js";
-
-/** Turns in a phrase: "turn 5", "turns 5–7". @param {any} from @param {any} to */
-export const turnsWords = (from, to) => (Number(to) > Number(from) ? `turns ${from}–${to}` : `turn ${from}`);
-
-/**
- * The rewind's line, by who rewound and what went back: the person's own here, either way; another window's.
- * @param {{ from?: any, to?: any, by?: string, what?: string, kept?: number, clientLabel?: string }} r @param {number} n  the turn the line stands at
- */
-export function lineWords(r, n) {
-  const span = turnsWords(r.from ?? n, r.to ?? r.from ?? n);
-  if (r.by !== "harness") return `↺ ${span[0].toUpperCase()}${span.slice(1)} ${Number(r.to) > Number(r.from ?? n) ? "were" : "was"} rewound in ${r.clientLabel || "another window"}`;
-  if (r.kept) return `↺ You rewound ${span} · ${r.kept === 1 ? "1 file stayed" : `${r.kept} files stayed`} as ${r.kept === 1 ? "it was" : "they were"}`;
-  return r.what === "conversation" ? `↺ You rewound ${span} · the files kept their changes` : `↺ You rewound ${span} and their files`;
-}
+import { lineWords } from "../lib/turn-notes.js";
+export { lineWords, turnsWords } from "../lib/turn-notes.js";
 
 /** The line the files card's Undo leaves after the newest turn. @param {number} files @param {number} turn */
 export const filesLineWords = (files, turn) => `↺ You put ${files === 1 ? "1 file back as it was" : `${files} files back as they were`} before turn ${turn}`;

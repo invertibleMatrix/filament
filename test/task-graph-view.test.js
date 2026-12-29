@@ -18,6 +18,7 @@ import { renderPlan, planOf } from "../src/ui/harness/views/plan.js";
 import * as tgv from "../src/ui/harness/views/task-graph.js";
 import * as planView from "../src/ui/harness/views/plan.js";
 import { taskNote } from "../src/ui/harness/lib/agent-words.js";
+import { reportSaid } from "../src/ui/harness/lib/turn-notes.js";
 import { fakeH, textOf, buttonsOf, fakeDrawIn } from "./helpers/fake-dom.js";
 import { laidOut } from "./helpers/plan-layout.js";
 import { stubDocument } from "./helpers/dom-stub.js";
@@ -1148,8 +1149,14 @@ describe("TaskGraph G2: the sub-agents' tasks, drawn", () => {
       { tone: "error", ic: "✕", text: "Task “t3: Test the comma” failed — the agent heard it here, with its choices" },
       { tone: "", ic: "↺", text: "Task “t3: Test the comma” was stopped — it waits for the agent's next tasks call" },
     ]);
+    assert.deepEqual([...(a.byRound.get(1)?.reports ?? []), ...(a.byRound.get(2)?.reports ?? [])].map((r) => reportSaid(r, false)), [
+      { mark: "→", tone: "", words: "Filament started the graph's ready tasks — the agent heard which here", opens: false },
+      { mark: "✓", tone: "ok", words: "Task “t2: Fix the parser” is done", opens: true },
+      { mark: "✕", tone: "error", words: "Task “t3: Test the comma” failed — the agent heard it here, with its choices", opens: true },
+    ]);
     const timeline = readFileSync("src/ui/harness/conversation/timeline.js", "utf8");
-    assert.match(timeline, /const w = taskNote\(r, who, lead\);\n\s*return h\("div", \{ class: `tool-note sub-report sub-mark\$\{w\.tone \? ` tone-\$\{w\.tone\}` : ""\}` \},\n\s*h\("span", \{ class: "sub-mark-ic" \}, w\.ic\),\n\s*h\("span", \{ class: "sub-mark-text" \}, w\.text\),\n\s*r\.agentId \? open : null\);/);
+    assert.match(timeline, /return h\("div", \{ class: `tool-note sub-report sub-mark\$\{w\.tone \? ` tone-\$\{w\.tone\}` : ""\}` \},\n\s*h\("span", \{ class: "sub-mark-ic" \}, w\.mark\),\n\s*h\("span", \{ class: "sub-mark-text" \}, w\.words\),\n\s*open\);/);
+    assert.match(timeline, /const open = w\.opens && chipActions\.openSubagent/);
   });
 });
 

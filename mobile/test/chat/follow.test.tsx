@@ -2,30 +2,38 @@ import { renderHook } from "@testing-library/react-native";
 import { useFollow } from "../../src/chat/follow";
 
 const PAGE = 800;
-const chat = async () => {
+let clock = 0;
+beforeEach(() => { clock = 1_000_000; jest.spyOn(Date, "now").mockImplementation(() => clock); });
+afterEach(() => jest.restoreAllMocks());
+
+const chat = async ({ opens = true } = {}) => {
   const scrollToEnd = jest.fn();
   const list = { current: { getNativeScrollRef: () => ({ scrollToEnd }) } };
   const { result } = await renderHook(() => useFollow(list as never));
-  const { heard, onContentInsetChange, take } = result.current;
+  const { heard, onContentInsetChange, hold, opened, take } = result.current;
   let high = 3000;
   let y = high - PAGE;
   const event = () => ({ nativeEvent: { contentOffset: { x: 0, y }, contentSize: { width: 400, height: high }, layoutMeasurement: { width: 400, height: PAGE } } }) as never;
   const to = (next: number) => { y = next; heard.onScroll(event()); };
   to(y);
+  const open = () => { opened(); clock += 1000; };
+  if (opens) open();
   return {
     to,
+    open,
     /** What the finger does, from where the page stands. */
     pull: (...by: number[]) => { heard.onScrollBeginDrag(); for (const step of by) to(y + step); },
     release: () => heard.onScrollEndDrag(event()),
     fling: (...by: number[]) => { heard.onScrollEndDrag(event()); heard.onMomentumScrollBegin(); for (const step of by) to(y + step); heard.onMomentumScrollEnd(event()); },
     /** More is written; answers whether the page went to its end for it, and how. */
-    grow: () => {
+    grow: (by = 60) => {
       scrollToEnd.mockClear();
-      high += 60;
-      heard.onContentSizeChange();
+      high += by;
+      heard.onContentSizeChange(400, high);
       return scrollToEnd.mock.calls.length ? (scrollToEnd.mock.calls[0][0].animated ? "slid" : "went") : "stayed";
     },
     room: (bottom: number) => onContentInsetChange({ top: 0, left: 0, right: 0, bottom }),
+    hold,
     take,
   };
 };
@@ -38,6 +46,24 @@ describe("a chat that is being written", () => {
     page.grow();
     page.to(2320);
     expect(page.grow()).toBe("went");
+  });
+
+  it("opens at its end, whatever way the list takes there", async () => {
+    const page = await chat({ opens: false });
+    page.to(1400);
+    page.to(700);
+    expect(page.grow()).toBe("went");
+    page.open();
+    expect(page.grow()).toBe("went");
+  });
+
+  it("lets go of a finger before it stands", async () => {
+    const page = await chat({ opens: false });
+    page.pull(-300);
+    page.release();
+    expect(page.grow()).toBe("stayed");
+    page.open();
+    expect(page.grow()).toBe("stayed");
   });
 
   it("lets go as a finger pulls it up, however little", async () => {
@@ -74,13 +100,47 @@ describe("a chat that is being written", () => {
     expect(page.grow()).toBe("stayed");
   });
 
+  it("stands still as something is unfolded at its end, and follows again once it is folded", async () => {
+    const page = await chat();
+    page.hold();
+    expect(page.grow(500)).toBe("stayed");
+    expect(page.grow()).toBe("stayed");
+    page.hold();
+    page.grow(-560);
+    page.to(2200);
+    expect(page.grow()).toBe("went");
+  });
+
+  it("stands still until all of what was unfolded is read, however little of it is there at first", async () => {
+    const page = await chat();
+    let reads = true;
+    page.hold(() => reads);
+    expect(page.grow(34)).toBe("stayed");
+    reads = false;
+    expect(page.grow(600)).toBe("stayed");
+    expect(page.grow()).toBe("stayed");
+    // The person's own way to the end is theirs, whatever is read still.
+    page.hold(() => true);
+    page.take();
+    expect(page.grow()).toBe("slid");
+  });
+
+  it("goes on following where what was unfolded is a line or less", async () => {
+    const page = await chat();
+    page.hold();
+    page.grow(20);
+    expect(page.grow()).toBe("went");
+  });
+
   it("slides to what was just sent, wherever it stood", async () => {
     const page = await chat();
     page.to(200);
     page.take();
     expect(page.grow()).toBe("slid");
-    jest.spyOn(Date, "now").mockReturnValue(Date.now() + 1000);
+    // The slide itself, over what a row's height was guessed at.
+    page.to(2100);
+    expect(page.grow()).toBe("slid");
+    clock += 1000;
     expect(page.grow()).toBe("went");
-    jest.restoreAllMocks();
   });
 });

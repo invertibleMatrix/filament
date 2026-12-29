@@ -1,6 +1,5 @@
 // The open chat of the samples. Each keeps its words and its settings while the app runs; nothing is sent anywhere.
 import { useEffect, useMemo, useRef, type ReactNode } from "react";
-import { Linking } from "react-native";
 import { TalkProvider, type Talk, type TalkActs } from "../chat/talk";
 import { useLists, useView } from "../chats/desk";
 import { useToast } from "../parts/Toast";
@@ -70,7 +69,6 @@ export function SampleTalk({ children }: { children: ReactNode }) {
         else live(false);
         say("Stopped. What finished stays");
       },
-      open: (place) => ("web" in place ? void Linking.openURL(place.web) : say("Tagged chats open with a later part")),
       ask: (what) => say(`“${what}” comes with a later part`),
     };
   }, [say, talk]);

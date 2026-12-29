@@ -1053,6 +1053,12 @@ export function placeBoundaries(turns, boundaries) {
 }
 
 /**
+ * The kinds of row that stand between turns. An `engine` mark is one that makes none: the dividers read it. The phone's
+ * app may be older than the Filament it reads, and says by this that a row is of a kind it does not know.
+ */
+export const BETWEEN = new Set(["settings", "compaction", "subagent", "moved", "copied", "machine", "team", "side", "held", "letter", "threads", "engine"]);
+
+/**
  * One boundary onto the turns, as placeBoundaries places it; returns the turn that took it (null: none could, or the
  * turns already hold it — a sub-agent mark the bus announces after a hydrate that read it).
  * @param {any[]} turns @param {any} b
@@ -1064,7 +1070,7 @@ export function placeBoundary(turns, b) {
     t?.boundaries.push(b);
     return t;
   }
-  if (b.type !== "compaction" && b.type !== "subagent" && b.type !== "moved" && b.type !== "copied" && b.type !== "machine" && b.type !== "team" && b.type !== "side" && b.type !== "held" && b.type !== "letter" && b.type !== "threads") return null;
+  if (!BETWEEN.has(b.type) || b.type === "engine") return null;
   // A thread's cards (the owner's design of 11-30), once each — a letter by its id, the threads a turn started by that
   // turn —: the transcript's read and the read the feed asks for both carry them, and one that changed since (a thread
   // more, its words no longer kept) takes the place of the one drawn.

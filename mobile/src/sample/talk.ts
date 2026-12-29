@@ -57,22 +57,10 @@ export function setupOn(choice: Choice, was?: Setup): Setup {
   };
 }
 
-const ASKED = "The belt level is unplayable on a phone. Add touch controls, and have someone check it on a small screen.";
-const ANSWERS = [
-  "I'll read how the ship is steered now, then put a stick on the left and a fire button on the right.",
-  "The game reads the keyboard in one place, so touch can feed the same two numbers. The stick appears where the thumb lands and follows it, so a small hand and a large one both reach it.",
-  "Two things to know. The pause button sat under the right thumb, so I moved it to the top. And on a phone held upright the belt was cut off at both sides: the camera now pulls back until it fits.",
-  "The builder is on the stick and the fire button. I am writing the tests: a drag, a tap while dragging, and a second finger that comes and goes.",
-];
-
 export function sampleTalk(chat: Pick<Chat, "on" | "running" | "badge" | "where">): Talk {
   const model = SOURCES.flatMap((s) => s.choices).find((c) => c.on?.model === chat.on.model && c.id === chat.on.model) ?? SOURCES[2].choices[0];
-  const said = Array.from({ length: 4 }, (_, turn) => [
-    { id: `${turn}q`, mine: true, words: turn ? `${["And the small phones?", "What about the boss?", "Try it with two fingers."][turn - 1]}` : ASKED },
-    ...ANSWERS.map((words, i) => ({ id: `${turn}a${i}`, words })),
-  ]).flat();
   return {
-    said, draft: "", sources: SOURCES, setup: setupOn(model), fallback: "If it runs out: Codex, then OpenRouter",
+    said: [], draft: "", sources: SOURCES, setup: setupOn(model), fallback: "If it runs out: Codex, then OpenRouter",
     facts: { running: chat.running || chat.badge === "needs" ? 2 : 0, live: chat.running || chat.badge === "needs", used: 31, branch: chat.where || "main", added: 212, cache: "96.7%", cost: "$4.24" },
   };
 }

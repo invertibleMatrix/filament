@@ -6,6 +6,7 @@
 // Filament's own screens is the one exception.
 import { h } from "../../lib/dom.js";
 import { sourceWords, settingChangeWords } from "../lib/labels.js";
+import { memorySaid } from "../lib/turn-notes.js";
 
 /** The kinds this page draws; anything else falls back to the text. */
 export const DRAWN_KINDS = ["settings-change", "settings-list", "goal", "autofit"];
@@ -118,18 +119,9 @@ const toldWords = new WeakMap();
  */
 export function memoryNoteEl(related, cb = {}, io = {}) {
   const mk = io.h || h;
-  const sessions = Array.isArray(related?.sessions) ? related.sessions : [];
-  // `told`: every memory the briefing named (the user's rules, the project's dossier, the related ones); where the cue
-  // counts none, the related ones (`items`).
-  const told = Number(related?.told) || Number(related?.items) || 0;
-  if (!sessions.length && !told) return null;
-  // The chats this one continues (its lineage), then the latest ones of its folder.
-  const arc = sessions.filter((/** @type {any} */ s) => s.continues).length;
-  const recent = sessions.length - arc;
-  const before = arc ? (arc === 1 ? "the chat this continues" : `the ${arc} chats this continues`) : "";
-  const chats = recent ? (recent === 1 ? "your latest chat here" : `your ${recent} latest chats here`) : "";
-  const kept = told ? `${told} ${told === 1 ? "memory" : "memories"}` : "";
-  const line = `Memory briefed the agent: ${[before, chats, kept].filter(Boolean).join(", ")}`;
+  const said = memorySaid(related);
+  if (!said) return null;
+  const { line, sessions, told } = said;
   // Its words are read into it as it first opens, and a note drawn again over it keeps them (`data-placed`).
   const words = told && cb.told ? mk("div", { class: "memory-note-told", "data-placed": "" }) : null;
   /** Into the words of the note that opened, once — a note drawn again over the one on the page spent the one made here,

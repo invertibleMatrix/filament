@@ -5,6 +5,7 @@ import type { Machine, Reply, SocketEvent, Transport } from "../../modules/filam
 import type { Row } from "../store/disk";
 import { sampleAround, sampleLoad, samplePlatform } from "./around";
 import { MACHINES, sampleDone, sampleOutcome, sampleRows, sampleSpaces, stepped } from "./desk";
+import { samplePicture, sampleSaid } from "./said";
 
 const PRINT = "4c1f9ae077b25d08a36ef129c48b10de53970abc621df845e9307ec1842b96af";
 const LAN = "https://192.168.1.24:20343";
@@ -50,9 +51,10 @@ export function sampleTransport(paired = true): Transport {
     if (around) return around;
     if (path.includes("/asks/")) return told(machine, goes(), [`ask:${decodeURIComponent(path.split("/")[5]!)}`]);
     if (method === "POST" && path.endsWith("/turns")) return told(machine, goes(), [`end:${chain}`]);
-    if (path.includes("/transcript")) return { turns: [{ n: 3, turnId: "t3", user: { role: "user", content: [{ type: "text", text: "Again" }] }, open: true, facts: { error: "no answer" } }] };
-    if (path.includes("/changes")) return { totals: { files: sampleOutcome[chain]?.added ? 2 : 0, ...sampleOutcome[chain] } };
+    if (path.includes("/changes") && path.includes("&first=1")) return { totals: { files: sampleOutcome[chain]?.added ? 2 : 0, ...sampleOutcome[chain] } };
     if (path.endsWith("/made")) return { made: Array.from({ length: sampleOutcome[chain]?.made ?? 0 }, () => ({ turn: Number(row(`end:${chain}`)?.turn) })) };
+    const said = method === "GET" ? sampleSaid(rows[machine] ?? [], path) : null;
+    if (said) return said;
     const unread = body?.patch?.display?.unread;
     if (unread === false) {
       cleared.set(chain, [`now:chat:${chain}`, `end:${chain}`].flatMap((id) => row(id) ?? []));
@@ -78,7 +80,7 @@ export function sampleTransport(paired = true): Transport {
       return all.find((one) => one.id === id)!;
     },
     forget: async (id) => void (all = all.filter((one) => one.id !== id)),
-    request: (_id, machine, { path }) => after(200, reply((path === "/api/spaces" ? sampleSpaces(machine) : sampleAround(machine, "GET", path, null, rows[machine] ?? [])) ?? (machine === "studio" || path === "/api/remote/me" ? SAID[path] : path === "/api/remote/tailscale" ? { platform: samplePlatform[machine] } : undefined) ?? {})),
+    request: (_id, machine, { path, file }) => file ? after(300, { ...reply(null), body: "", file: samplePicture(path) }) : after(200, reply((path === "/api/spaces" ? sampleSpaces(machine) : sampleAround(machine, "GET", path, null, rows[machine] ?? []) ?? sampleSaid(rows[machine] ?? [], path)) ?? (machine === "studio" || path === "/api/remote/me" ? SAID[path] : path === "/api/remote/tailscale" ? { platform: samplePlatform[machine] } : undefined) ?? {})),
     async connect(id, machine) {
       open.set(id, { machine, feed: null });
       await after(300, null);

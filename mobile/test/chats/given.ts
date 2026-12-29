@@ -17,7 +17,7 @@ import type { Phone } from "../../src/wire/phone";
 
 export const fakeActs = () => ({
   about: jest.fn(() => ABOUT), pin: jest.fn(), archive: jest.fn(), unread: jest.fn(), clearDone: jest.fn(), projects: jest.fn((): ProjectAt[] => []), inProject: jest.fn(), ask: jest.fn(),
-  seen: jest.fn(), answer: jest.fn(), again: jest.fn(async () => {}),
+  seen: jest.fn(), answer: jest.fn(), again: jest.fn(async () => {}), forkAt: jest.fn(), copy: jest.fn(),
 }) satisfies Acts;
 /** What the acts say of a chat that nothing stands in the way of. */
 export const ABOUT = { folder: "C:/work", away: "", noChild: null as string | null, viewOnly: false, threads: false, row: { native: true, project: "p", cwd: "C:/work" } as Record<string, any>, targets: [] as ReturnType<typeof moveTargets> };

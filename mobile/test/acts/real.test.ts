@@ -134,7 +134,7 @@ it("forks a chat at its newest finished turn, and never twice", async () => {
   await expect(phone.acts.forkable(chat)).rejects.toThrow("no finished turn");
   await answered(chat);
   const from = await phone.acts.forkable(chat);
-  expect(from).toEqual({ turn: 1, carry: "ditto", files: null });
+  expect(from).toEqual({ turn: 1, newest: true, carry: "ditto", files: null });
   const { chat: fork, words } = await phone.acts.fork(chat, { ...from, results: null, files: false });
   expect(words).toBe("Fork created: your next message continues from that turn");
   await until("the fork", () => phone.row(fork.chain));
@@ -143,6 +143,18 @@ it("forks a chat at its newest finished turn, and never twice", async () => {
   await expect(phone.acts.fork(chat, { ...from, results: "line", files: false })).rejects.toThrow("it may be done");
   await until("the one its answer was lost of", () => titles() === before + 1);
   await expect(looks.acts.fork(chat, { ...from, results: null, files: false })).rejects.toThrow(/look|view/i);
+});
+
+it("forks a chat at an earlier turn", async () => {
+  const chat = await made();
+  await answered(chat);
+  await there.tell(`/say?${chat.chain} and then`);
+  expect(await phone.acts.forkable(chat)).toMatchObject({ turn: 2, newest: true });
+  const from = await phone.acts.forkable(chat, 1);
+  expect(from).toMatchObject({ turn: 1, newest: false });
+  const { chat: fork } = await phone.acts.fork(chat, { ...from, results: null, files: false });
+  await until("the fork", () => phone.row(fork.chain));
+  expect([await there.tell(`/turns?${chat.chain}`), await there.tell(`/turns?${fork.chain}`)]).toEqual([2, 1]);
 });
 
 const moves = (chain: string) => `POST /api/memory/sessions/${chain}/move`;

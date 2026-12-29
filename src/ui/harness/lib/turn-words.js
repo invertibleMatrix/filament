@@ -31,8 +31,10 @@ export function sentPictures(turn) {
     if (b?.type !== "image") continue;
     const name = names[i++] || "";
     const s = b.source;
-    if (s?.type !== "base64" || !SENT_TYPES.has(String(s.media_type)) || !s.data) continue;
-    out.push({ src: `data:${s.media_type};base64,${s.data}`, alt: name || "A picture you sent" });
+    // A page of a chat carries each by its address, on the machine that keeps it (service.js `filesApart`).
+    const src = s?.type === "kept" ? `/api${s.path}` : s?.type === "base64" && s.data ? `data:${s.media_type};base64,${s.data}` : "";
+    if (!src || !SENT_TYPES.has(String(s.media_type))) continue;
+    out.push({ src, alt: name || "A picture you sent" });
   }
   return out;
 }

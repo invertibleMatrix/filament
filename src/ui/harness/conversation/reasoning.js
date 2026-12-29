@@ -7,6 +7,7 @@ import { h } from "../../lib/dom.js";
 import { prefs } from "../prefs.js";
 import { ICONS } from "../lib/icons.js";
 import { firstThinkingLine, lastThinkingLine } from "../lib/labels.js";
+import { thoughtDuration } from "../lib/turn-notes.js";
 
 /**
  * The Appearance "Show reasoning" switch, said once on the page's root (`data-hide-reasoning`), where the stylesheet
@@ -22,13 +23,6 @@ function watchPref() {
   prefs.onChange((key) => {
     if (key === "showReasoning") sayOnRoot();
   });
-}
-
-/** A few seconds / N seconds — the finished label's duration words. @param {number} ms */
-function thoughtDuration(ms) {
-  const s = Math.max(1, Math.round(ms / 1000));
-  if (s < 5) return "a few seconds";
-  return s === 1 ? "1 second" : `${s} seconds`;
 }
 
 /**

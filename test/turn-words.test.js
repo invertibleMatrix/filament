@@ -64,6 +64,11 @@ describe("a message", () => {
     assert.deepEqual(marks.map((m) => [m.key, m.words]), [["use", "Your agent will use Skeptic and the Hunters team"], ["flow", "Workflow draft requested"], ["plan", "/plan · for your agent to plan"], ["from", "from Pi"]]);
     assert.deepEqual(messageMarks({ flow: true, plan: true }, ["plan"]).map((m) => m.key), ["plan"]);
   });
+  test("a picture its machine keeps apart is asked for at its address there", () => {
+    const kept = { type: "image", source: { type: "kept", media_type: "image/png", bytes: 70, path: "/sessions/s1/turns/2/files/ab12-0" } };
+    assert.deepEqual(sentOf({ userText: "Like this", userContent: [kept, { type: "text", text: "Like this" }] }).pics, [{ src: "/api/sessions/s1/turns/2/files/ab12-0", alt: "A picture you sent" }]);
+  });
+
   test("pictures sent alone need no words under them; files alone still say so", () => {
     const image = { type: "image", source: { type: "base64", media_type: "image/png", data: "AA" } };
     assert.deepEqual(sentOf({ userText: "(attachments)", userContent: [image], attachments: [{ kind: "image", name: "shot.png" }] }), { pics: [{ src: "data:image/png;base64,AA", alt: "shot.png" }], files: [], text: "", bubble: false });

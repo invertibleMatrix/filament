@@ -12,6 +12,7 @@ import { CHAT_LINK } from "./labels.js";
 import { listed } from "../../lib/format.js";
 import { listOf } from "../../lib/lists.js";
 export { cardIcon, cardTone } from "./card-look.js";
+export { attachedWords, handedWords } from "./agent-words.js";
 
 /**
  * @typedef {{ models: string[], efforts?: Record<string, string>, byCard?: Record<string, { model: string, effort?: string, codexSpeed?: string }[]>,
@@ -128,31 +129,6 @@ export function copyFact(sa) {
  */
 export const modelFact = (model, effort, provider) => `${model}${effort}${provider ? ` on ${provider}` : ""}`;
 
-/**
- * The change an agent was handed as a patch, as its launch named it (`running`, `turn`, `uncommitted`, `since:<ref>`),
- * in the words a card and a row say after the question; with `files`, how many files that was. "" for none.
- * @param {unknown} source @param {number | null} [files]
- */
-export function handedWords(source, files = null) {
-  const s = String(source || "");
-  if (!s) return "";
-  const what = s === "running" ? "with what this turn changed so far" : s === "turn" ? "with the last turn's change" : s === "uncommitted" ? "with the uncommitted change" : s.startsWith("since:") ? `with the changes since ${s.slice(6)}` : "";
-  if (!what) return "";
-  return typeof files === "number" ? `${what} · ${files} file${files === 1 ? "" : "s"}` : what;
-}
-
-/**
- * What the main agent attached to its message (`attach`), in words: "with 2 files and a picture"; "" for none. With
- * pictures alone, the words a card says of the person's ("with a picture", "with 3 pictures").
- * @param {{ files?: readonly string[], pictures?: readonly string[] } | null | undefined} attached
- */
-export function attachedWords(attached) {
-  const f = attached?.files?.length || 0;
-  const p = attached?.pictures?.length || 0;
-  const files = f === 0 ? "" : f === 1 ? "a file" : `${f} files`;
-  const pictures = p === 0 ? "" : p === 1 ? "a picture" : `${p} pictures`;
-  return files || pictures ? `with ${[files, pictures].filter(Boolean).join(" and ")}` : "";
-}
 /** Their names, for the words' tooltip. @param {{ files?: readonly string[], pictures?: readonly string[] } | null | undefined} attached */
 export const attachedNames = (attached) => [...(attached?.files || []), ...(attached?.pictures || [])].join(", ");
 
