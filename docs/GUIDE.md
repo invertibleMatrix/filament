@@ -1048,8 +1048,8 @@ goes, and so does a new one that git does not ignore.
 
 Where something is in the way, it is said there: that drive has too little room, or the folder has files in it already.
 
-**Where the project is there already.** If a clone of the same repository is one of your projects on Studio, only your work
-goes, by git: the commits Studio lacks, what you staged and what you changed, straight from this computer to that one.
+**Where the project is there already.** If a clone of the same repository is one of your projects on Studio, or stands where
+the project would go there, under its name, only your work goes, by git: the commits Studio lacks, what you staged and what you changed, straight from this computer to that one.
 Nothing is pushed to GitHub or any other server, and nothing is fetched from there. The files git does not know go as
 files. The sheet offers three places and picks the first that fits:
 
@@ -1073,7 +1073,8 @@ same name, is not sent again. A second chat of a project goes much faster than t
 its own. The copy runs beside your work: you can go on writing in the chat, and in any other. Once the files are there,
 Filament waits until nothing runs in the chat or its threads, sends what changed meanwhile, checks on the other machine
 that all of it arrived, and hands the chat over. A card over the message box says each step, what the move waits for,
-and has **Cancel**.
+and has **Cancel**. Git there then lists the same files as changed as it does here. Should it still list others, the chat
+goes all the same, with every file as it was, and its agent is told which.
 
 A connection that drops, a computer that sleeps or a Filament that restarts does not end a move: it goes on from the
 file it was at. If it fails before the chat was handed over, the card says why and that nothing moved, and **Try again**

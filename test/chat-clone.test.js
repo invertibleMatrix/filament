@@ -4,7 +4,7 @@
 // person says, and what the person has there is as it was.
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, utimesSync } from "node:fs";
 import { join } from "node:path";
 import { real } from "../src/adapters/git/move-repo.js";
 import { beside, git, nextId, put, standing, startCloned, textOf } from "./helpers/clones.js";
@@ -36,6 +36,29 @@ describe("a chat goes on where its project is already", () => {
     assert.match(JSON.stringify(they.asked), /were put into it, at /);
     assert.deepEqual([they.two.here, they.two.there].map((m) => existsSync(join(m.dataDir, "moves-kept", `${transfer}.sqlite`))), [true, true]);
     assert.deepEqual(standing(w.here), was, "the project here is as it was");
+  });
+
+  // (fails before without the folder typed: yes — no clone found, and the whole project copied to "Crab 2" beside it)
+  test("a clone Filament there knows nothing of yet, where the project would come to stand: found, its folder typed or not", async () => {
+    const { there } = await they.both();
+    const here = join(they.dir, "mine", "Crab");
+    put(here, { "src/crab.txt": "a crab\n", "pack.cs": "a pack\r\n" });
+    utimesSync(join(here, "pack.cs"), 1_700_000_000, 1_700_000_000);
+    git(here, "init", "-q", "-b", "main");
+    git(here, "config", "core.autocrlf", "true");
+    git(here, "add", ".");
+    git(here, "commit", "-qm", "first");
+    put(here, { ".gitattributes": "pack.cs -text\n" });
+    git(here, "add", ".");
+    git(here, "commit", "-qm", "its bytes as they are");
+    const id = await they.chatIn(they.two.here, here);
+    const clone = join(there, "..", "Crab");
+    git(they.dir, "clone", "-q", here, clone);
+    put(here, { "src/crab.txt": "a changed crab\n" });
+    const typed = await moveOver(they.two, nextId()).look(id, { folder: clone });
+    assert.deepEqual([typed.sheet.clone?.way, typed.sheet.there.folder], ["in", real(clone)]);
+    await they.moved(they.two, id, {}, { sheet: (s) => assert.deepEqual([s.clone?.way, s.clone?.no.in, s.there.folder], ["in", "", real(clone)]) });
+    assert.deepEqual([git(clone, "status", "--porcelain"), textOf(clone, "src/crab.txt").trim()], [" M src/crab.txt", "a changed crab"]);
   });
 
   test("beside the clone, where the person has work of their own in it: a worktree on a branch of its name, the clone as it was", async () => {

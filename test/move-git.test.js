@@ -4,9 +4,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { differs, gitThere, goingWith, putRight, runMarks, stateOf } from "../src/adapters/git/move-repo.js";
+import { changedIn, differs, gitThere, goingWith, putRight, runMarks, stateOf } from "../src/adapters/git/move-repo.js";
 import { gitElsewhere, snapshotTree } from "../src/adapters/git/snapshot.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";
 import { createLanding } from "../src/services/move/landing.js";
@@ -64,9 +64,9 @@ function open(dir) {
 
 /**
  * The folders of a family of chats, sent and set right in a folder of their own, as the other machine does it.
- * @param {import("node:test").TestContext} t @param {string[]} folders @param {{ leave?: string[] }} [o]
+ * @param {import("node:test").TestContext} t @param {string[]} folders @param {{ leave?: string[], known?: boolean }} [o]  `known`: git read them otherwise there, and is told how it knows them here
  */
-async function move(t, folders, { leave = [] } = {}) {
+async function move(t, folders, { leave = [], known = false } = {}) {
   const going = await goingWith(folders, { home: "/nobody" });
   assert.deepEqual(going.blockers, []);
   const dir = realpathSync.native(scratchDir("move-git-there"));
@@ -82,12 +82,12 @@ async function move(t, folders, { leave = [] } = {}) {
   const out = await copy({ source: endOf(calls), landing: endOf(landingCalls(landing).calls), signal: new AbortController().signal });
   assert.equal(out.settled, true);
   for (const r of going.roots) renameSync(staged(r.key), at[r.key]);
-  const right = async () => putRight({ roots: going.roots.map((r) => ({ key: r.key, was: r.spelled, now: at[r.key] })), repositories: await landing.repositories(), machine: going.machine });
-  const { trees, notes } = await right();
+  const right = async () => putRight({ roots: going.roots.map((r) => ({ key: r.key, was: r.spelled, now: at[r.key] })), repositories: await landing.repositories(), machine: going.machine, ...(known ? { known: { project: await changedIn(going.roots[0].path) } } : {}) });
+  const { trees, notes, otherwise } = await right();
   /** A working folder on each side, by the wire's name. @param {string} p */
   const here = (p) => join(/** @type {any} */ (going.roots.find((r) => r.key === p.split("/")[0])).path, ...p.split("/").slice(1));
   const thereOf = (/** @type {string} */ p) => join(at[p.split("/")[0]], ...p.split("/").slice(1));
-  return { going, out, trees, notes, at, there, here, thereOf, right };
+  return { going, out, trees, notes, otherwise, at, there, here, thereOf, right };
 }
 /** Both sides asked, by git itself and by `stateOf`. @param {Awaited<ReturnType<typeof move>>} m @param {string} p @param {string[]} [without] */
 async function alike(m, p, without = []) {
@@ -266,6 +266,85 @@ test("line ends and what the person left behind are no difference", async (t) =>
   put(m.at.project, { "crlf.txt": "changed\n" });
   run(m.at.project, "add", "crlf.txt");
   assert.match(differs(await stateOf(repo, { without: ["big.txt"] }), await stateOf(m.at.project, { without: ["big.txt"] })), /what is staged/);
+});
+
+/** A file written with a time of its own, long before git looks at it. @param {string} root @param {string} path @param {string} text @param {number} [at] */
+function putAt(root, path, text, at = 1_700_000_000) {
+  put(root, { [path]: text });
+  utimesSync(join(root, path), at, at);
+}
+/** A repository whose rules for line ends changed since its files were written: git knows each by its time and size alone, and would find it changed if it read it. @param {string} dir */
+function knownByTime(dir) {
+  const repo = repository(dir);
+  for (const n of ["one", "two", "three"]) putAt(repo, `pack/${n}.cs`, `${n}\r\nend\r\n`);
+  putAt(repo, "old/notes.md", "kept\r\nso\r\n");
+  run(repo, "-c", "core.autocrlf=false", "add", "old");
+  run(repo, "config", "core.autocrlf", "true");
+  run(repo, "add", ".");
+  run(repo, "commit", "-qm", "the pack");
+  put(repo, { ".gitattributes": "/pack/** -text\n/old/** text\n" });
+  run(repo, "add", ".");
+  run(repo, "commit", "-qm", "its bytes as they are");
+  putAt(repo, "src/b.txt", "edited\r\n");
+  assert.equal(run(repo, "status", "--porcelain"), " M src/b.txt", "git here calls the rest unchanged");
+  return repo;
+}
+const OWN_RULES = "*.bin binary\n";
+
+test("files whose rules for line ends changed since they were written are no change there either", async (t) => {
+  const dir = realpathSync.native(scratchDir("move-git"));
+  const repo = knownByTime(join(dir, "Game"));
+  put(repo, { ".git/info/attributes": OWN_RULES });
+  const before = whole(repo);
+  const settings = run(repo, "config", "--local", "--list");
+  const m = await move(t, [repo], { known: true });
+  assert.equal(whole(repo), before, "nothing here changed");
+  await alike(m, "project");
+  assert.deepEqual(m.otherwise, { project: { here: [], there: [] } });
+  assert.equal(readFileSync(join(m.at.project, "pack/one.cs"), "utf8"), "one\r\nend\r\n", "each file as it was sent");
+  // The project's own rules and settings stand, and a stop in between leaves no others.
+  const info = join(m.at.project, ".git/info");
+  const own = () => [readFileSync(join(info, "attributes"), "utf8"), readdirSync(info).filter((n) => n.includes("filament")).length];
+  assert.deepEqual(own(), [OWN_RULES, 0]);
+  if (process.platform !== "win32") assert.equal(run(m.at.project, "config", "--local", "--list"), settings);
+  renameSync(join(info, "attributes"), join(info, "attributes.filament-was"));
+  put(info, { attributes: "* text !eol -filter -ident -working-tree-encoding\n" });
+  await m.right();
+  assert.deepEqual(own(), [OWN_RULES, 0]);
+  await alike(m, "project");
+  // Work goes on there: an edit is seen, of the same length and time too, and nothing but it is committed.
+  putAt(m.at.project, "edit", "tow\r\nend\r\n");
+  renameSync(join(m.at.project, "edit"), join(m.at.project, "pack/two.cs"));
+  if (process.platform !== "win32") assert.equal(run(m.at.project, "status", "--porcelain"), " M pack/two.cs\n M src/b.txt");
+  put(m.at.project, { "pack/two.cs": "two\r\nmore\r\n" });
+  run(m.at.project, "add", "-A");
+  assert.equal(run(m.at.project, "diff", "--cached", "--name-only"), "pack/two.cs\nsrc/b.txt");
+});
+
+test("what git here finds changed it finds changed there, be it line ends alone; and what it finds on one side alone is named", async (t) => {
+  const dir = realpathSync.native(scratchDir("move-git"));
+  const repo = knownByTime(join(dir, "Game"));
+  // Its entry written anew, git here has read this one.
+  run(repo, "update-index", "--cacheinfo", run(repo, "ls-files", "-s", "pack/two.cs").replace(/^(\d+) (\w+) \d\t/, "$1,$2,"));
+  assert.equal(run(repo, "status", "--porcelain"), " M pack/two.cs\n M src/b.txt");
+  const m = await move(t, [repo], { known: true });
+  await alike(m, "project");
+  assert.ok(!existsSync(join(m.at.project, ".git/info/attributes.filament-was")));
+  const { otherwise } = await putRight({ roots: [{ key: "project", was: [repo], now: m.at.project }], repositories: { dirs: ["project/.git"], files: [] }, machine: m.going.machine, known: { project: ["pack/two.cs", "a.txt"] } });
+  assert.deepEqual(otherwise, { project: { here: ["src/b.txt"], there: ["a.txt"] } });
+  assert.equal(run(m.at.project, "status", "--porcelain"), " M pack/two.cs\n M src/b.txt", "an edit is never taken for none");
+});
+
+test("a file git keeps by a filter that is not set up there is named, and never taken for an edit", { skip: process.platform === "win32" && "git for Windows knows the files as they come" }, async (t) => {
+  const dir = realpathSync.native(scratchDir("move-git"));
+  const repo = repository(join(dir, "Game"));
+  put(repo, { ".gitattributes": "*.art filter=paint\n" });
+  putAt(repo, "a.art", "a picture\n");
+  // As a filter of the person's own settings is, which stay on their machine.
+  run(repo, "-c", "filter.paint.clean=tr a-z A-Z", "add", ".");
+  run(repo, "commit", "-qm", "art");
+  assert.equal(run(repo, "status", "--porcelain"), "");
+  await assert.rejects(move(t, [repo], { known: true }), { code: "FILTER", message: /has no filter paint set up, by which the project keeps a\.art/ });
 });
 
 test("what is in the way of a repository is named before anything goes", async () => {

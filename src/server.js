@@ -65,7 +65,7 @@ import { createArrivals } from "./app/project-arrival.js";
 import { createReturns } from "./app/project-return.js";
 import { createMovePlaces } from "./app/move-places.js";
 import { createMoveOffers } from "./app/move-offer.js";
-import { branchFor, branchOff, cloneWith, commitsSince, differs, fileAt, gitThere, goingWith, putRight, runMarks, stateOf } from "./adapters/git/move-repo.js";
+import { branchFor, branchOff, changedIn, cloneWith, commitsSince, differs, fileAt, gitThere, goingWith, putRight, runMarks, stateOf } from "./adapters/git/move-repo.js";
 import { branchThere, byGit, cloneAt, commitsNamed, hasOf, inTheWay, lfsNamed, packWork, putInPlace, standsAs, takeWork, takenBack, tipOf, treeDropped, treeMade, treePlaced, workDropped } from "./adapters/git/by-git.js";
 import { busyIn, dropGit, gitOf, isIn, joinGit, linesThere, packGit, takeGit, tipsOf } from "./adapters/git/repo-back.js";
 import { sweepKept } from "./services/move/kept-list.js";
@@ -5479,7 +5479,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     packages: chatPackages,
     owners: chatOwners,
     archive: () => /** @type {import("./services/memory/archive.js").Archive} */ (memory.archive),
-    git: { goingWith, stateOf, differs, branchFor, commitsSince, gitOf, packGit, isIn, repoKeyOf, byGit, commitsNamed, lfsNamed, packWork, standsAs },
+    git: { goingWith, stateOf, changedIn, differs, branchFor, commitsSince, gitOf, packGit, isIn, repoKeyOf, byGit, commitsNamed, lfsNamed, packWork, standsAs },
     sessions,
     settle: (chainId) => bridge.chatGoing(chainId),
     sessionTurns,

@@ -16,7 +16,8 @@ const listed = (names, all = names.length) => names.slice(0, NAMED_MAX).join(", 
  * newest turn as it went and when that one last started (`startOf`), each machine by its name and system with the chat's folder on it, where each folder that was
  * copied stood and stands, and the names of what was left behind: made again there (`left`), or not (`held`), or for git's ignoring it, which says neither (`ignored`). `told`: the turn its agent heard of it with.
  * @typedef {{ id: string, at: number, turn: number, start?: number, from: { name: string, system: string, cwd?: string }, to: { name: string, system: string, cwd?: string },
- *   homes: import("./chat-rows.js").Home[], left: string[], held?: string[], ignored?: string[], branch?: { name: string, from: string | null, not?: string }, told?: number, back?: Returned, by?: Into }} WentTo
+ *   homes: import("./chat-rows.js").Home[], left: string[], held?: string[], ignored?: string[], otherwise?: { here: string[], there: string[] }, branch?: { name: string, from: string | null, not?: string }, told?: number, back?: Returned, by?: Into }} WentTo
+ * `otherwise`: the files, by where they stand here, that git lists as changed on this machine alone, and on the other alone.
  * `branch`: the new one the person asked for there, the one the chat came on, and why git could not make it (`not`).
  * Where the project was there already (`by`), which way its work came into that one.
  * @typedef {{ way: string, clone: string, branch: string, why?: string, left?: string[] }} Into  `clone`: its folder; `way`: "in" it, or "beside" it in a worktree on `branch`, and `why` where it was to go in; `left`: what git does not track that was there already, and stayed as it was
@@ -83,6 +84,7 @@ function machineNote(went) {
   const moved = [...new Set(went.flatMap((w) => w.homes ?? []).filter((h) => h.was !== h.now).map((h) => `${h.was} is ${h.now} here`))];
   const all = (/** @type {"left" | "held" | "ignored"} */ k) => [...new Set(went.flatMap((w) => (Array.isArray(w[k]) ? w[k].map(String) : [])))];
   const [left, held, ignored] = [all("left"), all("held"), all("ignored")];
+  const { here = [], there = [] } = last.otherwise ?? {};
   return [
     `[Filament: since your last turn the person continued this chat on another machine. It ran on ${machineWords(from)} and runs on ${machineWords(last.to)} now, ${last.by ? "where the project was already" : "where its files were copied"}.`,
     ...[intoWords(last.by)].filter(Boolean),
@@ -93,6 +95,8 @@ function machineNote(went) {
     ...(left.length ? [`The copy left out what can be made again: ${listed(left)}. Install or build what your work needs before you run it.`] : []),
     ...(held.length ? [`These stayed there and are not made again: ${listed(held)}. Where your work needs one, say so to the person.`] : []),
     ...(ignored.length ? [`What git ignores stayed there too: ${listed(ignored)}. Where your work needs one, build it again, or say so to the person.`] : []),
+    ...(here.length ? [`Git here lists these as changed, which git there did not: ${listed(here)}. They came as they were and nobody edited them: commit none of them on that account, and say so to the person.`] : []),
+    ...(there.length ? [`These were changed there, which git here does not show: ${listed(there)}. Say so to the person.`] : []),
     "Go by the system, shell and tools you are given now, not by what earlier turns say of them. No command, server or sub-agent that ran there runs here.]",
   ].join(" ");
 }
