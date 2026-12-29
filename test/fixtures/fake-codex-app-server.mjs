@@ -18,6 +18,8 @@
 //                    the script, each word quoted as a POSIX shell would — that only reads, or removes a folder;
 //                    FAKE_CODEX_POWERSHELL names the PowerShell
 //   ~ps-far-read-approve  the same as ~ps-read-approve, of a file in a folder beside the thread's (`../far/a.txt`)
+//   ~sh-read-approve, ~sh-approve  a command as Codex words one off Windows — the person's shell, `-lc` and the script —
+//                    that only reads, or removes a folder; FAKE_CODEX_SHELL names the shell
 //   ~net-approve     a command asking approval to reach the network host it wants
 //   ~fail            the turn fails on the plan's usage limit
 //   ~fail-unsaid     the same, its end leaving the error to the notification before it
@@ -1023,20 +1025,24 @@ async function play(threadId, turnId, text) {
     await say(threadId, turnId, "Read both.");
     return end(threadId, turnId, "completed");
   }
-  if (script === "approve" || script === "read-approve" || script === "ps-approve" || script === "ps-read-approve" || script === "ps-far-read-approve") {
+  if (script === "approve" || script === "read-approve" || script === "ps-approve" || script === "ps-read-approve" || script === "ps-far-read-approve" || script === "sh-approve" || script === "sh-read-approve") {
     /** A word as Rust's shlex writes it: bare, in '…', or in "…" when it holds a backslash. @param {string} w */
     const worded = (w) => (/^[A-Za-z0-9_+\-./:@]+$/.test(w) ? w : /[\\']/.test(w) ? `"${w.replace(/(["\\$`])/g, "\\$1")}"` : `'${w}'`);
     const psScript = script === "ps-approve" ? "Remove-Item -Recurse build" : script === "ps-far-read-approve" ? "Get-Content ../far/a.txt | Select-Object -First 2" : "Get-Content a.txt | Select-Object -First 2";
+    const shScript = script === "sh-approve" ? "rm -rf build" : "pwd; head -100 a.txt; grep -n '^## ' a.txt";
+    const sh = [env.FAKE_CODEX_SHELL || "/bin/zsh", "-lc", shScript].map(worded).join(" ");
     const ps = [env.FAKE_CODEX_POWERSHELL || "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", "-Command", psScript].map(worded).join(" ");
     const item =
       script === "approve"
         ? { type: "commandExecution", id: "cmd_rm", command: "rm -rf build", cwd: ".", commandActions: [{ type: "unknown", command: "rm -rf build" }] }
         : script === "read-approve"
           ? { type: "commandExecution", id: "cmd_cat", command: "cat a.txt", cwd: ".", commandActions: [{ type: "read", command: "cat a.txt", name: "a.txt", path: "a.txt" }] }
-          : { type: "commandExecution", id: "cmd_ps", command: ps, cwd: ".", commandActions: [{ type: "unknown", command: ps }] };
+          : script.startsWith("sh-")
+            ? { type: "commandExecution", id: "cmd_sh", command: sh, cwd: ".", commandActions: [{ type: "unknown", command: shScript }] }
+            : { type: "commandExecution", id: "cmd_ps", command: ps, cwd: ".", commandActions: [{ type: "unknown", command: ps }] };
     // Its hooks are handed the command as its model wrote it, before Codex wraps it in its shell (the trait
     // `hooks.preToolCommand`): the hook before it runs ahead of the approval, and one that refuses it is asked nothing.
-    const bare = script === "approve" ? "rm -rf build" : script === "read-approve" ? "cat a.txt" : psScript;
+    const bare = script === "approve" ? "rm -rf build" : script === "read-approve" ? "cat a.txt" : script.startsWith("sh-") ? shScript : psScript;
     /** @type {any} */
     let decision;
     const hooked = await called(threadId, turnId, { id: item.id, tool: "Bash", input: { command: bare } }, async () => {

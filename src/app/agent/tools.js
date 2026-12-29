@@ -991,7 +991,7 @@ export const keptPastIn = (name, input, root, reads, walks = false) => {
  *   which reads past the working folder, runs where that mode runs one — Full access — and asks where it asks, as the
  *   chat's own agent's would (the owner's of 11-26: a Reviewer fired from the Agents tab could read nothing outside its
  *   folder). What does more than read stays refused, said with why.
- * @param {"git-bash" | "cmd" | "any"} [shell]  the shell a command of the `bash` hand's runs in where it is not that
+ * @param {"git-bash" | "cmd" | "zsh" | "any"} [shell]  the shell a command of the `bash` hand's runs in where it is not that
  *   hand's own: a coding agent's (turn-bridge.js LoopCall's `shell`), whose words the link guard and a learned yes read
  *   as that shell's
  * @param {((input: any) => string) | null} [kept]  why a read, a search or a listing past the working folder asks

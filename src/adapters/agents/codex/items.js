@@ -5,8 +5,8 @@
 // thread of its own (`collabAgentToolCall`): the child thread's items reach the card of the call that spawned it.
 
 import { isAbsolute, join } from "node:path";
-export { powershellCommand } from "../../../core/codex-items.js";
-import { argvOf, powershellCommand, commandNote, changeInput, commandCall, fileCall, hookCalls, itemCall, itemFailed, itemResult } from "../../../core/codex-items.js";
+export { posixCommand, powershellCommand } from "../../../core/codex-items.js";
+import { posixCommand, powershellCommand, commandNote, changeInput, commandCall, fileCall, hookCalls, itemCall, itemFailed, itemResult } from "../../../core/codex-items.js";
 import { saysCache } from "../../../core/cache-facts.js";
 
 /** A plan step's status, in the agent events' words. */
@@ -82,9 +82,7 @@ function executedCommand(item) {
   const cwd = typeof item.cwd === "string" && item.cwd ? { cwd: item.cwd } : {};
   const ps = powershellCommand(command);
   if (ps) return { name: "powershell", input: { command: ps.script, program: ps.program, ...cwd } };
-  const argv = argvOf(command);
-  const wrapped = argv?.length === 3 && /^(?:\/(?:usr\/)?bin\/)?bash$/.test(argv[0]) && ["-c", "-lc"].includes(argv[1]);
-  return { name: "bash", input: { command: wrapped ? argv[2] : command, ...cwd } };
+  return { name: "bash", input: { command: posixCommand(command)?.script ?? command, ...cwd } };
 }
 
 /**

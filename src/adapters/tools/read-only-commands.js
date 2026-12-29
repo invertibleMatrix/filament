@@ -5,9 +5,9 @@
 //
 // The reader is conservative: what it cannot read asks, as every command did before — read-only refuses it — and the
 // question or the refusal says why.
-// - Only a real bash reads the command this way (Git Bash, bash, sh): cmd.exe's and PowerShell's quoting is another
-//   language, and a reader that guessed at it would not be conservative. PowerShell has a reader of its own
-//   (read-only-powershell.js, HarnessV4_Tasks C10).
+// - Only a real bash reads the command this way (Git Bash, bash, sh), or zsh, which reads this syntax as bash does but
+//   for a word that starts with `=`: cmd.exe's and PowerShell's quoting is another language, and a reader that guessed at
+//   it would not be conservative. PowerShell has a reader of its own (read-only-powershell.js, HarnessV4_Tasks C10).
 // - The syntax: words; single quotes; double quotes holding no backtick and no `$` that expands (one before a `"`, a
 //   space or another character that starts no expansion in bash or zsh is itself, as in `grep "end$"`); `$?`, the last command's exit status,
 //   which expands to digits alone and reads as `0` (`echo "exit: $?"`, HarnessV3-TaskGraph-v2 TG2-D44's drive), quoted
@@ -85,7 +85,7 @@ const YES = Object.freeze({ ok: true });
 /** @param {string} why @returns {{ ok: false, why: string }} */
 const no = (why) => ({ ok: false, why });
 
-const BASHES = new Set(["git-bash", "bash", "sh"]);
+const BASHES = new Set(["git-bash", "bash", "sh", "zsh"]);
 /** Bash's own: no PATH lookup finds these. */
 const BUILTINS = new Set(["echo", "pwd"]);
 /** bash's PATH when the environment has none: the folder a command runs in (".") is its last entry. */
@@ -107,11 +107,12 @@ const OUTSIDE = {
 
 /**
  * The command as bash splits it: its simple commands, each a list of words, and what joins each to the next ("" after
- * the last). Redirections to /dev/null are read and dropped; anything else outside the syntax is a refusal.
- * @param {string} src
+ * the last). Redirections to /dev/null are read and dropped; anything else outside the syntax is a refusal. `zsh`: zsh
+ * splits it.
+ * @param {string} src @param {boolean} [zsh]
  * @returns {{ commands: Word[][], seps: string[] } | { ok: false, why: string }}
  */
-function lex(src) {
+function lex(src, zsh = false) {
   /** @type {Word[][]} */
   const commands = [];
   /** @type {string[]} */
@@ -201,6 +202,7 @@ function lex(src) {
       t.quoted = true;
       i++;
     } else if (c === "#" && !w) return no("a comment");
+    else if (c === "=" && !w && zsh) return no("a word that starts with `=`, which zsh makes the path of a program");
     else if (c === "~") {
       // bash expands a tilde that starts a word, or follows a `=` or `:` in one that reads as an assignment.
       const t = /** @type {Word | null} */ (w);
@@ -1568,6 +1570,20 @@ function lookUp(prog, dirs, at, must = false) {
 }
 
 /**
+ * Why the shell an agent names for its command could be something it wrote, or null: a file named by its whole path,
+ * outside the working folder. @param {string} program @param {Place} at @returns {string | null}
+ */
+function shellOutside(program, at) {
+  if (!isAbsolute(program)) return `${program} is found from the folder the command runs in`;
+  try {
+    if (!statSync(program).isFile()) return `${program} is no file`;
+    return reaches(realpathSync(program), at) ? `${program} leads into the working folder` : null;
+  } catch {
+    return `${program} cannot be read`;
+  }
+}
+
+/**
  * Whether `command` only reads, run by `shell` in the working folder `root` with `env` (the hands' `safeEnv()`):
  * yes, or no with the reason. Anything this reader cannot read is a no. `reads`: the folders added to the working
  * folder, where a path it reads may land too — a run that only reads, its repository's worktrees among them, where git's
@@ -1580,12 +1596,13 @@ function lookUp(prog, dirs, at, must = false) {
  * `gate`'s `held`) —, never for another machine's agents. `past`: with `anywhere`, the person's own agent outside Full
  * access, whose read past the working folder keeps out of what fs-fence.js `keptPast` names. `platform`: the system it runs on, by Node's names (this
  * one's): on macOS (`darwin`) its programs are BSD's, and a command line is read as BSD's reads it too (`eachReading`).
- * `runtime`: the one Filament runs on, whose own command line is a read (`filamentByPath`).
+ * `runtime`: the one Filament runs on, whose own command line is a read (`filamentByPath`). `program`: the shell as the
+ * agent names it (Codex's `/bin/zsh`), which must stand outside the working folder (`shellOutside`).
  * @param {string} command
- * @param {{ root: string, shell: import("./shell.js").Shell, env?: Record<string, string | undefined>, reads?: readonly string[], agentsDevice?: boolean, cwd?: string | null, anywhere?: boolean, past?: boolean, platform?: string, runtime?: Runtime }} o
+ * @param {{ root: string, program?: string | null, shell: import("./shell.js").Shell, env?: Record<string, string | undefined>, reads?: readonly string[], agentsDevice?: boolean, cwd?: string | null, anywhere?: boolean, past?: boolean, platform?: string, runtime?: Runtime }} o
  * @returns {Verdict}
  */
-export function readOnlyCommand(command, { root, shell, env = {}, reads = [], agentsDevice = false, cwd = null, anywhere = false, past = false, platform = process.platform, runtime = RUNTIME }) {
+export function readOnlyCommand(command, { root, shell, program = null, env = {}, reads = [], agentsDevice = false, cwd = null, anywhere = false, past = false, platform = process.platform, runtime = RUNTIME }) {
   if (!BASHES.has(shell.kind)) return no(`${shell.name} is not a bash: its syntax is not read here`);
   let realRoot = "";
   try {
@@ -1593,7 +1610,7 @@ export function readOnlyCommand(command, { root, shell, env = {}, reads = [], ag
   } catch {
     return no("the working folder does not exist");
   }
-  const lexed = lex(String(command ?? ""));
+  const lexed = lex(String(command ?? ""), shell.kind === "zsh");
   if (!("commands" in lexed)) return lexed;
   const { commands, seps } = lexed;
   // A trailing `;` or line break ends the last command; it starts none.
@@ -1604,6 +1621,8 @@ export function readOnlyCommand(command, { root, shell, env = {}, reads = [], ag
   }
   /** @type {Place} */
   const at = { root, realRoot, cwd: resolve(root), gitBash: shell.kind === "git-bash", reads: readsAt(reads), theirs: agentsDevice, anywhere: anywhere && !agentsDevice, past: past && anywhere && !agentsDevice, bsd: platform === "darwin", runtime };
+  const why = program ? shellOutside(program, at) : null;
+  if (why) return no(why);
   if (cwd) {
     const v = runsIn(cwd, at);
     if (!v.ok) return v;

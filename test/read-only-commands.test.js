@@ -89,6 +89,28 @@ describe("readOnlyCommand (HarnessV3-Launch LD-D11)", () => {
   /** The working folder's path as Git Bash writes it: /c/… */
   const msys = (/** @type {string} */ p) => `/${p[0].toLowerCase()}${p.slice(2).replaceAll("\\", "/")}`;
 
+  // (fails before: yes — the owner's of 12-30: Codex runs the person's commands in their own shell, zsh on a Mac, which
+  // no reader took: what a Reviewer there sent first, each refused)
+  test("a command a Mac's zsh runs is read as bash's is, but for a word that starts with `=`; the shell stands outside the folder", { skip: WIN && "no zsh of Codex's on Windows" }, () => {
+    const program = tool(join(base, "shells"), "zsh");
+    const mac = { shell: { kind: /** @type {const} */ ("zsh"), name: "zsh", file: "/bin/zsh" }, program, platform: "darwin" };
+    for (const c of [
+      "pwd",
+      "head -100 a.txt",
+      "wc -l a.txt b.md; tail -50 a.txt; head -95 b.md; pwd",
+      "grep -n '^## ' b.md",
+      "sed -n '1,53p' b.md",
+      "rg '^## ' b.md | tail -n 23",
+    ]) yes(c, mac);
+    no("cat =node", /^a word that starts with `=`, which zsh makes the path of a program$/, mac);
+    yes("grep ===== a.txt");
+    no("rm -rf src", /`rm` is not one of the programs known to only read/, mac);
+    no("ls *(e:'touch x':)", /a parenthesis/, mac);
+    no("pwd", /leads into the working folder$/, { ...mac, program: tool(join(root, "tools"), "zsh") });
+    no("pwd", /is found from the folder the command runs in$/, { ...mac, program: "tools/zsh" });
+    no("pwd", /cannot be read$/, { ...mac, program: join(base, "gone", "zsh") });
+  });
+
   // (fails before: yes — there was no reader: every command asked)
   test("commands that only read, inside the working folder: yes", () => {
     for (const c of [

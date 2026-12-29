@@ -74,6 +74,18 @@ export function powershellCommand(command) {
   return null;
 }
 
+/**
+ * The script of a command Codex wraps in the person's shell, as it does off Windows (`/bin/zsh -lc '…'` on macOS): only
+ * the whole of an invocation of the shell, its one switch and the script. `shell` is the program's name.
+ * @param {string} command @returns {{ program: string, shell: "zsh" | "bash" | "sh", script: string } | null}
+ */
+export function posixCommand(command) {
+  const argv = argvOf(String(command ?? ""));
+  const shell = /^(?:.*\/)?(zsh|bash|sh)$/.exec(argv?.[0] ?? "")?.[1];
+  if (argv?.length !== 3 || !shell || !["-c", "-lc"].includes(argv[1]) || !argv[2].trim()) return null;
+  return { program: argv[0], shell: /** @type {"zsh" | "bash" | "sh"} */ (shell), script: argv[2] };
+}
+
 /** @param {any} item */
 export function commandNote(item) {
   if (item.status === "declined") return "declined";
@@ -84,9 +96,7 @@ export function commandNote(item) {
 
   const command = String(item.command || "");
   const ps = powershellCommand(command);
-  const argv = ps ? null : argvOf(command);
-  const bash = argv?.length === 3 && /^(?:\/(?:usr\/)?bin\/)?bash$/.test(argv[0]) && ["-c", "-lc"].includes(argv[1]);
-  const script = ps?.script ?? (bash ? argv[2] : command);
+  const script = ps?.script ?? posixCommand(command)?.script ?? command;
   if (/[\r\n$\x60]/.test(script)) return;
   const limit = ps && /\|\s*Select-Object\s+-First\s+([1-9]\d*)\s*$/i.exec(script);
   const words = argvOf(limit ? script.slice(0, limit.index) : script);

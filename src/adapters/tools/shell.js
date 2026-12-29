@@ -22,7 +22,7 @@ import { RUNTIME } from "../../core/runtime.js";
 
 /**
  * @typedef {object} Shell
- * @property {"git-bash" | "cmd" | "bash" | "sh"} kind
+ * @property {"git-bash" | "cmd" | "bash" | "sh" | "zsh"} kind  zsh a coding agent's alone (`callShell`)
  * @property {string} name  as the tool's description and the Environment name it
  * @property {string} file  the program spawned
  */
@@ -115,15 +115,16 @@ export const POWERSHELL = (() => {
 })();
 /**
  * The shell a coding agent runs a command of the `bash` hand's in, where it is not that hand's own (turn-bridge.js
- * LoopCall's `shell`: Grok Build's, acp/grok-shell.js): Git Bash or cmd.exe as this Windows has them; null where it may
- * be any of them or a PowerShell (`any`), or is Git Bash on a Windows Filament finds none on. Left out, the hand's own
- * (`SHELL`).
- * @param {"git-bash" | "cmd" | "any" | undefined} shell
+ * LoopCall's `shell`: Grok Build's, acp/grok-shell.js): Git Bash or cmd.exe as this Windows has them; zsh, a Mac's,
+ * which Codex runs the person's commands in; null where it may be any of them or a PowerShell (`any`), or is Git Bash on
+ * a Windows Filament finds none on. Left out, the hand's own (`SHELL`).
+ * @param {"git-bash" | "cmd" | "zsh" | "any" | undefined} shell
  * @returns {Shell | null}
  */
 export function callShell(shell) {
   if (shell === undefined) return SHELL;
   if (shell === "cmd") return SHELL.kind === "cmd" ? SHELL : cmdShell(process.env);
+  if (shell === "zsh") return process.platform === "win32" ? null : { kind: "zsh", name: "zsh", file: "/bin/zsh" };
   if (shell !== "git-bash") return null;
   if (SHELL.kind === "git-bash") return SHELL;
   const file = findGitBash();

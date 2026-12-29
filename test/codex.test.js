@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { FIXTURES } from "./helpers/app.js";
 import { until, removeDirs } from "./helpers/wait.js";
 import { createCodexReader, readsOnly, changeLines, changeDiff } from "../src/adapters/agents/codex/items.js";
-import { commandCall, fileCall, hookCalls, patchChanges } from "../src/core/codex-items.js";
+import { commandCall, fileCall, hookCalls, patchChanges, posixCommand } from "../src/core/codex-items.js";
 import { READS_ON_WINDOWS, WITHDRAWN, CodexBridge, codexPolicy, expandCodexModels, selectCodexModel, codexError } from "../src/adapters/agents/codex/bridge.js";
 import { codexProfile } from "../src/adapters/agents/codex/app-server.js";
 import { CODEX_SCHEMA } from "../src/adapters/agents/codex/schema-pin.js";
@@ -349,6 +349,16 @@ describe("Codex's reader", () => {
     assert.equal(out.error, null, "a retried error is not the turn's");
   });
 
+  // (fails before: yes — no reader of it stood: a bash line alone was opened, for a command that had ended)
+  test("the script of a command Codex wraps in the person's shell is read whole, and nothing else is one", () => {
+    const script = "pwd; grep -n '^## ' PROGRESS.md";
+    // As Codex wrote it on the owner's Mac: the script's own quotes are words of the line's.
+    assert.deepEqual(posixCommand(`/bin/zsh -lc 'pwd; grep -n '"'"'^## '"'"' PROGRESS.md'`), { program: "/bin/zsh", shell: "zsh", script });
+    assert.deepEqual(posixCommand("/bin/zsh -lc pwd"), { program: "/bin/zsh", shell: "zsh", script: "pwd" });
+    assert.deepEqual(posixCommand("/usr/bin/bash -c 'ls src'"), { program: "/usr/bin/bash", shell: "bash", script: "ls src" });
+    for (const line of ["pwd", "/bin/zsh", "/bin/zsh -lc", "/bin/zsh -lc ''", "/bin/zsh -lc pwd extra", "/bin/zsh -ic pwd", "/bin/zsh script.sh", "/bin/zsh -lc pwd; rm -rf x", "/bin/fish -lc pwd", "/bin/zsh -lc 'pwd"]) assert.equal(posixCommand(line), null, line);
+  });
+
   test("Codex command evidence distinguishes empty searches and limited results without changing the exit or content", () => {
     const ps = (/** @type {string} */ script) => 'powershell.exe -NoProfile -Command "' + script + '"';
     const first = ps("rg -n 'const' src | Select-Object -First 4");
@@ -358,6 +368,7 @@ describe("Codex's reader", () => {
       { command: "rg const src", code: 0, output: "const a" },
       { command: "rg const src", code: 1, output: "", note: "no-match", actions: [search] },
       { command: "/bin/bash -lc 'rg -n const src'", code: 1, output: "", note: "no-match" },
+      { command: "/bin/zsh -lc 'rg -n const src'", code: 1, output: "", note: "no-match" },
       { command: ps("rg -n 'const' src"), code: 1, output: "", note: "no-match" },
       { command: "rg -vn const src", code: 1, output: "" },
       { command: "/bin/bash -lc 'rg --invert-match const src'", code: 1, output: "" },
@@ -1362,6 +1373,36 @@ describe("Codex's bridge against a fake app-server", () => {
       // A rule of the session speaks for the script: before, its pattern met the wrapper's line.
       const ruled = await send(fake("cx-ps-rule", {}, env), "~ps-approve", { conversationId: "c-ps-rule", permits: switchAt("auto", [{ tool: "bash", pattern: "Remove-Item *", verdict: "deny" }]) });
       assert.equal(ruled.out.text, "decision: decline");
+    } finally {
+      removeTreeSync(outside);
+    }
+  });
+
+  // (fails before: yes — the owner's of 12-30: on macOS Codex words every command as `/bin/zsh -lc '<script>'`, as Linux's
+  // does with bash, and that whole line was judged as one command of a program called /bin/zsh: a chat that only reads, a
+  // Reviewer and a plan were each refused `pwd` and `git status`, and any other mode asked before every read)
+  test("a command Codex wraps in the person's shell is judged as its script: one that only reads runs without asking, another asks by the script", { skip: process.platform === "win32" && "Codex runs PowerShell on Windows" }, async () => {
+    const outside = mkdtempSync(join(tmpdir(), "filament-codex-sh-"));
+    try {
+      for (const name of ["zsh", "bash"]) {
+        const program = join(outside, name);
+        writeFileSync(program, "");
+        const env = { FAKE_CODEX_SHELL: program };
+        const nobody = page(() => assert.fail("a script that only reads asks nobody"));
+        const reads = await send(fake(`cx-${name}-read`, {}, env), "~sh-read-approve", { conversationId: `c-${name}-read`, asker: nobody.asker, permits: switchAt("ask") });
+        assert.equal(reads.out.text, "decision: accept", name);
+        assert.match(judged(reads.events).at(-1) || "", /— ran without asking: it only reads$/);
+        const ro = await send(fake(`cx-${name}-ro`, {}, env), "~sh-read-approve", { conversationId: `c-${name}-ro`, permits: switchAt("read-only") });
+        assert.equal(ro.out.text, "decision: accept", "read-only runs what only reads");
+        const yes = page(() => ({ outcome: "answered", answers: { permission: { chosen: ["allow"] } } }));
+        const a = await send(fake(`cx-${name}-ask`, {}, env), "~sh-approve", { conversationId: `c-${name}-ask`, asker: yes.asker, permits: switchAt("ask") });
+        assert.equal(a.out.text, "decision: accept");
+        assert.deepEqual([yes.asked[0].form.judged.tool, yes.asked[0].form.judged.command], ["bash", "rm -rf build"], "the card shows the script, not its wrapper");
+        const refused = await send(fake(`cx-${name}-refuse`, {}, env), "~sh-approve", { conversationId: `c-${name}-refuse`, permits: switchAt("read-only") });
+        assert.equal(refused.out.text, "decision: decline");
+        const ruled = await send(fake(`cx-${name}-rule`, {}, env), "~sh-approve", { conversationId: `c-${name}-rule`, permits: switchAt("auto", [{ tool: "bash", pattern: "rm *", verdict: "deny" }]) });
+        assert.equal(ruled.out.text, "decision: decline");
+      }
     } finally {
       removeTreeSync(outside);
     }
