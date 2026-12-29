@@ -28,6 +28,7 @@ const LOCKED_MS = 25_000;
 const CARRIED = 8 * 1024 * 1024;
 /** Said by a machine that does not let the phone in any more, and by nothing else. */
 const STRANGER = "x-filament-stranger";
+export const saysOut = (reply: Pick<Reply, "status" | "headers">) => reply.status === 403 && reply.headers[STRANGER] === "1";
 /** Of these, nothing had reached the machine. */
 const UNSENT: ReadonlySet<string> = new Set(["unreachable", "trust"]);
 /** The phone has no token to come in with: trying again changes nothing. */
@@ -248,9 +249,17 @@ export function createLine(transport: Transport, first: Machine, tab: string, to
     }, Math.min(15_000, 1000 * 2 ** times));
   }
 
-  /** The machine alone can say that the phone is let in no more: by this answer, asked or not. */
-  function readOut(reply: { status: number; headers: Record<string, string> }) {
-    if (reply.status !== 403 || reply.headers[STRANGER] !== "1") return;
+  /**
+   * The machine alone can say that the phone is let in no more: by this answer, asked or not. One to a call made as the
+   * `device` of a pairing that another has replaced since says nothing of this one. Answered after all, it is let in.
+   */
+  function readOut(reply: Pick<Reply, "status" | "headers">, device: string) {
+    if (device !== machine.device) return;
+    if (reply.status === 200 && standing.get().out) {
+      stand({ out: false, why: null });
+      return open();
+    }
+    if (!saysOut(reply)) return;
     stopTrying();
     stand({ state: "off", why: "refused", way: null, out: true });
     lose("refused");
@@ -261,6 +270,7 @@ export function createLine(transport: Transport, first: Machine, tab: string, to
   /** A short question. It goes by the way the line has, then by the others where nothing had left the phone. */
   async function request(path: string, { signal, ...ask }: Call & Pick<Ask, "limit" | "file"> = {}): Promise<Reply> {
     let fault = new Lost("unreachable");
+    const { device } = machine;
     for (const origin of new Set([standing.get().way ?? best, ...machine.origins])) {
       if (!origin) continue;
       if (signal?.aborted) throw new Lost("cancelled");
@@ -270,7 +280,7 @@ export function createLine(transport: Transport, first: Machine, tab: string, to
       try {
         const reply = await transport.request(id, machine.id, { ...ask, origin, path, headers: { "x-filament-tab": tab, ...ask.headers } });
         if (!live) best = origin;
-        readOut(reply);
+        readOut(reply, device);
         return reply;
       } catch (e) {
         fault = new Lost(codeOf(e));
@@ -297,6 +307,7 @@ export function createLine(transport: Transport, first: Machine, tab: string, to
       ears.text?.(reply.body);
       return { ...reply, body: ears.text ? "" : reply.body };
     }
+    const { device } = machine;
     return new Promise((done, fail) => {
       const key = name();
       const answer: Answer = { status: 0, headers: {}, body: "" };
@@ -317,7 +328,7 @@ export function createLine(transport: Transport, first: Machine, tab: string, to
             parts.delete(key);
             over();
             if (said.cut) return fail(new Lost("cut"));
-            readOut(answer);
+            readOut(answer, device);
             done(answer);
           }
         },

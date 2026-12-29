@@ -1,44 +1,21 @@
 /** @jest-environment node */
 // The line against a real Filament, on scratch data (test/transport/real.mjs), over TLS and a socket of its own: what
 // machine.ts plays, asked of the one it plays.
-import { spawn, type ChildProcess } from "node:child_process";
-import * as http from "node:http";
-import * as https from "node:https";
-import { join } from "node:path";
-import type { Machine } from "../../modules/filament-transport";
 import { createLine, type Line, type News } from "../../src/wire/line";
+import { filament, until } from "./filament";
 import { overNode } from "./node";
 
 jest.setTimeout(60_000);
 
-let there: ChildProcess;
-let told: string;
-let machine: Machine;
-let net: ReturnType<typeof overNode>;
+let there: Awaited<ReturnType<typeof filament>>;
+const net = overNode();
 let line: Line;
 /** The feed as a list keeps it. */
 const rows = new Map<string, any>();
 const heard: News[] = [];
 
 const json = { "content-type": "application/json" };
-/** Asked past the app, whose own `fetch` stands in for Node's here. */
-const ask = (url: string, body?: object) =>
-  new Promise<any>((done, fail) => {
-    const by = url.startsWith("https") ? https : http;
-    const req = by.request(url, { method: body ? "POST" : "GET", headers: json, rejectUnauthorized: false } as https.RequestOptions, (res) => {
-      let text = "";
-      res.on("data", (piece) => (text += piece)).on("end", () => done(JSON.parse(text)));
-    });
-    req.on("error", fail).end(body && JSON.stringify(body));
-  });
-const tell = (what: string) => ask(told + what);
-const until = async <T>(what: string, read: () => T | Promise<T>): Promise<NonNullable<T>> => {
-  for (const end = Date.now() + 15_000; Date.now() < end; await new Promise((done) => setTimeout(done, 25))) {
-    const now = await read();
-    if (now) return now;
-  }
-  throw new Error(`never: ${what}`);
-};
+const tell = (what: string) => there.tell(what);
 /** A message sent as the app sends one: the run that answers it, and the answer once whole. */
 function turn(chat: string, content: string) {
   let begun: (run: string) => void;
@@ -49,14 +26,10 @@ function turn(chat: string, content: string) {
 const chatRow = (chat: string) => rows.get(`chat:${chat}`);
 
 beforeAll(async () => {
-  there = spawn(process.execPath, ["--no-warnings", join(__dirname, "../transport/real.mjs")], { stdio: ["pipe", "pipe", "inherit"] });
-  const said: any = JSON.parse(await new Promise((done) => there.stdout!.once("data", (line) => done(String(line)))));
-  told = `${said.told}`;
-  const paired = await ask(`${said.origin}/api/remote/claim`, { code: await tell("/code"), name: "Galaxy" });
-  machine = { id: paired.machine.id, device: paired.device.id, scope: "full", name: paired.machine.name, origins: [said.origin], locked: false };
-  net = overNode(paired.token, said.print);
-  line = createLine(net.transport, machine, "phone", Date.now);
-  line.known(machine);
+  there = await filament();
+  const { machine } = await net.transport.pair("pair", there, await tell("/code"), "Galaxy");
+  line = createLine(net.transport, machine!, "phone", Date.now);
+  line.known(machine!);
   line.feed(null, {
     news(news) {
       heard.push(news);
@@ -69,10 +42,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   line?.close();
-  if (!there) return;
-  const over = new Promise((done) => there.on("close", done));
-  there.stdin!.end();
-  await over;
+  await there?.stop();
 });
 
 it("lists its chats, whole once and then as they move", async () => {

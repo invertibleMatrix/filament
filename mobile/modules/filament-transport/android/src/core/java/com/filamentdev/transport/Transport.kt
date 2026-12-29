@@ -12,6 +12,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLPeerUnverifiedException
+import javax.net.ssl.X509TrustManager
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.ConnectionPool
@@ -128,6 +129,9 @@ internal class Transport(private val book: Book, private val files: File, privat
     })
     .build()
 
+  private fun trusting(trust: X509TrustManager) =
+    open.newBuilder().sslSocketFactory(SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }.socketFactory, trust)
+
   private class Line(val client: OkHttpClient, val trust: PinnedTrust)
   /** A call or a socket under way, by the app's own id for it. */
   private class Going(val machine: String?) {
@@ -153,9 +157,8 @@ internal class Transport(private val book: Book, private val files: File, privat
     if (pin.key != null && lines[pin.cert]?.trust?.pin?.key == null) lines.remove(pin.cert)
     lines.getOrPut(pin.cert) {
       val trust = PinnedTrust(pin) { book.learn(it) }
-      val sockets = SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }.socketFactory
       // The pin says who it is. Its name is an address, which says nothing.
-      Line(open.newBuilder().sslSocketFactory(sockets, trust).hostnameVerifier { _, _ -> true }.build(), trust)
+      Line(trusting(trust).hostnameVerifier { _, _ -> true }.build(), trust)
     }
   }
 
@@ -247,6 +250,17 @@ internal class Transport(private val book: Book, private val files: File, privat
     return Reply(response.code, said(response), "", to)
   }
 
+  /**
+   * The fingerprint of the certificate shown at an address the person typed, for them to compare with their computer's.
+   * Nothing is asked of whoever answers there.
+   */
+  fun certificate(id: String, at: String, done: (Result<String>) -> Unit) = asked(done) {
+    val seen = OnlyLooks()
+    go(id, null, trusting(seen).build(), Request.Builder().url(originOf(at)), PAIR_MS, { end -> done(seen.print?.let { Result.success(it) } ?: end) }) {
+      throw Fault("trust", "It showed no certificate")
+    }
+  }
+
   /** What a machine says of itself to anyone, before this phone is paired with it. */
   fun look(id: String, target: Target, done: (Result<Reply>) -> Unit) = asked(done) {
     val origin = originOf(target.origin)
@@ -278,14 +292,14 @@ internal class Transport(private val book: Book, private val files: File, privat
     }
   }
 
-  /** Writes a new pairing down. One this phone had with that machine is signed out there, by the ways it was made for. */
+  /** Writes a new pairing down. One this phone had with that machine is signed out there, by the way this one came. */
   private fun keepNew(machine: Machine, token: String, stopped: () -> Boolean): Paired {
     val old = book.all().firstOrNull { it.id == machine.id }
     if (old != null && !isSame(old, machine, token)) throw Fault("taken", "It says it is a machine this phone is paired with, and does not know the phone")
     if (stopped()) throw Fault("cancelled", "Stopped")
     val oldToken = old?.let(book::token)
     val now = book.seal(machine, token).also(book::put)
-    if (oldToken != null) signOut(old, oldToken)
+    if (oldToken != null) signOut(now, oldToken)
     return Paired(now, null)
   }
 

@@ -10,6 +10,8 @@ import { ChatPage } from "./src/chat/ChatPage";
 import { Bar } from "./src/chats/Bar";
 import { useDesk, useLists } from "./src/chats/desk";
 import { LookProvider, useLook } from "./src/look/Look";
+import { Gone } from "./src/machines/MachineSheet";
+import { MineProvider, type Mine } from "./src/machines/mine";
 import { DeepPages } from "./src/move/Deep";
 import { PageRow, PagesProvider, usePages } from "./src/move/Pages";
 import { Dock } from "./src/parts/Dock";
@@ -18,14 +20,15 @@ import { SheetProvider } from "./src/parts/Sheet";
 import { ToastProvider } from "./src/parts/Toast";
 import { SampleTalk } from "./src/sample/Open";
 import { Sample } from "./src/sample/Sample";
+import { touched } from "./src/wire/phone";
 
-export default function App({ theme }: { theme?: "dark" | "light" }) {
+export default function App({ mine, theme }: { mine: Mine; theme?: "dark" | "light" }) {
   return (
     <GestureHandlerRootView style={styles.whole}>
       <SafeAreaProvider>
         <KeyboardProvider>
           <LookProvider theme={theme}>
-            <Phone />
+            <MineProvider mine={mine}><Phone /></MineProvider>
           </LookProvider>
         </KeyboardProvider>
       </SafeAreaProvider>
@@ -36,7 +39,7 @@ export default function App({ theme }: { theme?: "dark" | "light" }) {
 function Phone() {
   const { c, dark } = useLook();
   return (
-    <View style={[styles.whole, { backgroundColor: c.bg }]}>
+    <View style={[styles.whole, { backgroundColor: c.bg }]} onTouchStartCapture={touched}>
       <StatusBar style={dark ? "light" : "dark"} />
       <ToastProvider>
         <Sample>
@@ -44,6 +47,7 @@ function Phone() {
             <PagesProvider onLeaveChat={Keyboard.dismiss}>
               <MenuProvider>
                 <SheetProvider>
+                  <Gone />
                   <DeepPages>
                     <Pages />
                   </DeepPages>

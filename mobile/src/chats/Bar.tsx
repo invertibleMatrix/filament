@@ -6,11 +6,13 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon } from "../look/Icon";
 import { useColors } from "../look/Look";
 import { Words } from "../look/Words";
+import { MachinesSheet } from "../machines/MachineSheet";
 import { Round } from "../parts/Button";
 import { DOCK_ROOM } from "../parts/Dock";
 import { rectOf, useMenu, useMenuOpen } from "../parts/Menu";
 import { Press } from "../parts/Press";
 import { Scroll } from "../parts/Scroll";
+import { useSheet } from "../parts/Sheet";
 import { Top, TOP_ROOM } from "../parts/Top";
 import { useStore } from "../store/store";
 import { useDesk, useLists, useView } from "./desk";
@@ -76,13 +78,14 @@ function Lifted({ line }: { line: Line }) {
 export function ListTop() {
   const c = useColors();
   const { acts } = useLists();
+  const { open } = useSheet();
   const machines = useDesk((desk) => desk.machines);
   const only = useView((view) => view.machine);
   const shown = only && machines[only] ? [machines[only]] : Object.values(machines);
   const name = shown.length === 1 ? shown[0].name : "All machines";
   return (
     <>
-      <Press sinks label={`Showing ${name}. Choose a machine`} onPress={() => acts.ask("machines", "")} style={[styles.cap, { backgroundColor: c.glass, borderColor: c.hair, boxShadow: `inset 0 1px 0 ${c.edge}, 0 6px 18px -8px rgba(0,0,0,0.5)` }]}>
+      <Press sinks label={`Showing ${name}. Choose a machine`} onPress={() => open(<MachinesSheet />)} style={[styles.cap, { backgroundColor: c.glass, borderColor: c.hair, boxShadow: `inset 0 1px 0 ${c.edge}, 0 6px 18px -8px rgba(0,0,0,0.5)` }]}>
         <View style={styles.icons}>{shown.slice(0, 4).map((m) => <Icon key={m.id} name={m.icon} size={16} color={c[m.tone]} />)}</View>
         <Words size={15} weight={600} numberOfLines={1} style={styles.name}>{name}</Words>
         <Icon name="chevronDown" size={14} color={c.l3} />

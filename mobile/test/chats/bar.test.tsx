@@ -9,6 +9,7 @@ import type { Desk, View } from "../../src/chats/types";
 import { dark, light } from "../../src/look/colors";
 import { LookProvider } from "../../src/look/Look";
 import { MenuProvider } from "../../src/parts/Menu";
+import { SheetProvider } from "../../src/parts/Sheet";
 import { createStore } from "../../src/store/store";
 import { sampleDesk, sampleView } from "../../src/sample/desk";
 
@@ -38,7 +39,7 @@ afterEach(() => jest.useRealTimers());
 const show = async (theme: "dark" | "light" = "dark") => {
   await render(
     <GestureHandlerRootView><SafeAreaProvider initialMetrics={metrics}><LookProvider theme={theme}>
-      <ListsProvider desk={desk} view={view} acts={acts}><MenuProvider><Bar onOpen={open} /></MenuProvider></ListsProvider>
+      <ListsProvider desk={desk} view={view} acts={acts}><MenuProvider><SheetProvider><Bar onOpen={open} /></SheetProvider></MenuProvider></ListsProvider>
     </LookProvider></SafeAreaProvider></GestureHandlerRootView>,
   );
   await settle();

@@ -28,6 +28,12 @@ const S = {
   "sheet:plus": ["Add", "The camera, photos and voice a desktop lacks, then @, / and $.", ""],
   "sheet:send": ["Hold Send", "Steer, queue, or stop and send, while it works.", ""],
   "sheet:machines": ["Machines", "All of them as one list, or one alone.", "Press MacBook Pro, then look at the list."],
+  "sheet:pair": ["Pair a machine", "The camera, in the sheet. The code on the computer holds its address, a word that works once and what proves the computer.", "Press the code to scan it."],
+  "sheet:pairwho": ["Who answers", "The phone asked the computer who it is, and compared its certificate with the code's. Nothing is paired before you press.", ""],
+  "sheet:pairtype": ["Typed instead", "For a computer the camera cannot see.", ""],
+  "sheet:paircheck": ["Compare it yourself", "A typed address names no certificate, so the phone shows the one it met.", ""],
+  "sheet:paired": ["Paired", "What this phone may do there, and where it reaches the computer. On your tailnet it works from anywhere.", ""],
+  "sheet:machine": ["One machine", "Where it is reached now, and the way to let it go.", ""],
   "sheet:panes": ["All panes", "Everything the desktop can open on the right.", ""],
   "sheet:limits": ["Accounts & limits", "What is left of each plan, and which chat spends it.", ""],
   "sheet:search": ["Search", "Every chat on every machine, as you type.", ""],
@@ -40,6 +46,7 @@ const GROUPS = [
   ["The composer opens", ["sheet:model", "sheet:effort", "sheet:mode", "sheet:context", "sheet:sofar", "sheet:plus", "sheet:send"]],
   ["Panes", ["agents", "changes", "terminal", "browser", "plan", "files", "sheet:panes"]],
   ["Around them", ["menu", "filter", "sheet:machines", "sheet:limits", "settings", "lock"]],
+  ["Pairing", ["sheet:pair", "sheet:pairwho", "sheet:pairtype", "sheet:paircheck", "sheet:paired", "sheet:machine"]],
 ];
 const kept = (k, d) => { try { return localStorage.getItem(k) || d; } catch { return d; } };
 const keep = (k, v) => { try { localStorage.setItem(k, v); } catch {} };

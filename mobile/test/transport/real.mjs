@@ -33,6 +33,8 @@ const ask = async (method, path, body) => (await fetch(app.url + path, { method,
 
 const TELL = {
   "/code": async () => (await ask("POST", "/api/remote/pair", { scope: "full" })).code,
+  "/code-view": async () => (await ask("POST", "/api/remote/pair", { scope: "view" })).code,
+  "/links": async () => (await ask("POST", "/api/remote/pair", { scope: "full" })).links,
   "/chat": async () => (await ask("POST", "/api/sessions", { cwd: scratch, model: "m-1" })).id,
   "/waits": async () => !!answer,
   "/answer": async () => answer(),

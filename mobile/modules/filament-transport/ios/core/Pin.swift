@@ -33,11 +33,13 @@ struct Pin: Codable, Equatable {
   /// services/machines/key-pins.js). Its names and days are not read: a machine's address moves, and a phone's clock can
   /// be wrong.
   func seen(_ trust: SecTrust) -> Pin? {
-    guard let leaf = (SecTrustCopyCertificateChain(trust) as? [SecCertificate])?.first else { return nil }
+    guard let leaf = Pin.leaf(trust) else { return nil }
     let shown = Pin.key(of: leaf)
     if let key { return key == shown ? self : nil }
     return hash(SecCertificateCopyData(leaf) as Data) == cert ? Pin(cert: cert, key: shown) : nil
   }
+
+  static func leaf(_ trust: SecTrust) -> SecCertificate? { (SecTrustCopyCertificateChain(trust) as? [SecCertificate])?.first }
 
   /// What a P-256 key begins with in a certificate. The system hands over the key's point without it.
   private static let p256 = Data([

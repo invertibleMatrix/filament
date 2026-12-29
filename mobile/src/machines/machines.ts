@@ -1,0 +1,178 @@
+// The computers this phone is paired with: how one is met and paired with, where it is reached, and how it is let go.
+// The connection keeps them (modules/filament-transport); this says what its answers mean.
+import type { Fault, Machine, Transport } from "../../modules/filament-transport";
+import { createStore, type Reads } from "../store/store";
+import { saysOut, type Line } from "../wire/line";
+import type { Wire } from "../wire/wire";
+import { onTailnet, type Link } from "./link";
+import { refused, Trouble, unmet, unpaired } from "./words";
+
+/** The wire this app speaks, and the oldest it still does: src/services/machine.js protocolGap. */
+const PROTOCOL = 1;
+/** What a Filament must do for this app, as it says of itself (src/http/admin/remote.js DESK). */
+const NEEDS = ["feed", "marks-unread"];
+/** Where a machine answers is asked anew once a line comes up, at most this often. */
+const LEARN_MS = 10 * 60_000;
+const CONFIRM_MS = 5_000;
+const SIGN_OUT_MS = 5_000;
+const NAME_MOST = 64;
+
+export type Now = {
+  /** Null until the phone has read them. */
+  all: readonly Machine[] | null;
+  /** What each said of itself since the app began, once it did. `old`: its Filament cannot do what this app needs. */
+  about: Readonly<Record<string, { old: boolean }>>;
+  /** One that lets this phone in no more, let go of here too, until the person has read of it. */
+  gone: Machine | null;
+};
+/** Who answered at an address. `had`: the phone is paired with it already. */
+export type Who = { id: string; name: string; had: boolean };
+
+let names = 0;
+const name = () => `machines-${++names}`;
+const codeOf = (e: any): Fault => (typeof e?.code === "string" ? e.code : "unreachable") as Fault;
+const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
+
+export function createMachines({ transport, wire }: { transport: Transport; wire: Wire }) {
+  const now = createStore<Now>({ all: null, about: {}, gone: null });
+  const heard = new Map<Line, { stop: () => void; learnedAt: number }>();
+  /** Those the person is letting go of: that they let the phone in no more is no news. */
+  const leaving = new Set<string>();
+
+  function put(all: readonly Machine[]) {
+    now.set({ all });
+    wire.machines(all);
+  }
+  async function load() {
+    put(await transport.machines());
+  }
+  async function drop(id: string) {
+    await transport.forget(id);
+    put((now.get().all ?? []).filter((machine) => machine.id !== id));
+  }
+
+  function hear() {
+    const lines = wire.lines.get().all;
+    for (const [line, { stop }] of heard) if (!lines.includes(line) && heard.delete(line)) stop();
+    for (const line of lines) {
+      if (heard.has(line)) continue;
+      const mine = { stop: () => {}, learnedAt: 0 };
+      const look = () => {
+        const { state, out } = line.standing.get();
+        if (out) void confirm(line);
+        if (state !== "live" || Date.now() - mine.learnedAt < LEARN_MS) return;
+        mine.learnedAt = Date.now();
+        void learn(line).catch(() => { mine.learnedAt = 0; });
+      };
+      heard.set(line, mine);
+      mine.stop = line.standing.subscribe(look);
+      look();
+    }
+  }
+
+  /**
+   * A machine was heard to let this phone in no more. It is asked once more, by the token the phone holds now: the word
+   * may have been for a pairing that another is just replacing.
+   */
+  async function confirm(line: Line): Promise<void> {
+    const gone = line.machine();
+    while (heard.has(line) && !leaving.has(line.id)) {
+      const reply = await line.request("/api/remote/me").catch(() => null);
+      if (reply?.status === 200 || leaving.has(line.id)) return;
+      // Where the phone cannot write it down, the machine stays, and is said to let it in no more.
+      if (reply && saysOut(reply)) return drop(line.id).then(() => now.set({ gone }), () => {});
+      await new Promise((done) => setTimeout(done, CONFIRM_MS));
+    }
+  }
+
+  /** What a machine's Filament can do, and where else it answers, by its own word. One that only looks is not told where. */
+  async function learn(line: Line) {
+    const read = async (path: string) => {
+      const reply = await line.request(path);
+      return reply.status === 200 ? JSON.parse(reply.body) : null;
+    };
+    const me = await read("/api/remote/me");
+    if (line.machine().scope === "full") await learnWays(line, read);
+    now.set(({ about }) => ({ about: { ...about, [line.id]: { old: !NEEDS.every((need) => me?.desk?.includes(need)) } } }));
+  }
+  async function learnWays(line: Line, read: (path: string) => Promise<any>) {
+    const [lan, tail] = await Promise.all([read("/api/remote/lan?firewall=0"), read("/api/remote/tailscale")]);
+    const { id, origins } = line.machine();
+    const opens = lan?.listening && !lan.hostOnly && lan.fingerprint;
+    const near: string[] = lan ? (opens ? lan.addresses : []) : origins.filter((way) => !onTailnet(way));
+    // A name on the tailnet is kept where Tailscale is off there for now: from afar it is the one way back.
+    const far = tail?.address ? [tail.address] : origins.filter(onTailnet);
+    const way = line.standing.get().way;
+    const all = [...new Set([...near, ...far, ...(way ? [way] : [])])];
+    if (!all.length || same(all, origins)) return;
+    const machine = await transport.keep(id, all, opens ? lan.fingerprint : null);
+    put((now.get().all ?? []).map((was) => (was.id === id ? machine : was)));
+  }
+
+  /** Runs one call of the connection's, which the person may leave. */
+  async function ask<T>(run: (id: string) => Promise<T>, trouble: (code: Fault) => Trouble, signal?: AbortSignal): Promise<T> {
+    const id = name();
+    const stop = () => void transport.cancel(id).catch(() => {});
+    signal?.addEventListener("abort", stop);
+    try {
+      return await run(id);
+    } catch (e) {
+      throw trouble(codeOf(e));
+    } finally {
+      signal?.removeEventListener("abort", stop);
+    }
+  }
+
+  const stop = wire.lines.subscribe(hear);
+  return {
+    now: now as Reads<Now>,
+    load,
+    /** The person has read of it. */
+    read: () => now.set({ gone: null }),
+    /** What the person calls this phone. */
+    phone: () => transport.phone().catch(() => ""),
+    /** The certificate shown at an address that came without one, for the person to compare. */
+    certificate: ({ origin }: Link, signal?: AbortSignal) => ask((id) => transport.certificate(id, origin), (code) => unmet(code, origin), signal),
+    /** Who answers there. Nothing is paired, and the code is not said. */
+    async meet({ origin, print }: Link, signal?: AbortSignal): Promise<Who> {
+      const reply = await ask((id) => transport.look(id, { origin, print }), (code) => unmet(code, origin), signal);
+      let said: any = null;
+      try {
+        said = JSON.parse(reply.body);
+      } catch {}
+      if (reply.status !== 200 || typeof said?.id !== "string" || !said.id) throw new Trouble("What answers there is no Filament.");
+      const who = String(said.name || said.id).slice(0, NAME_MOST);
+      if ((Number(said.protocolLowest) || 1) > PROTOCOL) throw new Trouble(`${who} runs a newer Filament than this app knows. Update the app.`);
+      if ((Number(said.protocol) || 1) < PROTOCOL) throw new Trouble(`${who} runs an older Filament than this app knows. Update it there.`);
+      const id = said.id.toLowerCase();
+      return { id, name: who, had: !!now.get().all?.some((machine) => machine.id === id) };
+    },
+    /** Pairs with it. The code works once, so what is lost on the way is not asked again. */
+    async pair({ origin, print, code }: Link, who: Who, phone: string): Promise<Machine> {
+      const end = await ask((id) => transport.pair(id, { origin, print }, code, phone), (fault) => unpaired(fault, who.name, origin));
+      if (!end.machine) throw refused(end.refused, who.name);
+      const { machine } = end;
+      const all = now.get().all ?? [];
+      put(all.some((was) => was.id === machine.id) ? all.map((was) => (was.id === machine.id ? machine : was)) : [...all, machine]);
+      return machine;
+    },
+    /** Lets a machine go. False where it could not be told, and keeps the phone in its list. */
+    async forget(id: string) {
+      leaving.add(id);
+      try {
+        const told = await wire.at(id)?.request("/api/remote/sign-out", { method: "POST", limit: SIGN_OUT_MS }).then(() => true, () => false);
+        await drop(id).catch((e) => { throw new Trouble(codeOf(e) === "unsaved" ? "The phone could not write that down. Is it full?" : "The phone could not let it go"); });
+        return !!told;
+      } finally {
+        leaving.delete(id);
+      }
+    },
+    close() {
+      stop();
+      for (const { stop } of heard.values()) stop();
+      heard.clear();
+    },
+  };
+}
+
+export type Machines = ReturnType<typeof createMachines>;

@@ -38,3 +38,19 @@ internal class PinnedTrust(pin: Pin, private val learned: (Pin) -> Unit) : X509T
 
   override fun getAcceptedIssuers() = emptyArray<X509Certificate>()
 }
+
+/** Trusts nobody: it reads the certificate it is shown, and the connection ends there. */
+internal class OnlyLooks : X509TrustManager {
+  /** Its fingerprint. */
+  @Volatile var print: String? = null
+    private set
+
+  override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
+    print = chain.firstOrNull()?.encoded?.toByteString()?.sha256()?.hex()
+    throw CertificateException("Only looked at")
+  }
+
+  override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) = throw CertificateException("Serves nobody")
+
+  override fun getAcceptedIssuers() = emptyArray<X509Certificate>()
+}

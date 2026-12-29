@@ -119,6 +119,18 @@ final class Transport {
     }
   }
 
+  /// The fingerprint of the certificate shown at an address the person typed, for them to compare with their computer's.
+  /// Nothing is asked of whoever answers there.
+  func certificate(_ id: String, _ at: String, _ done: @escaping (Result<String, Fault>) -> Void) {
+    asked(done) { [self] in
+      let line = Line(pin: nil, on: work, looks: true) { _ in }
+      try go(id, nil, line, URLRequest(url: origin(of: at)), limit: pairLimit) { end in
+        line.close()
+        done(line.shown.map { .success($0) } ?? end.flatMap { _ in .failure(Fault("trust", "It showed no certificate")) })
+      }
+    }
+  }
+
   /// What a machine says of itself to anyone, before this phone is paired with it.
   func look(_ id: String, _ target: Target, _ done: @escaping (Result<Reply, Fault>) -> Void) {
     asked(done) { [self] in
@@ -168,13 +180,13 @@ final class Transport {
     let device: Device
   }
 
-  /// Writes a new pairing down. One this phone had with that machine is signed out there, by the ways it was made for.
+  /// Writes a new pairing down. One this phone had with that machine is signed out there, by the way this one came.
   private func keepNew(_ machine: Machine, _ token: String) throws -> Machine {
     let old = try book.all().first { $0.id == machine.id }
     let oldToken = old.flatMap(book.token)
     let now = try book.seal(machine, token)
     try book.put(now)
-    if let old, let oldToken { signOut(old, oldToken) }
+    if let oldToken { signOut(now, oldToken) }
     return now
   }
 

@@ -1,6 +1,8 @@
 package com.filamentdev.transport
 
 import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.exception.Exceptions
 import expo.modules.kotlin.modules.Module
@@ -38,16 +40,19 @@ private inline fun Promise.settle(what: () -> Any?) = try { resolve(what()) } ca
 class FilamentTransportModule : Module() {
   private lateinit var transport: Transport
 
+  private val context get() = appContext.reactContext?.applicationContext ?: throw Exceptions.ReactContextLost()
+
   override fun definition() = ModuleDefinition {
     Name("FilamentTransport")
     Events("socket")
 
     OnCreate {
-      val context = appContext.reactContext?.applicationContext ?: throw Exceptions.ReactContextLost()
       transport = Transport(Book(PrivateFile(context), HardwareKey()), File(context.cacheDir, "machines")) { sendEvent("socket", it) }
     }
     OnDestroy { if (::transport.isInitialized) transport.close() }
 
+    AsyncFunction("phone") { -> Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME)?.ifBlank { null } ?: Build.MODEL }
+    AsyncFunction("certificate") { id: String, origin: String, promise: Promise -> transport.certificate(id, origin, promise.answer { it }) }
     AsyncFunction("look") { id: String, target: TargetRecord, promise: Promise ->
       transport.look(id, target.target(), promise.answer { it.said() })
     }

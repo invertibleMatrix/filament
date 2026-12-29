@@ -44,6 +44,8 @@ export function played() {
   const fault = (code: string) => Object.assign(new Error(code), { code });
   const elsewhere = () => Promise.reject(fault("invalid"));
   const transport: Transport = {
+    phone: elsewhere,
+    certificate: elsewhere,
     look: elsewhere,
     pair: elsewhere,
     machines: elsewhere,

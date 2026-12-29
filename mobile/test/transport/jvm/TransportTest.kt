@@ -228,7 +228,22 @@ class TransportTest {
     assertEquals(0, new.transport.machines().size)
   }
 
+  @Test fun `the certificate at a typed address is read, and nothing is asked there`() {
+    val new = Phone(folder.newFolder())
+    fun read(at: String) = new.wait<String> { id, done -> new.transport.certificate(id, at, done) }
+    assertEquals(printOf(target.print!!), read(host.origin))
+    assertEquals("{}", host.tell("/counts"))
+    host.tell("/new-key")
+    assertEquals(printOf(target.print!!), read(host.origin))
+    assertEquals("invalid", why { read("http://127.0.0.1:1") })
+    host.tell("/down")
+    assertEquals("unreachable", why { read(host.origin) })
+    host.tell("/up")
+  }
+
   @Test fun `pairing again takes the first pairing's place, there too`() {
+    // The first is signed out by the way the second came: one it was known by before may lead nowhere now.
+    phone.transport.keep(machine.id, listOf("https://127.0.0.1:1", host.origin), null)
     val again = phone.pair(target).machine!!
     assertEquals(machine.id, again.id)
     assertEquals(1, phone.transport.machines().size)

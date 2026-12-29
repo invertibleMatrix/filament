@@ -54,6 +54,10 @@ export type SocketEvent = { id: string } & (
 
 /** Each call and socket goes by an id of the caller's, used by one at a time. */
 export type Transport = {
+  /** What the person calls this phone. */
+  phone(): Promise<string>;
+  /** The fingerprint of the certificate shown at an address, to be compared by the person. Nothing is asked there. */
+  certificate(id: string, origin: string): Promise<string>;
   /** What a machine says of itself to anyone (its /.well-known/filament). */
   look(id: string, target: Target): Promise<Reply>;
   pair(id: string, target: Target, code: string, name: string): Promise<Paired>;

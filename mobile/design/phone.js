@@ -313,7 +313,7 @@ export class Phone {
     if (name === "filter") { this.slide(1); return this.later1(() => { const b = this.$('[data-s="1"] [data-do="filter"]'); const sc = b.closest(".scr"); sc.scrollTop += this.rect(b).y - 190; this.menu(b, V.filterMenu(s), false, "filter"); }); }
     if (name === "settings") { this.slide(1); return this.pushSub(V.settings(s)); }
     if (name === "lock") { live(); return this.lock(); }
-    if (k === "sheet") { if (["machines", "search", "limits"].includes(a)) this.slide(1); else if (a === "panes") this.slide(3); else { live(); this.slide(2); } return this.sheet(a); }
+    if (k === "sheet") { if (/^(machine|pair|search|limits)/.test(a)) this.slide(1); else if (a === "panes") this.slide(3); else { live(); this.slide(2); } return this.sheet(a); }
     if (V.PANES[name]) { if (s.chat !== "touch") live(); if (!s.tabs.includes(name)) s.tabs.push(name); s.pane = name; this.paint("pane", "chat"); this.$(".pane").scrollTop = 0; return this.slide(3); }
   }
   later1(fn) { if (this.still()) fn(); else this.later(fn, 340); }

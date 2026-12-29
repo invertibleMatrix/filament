@@ -1,5 +1,6 @@
 import ExpoModulesCore
 import Foundation
+import UIKit
 
 struct TargetRecord: Record {
   @Field var origin = ""
@@ -51,6 +52,10 @@ public final class FilamentTransportModule: Module {
     Events("socket")
     OnDestroy { self.transport.close() }
 
+    AsyncFunction("phone") { UIDevice.current.name }.runOnQueue(.main)
+    AsyncFunction("certificate") { (id: String, origin: String, promise: Promise) in
+      self.transport.certificate(id, origin, promise.settle { $0 })
+    }
     AsyncFunction("look") { (id: String, target: TargetRecord, promise: Promise) in
       self.transport.look(id, target.target, promise.settle { $0.said })
     }

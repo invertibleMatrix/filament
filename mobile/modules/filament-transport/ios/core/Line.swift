@@ -52,12 +52,16 @@ final class Line: NSObject, URLSessionDataDelegate, URLSessionWebSocketDelegate 
   private(set) var pin: Pin?
   private let work: DispatchQueue
   private let learned: (Pin) -> Void
+  /// One that only looks at who answers: it reads the certificate it is shown, `shown`, and ends the connection there.
+  private let looks: Bool
+  private(set) var shown: String?
   private var going: [URLSessionTask: Going] = [:]
   private lazy var session = made()
 
-  init(pin: Pin?, on work: DispatchQueue, learned: @escaping (Pin) -> Void) {
+  init(pin: Pin?, on work: DispatchQueue, looks: Bool = false, learned: @escaping (Pin) -> Void) {
     self.pin = pin
     self.work = work
+    self.looks = looks
     self.learned = learned
   }
 
@@ -134,6 +138,10 @@ final class Line: NSObject, URLSessionDataDelegate, URLSessionWebSocketDelegate 
     completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
   ) {
     guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust, let trust = challenge.protectionSpace.serverTrust else {
+      return completionHandler(.cancelAuthenticationChallenge, nil)
+    }
+    if looks {
+      shown = Pin.leaf(trust).map { hash(SecCertificateCopyData($0) as Data) }
       return completionHandler(.cancelAuthenticationChallenge, nil)
     }
     guard let known = pin else { return completionHandler(.performDefaultHandling, nil) }

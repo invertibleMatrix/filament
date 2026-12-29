@@ -230,9 +230,18 @@ final class TransportTests: XCTestCase {
     XCTAssertLessThan(Date().timeIntervalSince(began), 5)
   }
 
+  func testTheCertificateAtATypedAddressIsReadAndNothingIsAskedThere() throws {
+    let new = Phone()
+    XCTAssertEqual(try new.wait { new.transport.certificate($0, at, $1) }, try Pin.print(of: print()))
+    XCTAssertEqual(count("connections"), 0)
+    XCTAssertEqual(count("/"), 0)
+  }
+
   func testPairingAgainTakesTheFirstPairingsPlaceThereToo() throws {
     guard case .refused(let refused) = try phone.pair(target, code: "WRONGONE") else { return XCTFail("It was let in") }
     XCTAssertEqual(refused.status, 403)
+    // The first is signed out by the way the second came: one it was known by before may lead nowhere now.
+    _ = try phone.keep(machine, ["https://127.0.0.1:1", at], nil)
     let again = try phone.paired(target)
     XCTAssertEqual(try phone.machines().count, 1)
     XCTAssertEqual(try phone.get(again, "/api/echo").status, 200)
