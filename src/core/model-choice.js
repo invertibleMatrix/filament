@@ -513,7 +513,7 @@ function chooseWithin(raw, said, named, book, within) {
  * @param {string} name @param {readonly Family[]} families @param {any} cfg
  * @returns {Family | null}
  */
-function familyOf(name, families, cfg) {
+export function familyOf(name, families, cfg) {
   const f = indexOf(families).byMember.get(name.toLowerCase());
   if (f) return f;
   const route = findRoute(cfg, parseModelSuffix(name, cfg?.rules).base) || findRoute(cfg, name);

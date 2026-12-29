@@ -3,7 +3,8 @@ import { accountChoices } from "../../core/account-priority.js";
 import { bounds, planStop } from "../../core/agent-limits.js";
 import { agentKey } from "../../core/catalogues.js";
 import { fallbackRows, isLogin, paidUseBlock, walkFallback } from "../../core/fallback-order.js";
-import { placeOfName } from "../../core/model-caps.js";
+import { placeOfName, readModelName } from "../../core/model-caps.js";
+import { effortOf, familyOf } from "../../core/model-choice.js";
 import { isAgentUpstream, isMachineUpstream } from "../../core/schema.js";
 import { localEndpoint, PAYMENT_REQUIRED } from "../../services/account-payments.js";
 import { agentTurnModel } from "../engine.js";
@@ -13,6 +14,34 @@ import { agentTurnModel } from "../engine.js";
  */
 
 const inner = (name) => name.replace(/^agent\//, "");
+
+/**
+ * What a chat runs at on a row that names another model: the row's own effort and window, else the chat's own effort,
+ * as near as that model takes it — a chat at Extra high stays there —, and its own window, thinking and Codex speed
+ * where that model has them. A row that keeps the chat's model runs at all of it as it stands.
+ * @param {import("../../core/fallback-order.js").FallbackRow} row @param {any} own  the chat's own model settings
+ * @param {Pick<Book, "cfg" | "families">} book
+ * @returns {{ effort: string | null, window?: number, thinking?: { budget: number }, codexSpeed?: string }}
+ */
+export function tuningOn(row, own, book) {
+  const name = inner(String(row.model));
+  const family = familyOf(name, book.families, book.cfg);
+  const want = row.effort === "model" ? null : row.effort ?? own.effort ?? readModelName(book.cfg, inner(own.name)).suffixEffort ?? null;
+  const { via } = family?.effort || {};
+  // An id that spells its level keeps it. Where no list says what a model takes, the row's own level goes as asked, which
+  // its provider's rules fit; the chat's goes only to a model no list has.
+  const effort = via === "name" ? null : via && want ? effortOf(name, want, book).level : family && row.effort == null ? null : want;
+  const budget = Number(own.thinking?.budget) || 0;
+  const { codexSpeed: speed } = own;
+  const at = family?.window?.via === "setting" ? family.window : null;
+  const wide = [row.window, own.window].map(Number).find((n) => (family ? at?.options.includes(n) : n === row.window));
+  return {
+    effort,
+    ...(wide && wide !== at?.standard && { window: wide }),
+    ...(budget && family?.thinking?.via === "setting" && { thinking: { budget } }),
+    ...((speed === "standard" || (speed === "fast" && family?.codexSpeed?.fast)) && family?.codexSpeed?.supported && { codexSpeed: speed }),
+  };
+}
 
 /** @param {any} cfg @param {import("../../core/fallback-order.js").FallbackRow} row */
 export function rowProblem(cfg, row) {
@@ -29,14 +58,13 @@ export function rowProblem(cfg, row) {
 /** @param {{ read: () => Book, wall: (id: string, sent: string) => { why: string, until: number | null, spent?: boolean } | null,
  *   lastSuccess?: (id: string) => number, fresh?: (ids: string[]) => Promise<any>, refresh?: (id: string) => Promise<any> }} deps */
 export function createFallback({ read, wall, fresh, refresh, lastSuccess }) {
-  /** @param {{ model: any, marker?: any, unattended?: boolean, previous?: string | null }} input */
-  const inspect = ({ model, marker, unattended, previous }) => {
+  /** `own`: the chat's own model settings, which it goes back to; `model`, those it runs on now. @param {{ model: any, own?: any, marker?: any, unattended?: boolean, previous?: string | null }} input */
+  const inspect = ({ model, own: pick = model, marker, unattended, previous }) => {
     const book = read();
     const { cfg } = book;
     const order = cfg.sessions?.fallbackOrder;
     const rows = fallbackRows(cfg);
     const check = new Set();
-    const pick = marker?.from || model;
     const place = placeOfName(cfg, inner(pick.name));
     const agent = isAgentUpstream(place?.up) ? agentKey(place?.up) : null;
     const primary = place?.route?.upstream || "";
@@ -62,12 +90,14 @@ export function createFallback({ read, wall, fresh, refresh, lastSuccess }) {
       const login = !row.model;
       const reason = login ? (!logins.includes(id) ? "This login cannot run the chat’s model." : null) : rowProblem(cfg, row);
       if (reason || !dest?.up) return { ...row, reason: reason || "This model is unavailable." };
+      const runs = login ? pick : tuningOn(row, pick, book);
+      if (!login) row = { ...row, runs };
       const block = wall(id, dest.sent);
       if (block) return { ...row, reason: block.why, until: block.until, ...(block.spent && { spent: true }) };
       let billing = "metered";
       let at;
       if (isAgentUpstream(dest.up)) {
-        const choices = login ? loginChoices(name, pick.effort, pick.codexSpeed, logins) : loginChoices(name, row.effort, null, [id]);
+        const choices = loginChoices(name, runs.effort, runs.codexSpeed ?? null, login ? logins : [id]);
         const choice = choices.find((r) => r.upstream === id);
         const account = book.account(id);
         const stop = planStop(account, dest.sent);
@@ -106,7 +136,7 @@ export function createFallback({ read, wall, fresh, refresh, lastSuccess }) {
     async choose(input) {
       if (fresh) {
         const { cfg } = read();
-        const first = placeOfName(cfg, inner(input.marker?.from?.name || input.model.name))?.up;
+        const first = placeOfName(cfg, inner((input.own || input.model).name))?.up;
         const ids = new Set(fallbackRows(cfg).map(r => r.upstream).filter(id => isLogin(cfg, id)));
         if (isAgentUpstream(first)) ids.add(first.id);
         if (ids.size) await fresh([...ids]);

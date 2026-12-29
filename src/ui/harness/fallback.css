@@ -22,7 +22,7 @@
 .fb-rows { padding: 4px; }
 .fb-row {
   position: relative; display: grid; align-items: center; gap: 0 12px; padding: 9px 10px; border-radius: 10px;
-  grid-template-columns: 14px 16px 28px minmax(0, 1fr) 170px 196px 70px;
+  grid-template-columns: 14px 16px 28px minmax(0, 1fr) 170px 196px 70px 22px;
 }
 .fb-row + .fb-row { border-top: 1px solid var(--inst-sep); }
 .fb-row:focus-visible { outline: 2px solid var(--color-sys-blue); outline-offset: -2px; }
@@ -30,7 +30,7 @@
 .fb-row.is-held .fb-grip { color: var(--aq-blue-text); }
 .fb-row.is-out { margin-top: 6px; border-top: 0; box-shadow: inset 0 0 0 1px var(--aq-hairline-strong); }
 .fb-row.is-out > * { opacity: .62; }
-.fb-row.is-out .fb-include { grid-column: -2; }
+.fb-row.is-out .fb-include { grid-column: -3 / -1; justify-self: end; }
 .fb-grip { display: inline-flex; color: var(--aq-label-3); cursor: grab; }
 .fb-grip svg { width: 13px; height: 13px; }
 .fb-who { min-width: 0; overflow-wrap: anywhere; }
@@ -39,9 +39,11 @@
 .fb-carry b { color: var(--aq-label); font-weight: 500; }
 .fb-bill { padding-inline: 9px 4px; }
 .fb-short, .fb-brief, .fb-more, .fb-acts { display: none; }
-.fb-out { position: absolute; top: 50%; right: -15px; width: 20px; height: 20px; border-radius: 50%; background: var(--aq-panel-solid); box-shadow: 0 0 0 1px var(--aq-hairline-strong); opacity: 0; transform: translateY(-50%); }
+.fb-out { width: 22px; height: 22px; opacity: 0; }
 .fb-out svg { width: 10px; height: 10px; }
 .fb-row:is(:hover, :focus-within) > .fb-out { opacity: 1; }
+@media (hover: none) { .fb-out { opacity: 1; } }
+.fb-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
 .fb-add { margin-top: 8px; }
 .fb-cols { display: flex; gap: 16px; align-items: flex-start; margin-top: 4px; }
 .fb-rules { flex: 1; min-width: 0; }
@@ -50,8 +52,8 @@
 .fb-paid .pt-seg { flex-wrap: wrap; }
 
 @container fallback (max-width: 840px) {
-  .fb-row { grid-template-columns: 14px 16px 28px minmax(0, 1.1fr) minmax(0, 1fr) 70px; }
-  .fb-row > :is(.fb-n, .fb-grip, .pt-tile, .fb-who, .fb-bill) { grid-row: 1 / 3; }
+  .fb-row { grid-template-columns: 14px 16px 28px minmax(0, 1.1fr) minmax(0, 1fr) 70px 22px; }
+  .fb-row > :is(.fb-n, .fb-grip, .pt-tile, .fb-who, .fb-bill, .fb-out) { grid-row: 1 / 3; }
   .fb-carry { grid-area: 2 / 5; margin-top: 4px; }
   .fb-row.is-out > * { grid-row: 1; }
   .fb-cols { flex-direction: column; gap: 0; align-items: stretch; }
@@ -75,7 +77,8 @@
   .fb-more { display: block; grid-area: 1 / 1 / 3 / -1; align-self: stretch; margin: -9px -12px; padding: 0; border: 0; background: none; cursor: pointer; }
   .fb-more:focus-visible { outline: 2px solid var(--color-sys-blue); outline-offset: -2px; }
   .fb-row.is-open > .fb-more { background: color-mix(in oklab, var(--color-sys-blue) 12%, transparent); }
-  .fb-row.is-open > .fb-acts { display: flex; grid-column: 1 / -1; justify-content: flex-end; gap: 6px; margin: 9px -12px -9px; padding: 9px 12px; border-top: 1px solid var(--inst-sep); }
+  .fb-row.is-open > .fb-acts { display: flex; flex-wrap: wrap; grid-column: 1 / -1; justify-content: flex-end; gap: 6px; margin: 9px -12px -9px; padding: 9px 12px; border-top: 1px solid var(--inst-sep); }
+  .fb-acts > .fb-model { flex: 1 0 100%; justify-content: space-between; }
   .fb-add { order: 1; margin-top: 12px; }
   .fb-then .pt-grow { display: none; }
   .fb-foot { padding: 0; border: 0; }
@@ -94,7 +97,9 @@
 .fb-choices .pt-grp { width: 100%; }
 .fb-choices .pt-r { flex-wrap: wrap; }
 .fb-in { font-size: var(--text-ui-sm); }
-.fb-model { min-width: 0; }
+.fb-model { min-width: 0; max-width: 100%; }
+.fb-model.is-quiet { height: auto; padding: 1px 6px; margin-inline-start: -6px; background: none; color: var(--aq-label-2); font-size: inherit; }
+.fb-model.is-quiet:hover { background: var(--aq-control-hover); color: var(--aq-label); }
 .fb-model > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .fb-caret { display: inline-flex; flex: none; }
 .fb-caret svg { width: 10px; height: 10px; stroke-width: 2.6; }
@@ -110,7 +115,8 @@
 :is(.fb-option, .fb-pin):disabled { opacity: .5; cursor: default; }
 .fb-option svg { display: block; width: 14px; height: 14px; }
 .fb-rest { padding: 7px 9px; }
-.fb-effort { padding: 6px 4px 2px; border-top: 1px solid var(--inst-sep); }
+.fb-effort { padding: 6px 9px 2px; border-top: 1px solid var(--inst-sep); }
+.fb-effort + .fb-effort { border-top: 0; }
 .fb-effort .pt-seg { flex-wrap: wrap; margin-top: 5px; }
 
 /* ---- where one chat runs */

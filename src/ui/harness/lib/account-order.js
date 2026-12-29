@@ -7,6 +7,7 @@ import { hasRoom, paymentExpiry, untilWords, whenWords } from "../../lib/account
 import { sourceNames } from "../../lib/providers.js";
 import { state as page } from "../state.js";
 import { addFallback } from "./add-fallback.js";
+import { modelChip } from "./fallback-model.js";
 import { api } from "./api.js";
 import { briefCarry, carryLines, identityWords, leftWords, rowNames, sameRow, usageOf } from "./fallback-words.js";
 import { ICONS } from "./icons.js";
@@ -18,7 +19,7 @@ import { dialog, toast as pageToast } from "./ui.js";
 /** @typedef {import("../../lib/accounts.js").AgentRow} AgentRow */
 /** @typedef {import("../../lib/accounts.js").AccountOrder} AccountOrder */
 /** @typedef {import("../composer/model.js").AccountChoice} AccountChoice */
-/** @typedef {{ upstream: string, model?: string | null, effort?: string | null }} Row */
+/** @typedef {{ upstream: string, model?: string | null, effort?: string | null, window?: number | null }} Row */
 /** @typedef {{ rows: Row[], then: "ask" | "next", goOn: boolean, goBack: boolean, paid: Record<string, "ask" | "skip"> }} Order */
 
 /** @param {AgentRow} row @param {AccountChoice} choice @param {AccountOrder | null} was @param {typeof api} [call] */
@@ -57,7 +58,7 @@ export async function approveFallback(q, names, io = {}) {
   const match = rows.find((/** @type {any} */ r) => sameRow(r, q.next));
   if (!match) throw new Error("The order changed. Review it before sending.");
   const row = { upstream: q.next.upstream, label: names.full(q.next), priority: { payment: match.payment } };
-  return changePaidUse(/** @type {AgentRow} */ (/** @type {unknown} */ (row)), false, { ...io, facts: { model: names.model({ ...q.next, effort: null }), cost: q.cost, month: match.month } });
+  return changePaidUse(/** @type {AgentRow} */ (/** @type {unknown} */ (row)), false, { ...io, facts: { model: names.model(q.next), cost: q.cost, month: match.month } });
 }
 
 /**
@@ -312,7 +313,9 @@ export function accountOrderDialog(group, io = {}) {
     const held = lift?.to === i;
     const name = n.full(row);
     const ask = paid && order?.paid?.[row.upstream] === "skip" ? "skipped" : "ask me";
-    const sub = [agent ? !row.model && identityWords(agent) : paid || !pay ? "API key" : "Provider", n.model(row)].filter(Boolean).join(" · ");
+    const sub = agent ? (row.model ? null : identityWords(agent)) : paid || !pay ? "API key" : "Provider";
+    const chip = (/** @type {string} */ cls) => !row.model ? null : modelChip({ h: m, popover: io.popover, class: cls, align: "start", row, name, models, families, keeps: !!agent, taken: (to) => !!order?.rows.some((r) => sameRow(r, to)),
+      onPick: (to) => void (order && save({ ...order, rows: order.rows.map((r) => (sameRow(r, row) ? to : r)) }, i)) });
     const act = (/** @type {string} */ text, /** @type {() => void} */ press, off = false, cls = "") => pill(m, text, press, { label: `${text} · ${name}`, disabled: off, class: cls });
     return m("div", {
       class: `fb-row${held ? " is-held" : ""}${expanded && sameRow(expanded, row) ? " is-open" : ""}`, role: "listitem", tabindex: "0", draggable: "true", "data-row": `${row.upstream}|${row.model || ""}`,
@@ -326,7 +329,7 @@ export function accountOrderDialog(group, io = {}) {
       m("span", { class: "fb-n pt-faint" }, String(i + 1)),
       m("span", { class: "fb-grip", "aria-hidden": "true", html: ICONS.gripVertical }),
       tile(m, n.maker(row), makerGlyph),
-      m("div", { class: "fb-who" }, m("div", { class: "fb-name" }, name), m("div", { class: "fb-short" }, n.place(row)), sub ? m("div", { class: "pt-d fb-sub" }, sub) : null),
+      m("div", { class: "fb-who" }, m("div", { class: "fb-name" }, name), m("div", { class: "fb-short" }, n.place(row)), m("div", { class: "pt-d fb-sub" }, sub, chip("is-quiet"))),
       m("div", { class: "fb-use pt-d" },
         used ? m("span", {}, [used.words, used.resets].filter(Boolean).join(" · ")) : m("span", {}, agent && !paid ? "Usage not read yet" : "No plan limits: billed per call"),
         used?.share != null ? m("span", { class: `pt-meter${used.tone ? ` is-${used.tone}` : ""}`, role: "meter", "aria-label": `${name}: ${used.words}`, "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(used.share) }, m("i", { style: `width:${used.share}%` })) : null),
@@ -336,7 +339,7 @@ export function accountOrderDialog(group, io = {}) {
       m("button", { type: "button", class: "fb-out pt-x", title: "Leave out (Del)", "aria-label": `Leave out · ${name}`, tabindex: "-1", html: ICONS.x, onclick: () => leaveOut(i) }),
       m("button", { type: "button", class: "fb-more", "aria-label": `Actions for ${name}`, "aria-expanded": String(!!expanded && sameRow(expanded, row)),
         onclick: () => { expanded = sameRow(expanded, row) ? null : row; draw(); } }),
-      m("div", { class: "fb-acts" }, act("Move up", () => move(i, i - 1), i === 0), act("Move down", () => move(i, i + 1), i === count - 1), act("Leave out", () => leaveOut(i), false, "is-ghost")));
+      m("div", { class: "fb-acts" }, chip(""), act("Move up", () => move(i, i - 1), i === 0), act("Move down", () => move(i, i + 1), i === count - 1), act("Leave out", () => leaveOut(i), false, "is-ghost")));
   }
 
   /** A login of an agent the order can use that is not in it. @param {AgentRow} a */
@@ -356,7 +359,7 @@ export function accountOrderDialog(group, io = {}) {
     const row = info.find((r) => r.upstream === id);
     const pay = async (/** @type {boolean} */ off) => {
       const target = { ...names().login(id), upstream: id, label: names().login(id)?.label || name, priority: { payment: p } };
-      const changed = await changePaidUse(/** @type {AgentRow} */ (/** @type {unknown} */ (target)), off, { ...io, h: m, facts: { model: row?.model ? names().model({ ...row, effort: null }) : "", month: row?.month } });
+      const changed = await changePaidUse(/** @type {AgentRow} */ (/** @type {unknown} */ (target)), off, { ...io, h: m, facts: { model: row ? names().model(row) : "", month: row?.month } });
       if (!changed || closed) return false;
       info = info.map((r) => (r.upstream === id ? { ...r, payment: changed.payment } : r));
       say(changed.note);

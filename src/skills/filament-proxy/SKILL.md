@@ -108,9 +108,10 @@ A coding agent's account is under Settings › Coding agents instead, and every 
 - A chat on the order stays on its own account while that has room, then takes the first row that has room.
   Making an order moves no chat already there: put one on it with **Fallback order** in its model picker.
   New chats use the order once there is one.
-  A login keeps the model and tuning. A model row can change both and can use a different provider.
+  A login keeps the model and tuning. A model row runs its own model at its own `effort` and `window`. What it
+  leaves out is the chat's.
 - `filament fallback show --json` reads the full order. `filament fallback preview <chat> --json` checks
-  the next choice without sending a prompt. Preview edits with `filament fallback add <connection> [model] [effort]`,
+  the next choice without sending a prompt. Preview edits with `filament fallback add <connection> [model [effort [window]]]`,
   `filament fallback move <row> <to>` or `filament fallback remove <row>`. Positions start at 1. An approved
   order change can be saved with `--yes`. Payment approval is separate and expires within an hour.
 - Run `filament agents order codex --json` for the connections and saved order. Substitute the agent ID.

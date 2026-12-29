@@ -4074,8 +4074,9 @@ Ctrl+B brings the bar back at its previous width. In Ctrl+K, type `pin` to pin o
 ### Fallback order
 
 Use `filament fallback show` to see the order on this machine. Each row names a connection that may
-receive the chat’s history. A login without a model keeps the chat’s model. A row with a model hands
-the chat over to that model, optionally at a chosen effort. A chat on the order keeps its pick, account
+receive the chat’s history. A login without a model keeps the chat’s model, effort and window. A row with
+a model hands the chat over to that model, at the effort and context window the row names. What it leaves
+out is the chat’s own, as near as that model takes it: a chat at Extra high stays at Extra high. A chat on the order keeps its pick, account
 included, while it has room, then takes the first row that has. Use `filament fallback preview <chat> --json`
 to check the next choice without sending a prompt.
 
@@ -4085,7 +4086,8 @@ the order, in the model picker or with **Use the order in them**. New chats you 
 | To do this | Preview the change |
 | --- | --- |
 | Keep the current model on another login | `filament fallback add codex-work` |
-| Use a specific model on a connection | `filament fallback add codex codex/gpt-6-astra high` |
+| Use a specific model on a connection | `filament fallback add codex codex/gpt-6-astra` |
+| Name its effort too, or its context window in tokens | `filament fallback add codex codex/gpt-6-astra high 1000000` (`model` for the model's own effort) |
 | Put the second row first or remove it | `filament fallback move 2 1` or `filament fallback remove 2` |
 | Ask before switching or go on automatically | `filament fallback then ask` or `filament fallback then next` |
 | Skip paid use on a connection | `filament fallback paid <connection> skip` |
@@ -4104,7 +4106,8 @@ to keep one chat on its own model. A saved agent card with its own list uses tha
    **Edit order** in **Library › Accounts & limits**.
 2. Choose **Add a fallback…** to include a coding-agent login or a specific model on a provider's
    API key. A login keeps the agent's model and effort. A specific model can receive the conversation
-   in a fresh session. Include only connections you trust with the history.
+   in a fresh session. Press the model on its row to change it, its effort or its context window.
+   **The chat's own** keeps the chat's. Include only connections you trust with the history.
 3. Drag a row, or focus it and press Space, move it with the arrow keys, and press Space to drop
    or Escape to put it back. Delete leaves it out. Each change saves immediately for every chat on
    the order. **Undo** restores the previous order.

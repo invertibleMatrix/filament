@@ -3,11 +3,11 @@
 // card over the message box and the line in the chat: who a row is, what it runs, how much of its plan is used, and how
 // a chat goes on there. DOM-free.
 import { accountName, accountState, fullestOf, gaugeOf, glanceOf, maskEmail, percentWords, planTag, readsAs, whenWords, whoOf, windowName } from "../../lib/accounts.js";
-import { familyName, levelWords, locate, prettyModel } from "./families.js";
+import { familyName, levelWords, locate, prettyModel, windowWords } from "./families.js";
 import { makerOf, providerMaker } from "./makers.js";
 
 /** @typedef {import("../../lib/accounts.js").AgentRow} AgentRow */
-/** @typedef {{ upstream: string, model?: string | null, effort?: string | null }} Row */
+/** `runs`: what a chat would run at there, where the server said it. @typedef {{ upstream: string, model?: string | null, effort?: string | null, window?: number | null, runs?: { effort?: string | null, window?: number } }} Row */
 /** What a row is named from: the logins, the model list with its families, and the order's rows. @typedef {{ accounts: readonly AgentRow[], models?: readonly any[], families?: readonly any[], rows?: readonly Row[] }} Book */
 
 /** Whether two rows are the same place in the order. @param {Row | null | undefined} a @param {Row | null | undefined} b */
@@ -28,11 +28,19 @@ export function rowNames(book) {
     const a = login(row.upstream);
     return a ? told(a.upstream, accountName(a), twin(a)) : source(row.upstream);
   };
-  /** "GPT-6.3 · High"; "" for a row that keeps the chat's model. @param {Row} row */
+  const familyOf = (/** @type {Row} */ row) => locate(/** @type {any} */ (book.families || []), row.model || "")?.family;
+  /** "GPT-6.3"; "" for a row that keeps the chat's model. @param {Row} row */
   const model = (row) => {
     if (!row.model) return "";
-    const at = locate(/** @type {any} */ (book.families || []), row.model);
-    return [at ? familyName(at.family) : prettyModel(row.model), row.effort && levelWords(row.effort)].filter(Boolean).join(" · ");
+    const family = familyOf(row);
+    return family ? familyName(family) : prettyModel(row.model);
+  };
+  /** What a row on a model of its own runs at: "GPT-6.3 · High · 1M", "GPT-6.3 · the chat's effort" where the row names none. @param {Row} row */
+  const runs = (row) => {
+    if (!row.model) return "";
+    const level = row.runs ? row.runs.effort || "model" : row.effort;
+    const effort = level ? level !== "model" || familyOf(row)?.effort?.via === "setting" ? levelWords(level) : "" : familyOf(row)?.effort?.via === "setting" ? "the chat's effort" : "";
+    return [model(row), effort, windowWords(row.window)].filter(Boolean).join(" · ");
   };
   /** A row in a word: its login's name beside others of the order's first agent, else its agent's or provider's. @param {Row} row */
   const short = (row) => {
@@ -49,10 +57,10 @@ export function rowNames(book) {
     if (!row.model) return short(row);
     const a = login(row.upstream);
     const several = !!a && book.accounts.some((x) => x.upstream !== a.upstream && x.agent === a.agent);
-    return [!a ? source(row.upstream) : several ? `${a.agentName} ${a.label}` : a.agentName, model({ ...row, effort: null })].join(" · ");
+    return [!a ? source(row.upstream) : several ? `${a.agentName} ${a.label}` : a.agentName, model(row)].join(" · ");
   };
   return {
-    login, full, model, short, place,
+    login, full, model, runs, short, place,
     /** Whose mark a row wears: its agent's, or its provider's own. @param {Row} row */
     maker: (row) => login(row.upstream) ? makerOf({ agent: login(row.upstream)?.agent }) : providerMaker(row.upstream, source(row.upstream)),
     /** "Work → Personal → Codex → OpenRouter". */

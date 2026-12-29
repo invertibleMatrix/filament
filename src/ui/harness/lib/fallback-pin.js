@@ -96,7 +96,7 @@ export function openFallbackPin(anchor, o) {
         const used = usageOf(login, now);
         const reason = info.find((/** @type {any} */ x) => sameRow(x, row))?.reason || (!pinned(row, choice, models, names) ? "This login does not offer the chat's model." : login?.off ? "Turned off" : "");
         const plan = used && [used.share == null ? used.words : `${used.words} used`, used.resets].filter(Boolean).join(" · ");
-        const sub = reason || (login ? [names.model(row), plan].filter(Boolean).join(" · ") : ["API key", names.model(row), "billed per call"].filter(Boolean).join(" · "));
+        const sub = reason || (login ? [names.runs(row), plan].filter(Boolean).join(" · ") : ["API key", names.runs(row), "billed per call"].filter(Boolean).join(" · "));
         return option(on(row), row, `Only ${names.full(row)}`, sub, !!reason);
       }));
     const radios = /** @type {any[]} */ (Array.from(list.querySelectorAll?.(".fb-pin") || [])).filter((b) => !b.hasAttribute("disabled"));

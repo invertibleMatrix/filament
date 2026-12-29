@@ -3089,6 +3089,11 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const price = row?.paid && row.model && carry?.starts ? priceCardFor(cfg, parseAgentModel(row.model)?.model || row.model) : null;
     return price?.input ? (carry.starts * price.input) / 1e6 : null;
   };
+  /** The model settings a chat goes back to, as they resolve: those it runs on now, but for one on a fallback, whose own are kept aside. @param {any} cfg @param {any} chain @param {any} settings */
+  const ownModel = (cfg, chain, settings) => {
+    const from = chain.meta?.fallback?.from;
+    return from ? resolveSettings({ ...chainBeneath(archive(), cfg, chain), session: { ...settings.layers.session, model: from } }).effective.model : settings.effective.model;
+  };
   const onOrder = (cfg, chain) => fallback && !chain.meta?.agentDevice && !chain.meta?.agentWorker &&
     (chain.meta?.fallback || fallbackRows(cfg).some((r) => r.model));
 
@@ -3147,9 +3152,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    */
   function orderHold(id) {
     const chain = chainOf(id), cfg = config.get();
-    const { effective: eff, layers: { session } } = settingsBase(chain).resolved;
+    const settings = settingsBase(chain).resolved;
+    const { effective: eff, layers: { session } } = settings;
     if (!fallback || !onOrder(cfg, chain) || !session.model?.fallbackOrder || !eff.model?.name) return undefined;
-    const { kind, current, rows } = fallback.inspect({ model: eff.model, marker: chain.meta?.fallback, unattended: true });
+    const { kind, current, rows } = fallback.inspect({ model: eff.model, own: ownModel(cfg, chain, settings), marker: chain.meta?.fallback, unattended: true });
     if (kind !== "hold") return null;
     const all = [current, ...rows], unknown = unchecked(all);
     return { until: unknown ? null : soonest(all), unknown, why: current.reason || "no connection of the Fallback order can take a turn" };
@@ -3204,7 +3210,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const before = a.newestTurnN(chain.id);
     const receipt = marker ? null : a.lastReplyReceipts(chain.id);
     const previous = receipt?.accountChoice || receipt?.facts;
-    const request = { model, marker, unattended, previous: sameRouteModel(cfg, previous?.model, inner) ? previous.upstream : null };
+    const request = { model, own: ownModel(cfg, chain, settings), marker, unattended, previous: sameRouteModel(cfg, previous?.model, inner) ? previous.upstream : null };
     if (!preview) {
       const other = walking.get(chain.id);
       // The person's message goes ahead of a turn of Filament's own, which waits for it (`orderStep`).
@@ -3222,7 +3228,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       /** The chat's settings on a row, and whether going there changes them. @param {any} r @param {string} how  as `kind` */
       const going = (r, how) => {
         const next = how === "back" ? marker.from : r?.model
-          ? { name: r.model, effort: r.effort ?? null, fallbackOrder: true,
+          ? { name: r.model, ...r.runs, fallbackOrder: true,
             ...(session.model.accountRecovery != null && { accountRecovery: session.model.accountRecovery }) }
           : marker?.from || session.model;
         const change = !!r && (how === "back" || (how !== "stay" && (!!marker || !!r.model)));
@@ -3248,7 +3254,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       if (preview === "each")
         for (const r of rows) r.carry = r === row ? carry : r.model && !r.reason ? await carryTo(going(r, "next")) : null;
       if (send?.stopped) throw stoppedSend();
-      const check = { hash: settings.hash, upstream: row?.upstream, model: row?.model ?? null, effort: row?.effort ?? null };
+      const check = { hash: settings.hash, upstream: row?.upstream, model: row?.model ?? null, effort: row?.effort ?? null, window: row?.window ?? null };
       const out = ranOutBefore(current, rows, row, kind);
       const result = { preview: { current, rows, row, kind, carry, out, cost: readCost(cfg, row, carry), confirm: check }, login, changed: change, row };
       if (preview) return result;
@@ -3274,7 +3280,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
             meta.fallbackReturn = { turn: before };
           } else {
             meta.fallback = { from: marker?.from || { ...session.model, name: model.name },
-              row: { upstream: row.upstream, model: row.model, effort: row.effort ?? null }, at: now(), after: before, why, out, home,
+              row: { upstream: row.upstream, model: row.model, effort: row.effort ?? null, ...(row.window && { window: row.window }) }, at: now(), after: before, why, out, home,
               bounced: marker?.bounced || meta.fallbackReturn?.turn === before };
             delete meta.fallbackReturn;
           }

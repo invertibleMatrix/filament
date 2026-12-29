@@ -1,8 +1,9 @@
 // @ts-check
 // The Fallback order (the owner's design of 12-19, boards 1–2): one order for every chat on this machine. A row names a
-// connection and, for a coding agent's login, no model — the chat's own model goes on there — or the model it goes
-// on with, as the model picker names it. The order itself is the consent to use its rows; paid use stays per row.
-import { EFFORT_LEVELS, isAgentUpstream } from "./schema.js";
+// connection and, for a coding agent's login, no model — the chat's own model goes on there, as it is tuned — or the
+// model it goes on with, as the model picker names it, with its effort and context window. The order itself is the
+// consent to use its rows; paid use stays per row.
+import { SUBAGENT_EFFORTS, isAgentUpstream } from "./schema.js";
 import { KNOWN_AGENTS, accountStyle, agentKey } from "./catalogues.js";
 
 /** What a chat does when the row it runs on has no room: go on with the next row, or stop and ask first. */
@@ -11,11 +12,15 @@ export const FALLBACK_THEN = Object.freeze(["next", "ask"]);
 export const PAID_USE = Object.freeze(["skip", "ask"]);
 
 /**
- * @typedef {{ upstream: string, model: string | null, effort?: string | null }} FallbackRow
+ * `effort`, of a row on another model: a level, or `model` for that model's own; none, the chat's own level goes on
+ * there. `window`: the context window it works in there, in tokens; none, the chat's own where that model offers it.
+ * @typedef {{ upstream: string, model: string | null, effort?: string | null, window?: number | null }} FallbackRow
  * @typedef {{ rows: FallbackRow[], then: "next" | "ask", goBack: boolean, goOn: boolean, paid: Record<string, "skip" | "ask"> }} FallbackOrder
  * @typedef {{ returnToPrimary: boolean, onPaymentDenied: "stop" | "skip" }} OrderRules
  * @typedef {OrderRules & { order: string[] }} LoginPolicy
  */
+
+const ROW_KEYS = Object.freeze(["upstream", "model", "effort", "window"]);
 
 const record = (/** @type {unknown} */ v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
@@ -60,14 +65,15 @@ export function fallbackOrderErrors(cfg) {
   const seen = new Set();
   (Array.isArray(fo.rows) ? fo.rows : []).forEach((/** @type {any} */ row, /** @type {number} */ i) => {
     const where = `${at}.rows[${i}]`;
-    if (!record(row) || Object.keys(row).some((k) => !["upstream", "model", "effort"].includes(k)))
+    if (!record(row) || Object.keys(row).some((k) => !ROW_KEYS.includes(k)))
       return void errors.push(`${where}: give a connection (upstream), and a model or null to keep the chat's own`);
     if (typeof row.upstream !== "string" || !known.has(row.upstream)) return void errors.push(`${where}: name a connection that exists`);
     if (row.model == null) {
       if (!isLogin(cfg, row.upstream)) errors.push(`${where}: a row that keeps the chat's model must name a local account of a coding agent`);
-      if (row.effort != null) errors.push(`${where}: a row that keeps the chat's model keeps its effort too`);
+      if (row.effort != null || row.window != null) errors.push(`${where}: a row that keeps the chat's model keeps its effort and window too`);
     } else if (typeof row.model !== "string" || !row.model.trim()) errors.push(`${where}: name its model as the model picker does, or null`);
-    if (row.effort != null && !EFFORT_LEVELS.includes(row.effort)) errors.push(`${where}: its effort is one of ${EFFORT_LEVELS.join(", ")}, or null`);
+    if (row.effort != null && !SUBAGENT_EFFORTS.includes(row.effort)) errors.push(`${where}: its effort is one of ${SUBAGENT_EFFORTS.join(", ")}, or null for the chat's own`);
+    if (row.window != null && !(Number.isSafeInteger(row.window) && row.window >= 1000)) errors.push(`${where}: its window is a number of tokens, or null for the chat's own`);
     const key = `${row.upstream}\n${row.model ?? ""}`;
     if (seen.has(key)) errors.push(`${where}: list each connection once with the same model`);
     seen.add(key);
@@ -214,7 +220,8 @@ export function orderWithout(fo, ids) {
 export const goesOnAfterCut = (cfg, session) => cfg?.sessions?.fallbackOrder?.goOn === true || session?.model?.accountRecovery === true;
 
 /**
- * @typedef {FallbackRow & { reason?: string | null, unknown?: boolean, spent?: boolean, paid?: boolean, allowed?: boolean,
+ * `runs`: what a chat would run at on a row that names its own model (app/sessions/fallback.js `tuningOn`).
+ * @typedef {FallbackRow & { runs?: any, reason?: string | null, unknown?: boolean, spent?: boolean, paid?: boolean, allowed?: boolean,
  *   at?: number, until?: number | null, carry?: any }} FallbackChoice
  * @typedef {{ kind: "skip" | "hold" | "ask" | "stay" | "back" | "move", row: FallbackChoice | null }} FallbackDecision
  */

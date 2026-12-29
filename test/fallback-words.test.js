@@ -11,6 +11,15 @@ const now = new Date(2026, 0, 5, 12, 0).getTime();
 const until = now + 60 * 60_000;
 const next = { upstream: "open", model: "open/fast" };
 
+test("a row says what a chat runs at there: its own effort and window, else the chat's", () => {
+  const families = [{ id: "open/fast", upstream: "open", name: "Fast", effort: { via: "setting", levels: ["low", "high"] }, members: [{ id: "open/fast" }] }];
+  const n = rowNames({ accounts: [], models: [], families });
+  const said = (/** @type {any} */ more) => n.runs({ ...next, ...more });
+  assert.deepEqual([said({}), said({ effort: "high" }), said({ effort: "model" }), said({ window: 1_000_000 }), said({ runs: { effort: "low" } }), n.model({ ...next, effort: "high" }), n.runs({ upstream: "open", model: null })],
+    ["Fast · the chat's effort", "Fast · High", "Fast · Auto", "Fast · the chat's effort · 1M", "Fast · Low", "Fast", ""]);
+  assert.equal(names.runs(next), "Fast", "a model no list knows has no effort to say");
+});
+
 // (fails before: yes — a login signed out was said to be out of room)
 test("a stop says out of room only where a limit was reached, else why the connection can't run", () => {
   const spent = { upstream: "work", model: null, reason: "Limit", spent: true };

@@ -94,7 +94,8 @@ The [architecture](../ARCHITECTURE.md) explains the layers; each row below says 
 | ---- | ---------- |
 | `ui/harness/lib/paid-use.js` | The question before timed paid use, with the month's spend on that account, and the chip that shows the time left and revokes it. |
 | `ui/harness/lib/account-order.js` | The Fallback order sheet: its rows (drag, Space and the arrows, Delete), what a chat does when one runs out, paid use, the chats on one account alone (Use the order in them), and what the next turn would use. |
-| `ui/harness/lib/add-fallback.js` | The sheet Add a fallback…: a login or a provider's connection, and the model and effort that row runs on. |
+| `ui/harness/lib/add-fallback.js` | The sheet Add a fallback…: a login or a provider's connection, and what that row runs on. |
+| `ui/harness/lib/fallback-model.js` | What a row of the Fallback order runs on: its chip and menu — the connection's models, and the chosen one's effort and context window (`modelChip`, `tuningChoices`). |
 | `ui/harness/lib/fallback-pin.js` | The picker's menu This chat runs on: the Fallback order, or one row of it alone (`openFallbackPin`, `pinned`). |
 | `ui/harness/lib/fallback-words.js` | The words of the Fallback order wherever it shows, DOM-free: a row's name (`rowNames`), its use and what is left, how a chat is carried over (`carryLines`), the stop's question (`stopWords`, `goOnWords`) and the line where a chat went on (`wentOnWords`). |
 | `ui/harness/lib/parts.js` | The parts sheets and cards share, over parts.css: `segments` (a choice of a few), `toggle` and `switchRow`, `words`, `pill` (a button), `kbd`, `tile` (a maker's mark). |

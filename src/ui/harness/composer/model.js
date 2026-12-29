@@ -278,7 +278,7 @@ export function chipLabelOf(meta, backing, blank) {
  * @typedef {{ automatic?: string | null, recovery?: boolean, session?: string, model: string,
  *   effort?: string | null, codexSpeed?: string | null, onOrder?: boolean, upstream?: string,
  *   save: (automatic: string | null, recovery: boolean, policy: import('../../lib/accounts.js').AccountOrder | null,
- *     target?: { upstream: string, model: string, effort?: string | null }) => Promise<boolean> }} AccountChoice
+ *     target?: { upstream: string, model: string, effort?: string | null, window?: number | null }) => Promise<boolean> }} AccountChoice
  */
 
 /**

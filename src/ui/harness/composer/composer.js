@@ -347,7 +347,7 @@ export function createComposer(host, cb) {
         codexSpeed: chat?.held?.["model.codexSpeed"] ?? chat?.pickedCodexSpeed ?? (chat?.runOn ? "" : cb.newChatCodexSpeed?.()),
         fast: last.speed === "fast" && f.speed?.via === "setting",
         flex: last.speed === "flex" && f.speed?.via === "setting",
-        window: f.window?.via === "setting" && f.window.options.includes(last.window) ? last.window : null,
+        window: f.window?.via === "setting" && [chat?.held?.["model.window"], last.window].find((n) => f.window.options.includes(n)) || null,
         thinkingBudget: last.thinking === "on" && f.thinking?.via === "setting" ? 16000 : null,
       }),
     };
@@ -395,11 +395,16 @@ export function createComposer(host, cb) {
           cb.onToast?.("The chat or account choice changed. Open the model picker again.");
           return false;
         }
-        const pin = target && (target.model !== name || target.effort != null);
-        const change = { fallbackOrder: !!agent, ...(pin && { name: target.model, effort: target.effort ?? null }) };
+        // A row's model is taken as one picked by hand is: the chat's own effort, speed and window go with it as far as
+        // that model has them, but for those the row names.
+        const f = target && locate(families, shownName(target.model))?.family;
+        const want = f && { ...carriedTo(f), ...(target.effort && f.effort && { effort: target.effort === "model" ? null : fitLevel(f.effort.levels, target.effort) }), ...(target.window && { window: target.window }) };
         if (session) {
-          return await cb.onSettingsWrite?.({ patch: { model: change }, ...(!agent && { unset: ["model.accountRecovery"] }) }) !== false;
+          const eff = effModel() || {};
+          const plan = f ? planWrite(f, want, { eff: { ...eff, name: eff.name || name }, thinkingBudget: Number(eff.thinking?.budget) || undefined }).patch?.model : target && { name: target.model };
+          return await cb.onSettingsWrite?.({ patch: { model: { fallbackOrder: !!agent, ...plan } }, ...(!agent && { unset: ["model.accountRecovery"] }) }) !== false;
         }
+        const pin = target && (target.model !== name || target.effort != null || !!target.window);
         chat.held ??= {};
         chat.model = pin ? target.model : name;
         chat.held["model.fallbackOrder"] = !!agent;
@@ -409,7 +414,8 @@ export function createComposer(host, cb) {
         if (pin) {
           markModel();
           cb.onSettingChange?.("model.name", target.model);
-          pickNewEffort(true, target.effort ?? null);
+          if (target.effort) pickNewEffort(true, want?.effort ?? null);
+          if (target.window) chat.held["model.window"] = target.window;
           repaintTuning();
         }
         cb.onHeldChange?.();
@@ -434,6 +440,8 @@ export function createComposer(host, cb) {
         if (!changed) model.set(model.name());
         if (changed === "effort") pickNewEffort(true, want.effort ?? null);
         const chat = currentChat();
+        // One held with the row of the Fallback order the chat was put on (`accountChoice`) gives way to a pick.
+        if (chat?.held && (!changed || changed === "window")) delete chat.held["model.window"];
         const previous = chat?.held?.["model.codexSpeed"] ?? chat?.pickedCodexSpeed ?? (chat?.runOn ? "" : cb.newChatCodexSpeed?.());
         const fit = !changed && tuningNow()?.at.family.id !== f.id && fitToStandard(f, previous);
         if (changed === "codexSpeed" || fit) {
@@ -464,16 +472,18 @@ export function createComposer(host, cb) {
   /** A model picked: the tuning in force carries over where the new model takes it (a level fitted to its levels).
    *  While the session's document loads, the painted tuning carries — none while nothing is painted, so the pick
    *  names the model only. @param {any} f */
-  const pickFamily = (f) => {
+  const pickFamily = (f) => writeTuning(f, carriedTo(f), null);
+  /** The tuning in force as another model takes it. @param {any} f */
+  const carriedTo = (f) => {
     const now = tuningNow();
     // From a model no family knows: this browser's last tuning, at the new chat's own effort where the chat is new.
     const before = now ? now.tuning : now === null ? (viewSettings ? lastTuning() : { ...lastTuning(), effort: newChatEffort() }) : effort.family() ? effort.tuning() : NO_TUNING;
-    writeTuning(f, {
+    return {
       effort: f.effort ? fitLevel(f.effort.levels, before.effort) : null,
       speed: f.speed?.options?.includes(before.speed) ? before.speed : "standard",
       thinking: f.thinking ? before.thinking : "off",
       window: f.window?.options?.includes(before.window) ? before.window : 0,
-    }, null);
+    };
   };
   /** "Use the defaults": the session's own tuning unset, a family of variant ids back on its plain member. */
   const resetTuning = () => {
@@ -485,7 +495,7 @@ export function createComposer(host, cb) {
         const chat = currentChat();
         if (chat && !chat.chainId) {
           delete chat.pickedCodexSpeed;
-          if (chat.held) delete chat.held["model.codexSpeed"];
+          if (chat.held) for (const k of ["model.codexSpeed", "model.window"]) delete chat.held[k];
         }
         effort.setNote(newChatNote());
       }

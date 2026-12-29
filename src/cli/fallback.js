@@ -1,14 +1,14 @@
 // @ts-check
 import { CliError, EXIT } from "./client.js";
-import { EFFORT_LEVELS } from "../core/schema.js";
+import { SUBAGENT_EFFORTS } from "../core/schema.js";
 
-export const FALLBACK_USAGE = "fallback [show | preview <chat> | set <rows-json> | add <connection> [model [effort]] | remove <row> | move <row> <to> | then next|ask | paid <connection> ask|skip | back on|off | continue on|off | chats] [--yes]";
+export const FALLBACK_USAGE = "fallback [show | preview <chat> | set <rows-json> | add <connection> [model [effort [window]]] | remove <row> | move <row> <to> | then next|ask | paid <connection> ask|skip | back on|off | continue on|off | chats] [--yes]";
 
 const usage = () => new CliError("filament " + FALLBACK_USAGE, EXIT.usage);
-const words = (row) => [row.upstream, row.model || "keep model", row.effort].filter(Boolean).join(" · ");
+const words = (row) => [row.upstream, row.model || "keep model", row.model && (row.effort ? row.effort === "model" ? "its own effort" : row.effort : "the chat's effort"), row.window && `${row.window} tokens`].filter(Boolean).join(" · ");
 
 function edit(order, action, args) {
-  const [a, b, effort] = args;
+  const [a, b, effort, window] = args;
   const index = (s) => {
     if (!/^[1-9]\d*$/.test(s) || Number(s) > order.rows.length) throw new CliError("Give a row number from filament fallback show.", EXIT.usage);
     return Number(s) - 1;
@@ -16,9 +16,9 @@ function edit(order, action, args) {
   if (action === "set" && args.length === 1) {
     try { order.rows = JSON.parse(a); } catch { throw usage(); }
     if (!Array.isArray(order.rows) || order.rows.some((r) => !r || typeof r.upstream !== "string" ||
-      (r.model != null && typeof r.model !== "string") || (r.effort != null && !EFFORT_LEVELS.includes(r.effort)))) throw usage();
-  } else if (action === "add" && a && args.length <= 3 && (!effort || EFFORT_LEVELS.includes(effort)))
-    order.rows.push({ upstream: a, model: b || null, ...(effort && { effort }) });
+      (r.model != null && typeof r.model !== "string") || (r.effort != null && !SUBAGENT_EFFORTS.includes(r.effort)))) throw usage();
+  } else if (action === "add" && a && args.length <= 4 && (!effort || SUBAGENT_EFFORTS.includes(effort)) && (!window || /^\d+$/.test(window)))
+    order.rows.push({ upstream: a, model: b || null, ...(effort && { effort }), ...(window && { window: Number(window) }) });
   else if (action === "remove" && args.length === 1) order.rows.splice(index(a), 1);
   else if (action === "move" && args.length === 2) {
     const to = index(b);

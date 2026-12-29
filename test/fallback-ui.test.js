@@ -3,14 +3,16 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fakeH, buttonsOf, textOf } from "./helpers/fake-dom.js";
 import { accountOrderDialog } from "../src/ui/harness/lib/account-order.js";
+import { tuningChoices } from "../src/ui/harness/lib/fallback-model.js";
 
 const settle = () => new Promise(r => setImmediate(r));
 const first = { upstream: "work", model: null };
 const other = { upstream: "open", model: "open/fast" };
 const order = { rows: [first, other], then: "next", goOn: false, goBack: true, paid: {} };
 
-async function open({ fail = false, alone = 0, start = order } = {}) {
+async function open({ fail = false, alone = 0, start = order, families = /** @type {any[]} */ ([]), popover = /** @type {any} */ (undefined) } = {}) {
   let sheet;
+  /** @type {any[]} */
   const writes = [];
   const moves = [];
   const toasts = [];
@@ -19,12 +21,13 @@ async function open({ fail = false, alone = 0, start = order } = {}) {
   accountOrderDialog(/** @type {any} */ (group), {
     h: /** @type {any} */ (fakeH),
     dialog: /** @type {any} */ ((d) => { sheet = d; return { close() {} }; }),
+    popover,
     toast: /** @type {any} */ ((...said) => { toasts.push(said); }),
     api: /** @type {any} */ (async (path, opts) => {
       if (path === "/models?all=1") return { models: [
         { id: "open/fast", upstream: "open", upstreamName: "Provider" },
         { id: "open/large", upstream: "open", upstreamName: "Provider" },
-      ] };
+      ], families };
       if (path === "/fallback-order/chats") {
         if (opts?.method === "POST") moves.push(opts.body);
         return opts?.method === "POST" ? { was: ["a", "b"], left: [] } : { alone };
@@ -88,6 +91,40 @@ test("a provider model added through the sheet becomes a new fallback without a 
   await settle();
   assert.deepEqual(writes, [{ was: order, order: { ...order, rows: [...order.rows, { upstream: "open", model: "open/large" }] } }]);
   assert.equal(body.querySelectorAll(".fb-row").length, 3);
+});
+
+// (the owner's of 12-30: a row on another provider names its model, effort and context window)
+test("a row on a model of its own changes its model, effort and window in the sheet, saved once as the menu closes", async () => {
+  /** @type {any} */
+  let menu;
+  const levels = { via: "setting", levels: ["low", "high", "xhigh"] };
+  const families = ["fast", "large"].map((id) => ({ id: `open/${id}`, upstream: "open", kind: "model", name: id, effort: levels, window: { via: "setting", standard: 200_000, options: [200_000, 1_000_000] }, members: [{ id: `open/${id}` }] }));
+  const { body, click, writes } = await open({ families, popover: (_, content, o) => { menu = { content, ...o }; return { close() {} }; } });
+  assert.match(textOf(body), /Fast · the chat's effort/);
+  await click("Model for Provider: Fast · the chat's effort");
+  const press = (/** @type {string} */ word) => buttonsOf(menu.content).find((b) => textOf(b) === word).dispatch("click");
+  press("Large");
+  press("Extra high");
+  press("1M");
+  assert.equal(writes.length, 0, "nothing is saved while the menu is open");
+  menu.onClose();
+  await settle();
+  assert.deepEqual(writes[0].order.rows, [first, { upstream: "open", model: "open/large", effort: "xhigh", window: 1_000_000 }]);
+  await click("Model for Provider: Large · Extra high · 1M");
+  press("The chat's own");
+  menu.onClose();
+  await settle();
+  assert.deepEqual(writes[1].order.rows[1], { upstream: "open", model: "open/large", window: 1_000_000 }, "the effort is the chat's again");
+  await click("Model for Provider: Large · the chat's effort · 1M");
+  menu.onClose();
+  assert.equal(writes.length, 2, "looked at and closed: nothing is written");
+});
+
+test("a model whose ids spell their effort has the row name another of its ids", () => {
+  const families = [{ id: "g/large", upstream: "g", kind: "model", name: "large", effort: { via: "name", levels: ["low", "high"] }, members: [{ id: "g/large-low", effort: "low" }, { id: "g/large-high", effort: "high" }] }];
+  const [effort, ...rest] = tuningChoices({ upstream: "g", model: "g/large-low" }, families);
+  assert.deepEqual([effort.value, effort.options.map((x) => x.id), rest], ["low", ["low", "high"], []]);
+  assert.deepEqual(effort.as("high"), { upstream: "g", model: "g/large-high" });
 });
 
 test("a stale save keeps the proposed change visible and never overwrites the other tab", async () => {
