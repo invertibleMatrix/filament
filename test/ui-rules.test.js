@@ -189,3 +189,23 @@ test("the rules stand by themselves: they import only each other, and ask no pag
     assert.doesNotMatch(code, /\b(?:document|window|globalThis|localStorage|fetch|process|setTimeout|setInterval|Date\.now|new Date|import\()/, `${f} asks for more than it is given`);
   }
 });
+
+test("on a phone, sorted by when each began, a project stands by its newest chat, one at work or a thread too", () => {
+  const desk = readDesk({ here: {}, machines: [{ id: "pc", name: "PC", status: "online", recent: [
+    chatThere("old", 1), chatThere("young", 60, { projectId: "web", project: "web" }), chatThere("lead", 90), chatThere("its", 95, { threadOf: "lead" }),
+  ] }] });
+  assert.ok(desk);
+  const began = new Map([["old", 1], ["young", 5], ["lead", 2], ["its", 3]]);
+  const at = (/** @type {any} */ c) => began.get(c.there.chain) || 0;
+  const said = (/** @type {string[]} */ ...inNow) => phoneLists(desk, new Map([["pc", [{ project: "app", name: "app", seen: AT, remoteKey: null }]]]), { inNow: new Set(inNow.map((c) => `m:pc/chat:${c}`)), marks: new Map(), at }).projects.map((p) => [p.key, p.at, ...p.rows.map((r) => r.chat.there.chain)]);
+  assert.deepEqual(said(), [["m:pc/project:web", 5, "young"], ["m:pc/project:app", 3, "lead", "old"]]);
+  assert.deepEqual(said("young"), [["m:pc/project:web", 5], ["m:pc/project:app", 3, "lead", "old"]]);
+  assert.deepEqual(said("old", "lead", "its"), [["m:pc/project:web", 5, "young"], ["m:pc/project:app", 3]]);
+});
+
+test("on a phone all chats in one list keep a thread under its lead, whichever project it works in", () => {
+  const desk = readDesk({ here: {}, machines: [{ id: "pc", name: "PC", status: "online", recent: [chatThere("web", 1, { projectId: "web" }), chatThere("lead", 9), chatThere("its", 5, { projectId: "web", threadOf: "lead", unread: true })] }] });
+  assert.ok(desk);
+  const { rows, projects } = phoneLists(desk, new Map(), { inNow: new Set(), marks: new Map(), inOne: true });
+  assert.deepEqual([projects, rows.map((r) => [r.chat.there.chain, ...r.threads.map((t) => t.chat.there.chain)])], [[], [["web"], ["lead", "its"]]]);
+});

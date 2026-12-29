@@ -4,7 +4,7 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import * as makers from "../../../src/ui/harness/lib/makers.js";
 import { Bar } from "../../src/chats/Bar";
-import { foldNow, foldProject, ListsProvider, type Acts } from "../../src/chats/desk";
+import { foldNow, foldProject, ListsProvider } from "../../src/chats/desk";
 import type { View } from "../../src/chats/types";
 import { dark, light } from "../../src/look/colors";
 import { LookProvider } from "../../src/look/Look";
@@ -14,14 +14,14 @@ import { SheetProvider } from "../../src/parts/Sheet";
 import { ToastProvider } from "../../src/parts/Toast";
 import { sampleRows } from "../../src/sample/desk";
 import { createStore } from "../../src/store/store";
-import { given } from "./given";
+import { fakeActs, given } from "./given";
 
 const measure = jest.requireMock("@shopify/flash-list/dist/recyclerview/utils/measureLayout");
 const metrics = { frame: { x: 0, y: 0, width: 412, height: 892 }, insets: { top: 40, left: 0, right: 0, bottom: 24 } };
 
 let made: ReturnType<typeof given>;
 let backs: (() => boolean)[];
-const acts = { pin: jest.fn(), archive: jest.fn(), unread: jest.fn(), clearDone: jest.fn(), ask: jest.fn() } satisfies Acts;
+const acts = fakeActs();
 const open = jest.fn();
 const standing = { state: "joining", since: 0, why: null, way: null, out: false };
 
@@ -164,6 +164,7 @@ it("says so where the held chat is deleted on its machine", async () => {
 
 it("closes a menu with Back and with a press beside it", async () => {
   await show();
+  acts.projects.mockReturnValueOnce([{ machine: "pc", on: "Main PC", project: "filament", name: "filament", cwd: "C:/work", real: true, archived: false, space: false, back: false, viewOnly: false }]);
   await hold("project-repo:github.com/you/filament");
   expect(within(screen.getByTestId("menu")).getByText("New chat in filament")).toBeTruthy();
   await act(async () => { expect(backs.at(-1)!()).toBe(true); });
@@ -210,6 +211,29 @@ it("lists one machine alone, chosen at its top", async () => {
   expect(screen.getByLabelText("Showing build-1 server. Choose a machine")).toBeTruthy();
   expect(screen.queryByTestId("now-m:srv/chat:crab")).toBeTruthy();
   expect(screen.queryByTestId("now-m:pc/chat:touch")).toBeNull();
+});
+
+it("groups, sorts and filters as the desktop's menu does, and stays open for the next", async () => {
+  await show({ rows: { ...sampleRows(Date.now(), 0), pc: [...sampleRows(Date.now(), 0).pc!, { ...sampleRows(Date.now(), 0).pc!.find((row) => row.id === "chat:rel")!, id: "shelf:old", chain: "old", key: "chat:old", title: "An old one", archived: true }] } });
+  await press(screen.getByLabelText("Filter and sort"));
+  const items = await menu();
+  const named = () => items.getAllByRole("button").map((item) => item.props.accessibilityLabel);
+  expect(named()).toEqual(["Project", "Machine", "Time", "Updated", "Created", "Now on top", "Show archived", "Rounds and agents", "All machines", "Main PC", "MacBook Pro", "build-1 server", "Expand all"]);
+  await press(items.getByLabelText("Machine"));
+  expect(screen.getAllByRole("header", { includeHiddenElements: true }).map((head) => head.props.accessibilityLabel).filter(Boolean)).toEqual(["Main PC", "MacBook Pro", "build-1 server"]);
+  await press(items.getByLabelText("Time"));
+  expect(items.getByLabelText("Time").props.accessibilityState).toMatchObject({ selected: true });
+  expect(named()).not.toContain("Expand all");
+  await press(items.getByLabelText("Show archived"));
+  expect(items.getByLabelText("Show archived").props.accessibilityState).toMatchObject({ checked: true });
+  expect(screen.getByTestId("chat-m:pc/chat:old", { includeHiddenElements: true }).props.accessibilityLabel).toMatch(/^An old one, archived, filament, on Main PC, /);
+  expect(screen.queryByTestId("chat-m:pc/chat:rel", { includeHiddenElements: true })).toBeNull();
+  await press(items.getByLabelText("Show archived"));
+  await press(items.getByLabelText("Project"));
+  await press(items.getByLabelText("Expand all"));
+  await settle();
+  expect(screen.queryByTestId("menu")).toBeNull();
+  expect(Object.values(made.view.get().projects)).not.toContain(false);
 });
 
 it("greys the rows of a machine that does not answer", async () => {

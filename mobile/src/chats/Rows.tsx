@@ -17,10 +17,12 @@ import { PairSheet } from "../machines/PairSheet";
 import { standingWords } from "../machines/words";
 import { SPRING } from "../move/settle";
 import { Button, Count } from "../parts/Button";
+import { rectOf, useMenu } from "../parts/Menu";
 import { Press } from "../parts/Press";
 import { useSheet } from "../parts/Sheet";
 import { foldFinished, foldNow, foldProject, foldThreads, showOlder, useAge, useDesk, useLists, useView } from "./desk";
 import { ROWS_SHOWN, type Branch, type Line } from "./lines";
+import { FilterMenu } from "./menus";
 import type { Chat, Group, RunsOn, Told } from "./types";
 
 /** What a press or a hold on a row does. `row` is what was held. */
@@ -39,6 +41,9 @@ export const Row = memo(function Row({ line, touch }: { line: Line; touch: Touch
     case "earlier": return <Earlier n={line.n} />;
     case "chat": return <ChatRow line={line} touch={touch} />;
     case "finished": return <Finished line={line} />;
+    case "time": return <Words accessibilityRole="header" size={12.5} weight={600} tone="l3" style={styles.under}>{line.name}</Words>;
+    case "machine": return <MachineHead id={line.machine} />;
+    case "none": return <Words size={13.5} tone="l3" style={styles.none}>{line.words}</Words>;
     case "project": return <ProjectRow line={line} touch={touch} />;
     case "older": return <Older line={line} />;
     case "space": return <SpaceRow id={line.space} />;
@@ -52,6 +57,7 @@ const heard = (title: string, { badge, running }: { badge?: Badge; running: bool
   [title, badge ? STATE[badge] : running ? "at work" : "", ...more].filter(Boolean).join(", ");
 const where = (runs: RunsOn | null) => (runs ? `${runs.going ? "going to" : "on"} ${runs.name}` : "");
 const SILENT = "its machine does not answer";
+const INSIDE = { round: "a round's", agent: "an agent's" } as const;
 
 /** What was said of a chat, now or last: while a finger is on the list it still shows a row whose chat has left it. */
 function useLast<T>(key: string, said: T | undefined) {
@@ -110,9 +116,10 @@ function Apart({ words }: { words: string }) {
   const c = useColors();
   return <View style={[styles.apart, { backgroundColor: soft(c.yellow, 0.17) }]}><Words size={11} weight={600} tone="yellow" style={digits}>{words}</Words></View>;
 }
-function Places({ of = "", from, chat }: { of?: string; from: string; chat: Chat }) {
+function Places({ project = "", of = "", from, chat }: { project?: string; of?: string; from: string; chat: Chat }) {
   return (
     <>
+      {project ? <Beside icon="folder" words={project} /> : null}
       {from ? <Beside icon="bot" words={from} /> : null}
       {of ? <Beside icon="messagesSquare" words={of} /> : null}
       {chat.where ? <Beside icon="gitBranch" words={chat.where}>{chat.apart ? <Apart words={chat.apart.text} /> : null}</Beside> : null}
@@ -133,7 +140,9 @@ export function ChatRow({ line, touch, lifted }: Held<"chat">) {
   const step = lifted ? 0 : line.step;
   // Under the chat that began it, whose agents did needs no saying.
   const from = line.step ? "" : chat.from;
-  const more = !!(from || of || chat.where);
+  const project = line.dated ? chat.project : "";
+  const more = !!(project || from || of || chat.where);
+  const kind = [chat.inside, chat.archived ? "archived" : ""].filter(Boolean).join(", ");
   const over = lifted ? c.panel : c.bar;
   return (
     <View>
@@ -141,7 +150,7 @@ export function ChatRow({ line, touch, lifted }: Held<"chat">) {
       <Press
         ref={row}
         testID={`chat-${line.chat}`}
-        label={heard(chat.title, chat, line.said, from, of, chat.where, chat.apart?.title ?? "", where(chat.runs), age, away ? SILENT : "")}
+        label={heard(chat.title, chat, chat.inside ? `${INSIDE[chat.inside]} transcript` : "", chat.archived ? "archived" : "", line.said, project, from, of, chat.where, chat.apart?.title ?? "", where(chat.runs), age, away ? SILENT : "")}
         state={{ selected: current }}
         onPress={touch && (() => touch.open(line.chat))}
         onHold={touch && (() => touch.hold(line.id, row.current))}
@@ -151,8 +160,11 @@ export function ChatRow({ line, touch, lifted }: Held<"chat">) {
           <Mark maker={makerOf(chat.on)} running={chat.running} badge={chat.badge} over={over} />
         </View>
         <View style={styles.fill}>
-          <Words weight={chat.badge === "unread" ? 600 : 400} numberOfLines={1}>{chat.title}</Words>
-          <Places from={from} of={of} chat={chat} />
+          <View style={styles.first}>
+            <Words weight={chat.badge === "unread" ? 600 : 400} numberOfLines={1} style={styles.cuts}>{chat.title}</Words>
+            {kind ? <Words size={12} tone="l3">{kind}</Words> : null}
+          </View>
+          <Places project={project} from={from} of={of} chat={chat} />
         </View>
         {line.stack.length ? <Stack chats={line.stack} over={over}>{threads}</Stack> : null}
         <View style={[styles.end, more ? styles.endMore : null]}>
@@ -312,6 +324,8 @@ function Older({ line: { project, n, shown } }: { line: Of<"older"> }) {
 function Section({ line: { title, waiting, open, quiet } }: { line: Of<"section"> }) {
   const c = useColors();
   const { view, acts } = useLists();
+  const menu = useMenu();
+  const filter = useRef<View>(null);
   const words = <Words accessibilityRole="header" size={11.5} weight={600} tone="l3" style={styles.caps}>{title}</Words>;
   if (title === "Now" && quiet) return <View style={styles.section}>{words}<Words size={12.5} tone="l3" style={styles.quiet}>Nothing running</Words></View>;
   if (title === "Now")
@@ -322,14 +336,31 @@ function Section({ line: { title, waiting, open, quiet } }: { line: Of<"section"
         <View style={styles.sectionEnd}><View style={styles.act}><Icon name={open ? "chevronDown" : "chevronRight"} /></View></View>
       </Press>
     );
-  const act = (icon: "plus" | "listFilter", label: string, what: string) => <Press key={what} label={label} onPress={() => acts.ask(what, "")} style={styles.act}><Icon name={icon} color={c.l2} /></Press>;
+  const add = (label: string, what: string) => <Press label={label} onPress={() => acts.ask(what, "")} style={styles.act}><Icon name="plus" color={c.l2} /></Press>;
   return (
     <View style={styles.section}>
       {words}
       <View style={styles.sectionEnd}>
-        {title === "Spaces" ? act("plus", "New Space", "new-space") : null}
-        {title === "Projects" ? [act("plus", "Add a project", "add-project"), act("listFilter", "How the list is grouped and sorted", "filter")] : null}
+        {title === "Spaces" ? add("New Space", "new-space") : null}
+        {title === "Projects" || title === "Chats" ? (
+          <>
+            {add("Add a project", "add-project")}
+            <Press ref={filter} label="Filter and sort" onPress={() => menu.open({ at: rectOf(filter.current), body: <FilterMenu /> })} style={styles.act}><Icon name="listFilter" color={c.l2} /></Press>
+          </>
+        ) : null}
       </View>
+    </View>
+  );
+}
+
+function MachineHead({ id }: { id: string }) {
+  const c = useColors();
+  const machine = useDesk((desk) => desk.machines?.find((m) => m.id === id));
+  if (!machine) return <View style={styles.group} />;
+  return (
+    <View accessible accessibilityRole="header" accessibilityLabel={[machine.name, machine.away ? "does not answer" : ""].filter(Boolean).join(", ")} style={styles.machine}>
+      <Icon name={machine.icon} size={15} color={machine.away ? c.l3 : c[machine.tone]} />
+      <Words size={12.5} weight={600} tone="l3" numberOfLines={1} style={styles.cuts}>{machine.name}</Words>
     </View>
   );
 }
@@ -481,6 +512,9 @@ const styles = StyleSheet.create({
   sectionEnd: { flexDirection: "row", marginLeft: "auto" },
   act: { width: 40, height: 36, borderRadius: 10, alignItems: "center", justifyContent: "center" },
   group: { flexDirection: "row", alignItems: "center", gap: 7, minHeight: 28, paddingTop: 8, paddingHorizontal: 20, paddingBottom: 2 },
+  machine: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 32, paddingTop: 10, paddingHorizontal: 20 },
+  under: { minHeight: 28, paddingTop: 10, paddingHorizontal: 20 },
+  none: { paddingHorizontal: 20, paddingVertical: 8 },
   dot: { width: 7, height: 7, borderRadius: 4 },
   clear: { marginLeft: "auto", marginVertical: -4, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 },
   project: { minHeight: 42, marginTop: 4 },

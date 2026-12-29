@@ -27,6 +27,10 @@ export function moveLook({ chat, machine, comes = false, branch = "", calls, new
   const l = { machine, transfer: newTransfer(), folder: "", branch, way: "", typed: null, named: null, take: new Set(), folders: new Map(), summary: true, move: null, words: "", then: "", asking: false, anew: false, reads: 0, pressing: false, unbranched: "" };
   /** The project that machine has already, as it was last read. */
   let had = "";
+  /** The last ask did not reach that machine, or was refused: what stands there is not what the person chose since. */
+  let missed = false;
+  /** The read whose answer is on its way; 0 for none. */
+  let under = 0;
   /** It is shown no more, or went. */
   let gone = false;
   let taken = false;
@@ -46,7 +50,7 @@ export function moveLook({ chat, machine, comes = false, branch = "", calls, new
   /** What stands of it, by the server's word. @returns {Promise<void>} */
   async function read() {
     if (l.asking || gone) return; // it is read as that look was taken
-    const n = ++l.reads;
+    const n = under = ++l.reads;
     try {
       const move = await calls.get(l.transfer);
       if (n !== l.reads || gone) return;
@@ -65,6 +69,8 @@ export function moveLook({ chat, machine, comes = false, branch = "", calls, new
       if (n !== l.reads || gone) return;
       if (/** @type {any} */ (e)?.status === 404) lapsed();
       else l.words = String(/** @type {any} */ (e)?.message || e);
+    } finally {
+      if (n === under) under = 0;
     }
     paint();
   }
@@ -74,18 +80,19 @@ export function moveLook({ chat, machine, comes = false, branch = "", calls, new
     l.move = { ...l.move, here: comes, state: "look", progress: null };
     l.anew = true;
     l.reads++;
-    const under = l.asking;
+    const before = l.asking;
     l.asking = true;
     paint();
     // One at a time: two on their way at once are taken in any order, and the older one's choices could stand.
-    if (under) return;
+    if (before) return;
     while (l.anew && !gone) {
       l.anew = false;
       l.words = "";
       await calls[comes ? "here" : "look"]({ machine, chat, transfer: l.transfer, folder: l.folder, take: [...l.take], leave: [], branch: l.branch, way: l.way }).catch((/** @type {any} */ e) => void (l.words = String(e?.message || e)));
     }
     l.asking = false;
-    if (!l.words) return read();
+    missed = !!l.words;
+    if (!missed) return read();
     if (!gone) paint();
   }
   /** What they typed is taken: whether it is another folder or branch than it was read for, which is then read anew. */
@@ -138,14 +145,18 @@ export function moveLook({ chat, machine, comes = false, branch = "", calls, new
     isRead, look, typedIn, pick, go,
     /** A word of the events feed. @param {any} msg */
     heard(msg) {
-      if (msg?.type === "hello") return void read();
+      if (msg?.type === "hello") return void (missed || read());
       if (msg?.type !== "chat-move" || msg.move?.transfer !== l.transfer || gone) return;
       if (isGoing(msg.move)) return went(msg.move);
       // What came of a yes on its way is that yes's answer to say.
-      if (l.pressing) return;
+      if (l.pressing || missed) return;
       if (msg.move.state !== "look") return void read();
       l.move = { ...l.move, state: "look", progress: msg.move.progress };
       paint();
+    },
+    /** How a look goes, asked now and then where no feed tells of it. */
+    poll() {
+      if (l.move?.state === "look" && !under && !missed) void read();
     },
     /** It is shown no more. A yes on its way is the person's all the same: its answer says whether it went. */
     end() {

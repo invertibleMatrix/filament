@@ -58,11 +58,14 @@ export function moveCalls({ api, bridge }) {
 }
 /** @typedef {ReturnType<typeof moveCalls>} MoveCalls */
 
-/** The machine a move is with, and how each end is named on this page: the chat goes from here, or it was asked for from here (`here`). @param {any} move */
+/**
+ * The machine a move is with, and how each end is named on this page: the chat goes from here, or it was asked for from here (`here`).
+ * `on`: the machine the chat leaves, by name, where the page is on neither (a phone's). @param {any} move
+ */
 export const endsOf = (move) =>
   move.here
-    ? { other: move.of, comes: true, to: "This machine", at: "this machine", there: "here", from: `on ${move.of.name}` }
-    : { other: move.to, comes: false, to: move.to.name, at: move.to.name, there: "there", from: "here" };
+    ? { other: move.of, comes: true, to: "This machine", at: "this machine", there: "here", from: `on ${move.of.name}`, home: move.of.name }
+    : { other: move.to, comes: false, to: move.to.name, at: move.to.name, there: "there", from: move.on ? `on ${move.on}` : "here", home: move.on || "this machine" };
 
 /** Whether a chat can go on on a machine: it answers, and nothing stands in the way. @param {Place} p */
 export const open = (p) => p.answers && !p.words;
@@ -126,7 +129,7 @@ export const roomWords = (there) => [there.system, `${sizeWords(there.free)} fre
  */
 export function sheetWords(move) {
   const s = move.sheet;
-  const { other, comes, to, at, there, from } = endsOf(move);
+  const { other, comes, to, at, there, from, home } = endsOf(move);
   const changed = [s.project.files ? `${count(s.project.files, "file")}, ${sizeWords(s.project.bytes)}, uncommitted work with them` : "", s.files.gone ? `${count(s.files.gone, "file")} deleted ${from}` : ""].filter(Boolean).join(" · ");
   const { turns, compactions, memories, memoriesStay } = s.counts;
   const threads = s.chats.length - 1;
@@ -139,16 +142,16 @@ export function sheetWords(move) {
   return {
     goes: [
       { head: "The conversation", sub: [count(turns, "turn"), compactions ? count(compactions, "compaction") : "", threads ? `${count(threads, "child thread")} with it` : ""].filter(Boolean).join(" · ") },
-      s.clone && s.clone.way !== "copy" ? { head: "The project's work", sub: [...byGitWords(s), s.beside.length ? `with ${besideWords(s.beside)} beside it` : ""].filter(Boolean).join(" · ") } : s.back ? { head: "What changed in the project", sub: changed || `Nothing since the chat came to ${comes ? other.name : "this machine"}` } : { head: "A copy of the project", sub: [`${count(s.project.files, "file")}, ${sizeWords(s.project.bytes)}, uncommitted work with them`, s.beside.length ? `with ${besideWords(s.beside)} beside it` : ""].filter(Boolean).join(" · ") },
+      s.clone && s.clone.way !== "copy" ? { head: "The project's work", sub: [...byGitWords(s), s.beside.length ? `with ${besideWords(s.beside)} beside it` : ""].filter(Boolean).join(" · ") } : s.back ? { head: "What changed in the project", sub: changed || `Nothing since the chat came to ${home}` } : { head: "A copy of the project", sub: [`${count(s.project.files, "file")}, ${sizeWords(s.project.bytes)}, uncommitted work with them`, s.beside.length ? `with ${besideWords(s.beside)} beside it` : ""].filter(Boolean).join(" · ") },
       { head: "Its goal, task graph and memories", sub: memories ? `${count(memories, "memory", "memories")} about ${threads ? "these chats" : "this chat"}` : "Exactly as they are" },
       ...(models.length ? [{ head: models.length === 1 ? "Its model" : "Their models", sub: `${models.join(", ")}, as ${at} runs ${models.length === 1 ? "it" : "them"}` }] : []),
       { head: "Its permission mode", sub: s.mode ? permissionWords(s.mode) : `As ${at}'s settings say` },
     ],
     stays: [
-      { head: comes ? "The project there" : "The project here", sub: "Nothing of it is moved or deleted" },
+      { head: `The project ${comes ? "there" : from}`, sub: "Nothing of it is moved or deleted" },
       { head: "Your sign-ins and keys", sub: s.servers.length ? `Sign in again ${there} for ${s.servers.join(", ")}` : `${to} uses its own` },
       ...(yeses.length ? [{ head: `What you always allow in ${threads ? "these chats" : "this chat"}`, sub: `${to} asks you again` }] : []),
-      ...(folders.length ? [{ head: `More folders you let ${threads ? "these chats" : "this chat"} read`, sub: `They are ${comes ? `${other.name}'s` : "this machine's"}` }] : []),
+      ...(folders.length ? [{ head: `More folders you let ${threads ? "these chats" : "this chat"} read`, sub: `They are ${home}'s` }] : []),
       ...(memoriesStay ? [{ head: "Your other memories", sub: `${count(memoriesStay, "memory", "memories")} not about ${threads ? "these chats" : "this chat"}` }] : []),
       ...(s.worktrees.length ? [{ head: count(s.worktrees.length, "worktree"), sub: "None of these chats works in them" }] : []),
     ],
@@ -174,12 +177,12 @@ function besideWords(names) {
 
 /** What was changed on both machines since the chat went, and which of each comes to stand. @param {any} back @param {any} move */
 function bothWords({ files, more }, move) {
-  const { other, comes } = endsOf(move);
+  const { other, comes, from } = endsOf(move);
   /** @param {{ size: number } | null} f @param {string} at */
   const as = (f, at) => (f ? `${sizeWords(f.size)} ${at}` : `deleted ${at}`);
   return {
-    head: comes ? `Changed on both machines. ${other.name}'s comes into place, and yours is kept here for 30 days.` : `Changed on both machines. The one here goes into place, and ${other.name}'s own is kept there for 30 days.`,
-    files: files.map((/** @type {any} */ f) => ({ name: f.path.slice(f.path.indexOf("/") + 1), sub: comes ? `${as(f.here, `on ${other.name}`)} · ${as(f.there, "here")}` : `${as(f.here, "here")} · ${as(f.there, `on ${other.name}`)}` })),
+    head: comes ? `Changed on both machines. ${other.name}'s comes into place, and yours is kept here for 30 days.` : `Changed on both machines. The one ${from} goes into place, and ${other.name}'s own is kept there for 30 days.`,
+    files: files.map((/** @type {any} */ f) => ({ name: f.path.slice(f.path.indexOf("/") + 1), sub: comes ? `${as(f.here, `on ${other.name}`)} · ${as(f.there, "here")}` : `${as(f.here, from)} · ${as(f.there, `on ${other.name}`)}` })),
     more,
   };
 }
@@ -264,9 +267,9 @@ function nowWords(move) {
 export function moveCardOf(move) {
   if (!move) return null;
   const { state, error } = move;
-  const { other, comes, to } = endsOf(move);
+  const { other, comes, to, from } = endsOf(move);
   if (state === "failed" && move.read)
-    return { title: comes ? `The chat did not come from ${other.name}` : `The chat did not go to ${other.name}`, steps: [], share: null, words: `${sentence(error?.words || "It could not go on")} Nothing moved: the chat stays ${comes ? `on ${other.name}` : "here"} and goes on as it was.`, tone: "err", acts: ["again", "dismiss"] };
+    return { title: comes ? `The chat did not come from ${other.name}` : `The chat did not go to ${other.name}`, steps: [], share: null, words: `${sentence(error?.words || "It could not go on")} Nothing moved: the chat stays ${from} and goes on as it was.`, tone: "err", acts: ["again", "dismiss"] };
   if (state === "cancelled" && error) return { title: `The move ${comes ? "from" : "to"} ${other.name} was cancelled`, steps: [], share: null, words: sentence(error.words), tone: "err", acts: ["again", "dismiss"] };
   if (!UNDER_WAY.has(state)) return null;
   const at = STEPS.findIndex(([, states]) => states.includes(state));

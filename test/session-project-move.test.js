@@ -516,9 +516,18 @@ test("a queued move whose folder went is called off and says why; one taken back
     return () => app.sessionTurns.release(chat.key, held.token);
   };
   const row = () => app.memory.sessions("", { ids: [chat.id] })[0];
+  // What each word to the lists finds in the chat's row.
+  /** @type {any[]} */
+  const told = [];
+  const tell = app.memory.onListMoved;
+  app.memory.onListMoved = (/** @type {string[] | null} */ chains) => {
+    told.push([chains, row().moveWaits?.name]);
+    tell(chains);
+  };
   await move({ cancel: true }, 409);
   const back = await queue();
   assert.equal(row().moveWaits.name, a.getProject(project).name);
+  assert.deepEqual(told, [[[chat.id], row().moveWaits.name]], "the lists hear that it waits as it is queued");
   assert.equal((await move({ cancel: true })).cancelled, true);
   back();
   await new Promise((r) => setTimeout(r, 50));

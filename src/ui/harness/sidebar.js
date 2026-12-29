@@ -36,7 +36,7 @@ import { chatCard, chatCardFacts } from "./lib/chat-card.js";
 import { createNow } from "./now-list.js";
 import { awayLine, chipTone, factThere, machineNamed, machineUnder, noneThereWords, runsOn, standsWords } from "./lib/bar-rows.js";
 import { LIBRARY, LIBRARY_COUNTS } from "./lib/library-rows.js";
-import { projectMenuItems } from "./lib/bar-menus.js";
+import { PROJECT_ARCHIVED, deleteProjectWords, deleteSpaceWords, projectMenuItems, spaceDeletedWords, spaceMadeWords } from "./lib/bar-menus.js";
 import { NO_KIN, NONE_MOVED, isTheirs, kinOf, ledByRow, movedChats, rowFor, thereKey } from "../rules/family.js";
 import { deskProjects, isSettled, joinLists, ownKeysOf, recordStands, stateOf, workedAt } from "../rules/lists.js";
 import { STACK_MARKS, foldedMarkOf, markOf, stackOf } from "../rules/marks.js";
@@ -3708,15 +3708,13 @@ export function createSidebar(host, cb, rail = null) {
       archive: async () => {
         try {
           await api(`/memory/projects/${encodeURIComponent(g.id)}/archive`, { method: "POST", body: { archived: true } });
-          cb.onToast?.("Project archived: its chats stay in the archive, and nothing in it runs by itself until you bring it back");
+          cb.onToast?.(PROJECT_ARCHIVED);
           load(query);
         } catch (e) { cb.onToast?.(errOf(e), "err"); }
       },
       remove: async () => {
-        // Its Space goes with it, said before the press (HarnessV4_SpacesPlugins_Plan A5): nothing when nobody used it.
         const goes = await api(`/space/${encodeURIComponent(g.id)}/goes`).catch(() => null);
-        const description = ["Every session under it, their turns, learned items and its dossier go with it.", goes?.words, "The folder and its files stay.", goes?.kept, "This cannot be undone."].filter(Boolean).join(" ");
-        const yes = await confirmDialog({ title: "Delete this project?", description, confirmLabel: "Delete", destructive: true });
+        const yes = await confirmDialog({ title: "Delete this project?", description: deleteProjectWords(goes), confirmLabel: "Delete", destructive: true });
         if (!yes) return;
         try {
           await api(`/memory/projects/${encodeURIComponent(g.id)}/delete`, { method: "POST" });
@@ -3736,8 +3734,7 @@ export function createSidebar(host, cb, rail = null) {
   async function makeSpace(id, name) {
     try {
       const r = await api(`/space/${encodeURIComponent(id)}`, { method: "POST" });
-      const n = Number(r?.tasks) || 0;
-      cb.onToast?.(n ? `${name}'s Space is made: ${n} task${n === 1 ? "" : "s"} came back from its old board` : `${name}'s Space is made`);
+      cb.onToast?.(spaceMadeWords(name, Number(r?.tasks) || 0));
       await loadSpaces();
       cb.onSpace?.(id);
     } catch (e) { cb.onToast?.(errOf(e), "err"); }
@@ -3749,17 +3746,12 @@ export function createSidebar(host, cb, rail = null) {
    * @param {string} id @param {string} name
    */
   async function deleteSpace(id, name) {
-    const goes = await api(`/space/${encodeURIComponent(id)}/goes`).then((/** @type {any} */ x) => String(x?.words || "")).catch(() => "");
-    const description = [
-      goes.replace(/^Its Space goes too: /, "It holds "),
-      "Its routines and kept dashboards stop, a button running in one too; the project and its chats stay, and its chats have no space tool from their next message.",
-      "Bring it back as it was from the project's menu, for 30 days.",
-    ].filter(Boolean).join(" ");
-    const yes = await confirmDialog({ title: `Delete ${name}'s Space?`, description, confirmLabel: "Delete Space", destructive: true });
+    const goes = await api(`/space/${encodeURIComponent(id)}/goes`).catch(() => null);
+    const yes = await confirmDialog({ title: `Delete ${name}'s Space?`, description: deleteSpaceWords(goes), confirmLabel: "Delete Space", destructive: true });
     if (!yes) return;
     try {
       await api(`/space/${encodeURIComponent(id)}`, { method: "DELETE" });
-      toast(`${name}'s Space is deleted: Bring back has it for 30 days, in the project's menu`, "", { action: { label: "Undo", title: "Bring it back as it was", onClick: () => void bringSpaceBack(id, name, false) } });
+      toast(spaceDeletedWords(name), "", { action: { label: "Undo", title: "Bring it back as it was", onClick: () => void bringSpaceBack(id, name, false) } });
       void loadSpaces();
     } catch (e) { cb.onToast?.(errOf(e), "err"); }
   }

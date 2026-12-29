@@ -75,7 +75,7 @@ export function sampleRows(now = Date.now(), many = 500): Record<string, Row[]> 
     rows[w]!.push({ ...place, id: `now:chat:${chain}`, key: `chat:${chain}`, chain, thread: null, group, title, project, fact, tone, tile: group === "needs" ? "needs" : "model", model: MODELS[m], at: now - ago, under: [], ranOn });
   }
   for (const [i, name] of ["filament", "orbit-drift", "crab-game", ...(many ? ["five-hundred"] : [])].entries())
-    for (const id of Object.keys(rows)) rows[id]!.push({ id: `project:${name}`, project: name, name, seen: now - (i + 20) * DAY, remoteKey: `github.com/you/${name}` });
+    for (const id of Object.keys(rows)) rows[id]!.push({ id: `project:${name}`, project: name, name, cwd: `/w/${name}`, seen: now - (i + 20) * DAY, remoteKey: `github.com/you/${name}` });
   rows.pc!.push({ id: "project:launch-week", project: "launch-week", name: "Launch week", seen: now - DAY, remoteKey: null });
   return rows;
 }

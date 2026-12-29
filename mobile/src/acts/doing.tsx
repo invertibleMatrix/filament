@@ -1,0 +1,140 @@
+// The acts as the lists' menus press them: each says how it went, and one that asks first opens its sheet.
+import * as Clipboard from "expo-clipboard";
+import { createContext, use, useEffect, useMemo, useRef, type ReactNode, type RefObject } from "react";
+import { routeFor } from "../../../src/ui/harness/lib/router.js";
+import { ListsProvider, type Acts } from "../chats/desk";
+import type { Chat } from "../chats/types";
+import { chatKey } from "../../../src/ui/rules/family.js";
+import { useMine } from "../machines/mine";
+import { usePages } from "../move/Pages";
+import { useSheet } from "../parts/Sheet";
+import { useToast } from "../parts/Toast";
+import { Asks, Reviews, type Done, type MoveTo, type ProjectAt } from "./acts";
+import type { Place } from "./changes";
+import { ElsewhereSheet } from "./elsewhere";
+import { ChildSheet, ForkSheet } from "./made";
+import { MoveSheet } from "./moves";
+import { ArchiveSheet, RenameSheet, SureSheet } from "./sheets";
+import { WorktreeSheet } from "./worktree";
+
+/** What the acts do on the screen: a sheet opened, a chat shown. */
+type Screen = { open: (sheet: ReactNode) => void; show: () => void };
+const Below = createContext<RefObject<Screen | null> | null>(null);
+
+/** Stands where sheets open and pages turn, for the acts, which stand above both. */
+export function Asking() {
+  const at = use(Below)!;
+  const { open } = useSheet();
+  const { go } = usePages();
+  useEffect(() => {
+    at.current = { open, show: () => go(2) };
+    return () => { at.current = null; };
+  }, [at, go, open]);
+  return null;
+}
+
+/** What each page still to come does with a press, said in its words. */
+const LATER: Record<string, string> = { search: "Search", "new-chat": "A new chat", settings: "Settings", library: "The Library", space: "A Space's page", folders: "Folders and worktrees", watch: "A watcher", reload: "Reload", "load-into": "Load into a new chat" };
+
+export function Lists({ children }: { children: ReactNode }) {
+  const { desk, view, acts: doing, wire } = useMine();
+  const say = useToast();
+  const screen = useRef<Screen>(null);
+  const acts = useMemo<Acts>(() => {
+    const open = (sheet: ReactNode) => screen.current?.open(sheet);
+    const show = ({ machine, chain }: Place) => {
+      view.set({ chat: chatKey(machine, chain) });
+      screen.current?.show();
+    };
+    const told = (done: Done | null | void) => { if (done?.words) say(done.words, done.undo && (() => run(done.undo!())), done.back); };
+    const run = (done: Promise<Done | null | void>) => void done.then(told, (why: Error) => say(why.message));
+    const silent = (done: Promise<unknown>) => run(done.then(() => {}));
+    const copy = (text: string, what: string) => silent(Clipboard.setStringAsync(text).then(() => say(`Copied ${what}`), () => { throw new Error(`Could not copy ${what}`); }));
+
+    function archive(chat: Chat) {
+      const ask = (asked?: Asks["ask"]) => open(<ArchiveSheet chat={chat} asked={asked} read={() => doing.archiveAsked(chat)} onPick={(plan, threads) => run(doing.archive(chat, plan, threads))} />);
+      if (doing.about(chat).threads) ask();
+      else run(doing.archive(chat).catch((why) => {
+        if (!(why instanceof Asks)) throw why;
+        ask(why.ask);
+      }));
+    }
+    /** Its preview, and the move. One whose Undo changes more than it did is read first too. */
+    function move(chat: Chat, to?: MoveTo) {
+      const moved = (done: Done) => told(done.undo ? { ...done, undo: () => done.undo!().catch((why) => {
+        if (!(why instanceof Reviews)) throw why;
+        move(chat, { undo: why.undo });
+        return { words: "" };
+      }) } : done);
+      open(<MoveSheet chat={chat} to={to} targets={doing.about(chat).targets} plan={(where) => doing.planMove(chat, where)} move={(where, plan) => doing.move(chat, where, plan).then(moved)} />);
+    }
+    const asks: Record<string, (chat: Chat) => void> = {
+      unarchive: (chat) => run(doing.unarchive(chat)),
+      "move-project": (chat) => move(chat),
+      "move-undo": (chat) => move(chat, { undo: doing.about(chat).row.projectMove }),
+      "move-back": (chat) => {
+        const back = doing.about(chat).targets.find((project) => project.id === doing.about(chat).row.previousProject);
+        move(chat, back && (back.outside ? { outside: true } : { to: back.id }));
+      },
+      "move-cancel": (chat) => run(doing.cancelMove(chat)),
+      worktree: (chat) => open(
+        <WorktreeSheet
+          chat={chat} folder={doing.about(chat).folder} places={() => doing.worktrees(chat)} copied={() => doing.copied(chat)}
+          plan={(to) => doing.planWorktree(chat, to)} move={(to, plan) => doing.toWorktree(chat, to, plan).then(told)}
+        />,
+      ),
+      "move-on": (chat) => {
+        const calls = doing.movingOn(chat);
+        const going = (move: any) => {
+          say(`${chat.title} is on its way to ${move.to.name}`);
+          run(calls.end(move.transfer));
+        };
+        open(<ElsewhereSheet chat={chat} on={wire.at(chat.machine)?.machine().name ?? "its computer"} calls={calls} model={() => doing.model(chat)} onGoing={going} />);
+      },
+      rename: (chat) => open(<RenameSheet chat={chat} onName={(title) => silent(doing.rename(chat, title))} />),
+      delete: (chat) => {
+        const copy = !!doing.about(chat).away;
+        open(<SureSheet title={copy ? "Delete the copy?" : "Delete this chat?"} sub={chat.title} read={() => doing.deletes(chat)} yes={copy ? "Delete the copy" : "Delete"} onYes={() => run(doing.remove(chat))} />);
+      },
+      detach: (chat) => run(doing.detach(chat)),
+      child: (chat) => open(<ChildSheet chat={chat} make={(title, tell) => doing.child(chat, title, tell)} onMade={show} />),
+      fork: (chat) => open(<ForkSheet chat={chat} read={() => doing.forkable(chat)} make={(fork) => doing.fork(chat, fork).then((done) => { say(done.words); return done.chat; })} onMade={show} />),
+      "copy-path": (chat) => copy(doing.about(chat).folder, "the path"),
+      "copy-chat-path": (chat) => {
+        const line = wire.at(chat.machine);
+        copy(`${line?.standing.get().way ?? line?.machine().origins[0] ?? ""}/ui/harness.html${routeFor("task", { id: chat.chain })}`, "the chat path");
+      },
+      "copy-id": (chat) => copy(chat.chain, "the session ID"),
+    };
+    const inProject: Record<string, (at: ProjectAt) => void> = {
+      "copy-path": (at) => copy(at.cwd, "the path"),
+      "make-space": (at) => run(doing.makeSpace(at)),
+      "bring-space": (at) => run(doing.bringSpace(at)),
+      "delete-space": (at) => open(<SureSheet title={`Delete ${at.name}'s Space?`} sub={`On ${at.on}`} read={() => doing.goes(at, "space")} yes="Delete Space" onYes={() => run(doing.removeSpace(at))} />),
+      archive: (at) => run(doing.archiveProject(at)),
+      unarchive: (at) => run(doing.unarchiveProject(at)),
+      delete: (at) => open(<SureSheet title={`Delete ${at.name}?`} sub={`On ${at.on}`} read={() => doing.goes(at, "project")} yes="Delete" onYes={() => run(doing.removeProject(at))} />),
+    };
+    const later = (what: string) => say(`${LATER[what] ?? "This"} comes with a later part`);
+    const on = (act: (chat: Chat) => void) => (key: string) => {
+      const chat = desk.get().chats[key];
+      if (chat) act(chat);
+      else say("This chat is gone");
+    };
+    return {
+      about: (chat: Place) => doing.about(chat),
+      pin: (key, pinned) => on((chat) => silent(doing.pin(chat, pinned)))(key),
+      unread: on((chat) => silent(doing.unread(chat))),
+      archive: on(archive),
+      clearDone: () => silent(doing.clear()),
+      ask: (what, about) => (Object.hasOwn(asks, what) ? on(asks[what]!)(about) : later(what)),
+      projects: (project) => {
+        const { machine: only, archived } = view.get();
+        const one = desk.get().machines?.some(({ id }) => id === only);
+        return doing.projects(project).filter((at) => (archived || !at.archived) && (!one || at.machine === only));
+      },
+      inProject: (what, at) => (Object.hasOwn(inProject, what) ? inProject[what]!(at) : later(what)),
+    };
+  }, [desk, doing, say, view, wire]);
+  return <Below value={screen}><ListsProvider desk={desk} view={view} acts={acts}>{children}</ListsProvider></Below>;
+}

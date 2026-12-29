@@ -3,16 +3,22 @@ import { createContext, use, useEffect, useMemo, useSyncExternalStore, type Reac
 import type { GestureResponderEvent } from "react-native";
 import { comeBackInShort, type ComeBack } from "../../../src/ui/harness/lib/come-back.js";
 import { sessionAge } from "../../../src/ui/harness/lib/labels.js";
+import type { About, ProjectAt } from "../acts/acts";
 import { derive, useStore, type Reads, type Store } from "../store/store";
 import { barLines, keepLines, type Line } from "./lines";
-import type { Desk, View } from "./types";
+import type { Chat, Desk, View } from "./types";
 
 /** What only the chat's own machine can do. Each says for itself how it went. */
 export type Acts = {
+  about: (chat: Pick<Chat, "machine" | "chain">) => About;
   pin: (chat: string, on: boolean) => void;
   archive: (chat: string) => void;
   unread: (chat: string) => void;
   clearDone: () => void;
+  /** A project of the lists, as each machine shown that has it does. */
+  projects: (project: string) => ProjectAt[];
+  /** An item of its menu, on one of them. */
+  inProject: (what: string, at: ProjectAt) => void;
   /** An item of a menu that asks for more first: a name, a machine, a yes. */
   ask: (what: string, about: string) => void;
 };

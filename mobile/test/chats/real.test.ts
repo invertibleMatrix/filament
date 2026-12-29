@@ -32,7 +32,7 @@ beforeAll(async () => {
   const machines = createStore<{ all: readonly Machine[] | null }>({ all: null });
   wire = createWire({ transport: net.transport, phone, tab: "phone" });
   kept = createKept({ files, wire, machines, phone });
-  made = createDesk({ machines, feeds: kept.feeds, library: kept.library, view: keptView(kept, machines).view, phone });
+  made = createDesk({ machines, feeds: kept.feeds, library: kept.library, view: keptView(kept, machines).view, phone, lacks: createStore({}) });
   desk = made.desk;
   machines.set({ all: [machine!] });
   wire.machines([machine!]);

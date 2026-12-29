@@ -6,68 +6,25 @@ import { h } from "../lib/dom.js";
 import { api } from "./lib/api.js";
 import { browseFolder } from "./lib/folder-browse.js";
 import { ICONS } from "./lib/icons.js";
-import { MODES } from "./lib/modes.js";
+import { exactReturn, movable, moveCancelledWords, movedWords, moveEffects, moveItems, MOVE_CHANGED, moveTargets } from "./lib/project-move.js";
 import { dialog, toast } from "./lib/ui.js";
 import { state } from "./state.js";
 
 /** @param {any} s @param {Set<string>} spaces */
-export function moveChoices(s, spaces) {
-  const outside = state.outsideProject;
-  const projects = (state.projects || []).filter((p) => p.id && p.id !== "none" && p.cwd &&
-    !p.archived && !p.outside && p.id !== outside?.id && p.id !== s.project && !spaces.has(p.id));
-  const choices = projects.map((p) => ({ id: String(p.id), name: String(p.name || p.cwd), cwd: String(p.cwd), outside: false }));
-  choices.sort((a, b) => a.name.localeCompare(b.name) || a.cwd.localeCompare(b.cwd));
-  if (!outside?.archived && s.project !== outside?.id)
-    choices.push({ id: outside?.id || "", name: "No Project", cwd: outside?.cwd || "", outside: true });
-  return choices;
-}
+const moveChoices = (s, spaces) => moveTargets(s, { projects: state.projects || [], outside: state.outsideProject, spaces });
 
-const changed = "This chat or project changed. Open the move again.";
 const pending = "A message is waiting in this chat. Send or remove it before moving the chat.";
 const post = (/** @type {string} */ id, /** @type {any} */ body) => api(`/memory/sessions/${encodeURIComponent(id)}/move`, { method: "POST", body });
-const count = (/** @type {number} */ n) => n === 1 ? "1 memory" : n + " memories";
 
+/** @param {import("./lib/project-move.js").Piece} p */
+const piece = (p) => (typeof p === "string" ? (p === "\n" ? h("br") : p) : "code" in p ? h("code", {}, p.code) : h("strong", p.warn === undefined ? {} : { class: p.warn ? "move-warn" : "" }, p.strong));
+/** A line folded behind a head: a path by itself, else a paragraph. @param {import("./lib/project-move.js").Piece[]} line */
+const folded = (line) => (line.length === 1 && typeof line[0] !== "string" ? piece(line[0]) : h("p", {}, ...line.map(piece)));
 /** @param {any} plan */
-function effects(plan) {
-  const lead = plan.lead ? [h("dt", {}, "Becomes"), h("dd", {}, "A thread of ", h("strong", {}, plan.lead.title || "untitled"),
-    plan.leaves ? ", no more of the chat it was a thread of" : "", ". No Undo: a thread moves with its lead.")] : [];
-  const from = MODES.find((m) => m.id === plan.fromPermissions);
-  const mode = MODES.find((m) => m.id === plan.permissions);
-  const changes = from && mode && from !== mode;
-  return h("dl", {},
-    ...lead,
-    ...(plan.waiting ? [h("dt", {}, "When"), h("dd", {}, "This turn finishes here. The chat moves once nothing in it is still running, and you can cancel until then.")] : []),
-    ...(plan.detach?.length ? [h("dt", {}, "Links"), h("dd", {}, "This chat moves on its own. Its lead and child threads stay behind and are detached. This move can’t be undone.")] : []),
-    ...(plan.worktree ? [h("dt", {}, "Worktree"), h("dd", {}, "The old branch and its working folder stay in place. Archiving this chat won’t remove them.")] : []),
-    ...(plan.handoff ? [h("dt", {}, "Agent"), h("dd", {}, "A fresh coding-agent session takes over the conversation in the new folder.")] : []),
-    h("dt", {}, "Moves"), h("dd", {}, plan.items ? h("details", {},
-      h("summary", {}, "This chat and " + count(plan.items)),
-      ...plan.memories.map((/** @type {any} */ m) => h("p", {}, h("strong", {}, m.kind + " "), m.text))) : "Just this chat. No memories move."),
-    h("dt", {}, "Stays"), h("dd", {}, "Files and changes stay in ", h("code", {}, plan.fromCwd),
-      plan.undo ? ". Undo doesn’t restore approvals or cleared settings." : ". Approvals don’t transfer.",
-      plan.originalReset?.length ? h("p", {}, "Settings affected by the original move", h("br"), h("code", {}, plan.originalReset.join(", "))) : null),
-    h("dt", {}, "Works in"), h("dd", {}, h("code", {}, plan.cwd),
-      plan.resolvedCwd !== plan.cwd ? h("p", {}, "Resolves to ", h("code", {}, plan.resolvedCwd)) : null,
-      plan.make ? h("p", {}, plan.folder ? "A project for this folder will be added when you move." : "Filament will set up the No Project folder.") : null),
-    h("dt", {}, "Changes"), h("dd", {}, "The instructions and permissions for ", h("strong", {}, plan.name), " apply.",
-      mode ? h("p", {}, changes ? "Permission mode changes from " + from.label + " to " : "Permission mode stays ",
-        h("strong", { class: changes && mode.warn ? "move-warn" : "" }, mode.label), ".") : null,
-      plan.reset.length ? h("details", {}, h("summary", {}, "Settings that change"), h("code", {}, plan.reset.join(", ")),
-        plan.undo ? null : h("p", {}, "Undo won’t restore cleared settings.")) : null));
-}
-
-/** @param {any} plan @param {any} back */
-function exactReturn(plan, back) {
-  return back.id === plan.id && back.to === plan.from && back.from === plan.to &&
-    back.cwd === plan.fromCwd && back.resolvedCwd === plan.fromResolvedCwd && back.fromCwd === plan.cwd &&
-    back.fromResolvedCwd === plan.resolvedCwd && back.permissions === plan.fromPermissions &&
-    !back.make && !plan.reset.length && !back.originalReset?.length && !back.reset.length &&
-    back.items === plan.items && back.memories.length === plan.items &&
-    back.memories.every((/** @type {any} */ m, /** @type {number} */ i) => {
-      const prev = plan.memories[i];
-      return prev?.id === m.id && prev.kind === m.kind && prev.text === m.text;
-    });
-}
+const effects = (plan) => h("dl", {}, ...moveEffects(plan).flatMap(({ of, said, notes = [], more }) => [
+  h("dt", {}, of),
+  h("dd", {}, ...said.map(piece), ...notes.map((line) => h("p", {}, ...line.map(piece))), more ? h("details", {}, h("summary", {}, more.head), ...more.lines.map(folded)) : null),
+]));
 
 /**
  * @param {{ allowed: () => boolean, session: (id: string) => any, spaces: () => Set<string>,
@@ -81,24 +38,20 @@ export function createProjectMoves(o) {
   let arrival = { id: "", project: "", until: 0 };
   const returning = new Set();
   /** A local chat of this machine's that a move may take, its links aside. @param {any} s */
-  const eligible = (s) => !!(o.allowed() && s?.native && s.project && s.project !== "none" && s.cwd &&
-    !s.archived && !s.fromAgents && !s.remoteThread &&
-    !s.there && !s.beside && (!s.kind || s.kind === "interactive" || s.kind === "fork"));
+  const eligible = (s) => o.allowed() && movable(s);
   /** Whether a row is dragged: to a project, or onto a chat. @param {any} s */
   const draggable = (s) => eligible(s) || (o.allowed() && !!o.threadable?.(s));
 
   /** @param {any} result @param {any} submitted @param {any} plan */
   function finish(result, submitted, plan) {
-    if (result.queued) return toast(`Moving to ${result.name} when this turn finishes. Queued messages stay with the chat.`, "", {
+    if (result.queued) return toast(movedWords(result, plan), "", {
       action: { label: "Cancel", onClick: () => void cancel({ id: result.id, moveWaits: { name: result.name } }) },
     });
     arrival = { id: result.id, project: result.to, until: Date.now() + 2000 };
     o.moved(result, submitted);
     const live = o.session(result.id);
-    if (live && live.project !== result.to) return toast(changed, "err");
-    const what = result.items ? count(result.items) + " went with it." : "No memories moved.";
-    const how = result.relinked ? `Moved to ${result.name} and made a thread of ${plan.lead?.title || "its lead"}` : `${plan.undo ? "Moved back" : "Moved"} to ${result.name}`;
-    toast(`${how}. ${what} Files stayed in ${plan.fromCwd}.`, "", result.undo ? {
+    if (live && live.project !== result.to) return toast(MOVE_CHANGED, "err");
+    toast(movedWords(result, plan), "", result.undo ? {
       action: { label: "Undo", onClick: () => void undoNow(plan, result.undo) },
     } : {});
   }
@@ -109,7 +62,7 @@ export function createProjectMoves(o) {
     if (returning.has(id)) return;
     const current = () => {
       const s = o.session(id);
-      if (!eligible(s) || s.project !== plan.to || s.cwd !== plan.cwd || s.projectMove !== undo) throw new Error(changed);
+      if (!eligible(s) || s.project !== plan.to || s.cwd !== plan.cwd || s.projectMove !== undo) throw new Error(MOVE_CHANGED);
       if (o.pending(id)) throw new Error(pending);
       return s;
     };
@@ -118,7 +71,7 @@ export function createProjectMoves(o) {
       current();
       const back = await post(id, { undo, preview: true });
       const submitted = current();
-      if (back.undo !== undo) throw new Error(changed);
+      if (back.undo !== undo) throw new Error(MOVE_CHANGED);
       if (!exactReturn(plan, back)) return open(submitted, { undo, review: back });
       const result = await post(id, { undo });
       finish(result, submitted, back);
@@ -140,9 +93,9 @@ export function createProjectMoves(o) {
       const live = o.session(id);
       return eligible(live) && live.project === s.project && live.cwd === s.cwd && (!undo || live.projectMove === undo);
     };
-    if (!here()) return toast(changed, "err");
+    if (!here()) return toast(MOVE_CHANGED, "err");
     const choices = moveChoices(s, o.spaces());
-    if (!undo && target !== undefined && !choices.some((p) => p.id === target)) return toast(changed, "err");
+    if (!undo && target !== undefined && !choices.some((p) => p.id === target)) return toast(MOVE_CHANGED, "err");
     let folder = at, closed = false;
     const dirs = h("div", { class: "browse-dirs hidden" });
     const select = h("select", { class: "set-select", "aria-label": "Destination project", onchange: () => {
@@ -197,7 +150,7 @@ export function createProjectMoves(o) {
       const asked = ++request;
       ready = null;
       confirm.disabled = true;
-      if (!here()) return problem(changed);
+      if (!here()) return problem(MOVE_CHANGED);
       if (!undo && !folder && select.value === "*") return details.replaceChildren();
       const choice = choices.find((p) => p.id === select.value);
       if (!undo && !folder && !choice) return problem("Choose a folder or project.");
@@ -208,7 +161,7 @@ export function createProjectMoves(o) {
         const plan = initial ?? await post(id, { ...input, preview: true });
         if (asked !== request) return;
         if (!here() || plan.id !== id || plan.from !== s.project || (undo ? plan.undo !== undo : choice?.id && plan.to !== choice.id) || (lead && plan.lead?.id !== String(lead.id)))
-          return problem(changed);
+          return problem(MOVE_CHANGED);
         details.replaceChildren(effects(plan));
         ready = { plan, body: undo ? input : { ...input, version: plan.version } };
         confirm.disabled = false;
@@ -218,7 +171,7 @@ export function createProjectMoves(o) {
     }
     async function apply() {
       if (!ready || saving) return;
-      if (!here()) return problem(changed);
+      if (!here()) return problem(MOVE_CHANGED);
       if (undo && o.pending(id)) return problem(pending);
       saving = true;
       confirm.disabled = select.disabled = browse.disabled = true;
@@ -241,7 +194,7 @@ export function createProjectMoves(o) {
   async function cancel(s) {
     try {
       const r = await post(String(s.id), { cancel: true });
-      if (s.moveWaits) toast(`The chat stays here. Its move${r.name ? ` to ${r.name}` : ""} is cancelled.`);
+      if (s.moveWaits) toast(moveCancelledWords(r));
     } catch (/** @type {any} */ e) {
       toast(String(e?.message || e), "err");
     }
@@ -250,19 +203,7 @@ export function createProjectMoves(o) {
   /** @param {any} s */
   function items(s) {
     if (!eligible(s)) return [];
-    const queued = s.moveWaits, off = s.moveOff;
-    const where = (/** @type {{ name: string | null }} */ m) => (m.name ? ` to ${m.name}` : "");
-    const list = /** @type {any[]} */ ([
-      ...(queued ? [{ label: `Cancel move${where(queued)}`, icon: "undo", desc: queued.why ? `Waiting: ${queued.why}` : "It moves when this turn finishes.", onClick: () => void cancel(s) }] : []),
-      { label: "Move to project…", icon: "folder", ...(off ? { desc: `The move${where(off)} was called off. ${off.why || ""}`.trim() } : {}), onClick: () => open(s) },
-    ]);
-    if (s.projectMove) list.push({ label: "Undo move…", icon: "undo", onClick: () => open(s, { undo: s.projectMove }) });
-    else if (s.previousProject) {
-      list.push({ label: "Undo move", icon: "undo", disabled: true, desc: s.undoChanged ? "The chat, settings or memories changed." : "This chat has a new turn." });
-      const back = moveChoices(s, o.spaces()).find((p) => p.id === s.previousProject);
-      if (back) list.push({ label: "Move back to " + back.name + "…", icon: "folder", onClick: () => open(s, { target: back.id }) });
-    }
-    return list;
+    return moveItems(s, { back: () => moveChoices(s, o.spaces()).find((p) => p.id === s.previousProject), cancel: () => void cancel(s), open: (to) => open(s, to) });
   }
 
   // Only a drag that started on a local chat in this bar may claim a drop. No file or chat text is put on the drag.
@@ -372,13 +313,13 @@ export function createProjectMoves(o) {
   function review(ref) {
     const [id, from, action] = ref.split("/");
     const s = o.session(id);
-    if (!eligible(s) || s.project !== from) return toast(changed, "err");
+    if (!eligible(s) || s.project !== from) return toast(MOVE_CHANGED, "err");
     if (action.startsWith("undo-")) {
-      if (!s.projectMove || s.projectMove !== action.slice(5)) return toast(changed, "err");
+      if (!s.projectMove || s.projectMove !== action.slice(5)) return toast(MOVE_CHANGED, "err");
       return open(s, { undo: s.projectMove });
     }
     const target = moveChoices(s, o.spaces()).find((p) => p.outside ? action === "outside" : action === "to-" + p.id);
-    if (!target) return toast(changed, "err");
+    if (!target) return toast(MOVE_CHANGED, "err");
     open(s, { target: target.id });
   }
 

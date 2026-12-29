@@ -36,3 +36,22 @@ export function projectMenuItems({ real, space, back }, a) {
     real ? { label: "Delete project", icon: "trash2", variant: "destructive", onClick: a.remove } : { type: "separator" },
   ];
 }
+
+export const PROJECT_ARCHIVED = "Project archived: its chats stay in the archive, and nothing in it runs by itself until you bring it back";
+/**
+ * What goes with a project deleted, its Space said before the press (HarnessV4_SpacesPlugins_Plan A5): nothing when nobody used it.
+ * @param {{ words?: string, kept?: string } | null} goes  `GET /space/:project/goes`'s
+ */
+export const deleteProjectWords = (goes) =>
+  ["Every session under it, their turns, learned items and its dossier go with it.", goes?.words, "The folder and its files stay.", goes?.kept, "This cannot be undone."].filter(Boolean).join(" ");
+/** …and with its Space deleted alone. @param {{ words?: string } | null} goes */
+export const deleteSpaceWords = (goes) =>
+  [
+    String(goes?.words || "").replace(/^Its Space goes too: /, "It holds "),
+    "Its routines and kept dashboards stop, a button running in one too; the project and its chats stay, and its chats have no space tool from their next message.",
+    "Bring it back as it was from the project's menu, for 30 days.",
+  ].filter(Boolean).join(" ");
+/** @param {string} name */
+export const spaceDeletedWords = (name) => `${name}'s Space is deleted: Bring back has it for 30 days, in the project's menu`;
+/** @param {string} name @param {number} tasks  those its old board brought */
+export const spaceMadeWords = (name, tasks) => (tasks ? `${name}'s Space is made: ${tasks} task${tasks === 1 ? "" : "s"} came back from its old board` : `${name}'s Space is made`);

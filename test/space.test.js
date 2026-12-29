@@ -54,7 +54,7 @@ g.fetch = async (/** @type {string} */ url, /** @type {any} */ init = {}) => {
 const { PROJECT_PAGES, laneChat, laneFacts, lanesOf, lanesWords, leaveSpace, renderSpace, spaceForAsk } = await import("../src/ui/harness/space/space.js");
 const { placesSection, placesWords } = await import("../src/ui/harness/space/places.js");
 const { isScreen, onScreen, parseRoute, routeFor } = await import("../src/ui/harness/lib/router.js");
-const { nameFromMessage, newWorktreeChoice } = await import("../src/ui/harness/conversation/works-in.js");
+const { nameFromMessage, newWorktreeChoice } = await import("../src/ui/harness/lib/works-in-words.js");
 const { appliesTo } = await import("../src/ui/harness/lib/applies-to.js");
 const { h } = await import("../src/ui/lib/dom.js");
 const { madeWords, notNowChoices, routineMakeWords, untilWords, watcherMakeWords, whenWords } = await import("../src/ui/harness/lib/space-view.js");

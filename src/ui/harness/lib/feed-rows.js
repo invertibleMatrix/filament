@@ -39,6 +39,11 @@ function compactingChats(list, runs) {
   return new Map(list.filter((x) => x?.progress && !["copy", "line", "fresh"].includes(x.progress.door) && !turns.has(String(x.chainId))).map((x) => [String(x.chainId), { at: Number(x.progress.since) || 0 }]));
 }
 
+/** What a chat's list row says of a move of it to another project, whose menu goes by it (project-move.js `moveItems`): one that waits, one called off, and the way back from the last. */
+const MOVES = Object.freeze(["moveWaits", "moveOff", "projectMove", "previousProject", "undoChanged"]);
+/** @param {any} s */
+const movesSaid = (s) => Object.fromEntries(MOVES.filter((k) => s?.[k]).map((k) => [k, s[k]]));
+
 export const FEED_RULES = Object.freeze({
   /** How many of a turn's newest events its first read takes, and the only ones that move a row. */
   tail: FOLD_TAIL,
@@ -71,7 +76,7 @@ export const FEED_RULES = Object.freeze({
   chats({ sessions, shelved, keys, place, runs }) {
     const rows = [...sessions.values()].map((s) => ({ ...s, remoteKey: keys.get(String(s.project ?? "")) ?? null }));
     const told = deskRecent(deskChats(rows, shelved)).map((c) => ({ ...c, ...placeWords(sessions.get(c.chain), (f) => placeRow(place(f))) }));
-    return withLast(told, runs, factsOf({ sessions, runs, place })).map((c) => ({ id: `chat:${c.chain}`, ...c }));
+    return withLast(told, runs, factsOf({ sessions, runs, place })).map((c) => ({ id: `chat:${c.chain}`, ...c, ...movesSaid(sessions.get(c.chain)) }));
   },
   /**
    * Now's rows, a row each (`NowRow`), its `group` saying which of Now's three it stands in.

@@ -27,10 +27,10 @@ g.fetch = async (/** @type {string} */ url, /** @type {any} */ init) => {
   const status = body.refused || 200;
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 };
-const { copyLineWords, candidateWords, copyPicker, isInside, listPath } = await import("../src/ui/harness/worktree-copy.js");
+const { candidateWords, copyPicker, isInside, listPath } = await import("../src/ui/harness/worktree-copy.js");
 const { copiedWords, sizeWords, skipWaitWords, turnPhaseWords } = await import("../src/ui/harness/lib/labels.js");
 const { withCopy, placeBoundary } = await import("../src/ui/harness/conversation/history.js");
-const { moveWords } = await import("../src/ui/harness/move-sheet.js");
+const { copyLineWords, moveWords } = await import("../src/ui/harness/lib/worktree-words.js");
 const { h } = await import("../src/ui/lib/dom.js");
 
 const GB = 1024 ** 3;

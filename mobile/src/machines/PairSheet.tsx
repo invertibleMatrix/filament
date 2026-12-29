@@ -1,14 +1,14 @@
 // Pairs the phone with a computer, by the code its Settings › Machines shows: scanned, or typed with its address. The
 // phone says who answered before anything is paired.
 import { useEffect, useRef, useState } from "react";
-import { StyleSheet, TextInput, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import type { Machine } from "../../modules/filament-transport";
 import { useColors, useLook } from "../look/Look";
 import { Tile } from "../look/Mark";
-import { face, Words } from "../look/Words";
+import { Words } from "../look/Words";
 import { Button } from "../parts/Button";
 import { doneTap } from "../parts/feel";
-import { Item, Note, Well } from "../parts/Group";
+import { Item, Line, Note, Well, Wrong } from "../parts/Group";
 import { Sheet, SheetScroll, useSheet } from "../parts/Sheet";
 import { useToast } from "../parts/Toast";
 import { codeOf, hostOf, isCode, onTailnet, printLines, readAddress, readScan, type Link } from "./link";
@@ -101,7 +101,7 @@ export function PairSheet() {
             {compare
               ? <Compare print={link.print!} />
               : <Item lead={<Tile icon="shieldCheck" tone="green" size={30} />} title="It is that computer" sub={link.print ? "Its certificate is the one the code names" : "Its name on your tailnet proves it"} />}
-            <Line label="This phone is called" value={phone} onChange={setPhone} />
+            <Line label="This phone is called" value={phone} onChange={setPhone} plain />
           </Well>
           {trouble ? <Wrong words={trouble.message} />
             : who.had ? <Note>This phone is paired with it already. This takes the old pairing’s place.</Note>
@@ -127,8 +127,8 @@ export function PairSheet() {
       <Sheet title="Type the code" sub="The computer shows it with its address">
         <SheetScroll>
           <Well>
-            <Line label="Address or link" value={typed.address} onChange={(address) => { setTrouble(null); setTyped({ ...typed, address }); }} autoFocus url />
-            <Line label="Code" value={code} onChange={(words) => { setTrouble(null); setTyped({ ...typed, code: codeOf(words) }); }} onDone={next} capitals />
+            <Line label="Address or link" value={typed.address} onChange={(address) => { setTrouble(null); setTyped({ ...typed, address }); }} autoFocus plain url />
+            <Line label="Code" value={code} onChange={(words) => { setTrouble(null); setTyped({ ...typed, code: codeOf(words) }); }} onDone={next} plain capitals />
           </Well>
           {trouble ? <Wrong words={trouble.message} />
             : link?.plain ? <Wrong words="That address goes in the clear, and pairs nothing. Turn on On my network on the computer, and type the https address it shows." />
@@ -186,39 +186,7 @@ function Compare({ print }: { print: string }) {
   );
 }
 
-const Wrong = ({ words }: { words: string }) => <View accessibilityLiveRegion="polite"><Words size={13} tone="err" line={19} style={styles.wrong}>{words}</Words></View>;
-
-/** A line to write on, what it is for over it. */
-function Line({ label, value, onChange, onDone, autoFocus, url, capitals }: {
-  label: string; value: string; onChange: (words: string) => void; onDone?: () => void; autoFocus?: boolean; url?: boolean; capitals?: boolean;
-}) {
-  const c = useColors();
-  const { dark } = useLook();
-  return (
-    <View style={styles.line}>
-      <Words size={13} tone="l2">{label}</Words>
-      <TextInput
-        value={value}
-        onChangeText={onChange}
-        onSubmitEditing={onDone}
-        accessibilityLabel={label}
-        autoFocus={autoFocus}
-        autoCorrect={false}
-        autoCapitalize={capitals ? "characters" : "none"}
-        inputMode={url ? "url" : "text"}
-        returnKeyType={onDone ? "go" : "next"}
-        selectionColor={c.blue}
-        keyboardAppearance={dark ? "dark" : "light"}
-        style={[face(500), styles.input, { color: c.l1 }]}
-      />
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   acts: { flexDirection: "row", gap: 8, marginTop: 14 },
   print: { alignItems: "center", paddingBottom: 13 },
-  wrong: { paddingTop: 9, paddingHorizontal: 6 },
-  line: { minHeight: 58, justifyContent: "center", paddingVertical: 8, paddingHorizontal: 13 },
-  input: { padding: 0, height: 26, fontSize: 16.5 },
 });

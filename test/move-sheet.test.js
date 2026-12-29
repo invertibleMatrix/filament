@@ -42,7 +42,8 @@ g.fetch = async (/** @type {string} */ url, /** @type {any} */ init = {}) => {
     : new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
 };
 // The page reads `fetch` as its modules load: they load after the stand-in stands.
-const { moveSheet, moveWords } = await import("../src/ui/harness/move-sheet.js");
+const { moveSheet } = await import("../src/ui/harness/move-sheet.js");
+const { moveWords } = await import("../src/ui/harness/lib/worktree-words.js");
 const { movedWords } = await import("../src/ui/harness/lib/labels.js");
 const { placeBoundary, mergedTurns, withoutMove } = await import("../src/ui/harness/conversation/history.js");
 

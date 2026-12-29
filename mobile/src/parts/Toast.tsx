@@ -8,10 +8,13 @@ import { Words } from "../look/Words";
 import { SPRING } from "../move/settle";
 import { Press } from "./Press";
 
-type Say = (words: string, undo?: () => void) => void;
+/** `back`: what takes it back is called, where that is not Undo. */
+type Say = (words: string, undo?: () => void, back?: string) => void;
 const Current = createContext<Say | null>(null);
 const STAYS = 2600;
 const STAYS_WITH_UNDO = 5000;
+/** How long a word takes to read, for one that says more. */
+const A_LETTER = 55;
 
 export function useToast() {
   const say = use(Current);
@@ -22,7 +25,7 @@ export function useToast() {
 export function ToastProvider({ children }: { children: ReactNode }) {
   const c = useColors();
   const { bottom } = useSafeAreaInsets();
-  const [said, setSaid] = useState<{ words: string; undo?: () => void } | null>(null);
+  const [said, setSaid] = useState<{ words: string; undo?: () => void; back: string } | null>(null);
   const [here, setHere] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const at = useSharedValue(0);
@@ -30,12 +33,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     setHere(on);
     at.value = on ? withSpring(1, SPRING) : withTiming(0, { duration: 180 });
   }, [at]);
-  const say = useCallback<Say>((words, undo) => {
+  const say = useCallback<Say>((words, undo, back = "Undo") => {
     clearTimeout(timer.current);
-    setSaid({ words, undo });
+    setSaid({ words, undo, back });
     move(true);
     AccessibilityInfo.announceForAccessibility(words);
-    timer.current = setTimeout(() => move(false), undo ? STAYS_WITH_UNDO : STAYS);
+    timer.current = setTimeout(() => move(false), Math.max(undo ? STAYS_WITH_UNDO : STAYS, words.length * A_LETTER));
   }, [move]);
   useEffect(() => () => clearTimeout(timer.current), []);
   const rise = useAnimatedStyle(() => ({ opacity: Math.min(1, at.value), transform: [{ translateY: (1 - at.value) * 30 }, { scale: 0.9 + at.value * 0.1 }] }));
@@ -45,10 +48,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {said ? (
         <View pointerEvents="box-none" style={[styles.where, { bottom: Math.max(bottom, 14) + 86 }]}>
           <Animated.View testID="toast" pointerEvents={here ? "auto" : "none"} aria-hidden={!here} style={[styles.toast, { backgroundColor: c.raised, borderColor: c.hair2, boxShadow: c.lift }, rise]}>
-            <Words size={14.5} weight={500} numberOfLines={1} style={styles.words}>{said.words}</Words>
+            <Words size={14.5} weight={500} numberOfLines={5} style={styles.words}>{said.words}</Words>
             {said.undo ? (
               <Press sinks slop={10} lit="transparent" onPress={() => { said.undo?.(); clearTimeout(timer.current); move(false); }}>
-                <Words size={14.5} weight={600} tone="blue">Undo</Words>
+                <Words size={14.5} weight={600} tone="blue">{said.back}</Words>
               </Press>
             ) : null}
           </Animated.View>
@@ -60,6 +63,6 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
 const styles = StyleSheet.create({
   where: { position: "absolute", left: 16, right: 16, alignItems: "center" },
-  toast: { minHeight: 42, maxWidth: "100%", paddingHorizontal: 17, borderRadius: 21, borderWidth: 1, flexDirection: "row", alignItems: "center", gap: 12 },
+  toast: { minHeight: 42, maxWidth: "100%", paddingHorizontal: 17, paddingVertical: 10, borderRadius: 21, borderWidth: 1, flexDirection: "row", alignItems: "center", gap: 12 },
   words: { flexShrink: 1 },
 });

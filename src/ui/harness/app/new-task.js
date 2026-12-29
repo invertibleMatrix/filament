@@ -5,7 +5,7 @@ import { state, chatOf, draftFor, saveDraft } from "../state.js";
 import { openHowSheet } from "../how-sheet.js";
 import { leaving } from "../lib/leave-guard.js";
 import { pickPlace, placeChoices } from "../space/pick-place.js";
-import { givenWorktreeChoice, newWorktreeChoice } from "../conversation/works-in.js";
+import { givenWorktreeChoice, newWorktreeChoice } from "../lib/works-in-words.js";
 import { boxFilesOf, readTaskFiles, reproLane, reproduceWords } from "../lib/space-view.js";
 
 /** @param {import("../app.js").Page} page */

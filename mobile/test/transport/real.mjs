@@ -1,5 +1,7 @@
 // A Filament of its own, on scratch data, for the phone's connection to pair with: what host.mjs plays, this is.
-import { mkdtempSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { once } from "node:events";
 import { tmpdir } from "node:os";
@@ -7,7 +9,10 @@ import { join } from "node:path";
 
 const scratch = mkdtempSync(join(tmpdir(), "filament-phone-"));
 for (const name of ["FILAMENT_TEST_TMP", "TEMP", "TMP", "TMPDIR"]) process.env[name] = scratch;
+// A project that comes to a machine goes under its home.
+for (const name of ["HOME", "USERPROFILE"]) process.env[name] = scratch;
 const { anthropicReply, fakeUpstream, startApp } = await import("../../../test/helpers/app.js");
+const { connectTo } = await import("../../../src/services/machines/remotes.js");
 // What it says of itself as it starts is no line of ours.
 const say = console.log;
 console.log = console.info = console.warn = () => {};
@@ -22,7 +27,8 @@ const model = await fakeUpstream(async (call) => {
 const app = await startApp({
   memory: true,
   overrides: { lanHost: "127.0.0.1" },
-  configure: (config) => {
+  configure: (config, { dataDir }) => {
+    writeFileSync(join(dataDir, "machine.json"), JSON.stringify({ version: 1, id: randomUUID(), name: process.argv[2] ?? "PC" }));
     config.server.lan = { enabled: true, port: 0 };
     config.upstreams = [{ id: "m", name: "m", type: "anthropic", baseUrl: model.url, apiKey: "s", enabled: true }];
     config.routes = [{ match: "m-1", upstream: "m", upstreamModel: "{model}", enabled: true }];
@@ -36,6 +42,34 @@ const TELL = {
   "/code-view": async () => (await ask("POST", "/api/remote/pair", { scope: "view" })).code,
   "/links": async () => (await ask("POST", "/api/remote/pair", { scope: "full" })).links,
   "/chat": async () => (await ask("POST", "/api/sessions", { cwd: scratch, model: "m-1" })).id,
+  // The transcript of a loop's round, which is no chat of the person's.
+  "/round": async () => {
+    const id = await TELL["/chat"]();
+    app.app.memory.archive.setChainKind(id, "tick");
+    return id;
+  },
+  // A folder of its own, in the one the chats work in.
+  "/folder": async () => {
+    const folder = mkdtempSync(join(scratch, "work-"));
+    mkdirSync(join(folder, "within"));
+    return folder;
+  },
+  // A chat in a repository, in which someone else left a file uncommitted.
+  "/repository": async () => {
+    const folder = mkdtempSync(join(scratch, "repository-"));
+    const git = (...args) => execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], { cwd: folder, stdio: "ignore" });
+    git("init", "-b", "main");
+    writeFileSync(join(folder, ".gitignore"), "kept/\n");
+    writeFileSync(join(folder, "level.txt"), "one\n");
+    git("add", ".");
+    git("commit", "-m", "First");
+    writeFileSync(join(folder, "level.txt"), "two\n");
+    return { folder, id: (await ask("POST", "/api/sessions", { cwd: folder, model: "m-1" })).id };
+  },
+  // Pairs this machine with the one of that link.
+  "/keep": async (link) => void (await connectTo(app.dataDir, link, { name: "PC" })),
+  // A turn of that chat, begun on the computer itself: over once it has its answer.
+  "/turn": (id) => ask("POST", "/api/sessions/" + id + "/turns", { content: "wait", stream: false }),
   "/waits": async () => !!answer,
   "/answer": async () => answer(),
   "/devices": async () => (await ask("GET", "/api/remote/devices")).devices.filter((d) => d.revokedAt == null).map((d) => d.name),
@@ -43,7 +77,10 @@ const TELL = {
     for (const { id } of (await ask("GET", "/api/remote/devices")).devices) await ask("DELETE", "/api/remote/devices/" + id);
   },
 };
-const told = http.createServer(async (req, res) => res.end(JSON.stringify((await TELL[req.url]()) ?? null)));
+const told = http.createServer(async (req, res) => {
+  const [what, with_ = ""] = req.url.split("?");
+  res.end(JSON.stringify((await TELL[what](decodeURIComponent(with_))) ?? null));
+});
 told.listen(0, "127.0.0.1");
 await once(told, "listening");
 say(JSON.stringify({ origin: `https://127.0.0.1:${listening.port}`, print: fingerprint, told: `http://127.0.0.1:${told.address().port}` }));

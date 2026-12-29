@@ -515,6 +515,7 @@ describe("against the app", () => {
     t.app.runs.endRun("feed_r1", { status: "done" });
     assert.equal((await t.api(`/api/sessions/${ids[1]}/settings`, { method: "PATCH", body: { patch: { display: { pinned: true } } } })).status, 200);
     assert.equal((await t.api(`/api/memory/sessions/${ids[2]}/delete`, { method: "POST", body: {} })).status, 200);
+    assert.equal((await t.api(`/api/memory/sessions/${ids[2]}/delete`, { method: "POST", body: {} })).status, 404, "asked again, it is gone");
     const back = await phone(t.url, left);
     try {
       const first = back.got[0].feed;

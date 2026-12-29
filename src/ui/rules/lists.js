@@ -285,15 +285,15 @@ export function joinedIn(desk, { hidden, inNow }) {
  * The person's machines' chats as a bar with no machine of its own lists them, a phone's: the lists each machine's own
  * bar draws, without the word "here" in any. `inNow`: the chats its Now shows, by key, which stand there alone
  * (harness/lib/phone-bar.js `phoneNow`); `marks`: those that wait on you or work; `hidden`: the machines left out, by id; `byMachine`: each
- * machine's projects its own, else a repository's on every machine one.
+ * machine's projects its own, else a repository's on every machine one; `inOne`: every project's chats in the one list `rows`, in no project.
  * What is asked of a row is done on `chat.machine`, by the id `chat.there` names: the record that stands for the chat
  * wherever it has gone — but where `chat.away` says it left, or `chat.runsOn` that it runs elsewhere, and no list here
  * tells the chat itself.
  * @template {Chat} C
- * @param {Desk<C>} desk @param {{ hidden?: ReadonlySet<string>, inNow?: ReadonlySet<string>, marks?: Marks, byMachine?: boolean }} [o]
- * @returns {{ pinned: Row<C>[], projects: (Omit<Apart<C>, "chats"> & { rows: Row<C>[] })[] }}
+ * @param {Desk<C>} desk @param {{ hidden?: ReadonlySet<string>, inNow?: ReadonlySet<string>, marks?: Marks, byMachine?: boolean, inOne?: boolean }} [o]
+ * @returns {{ pinned: Row<C>[], projects: (Omit<Apart<C>, "chats"> & { rows: Row<C>[] })[], rows: Row<C>[] }}
  */
-export function listed(desk, { hidden = new Set(), inNow = new Set(), marks = new Map(), byMachine = false } = {}) {
+export function listed(desk, { hidden = new Set(), inNow = new Set(), marks = new Map(), byMachine = false, inOne = false } = {}) {
   const placed = deskProjects(desk, new Map(), hidden, { merge: !byMachine, inNow, ...joinedIn(desk, { hidden, inNow }) });
   joinLists({ own: [], home: () => false, pins: new Set(), projectOf: () => "", placed });
   /** @param {C[]} chats @returns {Row<C>[]} */
@@ -306,5 +306,8 @@ export function listed(desk, { hidden = new Set(), inNow = new Set(), marks = ne
       return { chat, threads: done.lines.map(row), finished: done.heads.map(row) };
     });
   };
-  return { pinned: nested(placed.pinned), projects: placed.apart.map(({ chats, ...g }) => ({ ...g, rows: nested(chats) })) };
+  return {
+    pinned: nested(placed.pinned), projects: inOne ? [] : placed.apart.map(({ chats, ...g }) => ({ ...g, rows: nested(chats) })),
+    rows: inOne ? nested(placed.apart.flatMap((g) => g.chats)) : [],
+  };
 }

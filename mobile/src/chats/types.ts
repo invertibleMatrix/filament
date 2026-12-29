@@ -34,6 +34,9 @@ export type Chat = {
   runs: RunsOn | null;
   thread: boolean;
   pinned: boolean;
+  archived: boolean;
+  /** A round's or an agent's transcript, not a chat of the person's. */
+  inside: "round" | "agent" | "";
 };
 /** The chat whose agent this is, or whose flow; itself for a chat. */
 export const ownKey = ({ machine, chain }: Chat) => chatKey(machine, chain);
@@ -57,8 +60,8 @@ export type Family = {
 export type NowRow = Pick<Family, "key" | "threads" | "finished"> & { group: Group };
 /** A Space of the person's own. It wears the marks of its chats that wait or work; `more` are left out, and `said` is all of them in words. */
 export type Space = { id: string; name: string; tone: Tone; stack: readonly string[]; more: number; said: string };
-/** `on`: the machines that have it, where another project here has its name. It wears those marks while it is folded. */
-export type Project = Space & { chats: number; rows: readonly Family[]; on: readonly string[] };
+/** `on`: the machines that have it, where another project here has its name. It wears those marks while it is folded. `machine`: whose it is, where they are listed by machine. */
+export type Project = Space & { chats: number; rows: readonly Family[]; on: readonly string[]; machine: string };
 
 /** What the left bar is drawn from. */
 export type Desk = {
@@ -77,6 +80,12 @@ export type Desk = {
   pinned: readonly Family[];
   spaces: readonly Space[];
   projects: readonly Project[];
+  /** Every chat that is not pinned, by when, where they are listed so. */
+  times: readonly { name: string; rows: readonly Family[] }[];
+  /** The machines whose projects stand under their names, where they are listed so, and why one has none there, or not all. */
+  perMachine: readonly { machine: string; none: string }[];
+  /** Why the lists hold nothing, or not all that was asked for. */
+  none: string;
   library: readonly { id: string; name: string; icon: IconName; n: number | null }[];
 };
 /** What the person set on this phone. `machine` "" is all of them; `chat` is the one on the third page, by its key. */
@@ -93,5 +102,12 @@ export type View = {
   projects: Readonly<Record<string, boolean>>;
   /** How many of a project's chats are shown, where more than the first were asked for. */
   older: Readonly<Record<string, number>>;
+  group: "project" | "machine" | "time";
+  sort: "updated" | "created";
+  /** Now stands over the lists, or under them. */
+  nowTop: boolean;
+  /** The transcripts of rounds and agents beside the chats, and the archived ones in their place. */
+  agents: boolean;
+  archived: boolean;
 };
-export const FIRST_VIEW: View = { machine: "", chat: "", nowOpen: true, earlier: false, open: [], finished: [], projects: {}, older: {} };
+export const FIRST_VIEW: View = { machine: "", chat: "", nowOpen: true, earlier: false, open: [], finished: [], projects: {}, older: {}, group: "project", sort: "updated", nowTop: true, agents: false, archived: false };

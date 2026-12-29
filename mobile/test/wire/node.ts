@@ -15,6 +15,8 @@ export function overNode() {
   const sockets = new Map<string, WebSocket>();
   /** The machines paired with, each with its token and its certificate. */
   const book = new Map<string, { machine: Machine; token: string; print: string }>();
+  /** The calls whose answer is to be lost: by the address of one, then by its name on the socket. */
+  const lost = new Set<string>();
   const rowOf = (id: string) => {
     const row = book.get(id);
     if (!row) throw fault("unknown");
@@ -69,7 +71,10 @@ export function overNode() {
       sockets.set(id, socket);
       socket.on("upgrade", (message) => { if (printOf(message.socket as TLSSocket) !== print) { end("trust"); socket.terminate(); } });
       socket.on("open", () => { open = true; if (under.has(id)) tell({ id, open: true }); });
-      socket.on("message", (data) => { if (under.has(id)) tell({ id, text: String(data) }); });
+      socket.on("message", (data) => {
+        if (lost.delete(JSON.parse(String(data)).key)) return socket.terminate();
+        if (under.has(id)) tell({ id, text: String(data) });
+      });
       socket.on("unexpected-response", (_req, res) => end("refused", res.statusCode));
       socket.on("close", (code) => end(code === 1006 ? "cut" : "closed"));
       socket.on("error", () => end(open ? "cut" : "unreachable"));
@@ -77,6 +82,8 @@ export function overNode() {
     async send(id, text) {
       const socket = sockets.get(id);
       if (!under.has(id) || socket?.readyState !== WebSocket.OPEN) throw fault("unreachable");
+      const { op, key, method, path } = JSON.parse(text);
+      if (op === "ask" && lost.delete(`${method} ${path}`)) lost.add(key);
       socket.send(text);
     },
     async cancel(id) { under.get(id)?.(); },
@@ -91,6 +98,10 @@ export function overNode() {
   };
   return {
     transport,
+    /** The next call to this address, method and all, is done there, and the line is gone before its answer comes. */
+    lose: (address: string) => void lost.add(address),
+    /** How many of those are still to come. */
+    lost: () => lost.size,
     /** Every socket cut where it stands, as a network that is gone does. */
     cut() { for (const [id, socket] of sockets) if (under.has(id)) socket.terminate(); },
   };

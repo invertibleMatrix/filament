@@ -33,6 +33,7 @@ import { createRouter } from "../src/http/router.js";
 import { artifactCall } from "../src/app/agent/artifacts.js";
 import { spaceRun } from "../src/app/agent/space.js";
 import { createRoutines } from "../src/app/routines.js";
+import { PROJECT_ARCHIVED } from "../src/ui/harness/lib/bar-menus.js";
 import { openTurnWords } from "../src/ui/harness/lib/labels.js";
 import { glanceWords } from "../src/ui/harness/lib/your-space.js";
 
@@ -745,7 +746,8 @@ describe("its Space's dashboards and apps (the runner, over the store, its route
 describe("what the person reads of it", () => {
   test("the left bar's Archive project says what it now does", () => {
     const sidebar = readFileSync(new URL("../src/ui/harness/sidebar.js", import.meta.url), "utf8");
-    assert.ok(sidebar.includes('cb.onToast?.("Project archived: its chats stay in the archive, and nothing in it runs by itself until you bring it back");'));
+    assert.ok(sidebar.includes("cb.onToast?.(PROJECT_ARCHIVED);"));
+    assert.equal(PROJECT_ARCHIVED, "Project archived: its chats stay in the archive, and nothing in it runs by itself until you bring it back");
     const guide = readFileSync(new URL("../docs/GUIDE.md", import.meta.url), "utf8");
     assert.match(guide.replace(/\s+/g, " "), /An archived project runs nothing by itself/);
   });

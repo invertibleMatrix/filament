@@ -65,6 +65,9 @@ export function Item({ title, sub, lead, end, onPress, onHold, label, picked, on
 
 export const Note = ({ children }: { children: ReactNode }) => <Words size={13} tone="l2" line={19} style={styles.note}>{children}</Words>;
 
+/** Why something came to nothing, in the sheet it was asked in. */
+export const Wrong = ({ words }: { words: string }) => <View accessibilityLiveRegion="polite"><Words size={13} tone="err" line={19} style={styles.note}>{words}</Words></View>;
+
 /** One of a few, side by side. */
 export function Segments<T extends string | number>({ options, value, onPick, label }: { options: readonly { id: T; label: string }[]; value: T; onPick: (id: T) => void; label: string }) {
   const { c, dark } = useLook();
@@ -110,7 +113,41 @@ export function Field({ icon = "search", value, onChange, placeholder, autoFocus
   );
 }
 
+/** A line of a card to write on, what it is for over it. `plain`: an address, a code: nothing for the keyboard to better. */
+export function Line({ label, value, onChange, onDone, placeholder, autoFocus, selected, plain, url, capitals, most }: {
+  label: string; value: string; onChange: (words: string) => void; onDone?: () => void; placeholder?: string; autoFocus?: boolean;
+  /** All of it is chosen as it opens: the first letter written replaces it. */
+  selected?: boolean; plain?: boolean; url?: boolean; capitals?: boolean; most?: number;
+}) {
+  const { c, dark } = useLook();
+  return (
+    <View style={styles.write}>
+      <Words size={13} tone="l2">{label}</Words>
+      <TextInput
+        value={value}
+        onChangeText={onChange}
+        onSubmitEditing={onDone}
+        accessibilityLabel={label}
+        placeholder={placeholder}
+        placeholderTextColor={c.l3}
+        autoFocus={autoFocus}
+        selectTextOnFocus={selected}
+        maxLength={most}
+        autoCorrect={!plain}
+        autoCapitalize={capitals ? "characters" : plain ? "none" : "sentences"}
+        inputMode={url ? "url" : "text"}
+        returnKeyType={onDone ? (plain ? "go" : "done") : "next"}
+        selectionColor={c.blue}
+        keyboardAppearance={dark ? "dark" : "light"}
+        style={[face(500), styles.written, { color: c.l1 }]}
+      />
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  write: { minHeight: 58, justifyContent: "center", paddingVertical: 8, paddingHorizontal: 13 },
+  written: { padding: 0, height: 26, fontSize: 16.5 },
   label: { flexDirection: "row", justifyContent: "space-between", paddingTop: 14, paddingHorizontal: 6, paddingBottom: 7 },
   first: { paddingTop: 2 },
   well: { borderRadius: 18, overflow: "hidden" },

@@ -3,8 +3,8 @@ import { spawn } from "node:child_process";
 import * as http from "node:http";
 import { join } from "node:path";
 
-export async function filament() {
-  const there = spawn(process.execPath, ["--no-warnings", join(__dirname, "../transport/real.mjs")], { stdio: ["pipe", "pipe", "inherit"] });
+export async function filament(name = "PC") {
+  const there = spawn(process.execPath, ["--no-warnings", join(__dirname, "../transport/real.mjs"), name], { stdio: ["pipe", "pipe", "inherit"] });
   const { origin, print, told }: Record<string, string> = JSON.parse(await new Promise((done) => there.stdout.once("data", (line) => done(String(line)))));
   return {
     origin: origin!,

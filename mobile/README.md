@@ -5,7 +5,8 @@ and Swift module for the connection. It is being rebuilt to the design in
 [`design/`](design/index.html), Android first.
 
 Keep this folder in a full checkout. The app reads the desktop's own rules and
-words out of `../src/ui`, and its tests use `../test`.
+words out of `../src/ui`, a plain helper out of `../src/core`, and its tests use
+`../test`.
 
 | Folder | What it holds |
 | --- | --- |
@@ -15,6 +16,7 @@ words out of `../src/ui`, and its tests use `../test`.
 | `src/store/` | What the phone knows between one start and the next: every machine's chats as its feed says them, the newest pages of the chats opened last, and in a file of its own what the person wrote |
 | `src/machines/` | Pairing with a computer by the code it shows, and the machines this phone is paired with: where each answers, how it stands, forgetting it |
 | `src/chats/` | The left bar: every machine's chats as one list, by the desktop's own rules. `gather.ts` makes its facts of the feeds, `lines.ts` its lines of those, `Rows.tsx` draws a line. What did not move stays the same object through all three, so a chat's next step draws one row |
+| `src/acts/` | What the person does to a chat or a project from a list. `acts.ts` does it on the machine that has it, `changes.ts` shows it at once and puts it back where it came to nothing, `doing.tsx` and the sheets ask what must be asked first. A call whose answer was lost is made again only where doing it twice is the same as once |
 | `src/sample/` | Made-up machines with chats at work, for a browser and for trying the app without a computer |
 | `src/look/` | Colors, fonts, icons and maker marks. Icons and marks are the desktop's own files |
 | `src/words/` | An answer from its Markdown, while it is written too. `Answer` is the only file that knows the library that draws it |

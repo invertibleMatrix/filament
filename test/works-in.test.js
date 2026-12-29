@@ -25,7 +25,8 @@ g.fetch = async (/** @type {string} */ url) => {
   return body == null ? new Promise(() => {}) : new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
 };
 // The page reads `fetch` as its modules load: they load after the stand-in stands.
-const { nameFromMessage, typedName, newWorktreeChoice, givenWorktreeChoice, placeHolding, samePlaceIn, placeNote, placeBlocked, worksInWords, whereWords, makeWords, createWorksIn } = await import("../src/ui/harness/conversation/works-in.js");
+const { nameFromMessage, typedName, newWorktreeChoice, givenWorktreeChoice, placeHolding, samePlaceIn, placeNote, placeBlocked, worksInWords, whereWords, makeWords } = await import("../src/ui/harness/lib/works-in-words.js");
+const { createWorksIn } = await import("../src/ui/harness/conversation/works-in.js");
 const { worksInPart, sessionStartBody } = await import("../src/ui/harness/session-start.js");
 const { h } = await import("../src/ui/lib/dom.js");
 

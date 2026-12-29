@@ -1,14 +1,24 @@
 // The left bar's desk as the app makes it, of machines and feeds that a test holds in its hand.
 import type { Machine } from "../../modules/filament-transport";
+import type { moveTargets } from "../../../src/ui/harness/lib/project-move.js";
+import type { ProjectAt } from "../../src/acts/acts";
+import { createChanges } from "../../src/acts/changes";
+import type { Acts } from "../../src/chats/desk";
 import { createDesk } from "../../src/chats/gather";
 import { FIRST_VIEW, type View } from "../../src/chats/types";
 import { MACHINES, sampleRows } from "../../src/sample/desk";
 import type { Row } from "../../src/store/disk";
 import type { Feed } from "../../src/store/feeds";
 import type { Known } from "../../src/store/library";
-import { createStore } from "../../src/store/store";
+import type { Lacks } from "../../src/store/shelf";
+import { createStore, derive } from "../../src/store/store";
 import type { Phone } from "../../src/wire/phone";
 
+export const fakeActs = () => ({
+  about: jest.fn(() => ABOUT), pin: jest.fn(), archive: jest.fn(), unread: jest.fn(), clearDone: jest.fn(), projects: jest.fn((): ProjectAt[] => []), inProject: jest.fn(), ask: jest.fn(),
+}) satisfies Acts;
+/** What the acts say of a chat that nothing stands in the way of. */
+export const ABOUT = { folder: "C:/work", away: "", noChild: null as string | null, viewOnly: false, threads: false, row: { native: true, project: "p", cwd: "C:/work" } as Record<string, any>, targets: [] as ReturnType<typeof moveTargets> };
 export const feedOf = (rows: readonly Row[], more: Partial<Feed> = {}): Feed => ({ rows: Object.fromEntries(rows.map((row) => [row.id, row])), version: "a.1", current: true, at: 0, ...more });
 export const SPACES: Known = { spaces: [{ project: "launch-week", name: "Launch week" }], counts: { agents: 6, skills: 19, memory: 214, plugins: 3, artifacts: 47 }, countedAt: 1 };
 
@@ -19,9 +29,15 @@ export function given({ all = MACHINES, rows = sampleRows(Date.now(), 0), view: 
   const view = createStore<View>({ ...FIRST_VIEW, ...set });
   let sight = (_shown: boolean) => {};
   const phone: Phone = { touchedAt: () => 0, sight: (heard) => { sight = heard; heard(true); return () => {}; }, network: () => () => {} };
-  const { desk, close } = createDesk({ machines, feeds, library, view, phone });
+  const changes = createChanges(feeds);
+  const lacks = createStore<{ by: Readonly<Record<string, Lacks>> }>({ by: {} });
+  const { desk, clear, close } = createDesk({ machines, feeds: changes.now, library, view, phone, lacks: derive([lacks], () => lacks.get().by) });
   return {
-    desk, view, machines, feeds, library, close,
+    desk, clear, view, machines, feeds, changes, library, lacks,
+    close() {
+      close();
+      changes.close();
+    },
     sight: (shown: boolean) => sight(shown),
     /** A machine's feed says these rows anew, and lets go of those. */
     say(machine: string, changed: readonly (Partial<Row> & { id: string })[], gone: readonly string[] = []) {

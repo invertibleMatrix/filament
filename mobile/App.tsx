@@ -6,20 +6,21 @@ import { Keyboard, StyleSheet, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
+import { Asking, Lists } from "./src/acts/doing";
 import { ChatPage } from "./src/chat/ChatPage";
 import { ChatLater } from "./src/chat/Later";
 import { Bar } from "./src/chats/Bar";
-import { ListsProvider, useDesk, useLists, type Acts } from "./src/chats/desk";
+import { useDesk, useLists } from "./src/chats/desk";
 import { ownKey } from "./src/chats/types";
 import { LookProvider, useLook } from "./src/look/Look";
 import { Gone } from "./src/machines/MachineSheet";
-import { MineProvider, useMine, type Mine } from "./src/machines/mine";
+import { MineProvider, type Mine } from "./src/machines/mine";
 import { DeepPages } from "./src/move/Deep";
 import { PageRow, PagesProvider, usePages } from "./src/move/Pages";
 import { Dock } from "./src/parts/Dock";
 import { MenuProvider } from "./src/parts/Menu";
 import { SheetProvider } from "./src/parts/Sheet";
-import { ToastProvider, useToast } from "./src/parts/Toast";
+import { ToastProvider } from "./src/parts/Toast";
 import { touched } from "./src/wire/phone";
 
 /** `Talk`: what stands behind an open chat, where there is something yet: the samples'. */
@@ -46,6 +47,7 @@ function Phone({ Talk }: Given) {
       <MenuProvider>
         <SheetProvider>
           <Gone />
+          <Asking />
           <DeepPages>
             <Pages chat={Talk ? <ChatPage key="chat" /> : <ChatLater key="chat" />} />
           </DeepPages>
@@ -61,17 +63,6 @@ function Phone({ Talk }: Given) {
       </ToastProvider>
     </View>
   );
-}
-
-const WHAT: Record<string, string> = { pin: "Pin", archive: "Archive", unread: "Mark as unread", clear: "Clear" };
-function Lists({ children }: { children: ReactNode }) {
-  const { desk, view } = useMine();
-  const say = useToast();
-  const acts = useMemo<Acts>(() => {
-    const later = (what: string) => say(`“${WHAT[what] ?? what}” comes with a later part`);
-    return { pin: () => later("pin"), archive: () => later("archive"), unread: () => later("unread"), clearDone: () => later("clear"), ask: later };
-  }, [say]);
-  return <ListsProvider desk={desk} view={view} acts={acts}>{children}</ListsProvider>;
 }
 
 function Pages({ chat }: { chat: ReactNode }) {

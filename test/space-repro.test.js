@@ -14,7 +14,7 @@ import { NEED_KINDS, REPRO_LIMITS, reproFields } from "../src/core/space.js";
 import { createSpaceStore } from "../src/services/spaces.js";
 import { SPACE_ACTIONS, SPACE_TOOL, spaceCall } from "../src/app/agent/space.js";
 import { REPRO_TIP, reproFixWords, reproLane, reproLines, reproQuestions, reproReportOf, reproduceWords } from "../src/ui/harness/lib/space-view.js";
-import { givenWorktreeChoice } from "../src/ui/harness/conversation/works-in.js";
+import { givenWorktreeChoice } from "../src/ui/harness/lib/works-in-words.js";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
 

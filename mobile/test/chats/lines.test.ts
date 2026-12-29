@@ -37,6 +37,92 @@ it("opens a lead's threads, and those finished behind a line of their own", () =
   expect(lines({ open: [lead] }).find((line) => line.kind === "chat" && line.chat === lead)).toMatchObject({ lead: true, stack: [] });
 });
 
+/** What stands from the projects' head to the Library's. */
+const listed = (view: Partial<View>, o: Parameters<typeof given>[0] = {}) => {
+  const all = lines(view, given({ ...o, view }).desk.get());
+  const from = all.findIndex((line) => line.id === "Projects");
+  return all.slice(from, all.findIndex((line) => line.id === "Library"));
+};
+
+it("lists the projects under each machine's name, and says why one has none there", () => {
+  const rows = { ...sampleRows(Date.now(), 0), srv: [] };
+  expect(said(listed({ group: "machine" }, { rows }))).toEqual([
+    "PROJECTS", "machine/pc", "project/m:pc/project:orbit-drift", "pc warden", "project/m:pc/project:filament", "pc launch", "pc cache", "pc rel", "project/m:pc/project:crab-game",
+    "machine/mac", "project/m:mac/project:orbit-drift", "project/m:mac/project:filament", "project/m:mac/project:crab-game", "machine/srv", "none/srv",
+  ]);
+  expect(listed({ group: "machine" }, { rows }).at(-1)).toMatchObject({ words: "No chats there yet" });
+  const { all } = given().machines.get();
+  expect(said(listed({ group: "machine" }, { all: all!.slice(0, 1) }))).toEqual(said(listed({}, { all: all!.slice(0, 1) })));
+});
+
+it("lists every chat by its time, a Space's too, or by when it began", () => {
+  jest.useFakeTimers({ now: new Date(2026, 11, 29, 15) });
+  const { all } = given().machines.get();
+  const began: Record<string, number> = { warden: 28, rel: 29, launch: 1, cache: 2, sky: 3, tide: 4 };
+  const pc = sampleRows(Date.now(), 180).pc!.map((row) => (row.id === `chat:${row.chain}` && began[row.chain] ? { ...row, created: new Date(2026, 11, began[row.chain]!).getTime() } : row));
+  const by = (view: Partial<View>) => listed({ group: "time", ...view }, { all: all!.slice(0, 1), rows: { pc } });
+  expect(said(by({})).slice(0, 8)).toEqual(["CHATS", "time/Today", "pc launch", "pc sky", "pc cache", "pc warden", "time/Yesterday", "pc rel"]);
+  expect(by({}).find((line) => line.id === "m:pc/chat:warden")).toMatchObject({ dated: true });
+  expect(by({}).at(-1)).toMatchObject({ kind: "older", project: "time", shown: 50 });
+  expect(by({ older: { time: 100 } }).at(-1)).toMatchObject({ kind: "chat" });
+  expect(said(by({ sort: "created", older: { time: 100 } })).filter((line) => !/ x\d+$/.test(line))).toEqual([
+    "CHATS", "time/Today", "pc rel", "time/Yesterday", "pc warden", "time/This week", "time/This month", "pc tide", "pc sky", "pc cache", "pc launch",
+  ]);
+  jest.useRealTimers();
+});
+
+it("puts Now under the projects where that is asked for", () => {
+  const all = said(lines({ nowTop: false }));
+  expect([all[0], all.slice(-ROWS.library.length - ROWS.now.length)]).toEqual(["PINNED", [...ROWS.now, ...ROWS.library]]);
+});
+
+it("says that a list holds nothing", () => {
+  const none = { rows: { pc: [], mac: [], srv: [] } };
+  expect(listed({}, none).slice(1)).toEqual([{ kind: "none", id: "none", words: "No chats yet" }]);
+  expect(listed({ archived: true }, none).slice(1)).toEqual([{ kind: "none", id: "none", words: "No archived chats" }]);
+});
+
+it("says what of the archived chats is still to come, and of which machine", () => {
+  jest.useFakeTimers({ now: 1_800_000_000_000 });
+  const old = { ...sampleRows(Date.now(), 0).pc!.find((row) => row.id === "chat:rel")!, id: "shelf:old", chain: "old", archived: true };
+  const made = given({ view: { archived: true }, rows: { pc: [old], mac: [], srv: [] } });
+  const words = (view: Partial<View> = {}) => {
+    made.view.set({ group: "project", ...view });
+    return barLines(made.desk.get(), made.view.get()).flatMap((line) => (line.kind === "none" ? [line.words] : []));
+  };
+  expect(words()).toEqual([]);
+  made.lacks.set({ by: { mac: "all", srv: "all" } });
+  expect(words()).toEqual(["Reading the archived chats…"]);
+  expect(words({ group: "machine" })).toEqual(["Reading the archived chats…", "Reading the archived chats…"]);
+  expect(words({ machine: "pc" })).toEqual([]);
+  made.view.set({ machine: "" });
+  made.stand("mac", false);
+  made.stand("srv", false);
+  words();
+  jest.advanceTimersByTime(7_000);
+  expect(words()).toEqual(["The archived chats of MacBook Pro and build-1 server come once they answer"]);
+  expect(words({ group: "machine" })).toEqual(["MacBook Pro's archived chats come once it answers", "build-1 server's archived chats come once it answers"]);
+  made.lacks.set({ by: { pc: "older" } });
+  expect(words()).toEqual(["The newest 600 are here. Search finds the older ones"]);
+  made.lacks.set({ by: {} });
+  expect(words({ group: "machine" })).toEqual(["No archived chats", "No archived chats"]);
+  made.close();
+  jest.useRealTimers();
+});
+
+it("moves today's chats to yesterday at midnight, though nothing else moved", () => {
+  jest.useFakeTimers({ now: new Date(2026, 11, 29, 23, 58) });
+  const made = given({ view: { group: "time" }, all: given().machines.get().all!.slice(0, 1), rows: { pc: sampleRows(Date.now(), 0).pc!.filter((row) => row.id === "chat:cache") } });
+  const heard = jest.fn();
+  made.desk.subscribe(heard);
+  const names = () => made.desk.get().times.map(({ name }) => name);
+  expect(names()).toEqual(["Today"]);
+  jest.advanceTimersByTime(3 * 60_000);
+  expect([heard.mock.calls.length > 0, names()]).toEqual([true, ["Yesterday"]]);
+  made.close();
+  jest.useRealTimers();
+});
+
 it("draws each row's piece of the lines that join a family, whatever follows it", () => {
   //  0  lead
   //  1  ├ a           2  │ └ a's own     3  │   └ its agent

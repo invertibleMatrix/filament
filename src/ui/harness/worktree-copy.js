@@ -8,6 +8,7 @@ import { api } from "./lib/api.js";
 import { icon } from "./lib/icons.js";
 import { dialog } from "./lib/ui.js";
 import { placeName, sizeWords } from "./lib/labels.js";
+import { copyLineWords } from "./lib/worktree-words.js";
 
 /** The picker's rows shown at most before the filter narrows them; the rest are counted. */
 const ROWS_MAX = 200;
@@ -20,38 +21,6 @@ export const isInside = (path, outer) => path === outer || path.startsWith(`${ou
 
 /** A path as the list keeps it: "/" between parts, none at either end, no leading "./". @param {string} p */
 export const listPath = (p) => String(p ?? "").trim().replace(/\\/g, "/").replace(/^(\.\/)+/, "").replace(/\/+$/, "");
-
-/**
- * What the line says of a template read (`GET /git/places/template`), with the paths left off for this worktree
- * (`off`): each entry ticked or not, its size, or "not here"; the ticked total; where the list comes from. Pure.
- * @param {any} t @param {readonly string[]} off
- * @returns {{ entries: { path: string, on: boolean, missing: boolean, size: string, title: string }[], total: string,
- *   from: string, empty: boolean, paths: string[] }}
- */
-export function copyLineWords(t, off) {
-  const left = new Set(off);
-  const entries = (Array.isArray(t?.entries) ? t.entries : []).map((/** @type {any} */ e) => {
-    const missing = !!e.missing;
-    const files = Number(e.files) || 0;
-    return {
-      path: String(e.path),
-      on: !missing && !left.has(String(e.path)),
-      missing,
-      size: missing ? "not here" : sizeWords(Number(e.bytes) || 0),
-      title: missing ? `${e.path} is not in this folder: skipped` : `${e.path}: ${files.toLocaleString("en-US")} file${files === 1 ? "" : "s"}${e.link ? ", a link: copied as a link" : ""}`,
-    };
-  });
-  const bytes = (Array.isArray(t?.entries) ? t.entries : []).reduce((/** @type {number} */ n, /** @type {any} */ e) => n + (!e.missing && !left.has(String(e.path)) ? Number(e.bytes) || 0 : 0), 0);
-  const on = entries.filter((e) => e.on).length;
-  return {
-    entries,
-    total: on > 1 ? sizeWords(bytes) : "",
-    from: t?.from === "global" ? "from your defaults" : "",
-    empty: !entries.length,
-    // The paths the send copies: those left on, and those not here, which the copy's row then names as skipped.
-    paths: entries.filter((e) => e.missing || e.on).map((e) => e.path),
-  };
-}
 
 /**
  * The line. `folder`: the folder the worktree is made from; `off` and `setOff`: the paths left off for this worktree,

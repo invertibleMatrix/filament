@@ -6384,6 +6384,8 @@ export class MemoryBrain {
         // is a day alone.
         lastAt: Number(ch.last_at) || null,
         created: dateOf(ch.started_at || ch.last_at),
+        // …and its first, whole too: a day's chats in the order they were begun.
+        startedAt: Number(ch.started_at || ch.last_at) || null,
         turns: ch.turns,
         continues: ch.parent_id || null,
         // The sidebar's marks (harness §4.7): pinned floats the row in its project, the ⑂ names the fork, archived

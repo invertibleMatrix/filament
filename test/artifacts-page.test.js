@@ -243,7 +243,7 @@ describe("the Artifacts page (step 4, AF-D9, AF-D10)", () => {
     assert.ok(onScreen("#/artifacts"));
     const side = read("src/ui/harness/sidebar.js");
     // Accounts & limits follows it since the owner's design of 12-01 (left-bar-limits-and-threads v2).
-    assert.match(side, /\{ id: "artifacts", label: "Artifacts", icon: "shapes", tip: "The pages your agents made" \},\n\s*\{ id: "accounts", [^\n]*\},\n\]\);/, "the Library's row before Accounts & limits, its last");
+    assert.match(read("src/ui/harness/lib/library-rows.js"), /\{ id: "artifacts", label: "Artifacts", icon: "shapes", tip: "The pages your agents made" \},\n\s*\{ id: "accounts", [^\n]*\},\n\]\);/, "the Library's row before Accounts & limits, its last");
     assert.match(side, /onclick: \(\) => cb\.onLibrary\?\.\(it\.id\)/);
     assert.doesNotMatch(side, /sess-artifacts-row/, "no longer under Search");
     const app = appSource();

@@ -6,7 +6,7 @@ import { FIRST_VIEW, type View } from "./types";
 
 const NAME = "lists";
 /** Asked for as one looks, and folded again at the next start. */
-const WHILE_OPEN = { earlier: FIRST_VIEW.earlier, older: FIRST_VIEW.older };
+const WHILE_OPEN = { earlier: FIRST_VIEW.earlier, older: FIRST_VIEW.older, archived: FIRST_VIEW.archived };
 const machineIn = (key: string) => /^m:([^/]+)\//.exec(key)?.[1];
 
 export function keptView({ settings, set }: Pick<Kept, "settings" | "set">, machines: Reads<{ all: readonly Machine[] | null }>) {

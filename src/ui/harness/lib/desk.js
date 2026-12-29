@@ -348,7 +348,7 @@ export const deskRowsIn = (rows) => rows.flatMap((r) => [r, .../** @type {DeskRo
 export const deskShows = (m, hidden, kept = ofNone) =>
   !hidden.has(m.id) || [...m.recent, ...m.rows.needs, ...m.rows.works, ...m.rows.done].some((c) => kept(m.id, c.there.chain));
 
-/** Why a machine does nothing for this window now; "" where it does. @param {DeskMachine} m */
+/** Why a machine does nothing for this window now; "" where it does. @param {Pick<DeskMachine, "name" | "status"> & { refused?: boolean }} m */
 export function offWords(m) {
   if (m.status === "online") return m.refused ? `${m.name} does not let this window in: pair it again` : "";
   if (m.status === "disconnected") return `${m.name} is disconnected in this window`;

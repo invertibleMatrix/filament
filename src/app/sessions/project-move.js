@@ -365,6 +365,7 @@ export function createProjectMove({ memory, config, cwdOf, ownChat, busyOf, hand
       if (defer) {
         const to = folder ? { folder } : input.outside ? { outside: true } : { project: at.id };
         a.mergeMeta(id, { pendingProjectMove: { input: to, proof, name: target.name, items: items.map((/** @type {any} */ m) => m.id) }, projectMoveOff: undefined });
+        said(id, { type: "project-move", queued: true, name: target.name });
         watch(id, a.getChain(id), everything);
         return { id, from, to: target.id, name: target.name, cwd: target.cwd, queued: true };
       }

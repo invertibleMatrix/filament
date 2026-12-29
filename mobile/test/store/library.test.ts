@@ -11,7 +11,7 @@ import { onDisk, type OnDisk } from "./files";
 const pass = (ms = 0) => jest.advanceTimersByTimeAsync(ms);
 const some = (n: number) => Array.from({ length: n }, () => ({}));
 const LISTS: Record<string, unknown> = {
-  "/api/spaces": { own: [{ project: "p1", name: "Launch week", folder: "H:/launch" }] },
+  "/api/spaces": { own: [{ project: "p1", name: "Launch week", folder: "H:/launch" }], open: { p1: 3, p4: 0 }, back: { p2: 2, p3: 0 } },
   "/api/agents": { shipped: some(4), saved: some(2), plugins: some(1) },
   "/api/skills?place=all": { skills: some(19) },
   "/api/memory/claims/scopes": { scopes: [{ claims: 180 }, { claims: 34 }] },
@@ -60,7 +60,7 @@ it("reads a machine's Spaces and counts as its line comes up, and opens on them 
   pair([PC]);
   await pass();
   expect(paths().sort()).toEqual(Object.keys(LISTS).sort());
-  expect(said()).toEqual({ spaces: [{ project: "p1", name: "Launch week" }], counts: COUNTS, countedAt: 1_000_000 });
+  expect(said()).toEqual({ spaces: [{ project: "p1", name: "Launch week" }], spaced: ["p1", "p4"], back: ["p2"], counts: COUNTS, countedAt: 1_000_000 });
   await shut();
   open();
   expect(said()!.counts).toEqual(COUNTS);

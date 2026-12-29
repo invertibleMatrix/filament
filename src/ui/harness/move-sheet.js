@@ -8,10 +8,10 @@ import { h } from "../lib/dom.js";
 import { api } from "./lib/api.js";
 import { icon } from "./lib/icons.js";
 import { dialog, diffCount } from "./lib/ui.js";
-import { pathLike, placeName } from "./lib/labels.js";
 import { statusLetter } from "./panes/pane-data.js";
 import { dirLeaf } from "./panes/changes-data.js";
-import { nameFromMessage, placeHolding, typedName } from "./conversation/works-in.js";
+import { nameFromMessage, typedName } from "./lib/works-in-words.js";
+import { moveWords, otherPlaces, placeWords } from "./lib/worktree-words.js";
 import { createCopyLine } from "./worktree-copy.js";
 import { gitMovedFor } from "./lib/git-moved.js";
 
@@ -19,40 +19,6 @@ import { gitMovedFor } from "./lib/git-moved.js";
 const NEW = "";
 /** How long the name rests before it is read again. */
 const READ_AFTER_MS = 300;
-
-/** One place, however its slashes and case are spelled. @param {string} p */
-const placeKey = (p) => String(p || "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
-/** @param {number} n @param {string} one @param {string} [many] */
-const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-
-/**
- * What the sheet says of a read (`GET /sessions/:id/move`), in words: where to, the files that stay grouped by why,
- * the committed ones counted, everyone else's, what git ignores, what still runs. Pure, for the tests.
- * @param {any} plan @param {string} [like]  a path spelled as the chat's folder is
- * @param {readonly string[]} [copying]  what the new worktree gets a copy of (HarnessV4_Four_Plan FOC-67)
- */
-export function moveWords(plan, like = "", copying = []) {
-  const to = plan.to || {};
-  const from = plan.from?.name || "its folder";
-  const where = to.new
-    ? to.folder
-      ? `A new worktree ${pathLike(to.folder, like)} on a new branch ${to.branch || to.name}, made from ${plan.from?.branch ? `${plan.from.branch}'s` : "its"} commit.`
-      : ""
-    : `${to.name}${to.branch ? `, on ${to.branch}` : ""}: its files land there as uncommitted changes.`;
-  const stays = (plan.stays || []).filter((/** @type {any} */ f) => f.why !== "committed");
-  const committed = (plan.stays || []).length - stays.length;
-  const ignored = plan.ignored?.names?.length ? `${plan.ignored.names.join(", ")}${plan.ignored.more ? `, and ${plan.ignored.more} more` : ""}` : "";
-  return {
-    where,
-    goes: (plan.goes || []).length ? `Goes · ${count(plan.goes.length, "file")}` : `Nothing uncommitted of its own in ${from}: the chat moves alone.`,
-    stays: stays.length ? `Stays in ${from} · ${count(stays.length, "file")}` : "",
-    committed: committed ? `${count(committed, "of its files is", "of its files are")} committed: nothing to carry.` : "",
-    others: plan.others ? `${count(plan.others, "other uncommitted file")} in ${from} ${plan.others === 1 ? "stays" : "stay"} where ${plan.others === 1 ? "it is" : "they are"}.` : "",
-    ignored: ignored ? `Not carried: what git ignores — ${ignored}${to.new && copying.length ? ", but for what the line above copies" : ""}. The agent is told.` : "",
-    running: (plan.running || []).map((/** @type {any} */ s) => `Still running in ${from}, left running: ${s.command}`),
-    blocked: (plan.blocked || [])[0] || "",
-  };
-}
 
 /**
  * The sheet. `onMoving`: the move as Move posts it, on its way — the page knows the move it asked for before the events
@@ -229,14 +195,13 @@ export function moveSheet({ chat, title, onMoving, onMoved, onToast, hear }) {
     api(`/git/places?cwd=${encodeURIComponent(like)}`)
       .then((/** @type {any} */ r) => {
         places = r;
-        const here = placeKey(placeHolding(r?.places || [], like)?.path || "");
-        const want = /** @type {any[]} */ (r?.places || []).filter((p) => p.ok && !p.missing && placeKey(p.path) !== here);
+        const want = otherPlaces(r?.places || [], like);
         const paths = new Set(want.map((p) => p.path));
         /** Each option, by the place it names: its `value` as `h` wrote it. */
         const options = () => [...placeIn.querySelectorAll("option")].map((o) => ({ o, at: o.getAttribute("value") || NEW }));
         for (const { o, at } of options()) if (at !== NEW && at !== placeIn.value && !paths.has(at)) o.remove();
         const shown = new Set(options().map((x) => x.at));
-        for (const p of want) if (!shown.has(p.path)) placeIn.append(h("option", { value: p.path }, `${p.name || placeName(p.path)}${p.branch ? ` · ${p.branch}` : ""}`));
+        for (const p of want) if (!shown.has(p.path)) placeIn.append(h("option", { value: p.path }, placeWords(p)));
       })
       .catch(() => {});
   void readPlaces();

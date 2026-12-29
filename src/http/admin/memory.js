@@ -631,6 +631,8 @@ export function memoryRoutes(a) {
         a.flows?.drop(r.params.id);
         // And what was kept behind its task graphs, and theirs (HarnessV4_TaskNotes_Plan E33, case 12).
         const beside = memory.archive?.besideOf?.(r.params.id) || [];
+        // One whose answer was lost asks again: gone already, it hears so.
+        if (memory.archive && !memory.archive.hasChain(r.params.id)) return sendJson(r.res, 404, { error: "no such session" });
         const out = await memory.deleteSession(r.params.id);
         for (const id of [r.params.id, ...beside]) a.taskNotes?.drop(id);
         return sendJson(r.res, 200, out);
@@ -710,6 +712,8 @@ export function memoryRoutes(a) {
       "POST",
       "/memory/projects/:id/delete",
       guard(async (r) => {
+        // One whose answer was lost asks again: gone already, it hears so.
+        if (memory.archive && !memory.archive.getProject(r.params.id)) return sendJson(r.res, 404, { error: "no such project" });
         // Every session under it takes what was kept behind its task graphs with it (HarnessV4_TaskNotes_Plan E33).
         const chains = a.taskNotes ? (memory.archive?.chainsForProject?.(r.params.id, { limit: 1_000_000 }) || []).map((/** @type {any} */ c) => String(c.id)) : [];
         let out;

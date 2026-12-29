@@ -9,7 +9,11 @@ import type { Feed } from "./feeds";
 import { createStore, type Reads } from "./store";
 
 /** A count is null where the machine does not say it to this phone. */
-export type Known = { spaces: readonly { project: string; name: string }[]; counts: Readonly<Record<string, number | null>>; countedAt: number };
+export type Known = {
+  /** The Spaces of the person's own. `spaced`: every project that has a Space, `back`: those whose deleted one waits; what an earlier app kept has neither. */
+  spaces: readonly { project: string; name: string }[]; spaced?: readonly string[]; back?: readonly string[];
+  counts: Readonly<Record<string, number | null>>; countedAt: number;
+};
 
 const NAME = "library";
 const NONE: Known = { spaces: [], counts: {}, countedAt: 0 };
@@ -34,7 +38,10 @@ export function createLibrary({ disk, wire, feeds, phone }: { disk: Disk; wire: 
   }
   async function readSpaces(line: Line): Promise<Partial<Known>> {
     const said = await read(line, "/spaces");
-    return { spaces: (said?.own ?? []).map(({ project, name }: Record<string, unknown>) => ({ project: String(project), name: String(name) })) };
+    return {
+      spaces: (said?.own ?? []).map(({ project, name }: Record<string, unknown>) => ({ project: String(project), name: String(name) })),
+      spaced: Object.keys(said?.open ?? {}), back: Object.keys(said?.back ?? {}).filter((id) => said.back[id] > 0),
+    };
   }
   /** Each count by itself: one that could not be read stays as it was. */
   async function readCounts(line: Line): Promise<Partial<Known>> {
