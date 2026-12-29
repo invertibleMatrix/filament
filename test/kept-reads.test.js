@@ -42,6 +42,44 @@ test("kept: at once, read again behind once old, one at a time, told only where 
   assert.equal(told.length, 1, "the same answer: nothing told");
 });
 
+// (fails before: yes — 12-30: 160 git processes a minute, all at once, for the 78 worktrees of one left bar)
+test("kept: the reads behind answers a few at a time, a prompt asker's next; one that took long rests, a prompt asker's does not", async () => {
+  const kept = keptReads({ freshMs: 0, atOnce: 2 });
+  let [now, most] = [0, 0];
+  /** @type {string[]} */
+  const order = [];
+  const read = (/** @type {string} */ k, ms = 3) => async () => {
+    order.push(k);
+    most = Math.max(most, ++now);
+    await sleep(ms);
+    now--;
+    return k;
+  };
+  const keys = Array.from({ length: 8 }, (_, i) => `k${i}`);
+  for (const k of keys) await kept.get(k, async () => k);
+  for (const k of keys) await kept.get(k, read(k));
+  for (const k of keys) await kept.get(k, read(k));
+  await kept.get("k7", read("k7"), { prompt: true });
+  const landing = kept.get("open", async () => "open");
+  await landing;
+  await kept.get("open", read("open"), { prompt: true });
+  await sleep(120);
+  assert.equal(most, 2);
+  assert.deepEqual(order, ["k0", "k1", "open", ...keys.slice(2)], "each once, however often it is asked meanwhile");
+
+  const slow = keptReads({ freshMs: 0, restsFrom: 10 });
+  let n = 0;
+  const long = async () => (await sleep(30), ++n);
+  await slow.get("s", long);
+  assert.equal(await slow.get("s", long), 1);
+  await sleep(60);
+  assert.equal(n, 1, "it rests");
+  assert.equal(await slow.get("s", long, { prompt: true }), 1);
+  await sleep(60);
+  assert.equal(n, 2);
+  assert.equal(await slow.get("s", long, { fresh: true }), 3, "asked anew: read now");
+});
+
 test("kept: a read begun earlier never stands over a newer one; a first read that fails keeps nothing", async () => {
   const kept = keptReads({ freshMs: 0 });
   const r = held();

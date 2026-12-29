@@ -256,7 +256,7 @@ export function gitRoutes(a) {
       const read = await fewAtOnce(wt.worktrees, (w) => readFenced(w, into));
       const goes = await fewAtOnce(read, (p) => (heldBack(p, []) && heldBack(p, [], { branch: true }) ? Promise.resolve(null) : goesWith(p.path)));
       return { wt, read, goes };
-    }, { asked });
+    }, { asked, prompt: true });
   /**
    * One place as the Changes tab shows it: its branch, base, ahead and behind, and each uncommitted file with who wrote
    * it — the writing rounds the archive keeps for it in `ROUNDS_BACK_MS`, after the file's last commit. A sub-agent's

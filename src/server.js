@@ -1092,7 +1092,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     placesOf: async (folder) => {
       const wt = await worktreesOf(folder);
       if (!wt.ok) throw new Error(wt.error || "not in a git repository");
-      return Promise.all(wt.worktrees.map((w) => readWorktree(w)));
+      return fewAtOnce(wt.worktrees, (w) => readWorktree(w));
     },
   });
   const dashboards = createDashboardRunner({
