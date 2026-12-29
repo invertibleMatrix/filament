@@ -16,7 +16,7 @@ const start = (o: Parameters<typeof given>[0] = {}) => {
       answer: (said = {}) => (done({ at: machine, said }), tick()),
       refuse: (words = "No.") => (fail(new Refused(words, 409)), tick()),
     }));
-  acts = createActs({ send, changes: made.changes, desk: made, machines: made.machines, library: made.library, shelf: { again } });
+  acts = createActs({ send, changes: made.changes, desk: made, machines: made.machines, library: made.library, lists: { again } });
 };
 beforeEach(() => {
   jest.useFakeTimers({ now: 1_800_000_000_000 });

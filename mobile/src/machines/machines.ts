@@ -20,8 +20,8 @@ const NAME_MOST = 64;
 export type Now = {
   /** Null until the phone has read them. */
   all: readonly Machine[] | null;
-  /** What each said of itself since the app began, once it did. `old`: its Filament cannot do what this app needs. */
-  about: Readonly<Record<string, { old: boolean }>>;
+  /** What each said of itself since the app began, once it did. `old`: its Filament cannot do what this app needs. `platform`: the system it runs, as Node names it. */
+  about: Readonly<Record<string, { old: boolean; platform?: string }>>;
   /** One that lets this phone in no more, let go of here too, until the person has read of it. */
   gone: Machine | null;
 };
@@ -92,10 +92,11 @@ export function createMachines({ transport, wire }: { transport: Transport; wire
       return reply.status === 200 ? JSON.parse(reply.body) : null;
     };
     const me = await read("/api/remote/me");
-    if (line.machine().scope === "full") await learnWays(line, read);
-    now.set(({ about }) => ({ about: { ...about, [line.id]: { old: !NEEDS.every((need) => me?.desk?.includes(need)) } } }));
+    const platform = line.machine().scope === "full" ? await learnWays(line, read) : undefined;
+    now.set(({ about }) => ({ about: { ...about, [line.id]: { old: !NEEDS.every((need) => me?.desk?.includes(need)), ...(platform ? { platform } : {}) } } }));
   }
-  async function learnWays(line: Line, read: (path: string) => Promise<any>) {
+  /** Where else it answers, kept; and the system it runs, which it says with that. */
+  async function learnWays(line: Line, read: (path: string) => Promise<any>): Promise<string | undefined> {
     const [lan, tail] = await Promise.all([read("/api/remote/lan?firewall=0"), read("/api/remote/tailscale")]);
     const { id, origins } = line.machine();
     const opens = lan?.listening && !lan.hostOnly && lan.fingerprint;
@@ -104,9 +105,11 @@ export function createMachines({ transport, wire }: { transport: Transport; wire
     const far = tail?.address ? [tail.address] : origins.filter(onTailnet);
     const way = line.standing.get().way;
     const all = [...new Set([...near, ...far, ...(way ? [way] : [])])];
-    if (!all.length || same(all, origins)) return;
-    const machine = await transport.keep(id, all, opens ? lan.fingerprint : null);
-    put((now.get().all ?? []).map((was) => (was.id === id ? machine : was)));
+    if (all.length && !same(all, origins)) {
+      const machine = await transport.keep(id, all, opens ? lan.fingerprint : null);
+      put((now.get().all ?? []).map((was) => (was.id === id ? machine : was)));
+    }
+    return (tail ?? lan)?.platform;
   }
 
   /** Runs one call of the connection's, which the person may leave. */

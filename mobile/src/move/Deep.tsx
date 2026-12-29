@@ -11,7 +11,7 @@ import { Edge, hiddenUnless, usePages } from "./Pages";
 import { deepGoes, SLOP, SPRING } from "./settle";
 
 type Layer = { id: number; page: ReactNode };
-type Deep = { open: (page: ReactNode) => void; close: () => void };
+type Deep = { open: (page: ReactNode) => void; close: () => void; /** All of them go. */ clear: () => void };
 const Current = createContext<Deep | null>(null);
 
 export function useDeep() {
@@ -47,12 +47,15 @@ export function DeepPages({ children }: { children: ReactNode }) {
   const close = useCallback(() => {
     if (staying) rest(staying - 1);
   }, [rest, staying]);
+  const clear = useCallback(() => {
+    if (staying) rest(0);
+  }, [rest, staying]);
   useBack(staying > 0, () => {
     close();
     return true;
   });
 
-  const deep = useMemo(() => ({ open, close }), [open, close]);
+  const deep = useMemo(() => ({ open, close, clear }), [open, close, clear]);
   return (
     <Current value={deep}>
       {children}

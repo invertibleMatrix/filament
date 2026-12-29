@@ -4,6 +4,7 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { useCameraPermissions } from "expo-camera";
 import type { Reply } from "../../modules/filament-transport";
+import { Lists } from "../../src/acts/doing";
 import { LookProvider } from "../../src/look/Look";
 import { Gone, MachinesSheet } from "../../src/machines/MachineSheet";
 import { MineProvider, start, type Mine } from "../../src/machines/mine";
@@ -49,7 +50,7 @@ const show = async () => {
   mine = start(there.transport, noFiles);
   await render(
     <GestureHandlerRootView><SafeAreaProvider initialMetrics={metrics}><LookProvider theme="dark"><ToastProvider>
-      <MineProvider mine={mine}><SheetProvider><Reach /><Gone /></SheetProvider></MineProvider>
+      <MineProvider mine={mine}><Lists><SheetProvider><Reach /><Gone /></SheetProvider></Lists></MineProvider>
     </ToastProvider></LookProvider></SafeAreaProvider></GestureHandlerRootView>,
   );
   await pass(50);
@@ -243,7 +244,7 @@ it("lists its machines with how they stand, and forgets one on a second word", a
   await machinesOpen();
   says("Connected on the network");
   says("This phone lost its key to it: pair again");
-  await press(/^Main PC/);
+  await press("More about Main PC");
   await laid();
   says("Does everything there that you can");
   await press("Forget it…");

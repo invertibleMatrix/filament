@@ -27,7 +27,7 @@ export type Acts = {
   projects: (project: string) => ProjectAt[];
   /** An item of its menu, on one of them. */
   inProject: (what: string, at: ProjectAt) => void;
-  /** An item of a menu that asks for more first: a name, a machine, a yes. */
+  /** An item of a menu that asks for more first: a name, a machine, a yes. Or a page: `chat`, by its key, `search`, `settings`, `library`. */
   ask: (what: string, about: string) => void;
 };
 type Lists = { desk: Reads<Desk>; view: Store<View>; lines: ReturnType<typeof derive<Line[]>>; acts: Acts };

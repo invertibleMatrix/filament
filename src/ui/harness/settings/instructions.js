@@ -10,6 +10,7 @@ import { mountPlacePage } from "./place-page.js";
 import { holdJump } from "./search.js";
 import { routeFor } from "../lib/router.js";
 import { api } from "../lib/api.js";
+import { switchOf } from "../lib/new-chat-words.js";
 
 /** Settings search's words for this page (search.js, HS-D68): each row it draws, checked against its code by a test. */
 export const SEARCH_ROWS = Object.freeze([
@@ -51,7 +52,7 @@ export function instructionRows(kit, project) {
         keptArea(m, String(place.value("instructions.session") ?? ""), async (v) => (v ? write({ patch: { "instructions.session": v } }) : place.own("instructions.session") ? write({ unset: ["instructions.session"] }) : true),
           { placeholder: "Answer in British English. Run the tests before saying a change is done.", "aria-label": "What every chat is also told", rows: "4", class: "zc-input set-area nset-prose" }),
         { path: "instructions.session", wide: true }),
-    switchRow("instructions.load", "Read instruction files", "Off, the chat's agent works without them: Filament tells none, Claude Code reads none of its CLAUDE.md files, Codex none of the project's AGENTS.md (it still reads ~/.codex/AGENTS.md). A running chat takes it from its next compaction, so its prompt is not written again for it.", true),
+    switchRow(...switchOf("instructions.load")),
     ...(project ? [] : [yourFilesRow()]),
     linesRow("instructions.files", "Project instruction files", "Looked for in the chat's folder and each folder above it, up to the top of the repository; in a folder below it, when the agent first reads or changes a file there. One a line, relative to each folder: a path outside it is refused, and a missing file is skipped.", "AGENTS.md"),
     head("Skills"),
@@ -66,9 +67,9 @@ export function instructionRows(kit, project) {
     hooksRow(),
     ...(project ? [] : [
       head("The web"),
-      switchRow("plugins.web.fetch", "Read web pages", "A tool that fetches a public page as text. It runs in every mode: a page's address can carry words out of the chat."),
-      switchRow("plugins.web.search", "Search the web", "A tool that sends a query to the search page set in Settings › Agent loop and reads the first results. The query leaves the chat."),
-      switchRow("plugins.browser", "Drive a browser", "A browser in the desktop app's Browser pane, beside the chat, that the agent works and you watch and can take over — for the pages it builds and for sites. Looking runs in every mode; acting on a page asks once a site in Edit, runs in Full access, and never in read-only."),
+      switchRow(...switchOf("plugins.web.fetch")),
+      switchRow(...switchOf("plugins.web.search")),
+      switchRow(...switchOf("plugins.browser")),
     ]),
   ];
 

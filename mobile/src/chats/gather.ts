@@ -37,27 +37,27 @@ const NOTHING: RanOn = {};
 const EMPTY: Desk = { chats: {}, told: {}, machines: null, unheard: [], now: [], needs: 0, earlier: 0, quiet: true, apart: { needs: [], done: [], works: {} }, pinned: [], spaces: [], projects: [], times: [], perMachine: [], none: "", library: [] };
 
 type Look = { id: string; name: string; color: string; icon: string; status: string };
-type Kinds = { chat: Row[]; now: Row[]; project: Row[]; shelf: Row[]; inside: Row[] };
-/** A machine's chats that are listed beside the feed's, or in their place, and what a row says that the rules do not carry. */
-type More = { shelf: readonly DeskChat[]; inside: readonly DeskChat[] };
+type Kinds = { chat: Row[]; now: Row[]; project: Row[]; shelf: Row[]; inside: Row[]; open: Row[] };
+/** A machine's chats that are listed beside the feed's, or in their place, and the open one where no list has it. */
+type More = { shelf: readonly DeskChat[]; inside: readonly DeskChat[]; open: readonly DeskChat[] };
 const same = (a: readonly unknown[], b: readonly unknown[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 const leaf = (name: string) => name.split(/[\\/]/).pop() || name || "No Project";
 
 /** One machine's rows as the rules read them, each part read again only where it moved. */
 function reader() {
-  let kinds: Kinds = { chat: [], now: [], project: [], shelf: [], inside: [] };
+  let kinds: Kinds = { chat: [], now: [], project: [], shelf: [], inside: [], open: [] };
   let look = "";
   let as: DeskMachineSaid | null = null;
   /** The machine by itself, as its chats name it: they outlive the rows they were read among. */
   let alone: DeskMachineSaid;
   let read = new Map<Row, DeskChat | null>();
-  const more: Record<keyof More, Map<Row, DeskChat | null>> = { shelf: new Map(), inside: new Map() };
-  let beside: More = { shelf: [], inside: [] };
+  const more: Record<keyof More, Map<Row, DeskChat | null>> = { shelf: new Map(), inside: new Map(), open: new Map() };
+  let beside: More = { shelf: [], inside: [], open: [] };
   let of: Feed["rows"] | null = null;
   return (at: Look, rows: Feed["rows"]) => {
     if (rows === of && JSON.stringify(at) === look) return { said: as!, projects: kinds.project as unknown as ProjectSaid[], beside, rows };
     of = rows;
-    const next: Kinds = { chat: [], now: [], project: [], shelf: [], inside: [] };
+    const next: Kinds = { chat: [], now: [], project: [], shelf: [], inside: [], open: [] };
     for (const row of Object.values(rows)) next[row.id.slice(0, row.id.indexOf(":")) as keyof Kinds]?.push(row);
     const looks = JSON.stringify(at);
     const other = looks !== look || !as;
@@ -73,7 +73,7 @@ function reader() {
       as = { ...as!, recent: [...read.values()].filter((c) => !!c) };
     } else next.chat = kinds.chat;
     if (same(kinds.project, next.project)) next.project = kinds.project;
-    for (const kind of ["shelf", "inside"] as const) {
+    for (const kind of ["shelf", "inside", "open"] as const) {
       if (!other && same(kinds[kind], next[kind])) next[kind] = kinds[kind];
       else {
         const was = other ? new Map<Row, DeskChat | null>() : more[kind];
@@ -176,9 +176,10 @@ export function createDesk({ machines, feeds, library, view, phone, lacks }: Giv
       if (dressed.as !== as) dressed = { as, by: new WeakMap(), lone: new Map() };
       home = { of, ...steady<Home>(was, atHome({
         desk: all, listed: archived || agents ? { ...all, machines: read.map(({ said: m, beside }) => ({ ...m, recent: archived ? [...beside.shelf] : [...m.recent, ...beside.inside] })) } : all,
+        open: read.flatMap(({ beside }) => beside.open),
         // No project is empty of archived chats: it is not told.
         projects: new Map(read.map((m) => [m.said.id, archived ? [] : m.projects])),
-        rowOf: (c) => { const { rows } = read.find((m) => m.said.id === c.machine.id)!; return rows[`shelf:${c.there.chain}`] ?? rows[`inside:${c.there.chain}`] ?? rows[`chat:${c.there.chain}`]; },
+        rowOf: (c) => { const { rows } = read.find((m) => m.said.id === c.machine.id)!; return ["shelf", "inside", "chat", "open"].map((kind) => rows[`${kind}:${c.there.chain}`]).find((row) => !!row); },
         hidden, inNow: shown, marks, names, spaces, dressed, group, created: sort === "created", archived, lacksIn: (these) => lacksWords(these, left),
       })) };
     }
@@ -246,8 +247,8 @@ const wears = (on: ReturnType<typeof machineNamed> | null): RunsOn | null =>
 type Home = Pick<Desk, "chats" | "pinned" | "spaces" | "projects" | "times" | "perMachine">;
 /** `lone`: the families of one chat alone, which most are, by its key. */
 type Dressed = { as: string; by: WeakMap<DeskChat, { state: string; chat: Chat }>; lone: Map<string, Family> };
-function atHome({ desk, listed: lists, projects, rowOf, hidden, inNow, marks, names, spaces, dressed, group, created, archived, lacksIn }: {
-  desk: DeskSaid; /** The chats the lists hold, where they are not its own. */ listed: DeskSaid; rowOf: (c: DeskChat) => Row | undefined; group: View["group"]; created: boolean; archived: boolean; projects: ReadonlyMap<string, readonly ProjectSaid[]>; hidden: ReadonlySet<string>; inNow: ReadonlySet<string>; marks: Marks;
+function atHome({ desk, listed: lists, open, projects, rowOf, hidden, inNow, marks, names, spaces, dressed, group, created, archived, lacksIn }: {
+  desk: DeskSaid; /** The chats the lists hold, where they are not its own. */ listed: DeskSaid; /** Those that are known, and in no list. */ open: readonly DeskChat[]; rowOf: (c: DeskChat) => Row | undefined; group: View["group"]; created: boolean; archived: boolean; projects: ReadonlyMap<string, readonly ProjectSaid[]>; hidden: ReadonlySet<string>; inNow: ReadonlySet<string>; marks: Marks;
   names: ReadonlyMap<string, string>; spaces: readonly { machine: string; project: string; name: string }[]; dressed: Dressed;
   /** What of these machines' chats is still to come, in words. */ lacksIn: (these: DeskSaid["machines"]) => string;
 }): Home {
@@ -255,7 +256,8 @@ function atHome({ desk, listed: lists, projects, rowOf, hidden, inNow, marks, na
   const startedAt = (c: DeskChat) => Number(rowOf(c)?.created) || c.when;
   const at = created ? startedAt : (c: DeskChat) => c.when;
   const made = phoneLists(lists, projects, { hidden, inNow, marks, byMachine: group === "machine", inOne: group === "time", spaces: new Set(spaces.map(idOf)), ...(created ? { at } : {}) });
-  const all = lists === desk ? desk.machines.flatMap((m) => m.recent) : [...new Map([...desk.machines, ...lists.machines].flatMap((m) => m.recent).map((c) => [c.key, c])).values()];
+  const own = [...desk.machines.flatMap((m) => m.recent), ...open];
+  const all = lists === desk ? own : [...new Map([...own, ...lists.machines.flatMap((m) => m.recent)].map((c) => [c.key, c])).values()];
   const byKey = new Map(all.map((c) => [c.key, c]));
   const stateAt = (c: DeskChat) => stateOf(c, marks);
   const many = desk.machines.length - hidden.size > 1;
@@ -267,7 +269,7 @@ function atHome({ desk, listed: lists, projects, rowOf, hidden, inNow, marks, na
     const chat: Chat = was?.state === as ? was.chat : {
       key: c.key, machine: c.machine.id, chain: c.there.chain, agent: null, title: c.title, project: c.project, on: c.ranOn ?? NOTHING, at: c.when,
       running: as === "works", badge: BADGE[as], where: c.where?.text ?? "", apart: c.apart,
-      from: c.from ? `From ${possessive(c.from)} agents` : "", runs: many || hidden.has(c.machine.id) ? wears(runsOn(c, desk, names)) : null, thread: !!c.threadOf, pinned: c.pinned,
+      from: c.from ? `From ${possessive(c.from)} agents` : "", runs: many || hidden.has(c.machine.id) ? wears(runsOn(c, desk, names)) : null, standsFor: c.runsOn ? chatKey(c.runsOn.machine.id, c.runsOn.chat) : "", thread: !!c.threadOf, pinned: c.pinned,
       archived: !!rowOf(c)?.archived, inside: rowOf(c)?.inside ?? "",
     };
     if (chat !== was?.chat) dressed.by.set(c, { state: as, chat });
@@ -344,7 +346,7 @@ function nowRows(groups: ReturnType<typeof phoneNow>["rows"], home: Readonly<Rec
     own ??= { ...home };
     own[key] = {
       key, machine: r.machine.id, chain: r.there.chain, agent, title, project: r.project, on: ran ?? NOTHING, at: r.at, running: false,
-      where: r.where?.text ?? "", apart: r.apart ?? null, from: "", runs: on(r.machine), thread: false, pinned: false, archived: false, inside: "",
+      where: r.where?.text ?? "", apart: r.apart ?? null, from: "", runs: on(r.machine), standsFor: "", thread: false, pinned: false, archived: false, inside: "",
     };
   };
   const row = (r: DeskRow) => {

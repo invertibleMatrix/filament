@@ -3,7 +3,8 @@
 // begins with "no" is refused.
 import type { Machine, Reply, SocketEvent, Transport } from "../../modules/filament-transport";
 import type { Row } from "../store/disk";
-import { MACHINES, sampleDone, sampleLists, sampleOutcome, sampleRows, stepped } from "./desk";
+import { sampleAround, sampleLoad, samplePlatform } from "./around";
+import { MACHINES, sampleDone, sampleOutcome, sampleRows, sampleSpaces, stepped } from "./desk";
 
 const PRINT = "4c1f9ae077b25d08a36ef129c48b10de53970abc621df845e9307ec1842b96af";
 const LAN = "https://192.168.1.24:20343";
@@ -25,6 +26,7 @@ export function sampleTransport(paired = true): Transport {
   const open = new Map<string, { machine: string; feed: string | null }>();
   const rows = sampleRows();
   for (const [id, done] of Object.entries(sampleDone())) rows[id]!.push(...done);
+  for (const id of Object.keys(rows)) rows[id]!.push(sampleLoad(id));
   /** The rows that a chat's Clear took out of its machine's feed. */
   const cleared = new Map<string, Row[]>();
   let all: readonly Machine[] = paired ? MACHINES : [];
@@ -44,6 +46,8 @@ export function sampleTransport(paired = true): Transport {
     const chain = /^\/api\/(?:memory\/)?sessions\/([^/]+)/.exec(path)?.[1] ?? "";
     const row = (id: string) => rows[machine]?.find((one) => one.id === id);
     const goes = (): Row[] => (row(`now:chat:${chain}`) ? [{ ...row(`now:chat:${chain}`)!, group: "works", fact: "step 1", tone: "", at: Date.now() }] : []);
+    const around = path === "/api/spaces" ? sampleSpaces(machine) : sampleAround(machine, method, path, body, rows[machine] ?? []);
+    if (around) return around;
     if (path.includes("/asks/")) return told(machine, goes(), [`ask:${decodeURIComponent(path.split("/")[5]!)}`]);
     if (method === "POST" && path.endsWith("/turns")) return told(machine, goes(), [`end:${chain}`]);
     if (path.includes("/transcript")) return { turns: [{ n: 3, turnId: "t3", user: { role: "user", content: [{ type: "text", text: "Again" }] }, open: true, facts: { error: "no answer" } }] };
@@ -74,7 +78,7 @@ export function sampleTransport(paired = true): Transport {
       return all.find((one) => one.id === id)!;
     },
     forget: async (id) => void (all = all.filter((one) => one.id !== id)),
-    request: (_id, machine, { path }) => after(200, reply(sampleLists(machine)[path] ?? (machine === "studio" || path === "/api/remote/me" ? SAID[path] : undefined) ?? {})),
+    request: (_id, machine, { path }) => after(200, reply((path === "/api/spaces" ? sampleSpaces(machine) : sampleAround(machine, "GET", path, null, rows[machine] ?? [])) ?? (machine === "studio" || path === "/api/remote/me" ? SAID[path] : path === "/api/remote/tailscale" ? { platform: samplePlatform[machine] } : undefined) ?? {})),
     async connect(id, machine) {
       open.set(id, { machine, feed: null });
       await after(300, null);

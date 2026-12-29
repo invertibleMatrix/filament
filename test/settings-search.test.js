@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { fakeH, fakeDrawIn, textOf } from "./helpers/fake-dom.js";
 import { WORDS } from "../src/ui/harness/lib/words.js";
+import { MODE_ROW, SWITCHES, WAIT_ROW } from "../src/ui/harness/lib/new-chat-words.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { schemaAsJson } from "../src/core/schema.js";
 import { defaultConfig } from "../src/config.js";
@@ -159,6 +160,9 @@ describe("the words: each page's rows (HS-D68)", () => {
       const list = /** @type {any[]} */ (ROWS[section]);
       const labels = new Set(list.flatMap((r) => [r.label, ...(r.also || [])]).filter(Boolean));
       for (const m of code.matchAll(LABEL)) assert.ok(labels.has(m[1] || m[2]), `${section}: "${m[1] || m[2]}" is drawn but not in its list`);
+      // The rows whose words the phone's app says too (lib/new-chat-words.js).
+      for (const [, path] of code.matchAll(/\bswitchOf\("([^"]+)"\)/g)) assert.ok(labels.has(SWITCHES[path].label), `${section}: "${SWITCHES[path].label}" is drawn but not in its list`);
+      for (const [name, { label }] of Object.entries({ MODE_ROW, WAIT_ROW })) if (code.includes(`row(${name}.label`)) assert.ok(labels.has(label), `${section}: "${label}" is drawn but not in its list`);
       for (const m of code.matchAll(FIELD)) {
         const r = list.find((x) => x.path === m[1]);
         assert.ok(r, `${section}: ${m[1]} is drawn but not in its list`);

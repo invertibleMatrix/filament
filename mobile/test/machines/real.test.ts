@@ -45,7 +45,7 @@ it("reads the computer's own link, pairs by it, and learns its ways", async () =
   expect(machine).toMatchObject({ id: who.id, name: who.name, scope: "full" });
   expect(await devices()).toEqual(["Galaxy"]);
   await until("what it says of itself", () => machines.now.get().about[who.id]);
-  expect(machines.now.get().about[who.id]).toEqual({ old: false });
+  expect(machines.now.get().about[who.id]).toEqual({ old: false, platform: process.platform });
   expect(wire.at(who.id)!.standing.get()).toMatchObject({ state: "live", way: there.origin });
   expect(all()[0]!.origins).toContain(there.origin);
   // Its code worked once.

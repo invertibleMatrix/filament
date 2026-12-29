@@ -25,6 +25,15 @@ const CHATS = "kind=interactive,fork";
 const INSIDE = "tick,subagent";
 const ARCHIVED = "&archived=only";
 const WORD: Readonly<Record<string, string>> = { tick: "round", subagent: "agent" };
+/** Rows of a machine's own list of its chats, as its feed would say them, each by a name that tells whence it is. */
+export function rowsFrom(whence: "shelf" | "inside" | "open", list: Iterable<any>): Row[] {
+  const sessions = new Map([...list].map((session) => [String(session.id), session]));
+  return deskChats([...sessions.values()].map((session) => ({ ...session, archived: false }))).map((chat) => {
+    const session = sessions.get(chat.chain);
+    const inside = WORD[session.kind];
+    return { ...chat, id: `${whence}:${chat.chain}`, ...(session.archived ? { archived: true } : {}), ...(inside ? { inside } : {}) };
+  });
+}
 
 /** What of a machine's list to read; "" for nothing. */
 const asked = ({ archived, agents }: View) => (archived ? `${CHATS}${agents ? `,${INSIDE}` : ""}${ARCHIVED}` : agents ? `kind=${INSIDE}` : "");
@@ -61,13 +70,7 @@ export function createShelf({ wire, feeds, view }: { wire: Wire; feeds: Reads<{ 
         if (!i || why instanceof Lost) throw why;
         return { all: [], cut: false };
       }));
-    const sessions = new Map([own!, ...more].flatMap(({ all }) => all).map((session) => [String(session.id), session]));
-    const rows = deskChats([...sessions.values()].map((session) => ({ ...session, archived: false }))).map((chat) => {
-      const session = sessions.get(chat.chain);
-      const inside = WORD[session.kind];
-      return { ...chat, id: `${archived ? "shelf" : "inside"}:${chat.chain}`, ...(session.archived ? { archived: true } : {}), ...(inside ? { inside } : {}) };
-    });
-    return { of: wants, rows, cut: [own!, ...more].some(({ cut }) => cut) };
+    return { of: wants, rows: rowsFrom(archived ? "shelf" : "inside", [own!, ...more].flatMap(({ all }) => all)), cut: [own!, ...more].some(({ cut }) => cut) };
   }
 
   function follow(line: Line) {

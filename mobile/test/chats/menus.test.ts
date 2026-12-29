@@ -4,7 +4,7 @@ import { chatMenu, projectMenu } from "../../src/chats/menus";
 import type { Chat } from "../../src/chats/types";
 import { ABOUT, fakeActs } from "./given";
 
-const chat: Chat = { key: "m:pc/chat:price", machine: "pc", chain: "price", agent: null, title: "Pricing page copy", project: "filament", on: {}, at: 1, running: false, where: "", apart: null, from: "", runs: null, thread: false, pinned: false, archived: false, inside: "" };
+const chat: Chat = { key: "m:pc/chat:price", machine: "pc", chain: "price", agent: null, title: "Pricing page copy", project: "filament", on: {}, at: 1, running: false, where: "", apart: null, from: "", runs: null, standsFor: "", thread: false, pinned: false, archived: false, inside: "" };
 const thread = { ...chat, thread: true };
 const acts = fakeActs();
 const labels = (menu: ReturnType<typeof chatMenu>) => [menu.top.map((x) => x.label), ...menu.groups.map((group) => group.map((x) => x.label))];

@@ -20,7 +20,6 @@ import type { createDesk } from "../chats/gather";
 import type { Row } from "../store/disk";
 import type { Feed } from "../store/feeds";
 import type { Known } from "../store/library";
-import type { Shelf } from "../store/shelf";
 import type { Reads } from "../store/store";
 import { besideIn, rowIn, type Change, type Changes, type Place } from "./changes";
 import { Refused, type Send } from "./send";
@@ -87,8 +86,8 @@ const isOver = (why: unknown) => why instanceof Refused && why.status === 409 &&
 const UNREAD = { unread: true, unreadStays: true };
 const newSend = () => `phone-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
 
-export function createActs({ send, changes, desk, machines, library, shelf }: {
-  send: Send; changes: Changes; shelf: Pick<Shelf, "again">; desk: Pick<ReturnType<typeof createDesk>, "clear">;
+export function createActs({ send, changes, desk, machines, library, lists }: {
+  send: Send; changes: Changes; /** What was read of a machine beside its feed, to be read again. */ lists: { again: (machine: string) => void }; desk: Pick<ReturnType<typeof createDesk>, "clear">;
   machines: Reads<{ all: readonly Machine[] | null }>; library: Reads<{ by: Readonly<Record<string, Known>> }>;
 }) {
   const feeds: Reads<{ by: Readonly<Record<string, Feed>> }> = changes.now;
@@ -119,7 +118,7 @@ export function createActs({ send, changes, desk, machines, library, shelf }: {
     try {
       const answer = await inTurn(chat, run);
       laid.done();
-      shelf.again(chat.machine);
+      lists.again(chat.machine);
       return answer;
     } catch (why) {
       laid.undone();
@@ -200,7 +199,7 @@ export function createActs({ send, changes, desk, machines, library, shelf }: {
   async function pressProject({ machine, project }: ProjectAt, as: "shelved" | "listed" | "gone", run: () => Promise<unknown>) {
     const laid = changes.lay([{ machine, chain: project }], () => ({ project: as }));
     await run().then(() => laid.done(), (why) => { laid.undone(); throw why; });
-    shelf.again(machine);
+    lists.again(machine);
   }
   const setArchived = (at: ProjectAt, archived: boolean) => pressProject(at, archived ? "shelved" : "listed", () => send(at.machine, `/memory/projects/${encodeURIComponent(at.project)}/archive`, { method: "POST", body: { archived }, again: {} }));
   async function unarchiveProject(at: ProjectAt): Promise<Done> {

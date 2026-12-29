@@ -13,6 +13,8 @@ const MODELS = {
   xai: "grok-4.6",
   deepseek: "deepseek-v4.1-pro",
 };
+/** Whose accounts these are spent from (around.ts); the others run on a key. */
+const RUNS_ON: Partial<Record<keyof typeof MODELS, string>> = { anthropic: "claude", openai: "codex" };
 const NAMES = { pc: "Main PC", mac: "MacBook Pro", srv: "build-1 server" };
 type At = keyof typeof NAMES;
 /** `now`: its row in Now, its group and what it says there. `of`: the chat it is a thread of. `ask`: what it waits on; `end`: its last words, or why it failed. */
@@ -69,7 +71,7 @@ export function sampleRows(now = Date.now(), many = 500): Record<string, Row[]> 
   const rows: Record<string, Row[]> = { pc: [], mac: [], srv: [] };
   for (const [chain, { t: title, p: project, m, w, ago, of, now: row, failed, unread = false, pinned = false, branch, ahead, ask, end }] of Object.entries(chats)) {
     const lead = of ? chats[of]! : null;
-    const ranOn = { model: MODELS[m] };
+    const ranOn = { model: MODELS[m], ...(RUNS_ON[m] ? { upstream: RUNS_ON[m] } : {}) };
     const place = branch ? { where: { text: branch, title: "" }, apart: { text: `↑${ahead}`, title: `${ahead} commits not on main` } } : {};
     const said = { title, project, projectId: project, cwd: `/w/${project}`, remoteKey: `github.com/you/${project}`, when: now - ago, kind: "interactive", ranOn };
     const near = !lead || lead.w === w;
@@ -116,18 +118,5 @@ export function stepped(rows: readonly Row[]): Row[] {
   });
 }
 
-const some = (n: number) => Array.from({ length: n }, () => ({}));
-/** What a machine answers of what is no row of its feed: its Spaces, and the lists its Library's pages show. */
-export const sampleLists = (machine: string): Record<string, unknown> =>
-  machine === "pc"
-    ? {
-        "/api/spaces": { own: [{ project: "launch-week", name: "Launch week" }] },
-        "/api/agents": { shipped: some(4), saved: some(2) },
-        "/api/skills?place=all": { skills: some(19) },
-        "/api/memory/claims/scopes": { scopes: [{ claims: 180 }, { claims: 34 }] },
-        "/api/plugins/installed": { plugins: some(1) },
-        "/api/mcp-servers?scope=all": { servers: some(2) },
-        "/api/mcp-servers/where": { held: [] },
-        "/api/artifacts": { artifacts: some(47) },
-      }
-    : { "/api/spaces": { own: [] } };
+/** The Spaces of the person's own that a machine says. */
+export const sampleSpaces = (machine: string) => ({ own: machine === "pc" ? [{ project: "launch-week", name: "Launch week" }] : [] });

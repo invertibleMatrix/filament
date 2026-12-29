@@ -2,10 +2,15 @@
 import * as Clipboard from "expo-clipboard";
 import { createContext, use, useEffect, useMemo, useRef, type ReactNode, type RefObject } from "react";
 import { routeFor } from "../../../src/ui/harness/lib/router.js";
+import { LibraryPage, type LibraryId } from "../around/Library";
+import { LimitsSheet } from "../around/LimitsSheet";
+import { SearchSheet } from "../around/SearchSheet";
+import { Settings } from "../around/Settings";
 import { ListsProvider, type Acts } from "../chats/desk";
 import type { Chat } from "../chats/types";
 import { chatKey } from "../../../src/ui/rules/family.js";
 import { useMine } from "../machines/mine";
+import { useDeep } from "../move/Deep";
 import { usePages } from "../move/Pages";
 import { useSheet } from "../parts/Sheet";
 import { useToast } from "../parts/Toast";
@@ -17,24 +22,25 @@ import { MoveSheet } from "./moves";
 import { ArchiveSheet, RenameSheet, SureSheet } from "./sheets";
 import { WorktreeSheet } from "./worktree";
 
-/** What the acts do on the screen: a sheet opened, a chat shown. */
-type Screen = { open: (sheet: ReactNode) => void; show: () => void };
+/** What the acts do on the screen: a sheet opened, a page over the others, a chat shown. */
+type Screen = { open: (sheet: ReactNode) => void; deep: (page: ReactNode) => void; show: () => void };
 const Below = createContext<RefObject<Screen | null> | null>(null);
 
 /** Stands where sheets open and pages turn, for the acts, which stand above both. */
 export function Asking() {
   const at = use(Below)!;
   const { open } = useSheet();
+  const { open: deep, clear } = useDeep();
   const { go } = usePages();
   useEffect(() => {
-    at.current = { open, show: () => go(2) };
+    at.current = { open, deep, show() { clear(); go(2); } };
     return () => { at.current = null; };
-  }, [at, go, open]);
+  }, [at, clear, deep, go, open]);
   return null;
 }
 
 /** What each page still to come does with a press, said in its words. */
-const LATER: Record<string, string> = { search: "Search", "new-chat": "A new chat", settings: "Settings", library: "The Library", space: "A Space's page", folders: "Folders and worktrees", watch: "A watcher", reload: "Reload", "load-into": "Load into a new chat" };
+const LATER: Record<string, string> = { "new-chat": "A new chat", space: "A Space's page", folders: "Folders and worktrees", watch: "A watcher", reload: "Reload", "load-into": "Load into a new chat" };
 
 export function Lists({ children }: { children: ReactNode }) {
   const { desk, view, acts: doing, wire } = useMine();
@@ -42,10 +48,11 @@ export function Lists({ children }: { children: ReactNode }) {
   const screen = useRef<Screen>(null);
   const acts = useMemo<Acts>(() => {
     const open = (sheet: ReactNode) => screen.current?.open(sheet);
-    const show = ({ machine, chain }: Place) => {
-      view.set({ chat: chatKey(machine, chain) });
+    const showKey = (chat: string) => {
+      view.set({ chat });
       screen.current?.show();
     };
+    const show = ({ machine, chain }: Place) => showKey(chatKey(machine, chain));
     const told = (done: Done | null | void) => { if (done?.words) say(done.words, done.undo && (() => run(done.undo!())), done.back); };
     const over = (done: Promise<Done | null | void>) => done.then(told, (why: Error) => say(why.message));
     const run = (done: Promise<Done | null | void>) => void over(done);
@@ -116,6 +123,12 @@ export function Lists({ children }: { children: ReactNode }) {
       unarchive: (at) => run(doing.unarchiveProject(at)),
       delete: (at) => open(<SureSheet title={`Delete ${at.name}?`} sub={`On ${at.on}`} read={() => doing.goes(at, "project")} yes="Delete" onYes={() => run(doing.removeProject(at))} />),
     };
+    const opens: Record<string, (id: string) => void> = {
+      chat: showKey,
+      search: () => open(<SearchSheet />),
+      settings: () => screen.current?.deep(<Settings />),
+      library: (id) => (id === "accounts" ? open(<LimitsSheet />) : screen.current?.deep(<LibraryPage id={id as LibraryId} />)),
+    };
     const later = (what: string) => say(`${LATER[what] ?? "This"} comes with a later part`);
     const on = (act: (chat: Chat) => void) => (key: string) => {
       const chat = desk.get().chats[key];
@@ -131,7 +144,7 @@ export function Lists({ children }: { children: ReactNode }) {
       seen: (chat, agent) => run(agent ? doing.seeAgent(chat, agent) : doing.clear([chat])),
       answer: (ask, answer) => run(doing.answer(ask, answer)),
       again: (chat, turn) => over(doing.again(chat, turn)),
-      ask: (what, about) => (Object.hasOwn(asks, what) ? on(asks[what]!)(about) : later(what)),
+      ask: (what, about) => (Object.hasOwn(opens, what) ? opens[what]!(about) : Object.hasOwn(asks, what) ? on(asks[what]!)(about) : later(what)),
       projects: (project) => {
         const { machine: only, archived } = view.get();
         const one = desk.get().machines?.some(({ id }) => id === only);

@@ -139,7 +139,7 @@ export function makerTile(m, mk, o = {}) {
 /**
  * What a sub-agent's newest turn ran on, as its row says it (app/agent/subagents.js `publicOf`): the model its calls
  * went to, else the one it was launched on; its coding agent, and the model that agent said answered; the upstream its
- * calls go to, whose account it spends (library/accounts.js).
+ * calls go to, whose account it spends (lib/limits.js).
  * @param {any} r @returns {RanOn}
  */
 export const subagentOn = (r) => ({

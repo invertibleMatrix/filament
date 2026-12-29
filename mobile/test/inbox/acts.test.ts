@@ -20,7 +20,7 @@ beforeEach(() => {
     if (answer instanceof Error) throw answer;
     return { at: machine, said: answer };
   };
-  acts = createActs({ send, changes: made.changes, desk: made, machines: made.machines, library: made.library, shelf: { again: () => {} } });
+  acts = createActs({ send, changes: made.changes, desk: made, machines: made.machines, library: made.library, lists: { again: () => {} } });
 });
 afterEach(() => {
   made.close();

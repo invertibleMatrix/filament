@@ -1,5 +1,5 @@
 // Rows on a card, as sheets and settings have them, and the small things that stand between them.
-import { Children, Fragment, type ReactNode } from "react";
+import { Children, Fragment, type ReactNode, type Ref } from "react";
 import { StyleSheet, TextInput, View } from "react-native";
 import { Icon } from "../look/Icon";
 import { useColors, useLook } from "../look/Look";
@@ -37,15 +37,18 @@ type ItemProps = {
   title: string; sub?: string; lead?: ReactNode; end?: ReactNode; onPress?: () => void; onHold?: () => void; label?: string;
   /** Chosen of several: a check. `on`: a switch. `goes`: it opens something. */
   picked?: boolean; on?: boolean; goes?: boolean; value?: string; code?: boolean;
+  ref?: Ref<View>;
 };
-export function Item({ title, sub, lead, end, onPress, onHold, label, picked, on, goes, value, code }: ItemProps) {
+export function Item({ title, sub, lead, end, onPress, onHold, label, picked, on, goes, value, code, ref }: ItemProps) {
   const c = useColors();
   return (
     <Press
+      ref={ref}
       disabled={!onPress}
       onPress={onPress}
       onHold={onHold}
       label={label ?? [title, sub, value].filter(Boolean).join(", ")}
+      role={on !== undefined ? "switch" : undefined}
       state={on !== undefined ? { checked: on } : picked !== undefined ? { selected: picked } : undefined}
       style={styles.item}
     >

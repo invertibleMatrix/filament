@@ -106,14 +106,14 @@ it("tunes the model with its sheet left open, and shows only what the model lets
   const effort = await sheet(/^Effort High/);
   await press(effort.getByRole("button", { name: "Low" }));
   expect(effort.getByText("Quick answers. Good for small edits and questions.")).toBeTruthy();
-  await press(effort.getByRole("button", { name: /^Fast/ }));
+  await press(effort.getByRole("switch", { name: /^Fast/ }));
   await press(effort.getByRole("button", { name: "1M" }));
   expect(effort.getByText("The chat compacts as it nears 1M tokens.")).toBeTruthy();
   await settle();
   expect(talk.get().setup).toMatchObject({ level: "low", fast: true, window: 1_000_000 });
   expect(screen.getByTestId("sheet")).toBeTruthy();
   await act(async () => acts.pick(SOURCES.find((s) => s.id === "codex")!.choices[0]));
-  expect(effort.queryByRole("button", { name: /^Fast/ })).toBeNull();
+  expect(effort.queryByRole("switch", { name: /^Fast/ })).toBeNull();
   expect(effort.queryByText("Context window")).toBeNull();
   expect(talk.get().setup.level).toBe("low");
 });

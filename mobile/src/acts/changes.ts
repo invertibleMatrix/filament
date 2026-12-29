@@ -28,8 +28,15 @@ const projectId = (project: string) => `project:${project}`;
 /** Among the archived ones, and among the transcripts of rounds and agents (store/shelf.ts). */
 const shelfId = (chain: string) => `shelf:${chain}`;
 const insideId = (chain: string) => `inside:${chain}`;
+/** Open, and in no list (store/opened.ts). */
+const openId = (chain: string) => `open:${chain}`;
 /** A chat's row, wherever its machine's lists have it. */
-export const rowIn = (rows: Rows, chain: string): Row | undefined => rows[chatId(chain)] ?? rows[shelfId(chain)] ?? rows[insideId(chain)];
+export const rowIn = (rows: Rows, chain: string): Row | undefined => rows[chatId(chain)] ?? rows[shelfId(chain)] ?? rows[insideId(chain)] ?? rows[openId(chain)];
+/** The machine and the chat there that a chat's key names (rules/family.js `chatKey`). */
+export function chainIn(key: string): Place | null {
+  const [, machine, chain] = /^m:([^/]+)\/chat:(.+)$/.exec(key) ?? [];
+  return machine && chain ? { machine, chain } : null;
+}
 const nowId = (chain: string) => `now:chat:${chain}`;
 const agentId = (agent: string) => `now:thread:${agent}`;
 const askId = (ask: string) => `ask:${ask}`;
@@ -61,7 +68,7 @@ function laidOver(rows: Rows, all: readonly Laid[], was: Rows | undefined): Rows
   const put = (id: string, change: Readonly<Record<string, unknown>>) => { if (next[id]) next[id] = steady(was?.[id], { ...next[id], ...change }); };
   // Now's own row of a chat says some of what its row in the lists does.
   const putBoth = (chain: string, change: Readonly<Record<string, unknown>>) => {
-    for (const id of [chatId(chain), shelfId(chain), insideId(chain)]) put(id, change);
+    for (const id of [chatId(chain), shelfId(chain), insideId(chain), openId(chain)]) put(id, change);
     const now = next[nowId(chain)];
     if (now) put(nowId(chain), Object.fromEntries(Object.entries(change).filter(([key]) => key in now)));
   };
@@ -82,6 +89,7 @@ function laidOver(rows: Rows, all: readonly Laid[], was: Rows | undefined): Rows
     else if ("back" in change) {
       next[chatId(chain)] ??= change.back;
       delete next[shelfId(chain)];
+      delete next[openId(chain)];
     }
     else if ("seen" in change) {
       put(chatId(chain), { unread: false });

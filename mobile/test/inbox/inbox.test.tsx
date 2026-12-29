@@ -9,6 +9,7 @@ import { Inbox } from "../../src/inbox/Inbox";
 import { createOutcomes } from "../../src/inbox/outcomes";
 import { LookProvider } from "../../src/look/Look";
 import { MineProvider, type Mine } from "../../src/machines/mine";
+import { DeepPages } from "../../src/move/Deep";
 import { PagesProvider, usePages } from "../../src/move/Pages";
 import { MenuProvider } from "../../src/parts/Menu";
 import { SheetProvider } from "../../src/parts/Sheet";
@@ -44,7 +45,7 @@ const show = async (o: Parameters<typeof given>[0] = {}) => {
     if (said instanceof Error) throw said;
     return { at: machine, said: await said };
   };
-  const acts = createActs({ send, changes: made.changes, desk: made, machines: made.machines, library: made.library, shelf: { again: jest.fn() } });
+  const acts = createActs({ send, changes: made.changes, desk: made, machines: made.machines, library: made.library, lists: { again: jest.fn() } });
   const mine = {
     acts, desk: made.desk, view: made.view, inbox: made.inbox, outcomes: createOutcomes(acts.outcome),
     machines: { now: createStore({ ...made.machines.get(), about: {}, gone: null }) },
@@ -52,7 +53,7 @@ const show = async (o: Parameters<typeof given>[0] = {}) => {
   } as unknown as Mine;
   await render(
     <GestureHandlerRootView><SafeAreaProvider initialMetrics={metrics}><LookProvider theme="dark"><MineProvider mine={mine}><ToastProvider>
-      <Lists><PagesProvider><MenuProvider><SheetProvider><Asking /><Reach /><Inbox onOpen={onOpen} /></SheetProvider></MenuProvider></PagesProvider></Lists>
+      <Lists><PagesProvider><MenuProvider><SheetProvider><DeepPages><Asking /><Reach /><Inbox onOpen={onOpen} /></DeepPages></SheetProvider></MenuProvider></PagesProvider></Lists>
     </ToastProvider></MineProvider></LookProvider></SafeAreaProvider></GestureHandlerRootView>,
   );
   await settle();

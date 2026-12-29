@@ -9,14 +9,8 @@ import { keptField, segment } from "../lib/fields.js";
 import { browseFolder, pathExample } from "../lib/folder-browse.js";
 import { state } from "../state.js";
 import { MODES, ruleWords } from "../lib/modes.js";
+import { cardWaits, MODE_ROW, switchOf, WAIT_ROW } from "../lib/new-chat-words.js";
 import { mountPlacePage } from "./place-page.js";
-
-/** The waits the row offers, in minutes; 0: until you answer. */
-const CARD_WAITS = Object.freeze([5, 10, 30, 60, 0]);
-/** A card's wait where no layer sets one: the setting's own default (services/session-settings.js `loop.cardWait`). */
-const CARD_WAIT_MINUTES = 10;
-/** A wait in minutes, in words: "10 min", "1 h", "1 h 30 min". @param {number} n */
-const minutesWords = (n) => (n < 60 ? `${n} min` : `${Math.floor(n / 60)} h${n % 60 ? ` ${n % 60} min` : ""}`);
 
 /** Settings search's words for this page (search.js, HS-D68): each row it draws, checked against its code by a test. */
 export const SEARCH_ROWS = Object.freeze([
@@ -62,7 +56,7 @@ export function permissionRows(kit, project) {
       modeRow(),
       // Always allow is on the card from a call's first ask (HarnessV4_Tasks E3); the count is Memory's offer, and the
       // line a client that draws no card is told.
-      kit.switchRow("loop.learnedPermissions.enabled", "Learn from approvals", "When the agent asks, Always allow in this project is offered from the first time, and what you always allow runs without asking. Off: it asks every time.", true),
+      kit.switchRow(...switchOf("loop.learnedPermissions.enabled")),
       row("Offered in Memory after", "How many approvals of the same call before Memory lists it under Offered, and an app that shows no card is told.",
         keptField(m, String(place.value("loop.learnedPermissions.afterApprovals") ?? 5), async (v) => {
           const n = Number(v);
@@ -89,7 +83,7 @@ export function permissionRows(kit, project) {
   function modeRow() {
     const now = String(place.value("loop.permissions") || "edit");
     const mode = MODES.find((x) => x.id === now) || MODES[1];
-    return row("New chats start in", `${mode.desc} Every chat that has not picked its own mode follows this, from its next step.`,
+    return row(MODE_ROW.label, `${mode.desc} ${MODE_ROW.desc}`,
       segment(m, MODES.map((x) => ({ value: x.id, label: x.label, title: x.desc })), now, (v) => { if (v !== now) void write({ patch: { "loop.permissions": v } }); }, "New chats start in"),
       { path: "loop.permissions", wide: true });
   }
@@ -99,11 +93,8 @@ export function permissionRows(kit, project) {
    * before Filament says no for you, or until you answer. A wait set otherwise (`/set cardWait 45`) is a choice of its own.
    */
   function cardWaitRow() {
-    const set = Number(place.value("loop.cardWait") ?? CARD_WAIT_MINUTES);
-    const now = Number.isFinite(set) && set >= 0 ? set : CARD_WAIT_MINUTES;
-    const minutes = CARD_WAITS.includes(now) ? CARD_WAITS : [...CARD_WAITS.filter((n) => n > 0), now, 0].sort((a, b) => (a || Infinity) - (b || Infinity));
-    const options = minutes.map((n) => ({ value: String(n), label: n ? minutesWords(n) : "Until I answer" }));
-    return row("Cards wait for your answer", "How long a permission card waits before Filament says no for you, when you are away. The agent hears that nobody answered and goes on with the rest of its work, and Now keeps a line saying so. A question it asks you waits until you answer.",
+    const { now, options } = cardWaits(place.value("loop.cardWait"));
+    return row(WAIT_ROW.label, WAIT_ROW.desc,
       segment(m, options, String(now), (v) => { if (Number(v) !== now) void write({ patch: { "loop.cardWait": Number(v) } }); }, "Cards wait for your answer"),
       { path: "loop.cardWait", wide: true });
   }

@@ -8,6 +8,7 @@ import { createDesk } from "../../src/chats/gather";
 import { keptView } from "../../src/chats/view";
 import { createInbox } from "../../src/inbox/gather";
 import { createKept } from "../../src/store/kept";
+import { createOpened } from "../../src/store/opened";
 import { createShelf } from "../../src/store/shelf";
 import { createStore } from "../../src/store/store";
 import type { Phone } from "../../src/wire/phone";
@@ -30,9 +31,10 @@ export async function app(there: readonly Filament[], code: "/code" | "/code-vie
   const kept = createKept({ files, wire, machines, phone });
   const { view } = keptView(kept, machines);
   const shelf = createShelf({ wire, feeds: kept.feeds, view });
-  const changes = createChanges(shelf.now);
+  const opened = createOpened({ wire, feeds: shelf.now, view });
+  const changes = createChanges(opened.now);
   const { desk, clear, close } = createDesk({ machines, feeds: changes.now, library: kept.library, view, phone, lacks: shelf.lacks });
-  const acts = createActs({ send: createSend({ wire, machines }), changes, desk: { clear }, machines, library: kept.library, shelf });
+  const acts = createActs({ send: createSend({ wire, machines }), changes, desk: { clear }, machines, library: kept.library, lists: { again(machine) { shelf.again(machine); opened.again(machine); } } });
   wire.machines(all);
   // Lost this often in a row, a line waits longer each time before it opens itself again. The person's next press opens it at once: this is theirs.
   for (const { id } of all) {
@@ -40,7 +42,7 @@ export async function app(there: readonly Filament[], code: "/code" | "/code-vie
     line.standing.subscribe(() => { if (line.standing.get().state === "off") setTimeout(() => void line.call("/api/spaces").catch(() => {}), 50); });
   }
   return {
-    acts, desk, view, wire, net, machines, all, inbox: createInbox({ feeds: changes.now, desk, view }),
+    acts, desk, view, wire, net, machines, all, opened, inbox: createInbox({ feeds: changes.now, desk, view }),
     /** A chat's row as the lists have it, what it is made of there, and as its machine's own feed has it. */
     row: (chain: string, machine = all[0]!.id) => desk.get().chats[`m:${machine}/chat:${chain}`],
     changed: (chain: string, machine = all[0]!.id) => changes.now.get().by[machine]?.rows[`chat:${chain}`],
@@ -48,6 +50,7 @@ export async function app(there: readonly Filament[], code: "/code" | "/code-vie
     async close() {
       close();
       changes.close();
+      opened.close();
       shelf.close();
       wire.close();
       await kept.close();

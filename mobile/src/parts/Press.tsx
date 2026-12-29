@@ -14,6 +14,7 @@ export type PressProps = {
   onHold?: () => void;
   /** What it does, for one who does not see it. Left out where its own words say it. */
   label?: string;
+  role?: "button" | "switch";
   state?: AccessibilityState;
   disabled?: boolean;
   /** A button gives way a little; a row only lights up. */
@@ -30,7 +31,7 @@ export type PressProps = {
 const QUICK = { in: 40, out: 280 };
 const HOLD_ACTION = [{ name: "longpress", label: "Show menu" }];
 
-export function Press({ onPress, onHold, label, state, disabled, sinks, lit, slop, style, ref, testID, children }: PressProps) {
+export function Press({ onPress, onHold, label, role = "button", state, disabled, sinks, lit, slop, style, ref, testID, children }: PressProps) {
   const c = useColors();
   const hold = onHold && (() => {
     taken.value = true;
@@ -42,7 +43,7 @@ export function Press({ onPress, onHold, label, state, disabled, sinks, lit, slo
       ref={ref as never}
       testID={testID}
       accessible
-      accessibilityRole="button"
+      accessibilityRole={role}
       accessibilityLabel={label}
       accessibilityState={disabled ? { ...state, disabled } : state}
       accessibilityActions={onHold ? HOLD_ACTION : undefined}

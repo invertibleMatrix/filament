@@ -32,6 +32,8 @@ export type Chat = {
   from: string;
   /** Null while one machine's chats are listed alone. */
   runs: RunsOn | null;
+  /** The chat on another machine that this row of its lead's machine stands for; "" for the chat itself. */
+  standsFor: string;
   thread: boolean;
   pinned: boolean;
   archived: boolean;

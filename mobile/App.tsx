@@ -33,13 +33,17 @@ export default function App({ mine, theme, Talk }: Given & { mine: Mine }) {
     <GestureHandlerRootView style={styles.whole}>
       <SafeAreaProvider>
         <KeyboardProvider>
-          <LookProvider theme={theme}>
-            <MineProvider mine={mine}><Phone Talk={Talk} /></MineProvider>
-          </LookProvider>
+          <MineProvider mine={mine}><Looks theme={theme}><Phone Talk={Talk} /></Looks></MineProvider>
         </KeyboardProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );
+}
+
+/** As the person set it on this phone, unless `theme` says which. */
+function Looks({ theme, children }: { theme?: "dark" | "light"; children: ReactNode }) {
+  const set = useStore(useMine().prefs, (prefs) => prefs.theme);
+  return <LookProvider theme={theme ?? (set || undefined)}>{children}</LookProvider>;
 }
 
 function Phone({ Talk }: Given) {
@@ -49,8 +53,8 @@ function Phone({ Talk }: Given) {
       <MenuProvider>
         <SheetProvider>
           <Gone />
-          <Asking />
           <DeepPages>
+            <Asking />
             <Pages chat={Talk ? <ChatPage key="chat" /> : <ChatLater key="chat" />} />
           </DeepPages>
         </SheetProvider>
