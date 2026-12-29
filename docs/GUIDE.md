@@ -6993,7 +6993,9 @@ but its screenshots are files in the temp folder, outside the project, which the
   its dot blue while they work and orange while one asks you, else the answers you have not opened. While
   another view shows, the Chat tab's dot says the agent works (blue) or waits for your answer (orange). The address
   carries the view (`#/task/<id>/overview`, `#/task/<id>/side`, `#/task/<id>/plan`; an old `#/task/<id>/team` opens
-  Agents), so a reload or a link lands on it.
+  Agents), so a reload or a link lands on it. A sub-agent has one too (`#/task/<id>/agent/<its id>`): its chat, with the
+  sub-agent in its pane beside it — what its row opens in the left bar, on this machine and on every other one, and in
+  a notification or the tray's card.
 - **The status capsule**, first in the row under the message box, says what the chat is doing in a few words, and is
   gone while nothing runs or waits: *Needs you · 2* in orange while the turn or an agent asks you something (with how many others work), *Making
   room · 42%* while a compaction runs, *Working | step 12* while a turn runs (how long on hover: the live line keeps

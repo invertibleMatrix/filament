@@ -93,8 +93,8 @@ const ranOnOf = (v) => {
   return Object.keys(on).length ? on : null;
 };
 
-/** Where a row's chat opens in its machine's page: its chat, a thread's on its Sub Agents view (watch.js `chatRoute`). @param {There} t */
-export const deskRoute = (t) => `#/task/${encodeURIComponent(t.chain)}${t.thread ? "/side" : ""}`;
+/** Where a row's chat opens in its machine's page: its chat, a sub-agent's row with it beside the chat (watch.js `chatRoute`). @param {There} t */
+export const deskRoute = (t) => `#/task/${encodeURIComponent(t.chain)}${t.thread ? `/agent/${encodeURIComponent(t.thread)}` : ""}`;
 
 /** @param {any} m @returns {DeskMachine | null} */
 function machineOf(m) {

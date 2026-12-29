@@ -380,6 +380,7 @@ test("two opens close together: the later one's chat is the one marked, whatever
 test("the chat an address names", () => {
   assert.equal(chainOfHash("#/task/abc"), "abc");
   assert.equal(chainOfHash("#/task/a%20b/side"), "a b");
+  assert.equal(chainOfHash("#/task/a%20b/agent/sa_1"), "a b", "a sub-agent's row: its chat's row is marked");
   for (const h of ["#/", "#/settings", "", null, undefined, "#/new/x"]) assert.equal(chainOfHash(h), null, String(h));
 });
 

@@ -583,7 +583,7 @@ describe("the rail, run", () => {
     t.r.select(LOCAL_ID);
     assert.equal(t.r.openOn("m-box", chatRoute({ chain: "chat 7/#x", thread: "s2" })), true);
     await t.settle();
-    assert.equal(v.webContents.loads.at(-1), "https://box.tail1234.ts.net/ui/harness.html#/task/chat%207%2F%23x/side", "its chat opened in its page");
+    assert.equal(v.webContents.loads.at(-1), "https://box.tail1234.ts.net/ui/harness.html#/task/chat%207%2F%23x/agent/s2", "its chat opened in its page");
     assert.equal(t.r.active(), "m-box");
     const n = v.webContents.loads.length;
     for (const bad of ["javascript:alert(1)", "https://elsewhere.example/#/", "#/new/a b", "", "#/x#/y"]) assert.equal(t.r.openOn("m-box", bad), false, bad);

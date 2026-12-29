@@ -1,6 +1,6 @@
 // @ts-check
 // The harness application: the shell's frames filled with the three regions, the hash router (`#/` a new task,
-// `#/task/<chainId>` a session — `/plan` or `/side` after it, its view; settings and the control room
+// `#/task/<chainId>` a session — `/plan` or `/side` after it, its view, `/agent/<id>` an agent of it beside it; settings and the control room
 // arrive with their screens and render the conversation meanwhile), and the turn's conductor — send (a plain message, a
 // resume, or a steer into a live run's mailbox), the stream into the transcript, the run's events onto the
 // same turn, the footer from the record, stop, fork, open. A task is a native session (HarnessV2 §3): the
@@ -471,7 +471,7 @@ const page = {
   get newChatModel() { return newChatModel; }, get noRefusal() { return noRefusal; },
   get noteCompacting() { return noteCompacting; }, get noteOverruled() { return noteOverruled; },
   get nowIn() { return nowIn; }, get openBeside() { return openBeside; },
-  get openBringBack() { return openBringBack; }, get openChain() { return openChain; },
+  get openAgentOf() { return openAgentOf; }, get openBringBack() { return openBringBack; }, get openChain() { return openChain; },
   get openFlowRow() { return openFlowRow; }, get openFork() { return openFork; },
   get openMoveOn() { return openMoveOn; }, get openOverviewAt() { return openOverviewAt; },
   get openSession() { return openSession; }, get openSetup() { return openSetup; },
@@ -864,7 +864,7 @@ const besideThreads = new Map();
 subagentStore.onChange(() => { if (rail.front().some((t) => parseThreadTabId(t))) rail.paintHeads(); });
 
 const {
-  openSubagent, stopSubagent, retrySubagent, openBeside, detachSubagent, stopAgentTask, stopCommand, readCommands,
+  openSubagent, openAgentOf, stopSubagent, retrySubagent, openBeside, detachSubagent, stopAgentTask, stopCommand, readCommands,
   cancelComeBack, dropWakeAgain, removeThread, showBeside, commandIds, setComeBack, setIdleWake, setThreadWaits,
   setCommands, readThreadCards, setAgentTasks, setWatchers, setReviews, ownAgentMoved, subagentName, stopCheck,
 } = createAgentActs(page);
@@ -2333,13 +2333,9 @@ const sidebar = createSidebar(shell.sidebarHost, {
   }),
   // A fresh task that receives the session as memory material on its first turn (the row itself opens it in place).
   onLoadSession: (s) => void leaving(() => { loadIntoNewTask(s); leaveScreen(); }),
-  // A thread a row of Now names: its chat, the thread in its tile beside it — over the chat where the window has no room
-  // for the panes —, not the Agents tab (the owner's of 12-07: "clicking any sub agent from the left side bar should
-  // open that sub agent on the right side instead of opening the Agents page"). Its tile belongs to the chat just shown
-  // (`selectChat` hands the rail its chat at once), and draws the thread once the agents' list is that chat's.
+  // A thread a row of Now names: its chat, the thread in its tile beside it (`openAgentOf`).
   onOpenThread: (s, id) => void leaving(() => {
-    openSession(s, { push: true, view: "chat" });
-    rail.openTab(threadTabId(id));
+    openAgentOf(s, id, { push: true });
     leaveScreen();
   }),
   onOpenFolder: () => openFolder(),

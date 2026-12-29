@@ -121,9 +121,9 @@ describe("lib/desk.js: what the app tells, read", () => {
     for (const k of ["/srv/git/app", "../app", "./app", "C:/repos/app", "c:/x", "~/app", "\\\\server\\share", "github.com", "github.com/", "", "a b/c", null, 7]) assert.equal(mergeKey(k), null, String(k));
   });
 
-  test("deskRoute: a chat's address on its machine's page, a thread's on its Sub Agents view", () => {
+  test("deskRoute: a chat's address on its machine's page, a sub-agent's with it beside the chat", () => {
     assert.equal(deskRoute({ chain: "s1", thread: null }), "#/task/s1");
-    assert.equal(deskRoute({ chain: "a/b", thread: "t1" }), "#/task/a%2Fb/side");
+    assert.equal(deskRoute({ chain: "a/b", thread: "t1" }), "#/task/a%2Fb/agent/t1");
   });
 
   test("deskGroups: every machine's Now as one, newest first; a machine left out, none of its", () => {

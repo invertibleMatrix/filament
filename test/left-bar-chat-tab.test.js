@@ -30,7 +30,11 @@ test("a thread a row of Now names opens its chat on Chat, the thread in its tile
   const bar = src.slice(src.indexOf("const sidebar = createSidebar(shell.sidebarHost, {"));
   // (changed with the review of 12-10: the act is done inside `leaving`, which asks a page that holds unsaved work first)
   const door = bar.slice(bar.indexOf("onOpenThread: (s, id) => void leaving(() => {"), bar.indexOf("onOpenFolder:"));
-  assert.match(door, /^onOpenThread: \(s, id\) => void leaving\(\(\) => \{\n\s*openSession\(s, \{ push: true, view: "chat" \}\);\n\s*rail\.openTab\(threadTabId\(id\)\);\n\s*leaveScreen\(\);\n\s*\}\),/);
+  assert.match(src, /const openAgentOf = \(s, id, \{ push = false \} = \{\}\) => \{\n\s*openSession\(s, \{ push, view: "chat" \}\);\n\s*rail\.openTab\(threadTabId\(id\)\);\n\s*\};/);
+  // A row of another machine's list, a notification and the tray's card come by its address: the same door, the address
+  // the chat's own after, so the row pressed again is heard again.
+  assert.match(src, /if \(route\.agent\) \{\n\s*history\.replaceState\(null, "", routeFor\("task", \{ id: route\.id \}\)\);\n\s*narrowNav\?\.toChat\(\);\n\s*openAgentOf\(row, route\.agent\);\n\s*return;/);
+  assert.match(door, /^onOpenThread: \(s, id\) => void leaving\(\(\) => \{\n\s*openAgentOf\(s, id, \{ push: true \}\);\n\s*leaveScreen\(\);\n\s*\}\),/);
   assert.doesNotMatch(door, /views\.(show|side)/, "never the Agents tab");
   // The tile it opens offers the Agents tab's Retry for a failed thread, by the same door.
   assert.match(src, /renderThreadPane\(body, \{[^\n]*again: \(aid\) => retrySubagent\(aid\) \}\);/);

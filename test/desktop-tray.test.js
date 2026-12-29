@@ -77,8 +77,8 @@ describe("the card's window", () => {
   test("open is heard with a chat's place in the harness alone", () => {
     const origin = "http://127.0.0.1:20300";
     const at = `${origin}/ui/tray-card.html`;
-    for (const route of ["#/task/mvirh4xk-bd4b57d9", "#/task/c%202/side", "#/task/c2/team", "#/task/c2/overview"]) assert.equal(cardHears("open", at, origin, route), true, route);
-    for (const route of [undefined, "", "#/settings/general", "#/task/", "#/task/a/b", "#/task/c2/elsewhere", "https://example.com/#/task/c", "#/task/c\njs", "#/task/" + "x".repeat(300), /** @type {any} */ (["#/task/c"])])
+    for (const route of ["#/task/mvirh4xk-bd4b57d9", "#/task/c%202/side", "#/task/c2/team", "#/task/c2/overview", "#/task/c2/agent/sa_1%2F2"]) assert.equal(cardHears("open", at, origin, route), true, route);
+    for (const route of [undefined, "", "#/settings/general", "#/task/", "#/task/a/b", "#/task/c2/elsewhere", "#/task/c2/agent", "#/task/c2/agent/", "#/task/c2/agent/a/b", "https://example.com/#/task/c", "#/task/c\njs", "#/task/" + "x".repeat(300), /** @type {any} */ (["#/task/c"])])
       assert.equal(cardHears("open", at, origin, route), false, String(route));
     assert.equal(cardHears("open", "http://127.0.0.1:20301/ui/tray-card.html", origin, "#/task/c"), false, "another port's page");
     assert.equal(harnessRoute("#/task/c2/side"), "#/task/c2/side");
@@ -304,7 +304,7 @@ describe("the harness, watched", () => {
     t += WATCH_MS;
     assert.deepEqual((/** @type {any} */ (await w.look())).needsNew.map((/** @type {any} */ r) => r.fact), ["asks: Which branch?"], "a new question in the same chat: told again");
     assert.equal(chatRoute(second.needsNew[0]), "#/task/c1");
-    assert.equal(chatRoute({ chain: "c1", thread: "s1" }), "#/task/c1/side");
+    assert.equal(chatRoute({ chain: "c1", thread: "s/1" }), "#/task/c1/agent/s%2F1", "a sub-agent of it, beside it");
   });
 
   test("a turn that ended: told when it failed, ran long, or was a team's lead's; a short one, a stopped one, not", async () => {
@@ -1458,6 +1458,7 @@ describe("every machine, watched", () => {
     const page = "http://127.0.0.1:20300/ui/harness.html";
     assert.deepEqual(shownAt(`${page}#/task/u2nhoqpg`), { chat: "u2nhoqpg", home: false });
     assert.deepEqual(shownAt(`${page}?only=1#/task/u2nhoqpg/plan`), { chat: "u2nhoqpg", home: false });
+    assert.deepEqual(shownAt(`${page}#/task/u2nhoqpg/agent/sa_1`), { chat: "u2nhoqpg", home: false });
     assert.deepEqual(shownAt(`${page}#/your-space`), { chat: null, home: true });
     assert.deepEqual(shownAt(`${page}#/library/agents`), { chat: null, home: false });
     assert.deepEqual(shownAt(`${page}#/task/%E0`), { chat: null, home: false }, "an address cut short shows none");

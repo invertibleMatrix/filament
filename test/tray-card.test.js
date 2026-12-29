@@ -88,7 +88,7 @@ describe("the tray's card", () => {
     assert.equal(headFacts(view({ part: "now", now })).pill, "1 needs you");
     el.querySelector("now-row").dispatch("click");
     assert.deepEqual(opened, ["#/task/c1"], "its chat, in the harness");
-    assert.equal(routeOf({ chain: "c 2", thread: "t1" }), "#/task/c%202/side", "a thread on its chat's Sub Agents view");
+    assert.equal(routeOf({ chain: "c 2", thread: "t1" }), "#/task/c%202/agent/t1", "a sub-agent, beside its chat");
   });
 
   test("Now, quiet: the harness's line for it; the model calls in flight with their speed; the day in a line that shows Today", () => {

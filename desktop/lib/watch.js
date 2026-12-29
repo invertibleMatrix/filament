@@ -66,12 +66,12 @@ const SPACE_PATH = "/your-space?glance=0";
 /** A chat's own turn, not a sub-agent's run nor a replay. @param {any} r */
 const isTurn = (r) => r?.kind === "agent-turn" || r?.kind === "coding-agent";
 
-/** Where a chat opens in the harness: its chat, a thread's on its Sub Agents view. @param {{ chain: string, thread?: string | null }} r */
-export const chatRoute = (r) => `#/task/${encodeURIComponent(r.chain)}${r.thread ? "/side" : ""}`;
+/** Where a chat opens in the harness: its chat, a sub-agent's with it beside the chat. @param {{ chain: string, thread?: string | null }} r */
+export const chatRoute = (r) => `#/task/${encodeURIComponent(r.chain)}${r.thread ? `/agent/${encodeURIComponent(r.thread)}` : ""}`;
 
 /**
  * What a harness page's address shows, as the tick's note leaves it out of the machine showing in the window you are in
- * (notes.js `tickNote`): the chat at `#/task/<id>`, on any of its views (ui/harness/lib/router.js), and whether it is
+ * (notes.js `tickNote`): the chat at `#/task/<id>`, on any of its views or at an agent of it (ui/harness/lib/router.js), and whether it is
  * Home (`#/your-space`). @param {string} url @returns {{ chat: string | null, home: boolean }}
  */
 export const shownAt = (url) => {
@@ -79,7 +79,7 @@ export const shownAt = (url) => {
   try {
     hash = new URL(String(url)).hash;
   } catch {}
-  const m = /^#\/task\/([^/?#]+)(?:\/[a-z]+)?$/.exec(hash);
+  const m = /^#\/task\/([^/?#]+)(?:\/[a-z]+|\/agent\/[^/?#]+)?$/.exec(hash);
   let chat = null;
   if (m)
     try {
