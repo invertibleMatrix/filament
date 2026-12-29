@@ -64,6 +64,19 @@ export const GONE_ON_TIP = "Retry went on with the turn above where it stopped: 
 export const UNANSWERED_WORDS = "Nobody answered the card above in time — Filament said no for you, and the agent went on without it";
 /** Filament's line that begins the turn it starts where the chat moved (sessions/switch-question.js `movedOnLine`). */
 const MOVED_ON = /^\[Filament: the person moved this chat to you \((.+?)\) from (.+?) while \2's turn ran\./;
+/** A side of a move as the page says it: a coding agent by its login's title, a model by the page's name for it. @param {string} n */
+const sideNamed = (n) => (/\s/.test(n) ? n : prettyModel(n) || n);
+/**
+ * Who took a message over where the person moved the chat while the turn above ran, from its first step on, with the
+ * messages held for it. Without the names, on a turn from before the record kept them.
+ * @param {number} from  the turn whose message it is @param {{ from: string, to: string } | null | undefined} sides @param {string} [held]
+ */
+export function tookOverWords(from, sides, held = "") {
+  const what = `your message from turn ${from}${held ? ` and ${held}` : ""}`;
+  if (!sides?.to) return `Continued ${what} after the model switch`;
+  const [was, now] = [sideNamed(sides.from), sideNamed(sides.to)];
+  return was && was !== now ? `${now} took over from ${was}, on ${what}` : `${now} went on after the switch, on ${what}`;
+}
 /**
  * What began the turn Filament starts where the person moved the chat to another engine, provider or account while the
  * turn above ran (core/turn-by.js `switch`; the owner's of 12-05), in its message's place: where it went on and where it
@@ -75,10 +88,9 @@ const MOVED_ON = /^\[Filament: the person moved this chat to you \((.+?)\) from 
 export function movedOnWords(said) {
   const text = String(said || "");
   const m = MOVED_ON.exec(text);
-  const named = (/** @type {string} */ n) => (/\s/.test(n) ? n : prettyModel(n) || n);
   const read = text.replace(/^\[Filament: /, "").replace(/\]$/, "");
   return {
-    words: m ? `Filament went on by itself on ${named(m[1])} — you moved this chat there from ${named(m[2])} while the turn above ran` : "Filament went on by itself where you moved this chat while the turn above ran",
+    words: m ? `Filament went on by itself on ${sideNamed(m[1])} — you moved this chat there from ${sideNamed(m[2])} while the turn above ran` : "Filament went on by itself where you moved this chat while the turn above ran",
     title: `No message of yours began this turn.${read ? ` What the agent read: ${read.charAt(0).toUpperCase()}${read.slice(1)}` : ""}`,
   };
 }

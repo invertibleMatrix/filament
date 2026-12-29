@@ -8,6 +8,7 @@ import { waitsForYou } from "../lib/overview.js";
 import { VIEW_ONLY_WORDS } from "../composer/composer.js";
 import { turnEnded } from "../lib/queue-rules.js";
 import { prettyModel } from "../lib/families.js";
+import { movesTo } from "../lib/switch-ask.js";
 import { takeAccountReceipt, newestOnRecord } from "../conversation/history.js";
 
 /** @param {import("../app.js").Page} page */
@@ -95,6 +96,9 @@ export function createSwitches(page) {
    *   keptFor?: number | null, heard?: number, card?: HTMLElement | null, cardFor?: string }} ChatSwitch
    */
 
+  /** The name of the side a move goes to, where the server says one. @param {any} m @returns {{ title?: string }} */
+  const titleOf = (m) => (m.title ? { title: String(m.title) } : {});
+
   /**
    * What the events feed said of a chat's switch (`switch`; sessions/service.js, the owner's of 12-05: "i should be able
    * to switch models and efforts in a running turn"), or a read or an answer of it: the view as it stands — what the
@@ -134,7 +138,7 @@ export function createSwitches(page) {
     sw.heard = (sw.heard || 0) + 1;
     sw.switchFrom = msg.switchFrom || msg.moves?.switchFrom || msg.owed?.switchFrom || null;
     if (msg.fellThrough) {
-      const name = prettyModel(sw.move?.name || msg.fellThrough.name);
+      const name = sw.move?.name ? movesTo(sw.move) : prettyModel(msg.fellThrough.name);
       sw.move = null;
       moveNotMade(chat, `The chat did not go on on ${name}: ${String(msg.fellThrough.why || "its turn was not started")}`);
     } else if (msg.ended) {
@@ -142,14 +146,14 @@ export function createSwitches(page) {
       sw.on = null;
       sw.takes = null;
       sw.pending = null;
-      if (msg.moves) sw.move = { name: String(msg.moves.name || ""), carry: was?.carry ?? null, ...(was?.sideModel ? { sideModel: was.sideModel } : {}), ...(was?.loop ? { loop: true } : {}), phase: was?.phase === "free" ? "free" : "owed", ended: true };
+      if (msg.moves) sw.move = { name: String(msg.moves.name || ""), ...titleOf(msg.moves), carry: was?.carry ?? null, ...(was?.sideModel ? { sideModel: was.sideModel } : {}), ...(was?.loop ? { loop: true } : {}), phase: was?.phase === "free" ? "free" : "owed", ended: true };
       else if (was && !was.ended) {
         sw.move = null;
-        moveNotMade(chat, `The chat did not move to ${prettyModel(was.name)}: its turn was stopped or failed before it moved`);
+        moveNotMade(chat, `The chat did not move to ${movesTo(was)}: its turn was stopped or failed before it moved`);
       }
     } else {
       // A move said at its step: the turn that goes on after a move taken may itself move again.
-      if (msg.moving && (!sw.move || sw.move.phase === "taken")) sw.move = { name: String(msg.moving.name || ""), carry: msg.moving.carry ?? null, ...(msg.moving.sideModel ? { sideModel: String(msg.moving.sideModel) } : {}), ...(msg.moving.loop ? { loop: true } : {}), phase: "moving" };
+      if (msg.moving && (!sw.move || sw.move.phase === "taken")) sw.move = { name: String(msg.moving.name || ""), ...titleOf(msg.moving), carry: msg.moving.carry ?? null, ...(msg.moving.sideModel ? { sideModel: String(msg.moving.sideModel) } : {}), ...(msg.moving.loop ? { loop: true } : {}), phase: "moving" };
       // A move a read says is owed: where the page's own words had it further on, it stays there. Else it stands by who
       // holds the chat as the page heard it: nothing, free; a turn of the harness's that took the chat since the move was
       // owed (`at`), the one that goes on there, which no other takes it before; another, the moved turn letting go.
@@ -158,7 +162,7 @@ export function createSwitches(page) {
         const h = state.holders.get(String(chat.chainId));
         const goesOn = !!h && h.window === "harness" && !h.own && Number(h.since) >= Number(msg.owed.at);
         if (m && m.phase !== "moving") m.ended = true;
-        else sw.move = { name: String(msg.owed.name || ""), carry: msg.owed.carry ?? null, ...(msg.owed.sideModel ? { sideModel: String(msg.owed.sideModel) } : {}), ...(msg.owed.loop ? { loop: true } : {}), phase: !h ? "free" : goesOn ? "taken" : "owed", ended: true };
+        else sw.move = { name: String(msg.owed.name || ""), ...titleOf(msg.owed), carry: msg.owed.carry ?? null, ...(msg.owed.sideModel ? { sideModel: String(msg.owed.sideModel) } : {}), ...(msg.owed.loop ? { loop: true } : {}), phase: !h ? "free" : goesOn ? "taken" : "owed", ended: true };
       }
       sw.on = msg.on || null;
       sw.takes = Array.isArray(msg.takes) ? msg.takes : null;
@@ -207,7 +211,7 @@ export function createSwitches(page) {
         if (r !== undefined) void moveMade(chat, m);
       } else {
         sw.move = null;
-        moveNotMade(chat, `Filament's events were cut off while the chat moved to ${prettyModel(m.name)}`);
+        moveNotMade(chat, `Filament's events were cut off while the chat moved to ${movesTo(m)}`);
       }
     }
     if (r === undefined) return;
@@ -225,7 +229,9 @@ export function createSwitches(page) {
     /** @type {ChatSwitch | null} */
     const sw = chat?.switching || null;
     if (!sw || !chat.chainId || viewOnlyPage()) return null;
-    const drawnFor = `${sw.heard || 0}:${sw.move?.phase || ""}`;
+    // The turn that goes on is drawn, its first row saying who took over.
+    const told = chat.live?.turn?.by === "switch";
+    const drawnFor = `${sw.heard || 0}:${sw.move?.phase || ""}:${told}`;
     if (sw.card?.isConnected && sw.cardFor === drawnFor) return sw.card;
     const id = sw.pending?.id ?? null;
     if (sw.keptFor !== id || !sw.kept) {
@@ -238,6 +244,7 @@ export function createSwitches(page) {
       onAnswer: (when, carry, sideModel) => answerSwitchNow(chat, id, when, carry, sideModel),
       writerPicker: writerPickerFor,
       kept: sw.kept,
+      told,
     });
     sw.cardFor = drawnFor;
     return sw.card;

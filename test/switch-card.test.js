@@ -4,7 +4,7 @@
 // could not follow it, and a move under way, which holds what is sent until the turn Filament starts there has ended.
 import { describe, test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { moveChoices, switchedWhat, switchWaitsWords, whenChoices } from "../src/ui/harness/lib/switch-ask.js";
+import { moveChoices, movesTo, switchedWhat, switchWaitsWords, whenChoices } from "../src/ui/harness/lib/switch-ask.js";
 import { switchNowCard } from "../src/ui/harness/conversation/interaction.js";
 import { prettyModel } from "../src/ui/harness/lib/families.js";
 import { waitsForYou } from "../src/ui/harness/lib/overview.js";
@@ -541,6 +541,8 @@ describe("what the page keeps of a chat's switch", () => {
       api: async (/** @type {string} */ path, /** @type {any} */ opts) => (seen.calls.push([path, opts?.body ?? null]), { switch: { on: ON, pending: { ...EFFORT, follows: true } } }),
       prettyModel,
       switchNowCard,
+      movesTo,
+      titleOf: (/** @type {any} */ m) => (m.title ? { title: String(m.title) } : {}),
       waitsForYou,
       newestOnRecord,
       turnEnded,
@@ -565,12 +567,35 @@ describe("what the page keeps of a chat's switch", () => {
     assert.match(app.switchNowOf(c).textContent, /message from turn 48/i);
     app.moveHolder(c, null);
     app.moveHolder(c, { window: "harness" });
-    assert.match(app.switchNowOf(c).textContent, /Claude Sonnet 5.5.*continuing.*turn 48/i);
+    assert.match(app.switchNowOf(c).textContent, /Claude Sonnet 5.5.*taking over.*turn 48/i);
     const reloaded = chat("c2");
     await app.readSwitch(reloaded);
-    assert.match(app.switchNowOf(reloaded).textContent, /Claude Sonnet 5.5.*continuing.*turn 48/i);
+    assert.match(app.switchNowOf(reloaded).textContent, /Claude Sonnet 5.5.*taking over.*turn 48/i);
     app.switchHeard(reloaded, { ended: true });
     assert.equal(app.switchNowOf(reloaded), null);
+  });
+
+  // (fails before: yes — the owner's of 12-30: "this line seem to stuck here, not sure if provider is changed or not":
+  // the same model on another account of the same agent, named by its model alone, under the work for the whole turn)
+  test("a chat moved to another account of its agent says which, and nothing stands under the turn once it is drawn", () => {
+    const { app, chat, seen } = page();
+    const home = { upstream: "cc-home", agent: true, base: "opus", effort: "xhigh", title: "Claude Code · Home" };
+    const c = chat("c3");
+    const words = () => app.switchNowOf(c)?.textContent || "";
+    app.switchHeard(c, { on: { ...ON, name: "agent/opus@xhigh" }, pending: null, moving: { id: 1, name: "agent/opus@xhigh", title: home.title, carry: null } });
+    assert.match(words(), /^Moving to Claude Code · Home/);
+    app.switchHeard(c, { ended: true, moves: { id: 1, name: "agent/opus@xhigh", title: home.title, switchFrom: 46 } });
+    assert.match(words(), /^Moving to Claude Code · Home.*turn 46/);
+    app.moveHolder(c, null);
+    app.moveHolder(c, { window: "harness" });
+    assert.equal(words(), "Claude Code · Home is taking over your message from turn 46.");
+    app.switchHeard(c, { on: { ...home, name: "agent/opus@xhigh" }, switchFrom: 46, pending: null, moving: null });
+    assert.equal(words(), "Claude Code · Home is taking over your message from turn 46.", "until its turn is on the screen");
+    c.live = { turn: { by: "switch", switchFrom: 46 } };
+    assert.equal(app.switchNowOf(c), null, "its own first row says it");
+    app.switchHeard(c, { on: { ...home, name: "agent/opus@xhigh" }, switchFrom: 46, pending: { ...EFFORT, asks: false, follows: true }, moving: null });
+    assert.match(words(), /^Switching the effort/, "a change made in that turn is said still");
+    assert.equal(seen.calls.length, 0);
   });
 
   test("a switched note follows its destination until confirmed, including on replay", () => {

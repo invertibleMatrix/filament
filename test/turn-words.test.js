@@ -27,6 +27,8 @@ describe("what began a turn", () => {
       [{ resumed: true }, ["rotateCcw", "", "Filament went on by itself — a restart cut off the turn above", ""]],
       [{ by: "unanswered" }, ["hourglass", "", "Nobody answered the card above in time — Filament said no for you, and the agent went on without it", ""]],
       [{ by: "switch", switchFrom: 3, receivedSteers: ["a"] }, ["arrowRightLeft", "", "Continued your message from turn 3 and 1 held message after the model switch", ""]],
+      [{ by: "switch", switchFrom: 46, tookOver: { from: "Claude Code · Work", to: "Claude Code · Home" } }, ["arrowRightLeft", "", "Claude Code · Home took over from Claude Code · Work, on your message from turn 46", ""]],
+      [{ by: "switch", switchFrom: 46, tookOver: { from: "Codex", to: "zai/glm-5.3" }, receivedSteers: ["a"] }, ["arrowRightLeft", "", "GLM-5.3 took over from Codex, on your message from turn 46 and 1 held message", ""]],
       [{ goalRound: { round: 2, cap: 9 } }, ["goal", "", "Filament went on by itself — the goal's round 2 of 9", ""]],
       [{ woke: true, letters: 1, deliveries: 1 }, ["terminal", "", "Filament went on by itself — a letter came", ""]],
       [{ synced: true, syncText: "[Filament: x]" }, ["refreshCw", "sync", "A sync from the project's Space — you ran it there", "What the agent read"]],

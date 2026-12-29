@@ -415,6 +415,8 @@ export function createFollow(page) {
     /** @type {any} */
     const live = { turn, aborter, reply: null, runId: null, follower: null, events: [], stopSent: false, chat, elsewhere: true, usedAt: Number(liveInfo.startedAt) || Date.now(), held: createHeldSteers({ post: page.steerPost }) };
     chat.live = live;
+    // Its first row says who took the chat over (lib/turn-words.js): the line at the foot goes.
+    if (turn.by === "switch") transcript.drawSwitching(chat);
     transcript.startLive(live);
     if (chatOf(state.currentId) === chat) composer.setLive(true, null);
     page.nowIn(chat);

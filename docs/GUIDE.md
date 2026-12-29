@@ -10554,8 +10554,9 @@ Filament's line. The next model receives your unanswered message and pictures di
 only earlier turns. If you switch back to a session that still has the question, it only gets the updates.
 A coding agent that writes this handoff is told to leave your unanswered message, and its work on it, out of its
 summary.
-The chat shows which model is continuing your message and which turn it came from, even before the first word
-of the reply. New messages wait in the queue until the continuation finishes.
+The turn that goes on opens with a line that says who took over, from whom, and which turn your message came
+from, as in *Claude Code · Home took over from Claude Code · Work, on your message from turn 46*. Until that turn
+shows, a line under the chat says it. New messages wait in the queue until the continuation finishes.
 **Stop** cancels a move, even during a summary. You can still adjust effort. A text question can follow a
 model change on the same account. If you pick another account or change models again with pictures waiting,
 the handoff stops. Check delivery in the chat before resending. When the first model finishes before the switch, only a held

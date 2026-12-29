@@ -423,6 +423,7 @@ describe("a move to another engine, provider or account while the turn runs", ()
     assert.deepEqual([archivedWhileRunning, times(afterRestart, question), times(afterRestart, picture.source.data)], [2, 1, 1]);
     const transcript = await (await shim.api(at + "/transcript")).json();
     assert.equal(transcript.turns.at(-1)?.switchFrom, 2);
+    assert.deepEqual([transcript.turns.at(-1)?.tookOver?.to, !!transcript.turns.at(-1)?.tookOver?.from], ["brain-model", true], "and between whom");
     assert.equal(transcript.boundaries.find((/** @type {any} */ b) => b.type === "compaction")?.detail?.trigger, "switch");
     assert.ok(sentText(asked).includes("step 1 done"));
     const next = await shim.api(at + "/turns", { method: "POST", body: { content: "and next?", stream: false } });

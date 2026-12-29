@@ -6774,6 +6774,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         // goal's drive halted (core/goal-drive.js `haltLine`).
         ...(rewindNotes.length ? { rewindNote: true } : {}),
         ...(goalNotes.length ? { goalHalt: true } : {}),
+        // And where the person moved the chat while its turn ran (`movedOnLine`): who takes over, and from whom.
+        ...(owedMove?.question ? { tookOver: { from: owedMove.from, to: owedMove.to } } : {}),
         // Of the agents' messages, the starts of the person's flows (OA-D8): Filament's, said apart on the row.
         ...(flowStarts ? { flowStarts } : {}),
         // And the word of a flow it drives In place (OA4).
@@ -7145,7 +7147,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         // that asked about it goes. One it ended for is said with it (`moves`): the turn that goes on there starts now. A
         // move said at its step that its end owes none (the person stopped the turn, the change taken back) is said ended
         // too, so no page waits for that move.
-        if (live.switching || owes) publish?.(chain.id, { type: "switch", ended: true, on: null, pending: null, moving: null, ...(owes ? { moves: { id: owes.id, name: owes.name, ...(owes.question && { switchFrom: owes.question.turn }) } } : {}) });
+        if (live.switching || owes) publish?.(chain.id, { type: "switch", ended: true, on: null, pending: null, moving: null, ...(owes ? { moves: { id: owes.id, name: owes.name, ...(owes.side.agent && { title: owes.to }), ...(owes.question && { switchFrom: owes.question.turn }) } } : {}) });
         if (live.planning) plans?.turn(chain.id, false);
         if (sessionTurns && lock) sessionTurns.release(chain.key, lock);
         // Its copy stays its own a while, for a follow-up (`grace`) — past a question it paused on, which its answer's
@@ -8100,14 +8102,16 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const p = sw.pending;
     const m = sw.moving;
     const takes = takesOf(config.get(), sw);
+    /** A coding agent's side by its login: two of them may run one model. @param {import("../../core/switch-kind.js").RunsOn} on @param {string} name */
+    const titled = (on, name) => (on?.agent ? { title: sideName(config.get(), on, name) } : {});
     return {
-      on: { name: sw.name, ...sw.on },
+      on: { name: sw.name, ...sw.on, ...titled(sw.on, sw.name) },
       ...(sw.switchFrom && { switchFrom: sw.switchFrom }),
       takes: takes ? [...takes.parts] : null,
       // `asks`: whether a card asks the person about it (Settings › Experimental › Ask before a handoff, the owner's of
       // 12-07); where none does, the page says what the turn does with it in a line.
-      pending: p ? { id: p.id, kind: p.kind, changed: p.changed, cache: p.cache, account: p.account, name: p.name, to: p.to, problem: p.problem, follows: p.follows, carry: p.carry, ...(p.sideModel ? { sideModel: p.sideModel } : {}), cannot: p.cannot, stays: p.stays, set: p.set, asks: config.get().experimental?.askHandoff === true, ...(p.waited ? { waited: true } : {}) } : null,
-      moving: m ? { id: m.id, name: m.name, carry: m.carry, ...(m.sideModel ? { sideModel: m.sideModel } : {}), ...(m.to.agent ? {} : { loop: true }) } : null,
+      pending: p ? { id: p.id, kind: p.kind, changed: p.changed, cache: p.cache, account: p.account, name: p.name, to: { ...p.to, ...titled(p.to, p.name) }, problem: p.problem, follows: p.follows, carry: p.carry, ...(p.sideModel ? { sideModel: p.sideModel } : {}), cannot: p.cannot, stays: p.stays, set: p.set, asks: config.get().experimental?.askHandoff === true, ...(p.waited ? { waited: true } : {}) } : null,
+      moving: m ? { id: m.id, name: m.name, ...titled(m.to, m.name), carry: m.carry, ...(m.sideModel ? { sideModel: m.sideModel } : {}), ...(m.to.agent ? {} : { loop: true }) } : null,
     };
   }
 
@@ -8243,14 +8247,14 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * the clock a holder's `since` is on): a page that was not listening as the turn ended reads where the chat goes, and
    * a turn holding the chat since then is the one that goes on there. Null where neither.
    * @param {string} id
-   * @returns {(ReturnType<typeof switchView> & { owed?: undefined }) | { on: null, takes: null, pending: null, moving: null, owed: { id: number, name: string, carry: string | null, at: number, switchFrom?: number } } | null}
+   * @returns {(ReturnType<typeof switchView> & { owed?: undefined }) | { on: null, takes: null, pending: null, moving: null, owed: { id: number, name: string, title?: string, carry: string | null, at: number, switchFrom?: number } } | null}
    */
   function switchOf(id) {
     const chain = chainOf(id);
     const live = liveTurns.get(chain.id);
     if (!live?.switching) {
       const owed = movesOwed.get(chain.id);
-      return owed ? { on: null, takes: null, pending: null, moving: null, owed: { id: owed.id, name: owed.name, carry: owed.carry, ...(owed.question && { switchFrom: owed.question.turn }), ...(owed.sideModel ? { sideModel: owed.sideModel } : {}), ...(owed.side.agent ? {} : { loop: true }), at: owed.at } } : null;
+      return owed ? { on: null, takes: null, pending: null, moving: null, owed: { id: owed.id, name: owed.name, ...(owed.side.agent && { title: owed.to }), carry: owed.carry, ...(owed.question && { switchFrom: owed.question.turn }), ...(owed.sideModel ? { sideModel: owed.sideModel } : {}), ...(owed.side.agent ? {} : { loop: true }), at: owed.at } } : null;
     }
     weighed(chain, live);
     return switchView(live.switching);
@@ -10020,7 +10024,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
           steerMove: t.meta.steerMove.status === "pending" && movesOwed.get(chain.id)?.sourceTurn !== t.turnId && liveTurns.get(chain.id)?.receivesFrom !== t.turnId
             ? { ...t.meta.steerMove, status: "uncertain" } : t.meta.steerMove,
         } : {}),
-        ...(t.meta?.switchFrom ? { switchFrom: t.meta.switchFrom } : {}),
+        ...(t.meta?.switchFrom ? { switchFrom: t.meta.switchFrom, ...(t.meta.tookOver && { tookOver: t.meta.tookOver }) } : {}),
         ...(t.meta?.receivedSteers?.length ? { receivedSteers: t.meta.receivedSteers } : {}),
         // The page's own names of the sends the turn holds (each try of its message's), oldest first.
         ...(Array.isArray(t.meta?.sends) && t.meta.sends.length ? { sends: t.meta.sends } : {}),

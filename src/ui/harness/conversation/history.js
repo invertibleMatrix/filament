@@ -658,7 +658,7 @@ export function mergedTurns(pageTurns, serverTurns) {
     if (s.unanswered) t.unanswered = s.unanswered;
     takeAccountReceipt(t, s);
     if (s.steerMove && (!t.steerMove || t.steerMove.status === "pending")) t.steerMove = s.steerMove;
-    if (s.switchFrom) t.switchFrom = s.switchFrom;
+    if (s.switchFrom) Object.assign(t, { switchFrom: s.switchFrom, tookOver: s.tookOver });
     if (s.receivedSteers) t.receivedSteers = s.receivedSteers;
   }
   // A turn the page gave way to the server's copy of is drawn from it.
@@ -871,7 +871,7 @@ export function transcriptTurns(transcript, was = null) {
       commandText: t.command ? textOf(t.final?.content) : null,
       steers: [],
       ...(t.steerMove ? { steerMove: t.steerMove } : {}),
-      ...(t.switchFrom ? { switchFrom: t.switchFrom } : {}),
+      ...(t.switchFrom ? { switchFrom: t.switchFrom, ...(t.tookOver && { tookOver: t.tookOver }) } : {}),
       ...(t.receivedSteers?.length ? { receivedSteers: t.receivedSteers } : {}),
       segments: [],
       toolCalls: tally ? tally.calls + tail.toolCalls : undefined,
