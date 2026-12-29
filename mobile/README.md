@@ -11,6 +11,7 @@ words out of `../src/ui`, and its tests use `../test`.
 | --- | --- |
 | `design/` | The approved design, as a page to open in a browser |
 | `modules/filament-transport/` | The connection: pinned certificates and each machine's token, which JavaScript never sees. `index.ts` says what it does; its `core/` folders need no phone |
+| `src/wire/` | One live line to each machine over that connection: what is on screen is followed, a line that breaks comes back by itself, and each machine hears which chat the person has before them |
 | `src/look/` | Colors, fonts, icons and maker marks. Icons and marks are the desktop's own files |
 | `src/words/` | An answer from its Markdown, while it is written too. `Answer` is the only file that knows the library that draws it |
 
@@ -21,6 +22,7 @@ Node 22.13 or newer, from this folder:
 ```sh
 npm run check            # types, the tests on both systems, both bundles
 npm run check -- look    # types, and the tests in test/look alone
+npm run check -- wire    # types, and the lines against a Filament of their own
 npm run check -- transport   # types, and the connection's Android core on Java
 npm run web              # the sample chats in a browser: for layout, not for feel
 ```
@@ -28,8 +30,8 @@ npm run web              # the sample chats in a browser: for layout, not for fe
 `npm ci` runs `scripts/after-install.mjs`, which readies that library: its code
 colors are fetched there, so the first install needs the network.
 
-The connection's tests also need Java 17 and the packages of the folder above.
-They talk to a test machine and to a Filament of their own on scratch data, never
-yours. `node test/transport/swift.mjs` asks the same of the iPhone's core, on a Mac.
+The tests of the connection and its lines need the packages of the folder above,
+and the Android core Java 17. They talk to a test machine and to a Filament of
+their own on scratch data, never yours. `node test/transport/swift.mjs` asks the same of the iPhone's core, on a Mac.
 
 [Android](docs/android.md) and [iOS](docs/ios.md) say how to build.
