@@ -284,7 +284,10 @@ export function createPages({ electron, send, log = () => {}, newId = () => `t-$
   const { WebContentsView, BrowserWindow, session, nativeImage = null } = electron;
   /**
    * @typedef {{ id: string, view: any, wc: any, host: any, size: { width: number, height: number }, fit: boolean, scale: number,
-   *   rect: Rect | null, drawn: Rect | null, held: string, holdTimer: ReturnType<typeof setTimeout> | null, cast: Cast | null, castSeq: number, turn: Promise<void> | null }} Page
+   *   rect: Rect | null, drawn: Rect | null, held: string, holdTimer: ReturnType<typeof setTimeout> | null, cast: Cast | null, castSeq: number, turn: Promise<void> | null,
+ *   by: string, lock: boolean, under: { rect: Rect, lock: boolean } | null }} Page
+ *   `by`: the view over the window's own page whose pane has it now, "" for that page's; `under`: where that page's own
+ *   pane had it, or asked for it, while such a view has it — back there as the view lets it go
    *   `size`: the page's own, in CSS pixels; `fit`: it takes the pane's size instead, as before BS1 (Fit the pane,
    *   BS-D5); `scale`: the view's pixels per page pixel now; `rect`: the pane's rectangle it is drawn in, while it is,
    *   and `drawn` where in it; `held`: the size and scale the page's protocol was last told; `cast`: its cast to
@@ -480,6 +483,8 @@ export function createPages({ electron, send, log = () => {}, newId = () => `t-$
     t.host = p;
     t.rect = null;
     t.drawn = null;
+    t.by = "";
+    t.under = null;
     t.view.setBounds({ x: 0, y: 0, ...t.size });
     hold(t, 1);
     if (t.cast) castOn(t);
@@ -634,6 +639,27 @@ export function createPages({ electron, send, log = () => {}, newId = () => `t-$
     } catch {}
   };
 
+  /** The page on top in a window: a view's over the window's own page, else that page's. @param {any} win @returns {Page | null} */
+  const topOf = (win) => {
+    const on = [...tabs.values()].filter((t) => t.host === win && t.drawn);
+    return on.find((t) => t.by) || on[0] || null;
+  };
+  /** The window's veil over the page on top where an agent drives it, unless it is in the developer's hand; else none. @param {any} win */
+  const veilAsStands = (win) => {
+    const t = topOf(win);
+    if (t?.lock && t.drawn && !(hand && hand.win === win)) veil(win, t.drawn);
+    else unveil(win);
+  };
+  /** A pane lets its page go: back where the window's own page had it under that pane, else parked. @param {Page} t */
+  const letGo = (t) => {
+    const back = t.under;
+    if (!back) return parkOne(t);
+    t.under = null;
+    t.by = "";
+    t.lock = back.lock;
+    drawOver(t, back.rect);
+  };
+
   /** The developer's hand ends: by the 5 s (`over`, said to the pane), their Give back, or its page gone. @param {"over" | "off" | "gone"} why */
   const endHand = (why) => {
     const was = hand;
@@ -730,7 +756,7 @@ export function createPages({ electron, send, log = () => {}, newId = () => `t-$
     const wc = view.webContents;
     nameRenderer(wc, () => `the Browser tab ${tab}${siteOf(wc) ? ` at ${siteOf(wc)}` : ""}`);
     /** @type {Page} */
-    const t = { id: tab, view, wc, host: null, size: { width: size.width, height: size.height }, fit: false, scale: 1, rect: null, drawn: null, held: "", holdTimer: null, cast: null, castSeq: 0, turn: null };
+    const t = { id: tab, view, wc, host: null, size: { width: size.width, height: size.height }, fit: false, scale: 1, rect: null, drawn: null, held: "", holdTimer: null, cast: null, castSeq: 0, turn: null, by: "", lock: false, under: null };
     tabs.set(tab, t);
     parkOne(t);
     guard(tab, wc);
@@ -960,13 +986,27 @@ export function createPages({ electron, send, log = () => {}, newId = () => `t-$
      * A tab's page over the pane of a window (the harness's), in `rect` in the window's units: drawn at its own size,
      * scaled to fit and centred (BS1); the window's other pages parked. `lock`: an agent drives it — the veil over it,
      * the developer's mouse reaching it through Take over alone (BS3), unless it is in their hand now. False for a tab
-     * the app does not have.
-     * @param {string} tab @param {any} win @param {Rect} rect @param {{ lock?: boolean }} [o]
+     * the app does not have. `by`: the view over the window's own page whose pane asks — another machine's, or this
+     * computer's chat shown in place (lib/rail.js) —, none for that page's own. Each has one page here at a time and
+     * moves its own alone; one both have is the view's while it shows, and that page's again as it goes.
+     * @param {string} tab @param {any} win @param {Rect} rect @param {{ lock?: boolean, by?: string }} [o]
      */
     place(tab, win, rect, o = {}) {
       const t = tabs.get(tab);
       if (!t || !win || win.isDestroyed()) return false;
-      for (const x of tabs.values()) if (x !== t && x.host === win) parkOne(x);
+      const by = o.by || "";
+      for (const x of tabs.values()) {
+        if (x === t || x.host !== win) continue;
+        if (x.by === by) letGo(x);
+        else if (!by) x.under = null;
+      }
+      if (!by && t.by && t.host === win) {
+        t.under = { rect, lock: o.lock === true };
+        return true;
+      }
+      if (by && !t.by && t.host === win && t.rect) t.under = { rect: t.rect, lock: t.lock };
+      t.by = by;
+      t.lock = o.lock === true;
       if (t.host !== win) {
         leave(t);
         win.contentView.addChildView(t.view);
@@ -974,8 +1014,7 @@ export function createPages({ electron, send, log = () => {}, newId = () => `t-$
       }
       drawOver(t, rect);
       if (hand && hand.win === win && hand.tab !== tab) endHand("gone");
-      if (o.lock && !(hand && hand.win === win) && t.drawn) veil(win, t.drawn);
-      else unveil(win);
+      veilAsStands(win);
       return true;
     },
     /**
@@ -986,7 +1025,7 @@ export function createPages({ electron, send, log = () => {}, newId = () => `t-$
      */
     veilPressed(sender) {
       const win = [...veils].find(([, v]) => v.webContents === sender)?.[0];
-      const tab = win ? [...tabs].find(([, t]) => t.host === win && t.drawn)?.[0] : null;
+      const tab = win ? topOf(win)?.id : null;
       if (!win || !tab) return false;
       if (hand) endHand("off");
       unveil(win);
@@ -1021,20 +1060,30 @@ export function createPages({ electron, send, log = () => {}, newId = () => `t-$
       const c = tabs.get(tab)?.cast;
       return c ? { way: c.way } : null;
     },
-    /** Every page a window shows, parked again (its pane hid, the window closes). @param {any} win */
-    parkAll(win) {
-      for (const t of tabs.values()) if (t.host === win) parkOne(t);
+    /**
+     * The pages a window shows, parked again: those of one pane as it hides (`by`, as `place` has it), else every one.
+     * @param {any} win @param {string} [by]
+     */
+    parkAll(win, by) {
+      const mine = [...tabs.values()].filter((t) => t.host === win && (by === undefined || t.by === by || (!by && t.under)));
+      for (const t of mine) {
+        if (by === undefined) parkOne(t);
+        else if (t.by === by) letGo(t);
+        else t.under = null;
+      }
+      if (by !== undefined && mine.length) veilAsStands(win);
     },
     /**
      * The pages a window shows put back on top of its views, its veil over them: another machine's view was laid over
-     * them as it came to the front (lib/rail.js `raise`), and these are that machine's pages, drawn over its pane.
-     * @param {any} win
+     * them as it came to the front (lib/rail.js `raise`), and these are that view's pages (`by`), drawn over its pane.
+     * @param {any} win @param {string} [by]
      */
-    lift(win) {
+    lift(win, by) {
       if (!win || win.isDestroyed()) return;
-      for (const t of tabs.values()) if (t.host === win && t.drawn) win.contentView.addChildView(t.view);
+      const its = (/** @type {Page | null} */ t) => !!t && (by === undefined || t.by === by);
+      for (const t of tabs.values()) if (t.host === win && t.drawn && its(t)) win.contentView.addChildView(t.view);
       const v = veils.get(win);
-      if (v && veiled.has(win)) win.contentView.addChildView(v);
+      if (v && veiled.has(win) && its(topOf(win))) win.contentView.addChildView(v);
     },
     /** The tabs the app holds, by id (for the tests and the log). */
     ids: () => [...tabs.keys()],

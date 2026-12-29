@@ -94,6 +94,6 @@ describe("Catch me up's quiet line (wireframe 4.6)", () => {
     assert.ok(app.includes("openCatchUp(chain, row.id);"), "an immediate start opens its card");
     assert.ok(app.includes("openCatchUp(m.chainId, m.choice.agent);"), "a delayed start opens its card");
     assert.ok(app.includes("(chat.cardsOpen ||= new Set()).add(`${agent}:0`);"), "once sent, its card stands open in the chat");
-    assert.ok(app.includes('{ id: "catch-up", label: "Catch me up…", icon: "history"'), "and it is in the command center whenever you want it, opening the same question");
+    assert.ok(app.includes('{ id: "catch-up", of: "chat", label: "Catch me up…", icon: "history"'), "and it is in the command center whenever you want it, opening the same question");
   });
 });

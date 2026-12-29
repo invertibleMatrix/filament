@@ -837,6 +837,8 @@ describe("the page's shortcuts where you type", () => {
       CHAT_ONLY_OFF: new Set(),
       toDesk: null,
       DESK_KEYS: [],
+      // No other machine's chat shown in place (chat-ask.test.js).
+      chatThere: () => null,
       document: { querySelector: (/** @type {string} */ s) => (s === '.zc-dialog[aria-modal="true"]' ? modal : s === '[aria-modal="true"]' && sheet ? {} : null) },
       commandCenter: { open: () => opened.push("command center") },
       forkModal: () => opened.push("fork"),

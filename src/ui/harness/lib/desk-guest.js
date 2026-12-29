@@ -265,6 +265,11 @@ export function createDeskGuest(o) {
       keysOwed = true;
       place();
     },
+    /**
+     * What this page asks of the chat shown in place, answered by that chat's page (lib/chat-ask.js); null with none
+     * shown, or where its page does not answer. @param {any} p @returns {Promise<any>}
+     */
+    ask: async (p) => (at && typeof bridge?.askChat === "function" ? bridge.askChat({ ...p, machine: at.machine }).catch(() => null) : null),
     /** The chat shown in place: its machine and its chat there, or null. */
     showing: () => (at ? { machine: at.machine, chain: chainOfHash(at.route) } : null),
     /** The view of it there ("chat", "changes"…); "" with none shown. */

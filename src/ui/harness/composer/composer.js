@@ -48,6 +48,7 @@ import { prefs } from "../prefs.js";
 import { comboOf, composerKeys } from "../shortcuts.js";
 import { WORDS } from "../lib/words.js";
 import { THREAD_HINT } from "../lib/thread-head.js";
+import { runsOnTag } from "../lib/machine-chip.js";
 
 /** Filament's own at-commands (docs/COMMANDS.md): a draft that starts with one is never held as a mistyped agent. */
 const OWN_AT_WORDS = new Set(["mem"]);
@@ -1592,6 +1593,7 @@ export function createComposer(host, cb) {
   foldToFit(bar);
   const strip = h("div", { class: "composer-strip" },
     statusSlot,
+    runsOnTag(),
     h("span", { class: "session-extras" }, cb.onOpenOverview ? sessionMain : null, cb.onOpenOverview ? h("span", { class: "strip-sep" }) : null, placeSlot, stripSlot),
     h("span", { class: "grow" }),
     queuePill,

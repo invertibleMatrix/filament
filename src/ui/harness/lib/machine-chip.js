@@ -8,12 +8,90 @@
 // alone (machine-preload.cjs) —; in a browser there is none, and no chip.
 import { h, setHtml } from "../../lib/dom.js";
 import { ICONS as GLYPHS, glyphOf, icon } from "./icons.js";
+import { tooltip } from "./ui.js";
 // The colours a machine wears, a class of the chip's icon each, and its icons: one the app says that the page has not
 // drawn none.
 import { MACHINE_COLORS as COLORS, MACHINE_ICONS as ICONS } from "./desk.js";
 
 /** The state's words, as the popover says them. */
 const STATE_WORDS = { online: "connected", reconnecting: "reconnecting", offline: "offline" };
+
+/** A machine's icon in its colour, drawn in `face`; nothing where the app says neither. @param {any} face @param {any} m */
+function drawFace(face, m) {
+  const ic = ICONS.includes(m?.icon) ? String(m.icon) : "";
+  const tone = COLORS.includes(m?.color) ? String(m.color) : "";
+  face.hidden = !ic;
+  face.className = `mc-ic${tone ? ` c-${tone}` : ""}`;
+  setHtml(face, ic ? glyphOf(ic) : "");
+}
+
+/** The tags drawn as the app says the machines, held weakly: a page gone takes its tag with it. @type {Set<WeakRef<HTMLElement>>} */
+const tags = new Set();
+/** How each is drawn. @type {WeakMap<HTMLElement, (s: any) => void>} */
+const drawOf = new WeakMap();
+/** The state the app said last, and the bridge it is heard from: once for every tag. @type {{ bridge: any, state: any }} */
+const heard = { bridge: null, state: null };
+
+/**
+ * An element drawn by the machines' state for as long as the page keeps it. @template {HTMLElement} T
+ * @param {any} bridge @param {T} el @param {(s: any) => void} draw @returns {T}
+ */
+function drawnBy(bridge, el, draw) {
+  if (!bridge || typeof bridge.onState !== "function") return el;
+  drawOf.set(el, draw);
+  tags.add(new WeakRef(el));
+  if (heard.bridge !== bridge) {
+    heard.bridge = bridge;
+    heard.state = null;
+    bridge.onState((/** @type {any} */ s) => {
+      heard.state = s;
+      for (const ref of tags) {
+        const tag = ref.deref();
+        if (tag) drawOf.get(tag)?.(s);
+        else tags.delete(ref);
+      }
+    });
+  } else if (heard.state) draw(heard.state);
+  return el;
+}
+
+/**
+ * The machine a page is of, first in the path at its top (Settings › Accounts, Library › Memory): its icon and its name,
+ * once another machine is kept beside this one. Hidden until then, and in a browser.
+ * @param {{ bridge?: any }} [o] @returns {HTMLElement}
+ */
+export function machineCrumb({ bridge = /** @type {any} */ (globalThis).filamentMachines } = {}) {
+  const face = h("span", { class: "mc-ic", "aria-hidden": "true", hidden: true });
+  const name = h("span", { class: "mc-at-name" });
+  const el = h("span", { class: "mc-at", hidden: true }, face, name, h("span", { class: "mc-at-sep", "aria-hidden": "true" }, "›"));
+  return drawnBy(bridge, el, (s) => {
+    el.hidden = !s?.shown || !s.name;
+    if (el.hidden) return;
+    drawFace(face, s);
+    name.textContent = String(s.name);
+  });
+}
+
+/**
+ * Where a chat runs, under its box: said only while it is shown over another machine's page, whose name the top bar's
+ * button wears (desktop/lib/rail.js `pageState`'s `runs`).
+ * @param {{ bridge?: any }} [o] @returns {HTMLElement}
+ */
+export function runsOnTag({ bridge = /** @type {any} */ (globalThis).filamentMachines } = {}) {
+  const face = h("span", { class: "mc-ic", "aria-hidden": "true", hidden: true });
+  const name = h("span", { class: "mc-runs-name" });
+  const el = h("span", { class: "mc-runs", hidden: true }, face, name);
+  let titled = "";
+  tooltip(el, { title: () => titled });
+  return drawnBy(bridge, el, (s) => {
+    const who = String(s?.runs?.name || "");
+    el.hidden = !who;
+    if (!who) return;
+    drawFace(face, s.runs);
+    name.textContent = `Runs on ${who}`;
+    titled = `This chat runs on ${who}${s.name ? `. Settings and the other pages here are ${s.name}'s.` : ""}`;
+  });
+}
 
 /**
  * What this computer is overloaded in (services/machine-overload.js), and whether the person wants any machine's said
@@ -76,13 +154,10 @@ export function machineChip({ bridge = /** @type {any} */ (globalThis).filamentM
     const who = String(s.name || "");
     dot.className = `mc-dot s-${status}`;
     // Its icon in its colour, where the app says one (an app before the remote desk says none).
-    const ic = ICONS.includes(s.icon) ? String(s.icon) : "";
-    const tone = COLORS.includes(s.color) ? String(s.color) : "";
-    if (`${ic} ${tone}` !== faced) {
-      faced = `${ic} ${tone}`;
-      face.hidden = !ic;
-      face.className = `mc-ic${tone ? ` c-${tone}` : ""}`;
-      setHtml(face, ic ? glyphOf(ic) : "");
+    const look = `${s.icon} ${s.color}`;
+    if (look !== faced) {
+      faced = look;
+      drawFace(face, s);
     }
     name.textContent = who;
     count.hidden = !n;

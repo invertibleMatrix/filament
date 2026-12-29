@@ -173,14 +173,13 @@ export function createCardActs(page) {
    */
   function thereWayOf(g) {
     const route = (/** @type {string} */ chat) => deskRoute({ chain: chat, thread: null });
-    if (typeof g.filamentApp?.openOn === "function")
-      return (m, chat) => {
-        if (!page.sidebar.deskEvery().some((x) => x.id === m.id)) return Promise.resolve(g.filamentApp.openOn(m.id, route(chat))).then((ok) => ok !== false);
-        page.sidebar.openOnMachine(m, route(chat));
-        return true;
-      };
-    if (typeof g.filamentMachines?.openOn === "function") return (m, chat) => Promise.resolve(g.filamentMachines.openOn(m.id, route(chat))).then((ok) => ok === true);
-    return null;
+    const whole = g.filamentApp ?? g.filamentMachines;
+    if (typeof whole?.openOn !== "function") return null;
+    return (m, chat) => {
+      if (!page.sidebar.deskEvery().some((x) => x.id === m.id)) return Promise.resolve(whole.openOn(m.id, route(chat))).then((ok) => (g.filamentApp ? ok !== false : ok === true));
+      page.sidebar.openOnMachine(m, route(chat));
+      return true;
+    };
   }
   const thereWay = thereWayOf(globalThis);
   setThereWay(thereWay);

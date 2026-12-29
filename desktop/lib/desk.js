@@ -536,9 +536,10 @@ export function createDesk({ machines, cookieOf, keepSignIn, tell, pick = pickRo
     /**
      * One operation on another machine, as the page asks it (`OPS`): → what came of it. An operation not in the table,
      * a field that does not fit it, a machine this window does not keep, or one with `CALLS_MOST` under way, is refused
-     * here, nothing sent. @param {unknown} p @returns {Promise<DeskAnswer>}
+     * here, nothing sent. `pressed`: asked by another machine's page, whether the person's hand was in it a moment ago —
+     * without which it only reads. @param {unknown} p @param {() => boolean} [pressed] @returns {Promise<DeskAnswer>}
      */
-    async call(p) {
+    async call(p, pressed = () => true) {
       if (!p || typeof p !== "object") return no("The desk asks by an operation: { op, machine, … }.");
       const q = /** @type {any} */ (p);
       const op = String(q.op ?? "");
@@ -547,6 +548,7 @@ export function createDesk({ machines, cookieOf, keepSignIn, tell, pick = pickRo
       if (!m) return no("This window keeps no such machine now.");
       const b = OPS[op](q);
       if ("error" in b) return no(b.error);
+      if (b.write && !pressed()) return no("Press it again: nothing was pressed in this page for a while.");
       const under = calls.get(m.id) || 0;
       if (under >= CALLS_MOST) return no(`${m.name} has ${CALLS_MOST} calls from here under way already: ask again once they end.`);
       calls.set(m.id, under + 1);

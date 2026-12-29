@@ -796,7 +796,7 @@ describe("Views V2: the shortcuts and Command Center", () => {
     assert.match(page, /<link rel="stylesheet" href="\/ui\/harness\/views\/views\.css" \/>\n\s*<link rel="stylesheet" href="\/ui\/harness\/views\/side\.css" \/>/);
     // (fails before: no — a guard the mutation pass asked for: the palette offers its actions through `actionsFor`, read
     // as it opens: the pane rows go by what is open then)
-    assert.match(readFileSync(new URL("../src/ui/harness/command-center.js", import.meta.url), "utf8"), /\? actionsFor\(cb\.actions\(\), q\)\.map\(/);
+    assert.match(readFileSync(new URL("../src/ui/harness/command-center.js", import.meta.url), "utf8"), /\? actionsFor\(list, q\) : \[\]\)\.map\([\s\S]*const actions = actionRows\(cb\.actions\(\)\.filter\(/);
   });
 });
 

@@ -720,13 +720,27 @@ test("close during a stream's wait to join again ends it there: no stream asked 
 
 test("main.js: the desk's bridge heard from Filament's own page in the harness window alone; its frames have the machine looked at again; reach is lib/reach.js's", () => {
   const main = readFileSync(new URL("../desktop/main.js", import.meta.url), "utf8");
-  assert.match(main, /ipcMain\.handle\("filament:desk-call", \(e, p\) => \(deskPage\(e\) \? desk\.call\(p\) : null\)\);/, "This computer's page alone, not a popped pane's (the hunt on s1e)");
+  assert.match(main, /ipcMain\.handle\("filament:desk-call", \(e, p\) => \{\n\s+const from = deskFrom\(e\);\n\s+return from \? desk\.call\(p, from\.pressed\) : null;/, "This computer's page, or the person's own machine's shown whole, not a popped pane's (the hunt on s1e)");
   assert.match(main, /if \(f\.type === "moved"\) fleet\.reread\(f\.machine, f\.chains\);\n\s+if \(f\.type !== "writer" && f\.type !== "down"\) lookSoon\(f\.machine, f\.type === "moved" && f\.asked \? ASKED_MS : SOON_MS\);/);
-  assert.match(main, /machineBrowsers\.sync\(\);\n\s+desk\.sync\(\);/, "its streams follow the machines kept, at each look");
-  assert.match(main, /machineBrowsers\.destroy\(\);\n\s+desk\.close\(\);/, "and end as the app does");
+  assert.match(main, /machineBrowsers\.sync\(\);\n\s+nearPorts\.sync\(\);\n\s+desk\.sync\(\);/, "its streams follow the machines kept, at each look");
+  assert.match(main, /machineBrowsers\.destroy\(\);\n\s+nearPorts\.destroy\(\);\n\s+desk\.close\(\);/, "and end as the app does");
   const agents = readFileSync(new URL("../desktop/lib/machine-agents.js", import.meta.url), "utf8");
   assert.match(agents, /const reachThere = createReach\(\{ cookieOf, keepSignIn, pick, fetchOf \}\);/);
   assert.doesNotMatch(agents, /fetchOf\(route\)\(/, "one way to reach a machine");
-  const preload = readFileSync(new URL("../desktop/machine-preload.cjs", import.meta.url), "utf8");
-  assert.doesNotMatch(preload, /desk-call/, "another machine's page has no desk bridge");
+  // Another machine's page asks by the same words, answered while it is the person's own, shown whole.
+  assert.match(main, /const on = deskedOn\(\);\n\s+return on && w && !w\.isDestroyed\(\) && rail\?\.openedAt\(e\.sender, e\.senderFrame\)\?\.id === on \?/);
+  assert.match(main, /const id = rail\?\.active\(\) \?\? LOCAL_ID;\n\s+return id !== LOCAL_ID && hereId\(\) && machineGroup\.own\(id\) \? id : null;/);
+});
+
+// (fails before: yes — 12-30: another machine's page had no desk, so nothing asked whose hand was in it)
+test("asked by another machine's page: it reads, and writes only while the person's hand was in that page a moment ago", async () => {
+  const there = scripted({ on: () => answer(200, { ok: true, chats: [] }) });
+  const { desk } = deskOver(there);
+  let hand = false;
+  const stop = { op: "stop", machine: "m-mac", chat: "c-1" };
+  assert.match(/** @type {any} */ (await desk.call(stop, () => hand)).words, /Press it again/);
+  assert.equal(there.calls.length, 0, "nothing sent");
+  assert.equal((await desk.call({ op: "chats", machine: "m-mac" }, () => hand)).ok, true, "a read goes");
+  hand = true;
+  assert.equal((await desk.call(stop, () => hand)).ok, true);
 });

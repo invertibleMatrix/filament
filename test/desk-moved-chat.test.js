@@ -501,6 +501,23 @@ test("pinned here, it stands under Pinned with its threads, those started there 
   assert.deepEqual(by, ["# PC", "# game 1", "Release notes", "# Mac", "# game 4", "Shader Ball", "> Light probes", "> Mesh import", "Bake settings"]);
 });
 
+// (the owner's ZSwarm chat of 12-29: the app told the PC's page, picked in the top bar on the Mac, of no other machine, so
+// the PC's own copy stood pinned as it had left, at rest, and a press opened it. The app tells it now: main.js `deskThere`)
+test("pinned on the PC, at work on the Mac, the PC's page shown whole there: its one row says at work, and a press opens the chat that works", async () => {
+  const m = machines(true);
+  m.pc.sessions = m.pc.sessions.map((s) => (s.id === "ball" ? { ...s, pinned: true } : s));
+  m.mac.runs = [turn("r9", "ball", "running", 0)];
+  const alone = await bar(m.pc, { here: { id: "local", machine: "", name: "PC", color: "blue", icon: "monitor" }, machines: [] });
+  assert.equal(alone.press(BALL), "ball", "a page that hears of no other machine has its copy alone");
+  await closeBar();
+
+  const { shown: list, press, pressNow } = await bar(m.pc, await deskOf(PC, [[MAC, m.mac]]));
+  assert.equal(rowsOf(list(), BALL), 1);
+  assert.deepEqual(list().find((r) => BALL.test(String(r[1]))), ["Now", "Shader Ball", "2 threads · working"]);
+  assert.equal(pressNow(BALL), "m-mac #/task/ball");
+  assert.equal(press(/release/i), "notes", "one of the PC's own opens there");
+});
+
 test("on its way back: the machine it leaves has it still; two machines that both say it is theirs keep a row each", async () => {
   const m = machines(true);
   const home = { standing: "held", transfer: "tr2", to: { id: "m-pc", name: "PC" }, at: T };

@@ -33,7 +33,7 @@ import { CARD_SIZE, cardHears, cardPlace, downPage, downWords, harnessRoute, tra
 import { alertNote, backNote, balloonOf, ideAskNote, noteLine, restartingNote, tickNote, updateAskedNote, updateNote, updateOutNote } from "./lib/notes.js";
 import { createUpdater, installArgs, kindOf, releasesRepoOf, repoOf, STORE_PAGES, updaterFetch } from "./lib/updates.js";
 import { installDeb, readySquirrel, relaunchOf, replaceAppImage, restartSquirrel } from "./lib/install-update.js";
-import { WATCH_MS, chatRoute, createFleet, createWatch, shownAt, storeSignIn } from "./lib/watch.js";
+import { WATCH_MS, chatRoute, createFleet, createWatch, routeFetch, shownAt, storeSignIn } from "./lib/watch.js";
 import { keepSettings, readSettings } from "./lib/settings.js";
 import { appIdOf, logonItem, oldAppIdOf, oldLogonEntry } from "./lib/logon.js";
 import { iconsOf } from "./lib/icons.js";
@@ -56,7 +56,11 @@ import { createTunnels, sshHostOf } from "./lib/ssh-route.js";
 import { createMachineAgents } from "./lib/machine-agents.js";
 import { FOLLOW_MS, createMachineGroup } from "./lib/machine-group.js";
 import { PERSON_KEY_FILE, createPersonKey } from "./lib/person-key.js";
+import { askOf, createChatAsks } from "./lib/chat-asks.js";
 import { createChatMoves } from "./lib/chat-moves.js";
+import { createNearPorts, leadsThere, localhostIn } from "./lib/near-ports.js";
+import { createReach } from "./lib/reach.js";
+import { createPageKeep } from "./lib/page-keep.js";
 import { createLoads } from "./lib/loads.js";
 import { createMachineMap } from "./lib/machine-map.js";
 import { createDesk } from "./lib/desk.js";
@@ -123,6 +127,10 @@ const MOVE_MS = 30_000;
  * each that long, however busy it is.
  */
 const SOON_MS = 2000;
+/** The servers of a machine not the person's own they let open here, by machine and port, while the app runs (`openOut`). @type {Set<string>} */
+const nearYes = new Set();
+/** How long after the person's hand was last in another machine's page a write it asks of the others is taken as theirs: a project sent first takes minutes. */
+const HAND_MS = 10 * 60_000;
 /** …and after the person's own write to a chat there, from the desk's left bar. */
 const ASKED_MS = 60;
 /** How many times the windows' browser session is asked for as Filament comes up, and how far apart (`ownerSession`). */
@@ -267,11 +275,12 @@ async function run() {
   /**
    * What a page may open, keep and ask. `originOf`: the origin that is its own — this computer's Filament, or, in the
    * window's view of another machine (lib/rail.js), that machine's, null while the app's own page stands there; `prefs`:
-   * what a window it opens on its own origin is made with — another machine's, its partition and no bridge; `onChild`:
-   * each window it opens, for the window to close with its machine.
-   * @param {Electron.WebContents} contents @param {{ originOf?: () => string | null, prefs?: Electron.WebPreferences, onChild?: (child: BrowserWindow) => void }} [o]
+   * what a window it opens on its own origin is made with — another machine's, its partition and no bridge; `machine`:
+   * that machine's id, whose localhost an address there means (lib/near-ports.js); `onChild`: each window it opens, for
+   * the window to close with its machine.
+   * @param {Electron.WebContents} contents @param {{ originOf?: () => string | null, prefs?: Electron.WebPreferences, machine?: string, onChild?: (child: BrowserWindow) => void }} [o]
    */
-  const guard = (contents, { originOf = () => origin, prefs = SAFE, onChild } = {}) => {
+  const guard = (contents, { originOf = () => origin, prefs = SAFE, machine = "", onChild } = {}) => {
     /** A window another machine's page opened is that machine's: never moved to this computer's Filament (`reload`). */
     const remote = prefs !== SAFE;
     /**
@@ -286,6 +295,34 @@ async function run() {
     let lastPress = -Infinity;
     /** A question about an address outside is up in this window: asks meanwhile are dropped, never stacked. */
     let asking = false;
+    /**
+     * An address handed to the system: one on another machine's localhost by the port held for it here, or said why not.
+     * Asked first, once a server, for a machine that is not the person's own: it opens as a localhost of this computer's,
+     * and a browser sends every localhost the cookies of the others. @param {string} url
+     */
+    const openOut = async (url) => {
+      const near = machine && !leadsThere(url, originOf()) ? localhostIn(url) : null;
+      if (near && machine !== hereId() && !machineGroup.own(machine) && !nearYes.has(`${machine} ${near.port}`)) {
+        const name = readKept(machinesFile).find((m) => m.id === machine)?.name ?? "that machine";
+        const { response } = await dialog.showMessageBox({
+          type: "question",
+          title: "Filament",
+          message: `Open a server of ${name}'s in your browser?`,
+          detail: `${url.length > 300 ? `${url.slice(0, 299)}…` : url}\n\nIt opens as this computer's localhost, so the server gets the cookies your own localhost sites keep in that browser.`,
+          buttons: ["Open", "Cancel"],
+          defaultId: 1,
+          cancelId: 1,
+        });
+        if (response !== 0) return;
+        nearYes.add(`${machine} ${near.port}`);
+      }
+      const got = near ? await nearPorts.open(machine, url) : { url };
+      if ("url" in got) return void shell.openExternal(got.url);
+      log.line(`machines: ${url.slice(0, 300)} did not open here: ${got.words}`);
+      const w = BrowserWindow.fromWebContents(contents);
+      const opts = { type: /** @type {const} */ ("info"), title: "Filament", message: "This address does not open", detail: `${url.length > 300 ? `${url.slice(0, 299)}…` : url}\n\n${got.words}`, noLink: true };
+      await (w ? dialog.showMessageBox(w, opts) : dialog.showMessageBox(opts));
+    };
     // A click or a tap (input-event), Enter or Space (before-input-event, which names the key): typing is no press.
     contents.on("input-event", (_e, input) => void (isPress(input) && (lastPress = Date.now())));
     contents.on("before-input-event", (_e, input) => void (isPress(input) && (lastPress = Date.now())));
@@ -299,7 +336,7 @@ async function run() {
       const what = route === "editor" ? "an editor's link" : "an address in the browser";
       if (!always && askedByPerson(lastPress, Date.now())) {
         lastPress = -Infinity;
-        return void shell.openExternal(url);
+        return void openOut(url);
       }
       if (asking) return void log.line(`a page asked to open ${what} while a question was up: dropped`);
       asking = true;
@@ -314,7 +351,7 @@ async function run() {
           defaultId: 1,
           cancelId: 1,
         });
-        if (response === 0) void shell.openExternal(url);
+        if (response === 0) void openOut(url);
       } finally {
         asking = false;
       }
@@ -345,7 +382,7 @@ async function run() {
       onChild?.(child);
       // Another machine's window keeps the origin it opened at: its view moving to another route moves none of it.
       const at = originOf();
-      guard(child.webContents, { originOf: remote ? () => at : originOf, prefs, onChild });
+      guard(child.webContents, { originOf: remote ? () => at : originOf, prefs, machine, onChild });
     });
     // A page's "leave this page?" (beforeunload) would hold its window — and Quit — without a word: asked as a browser
     // asks; on Quit the person chose already.
@@ -390,7 +427,10 @@ async function run() {
     // The developer's hand on a page (HarnessV4_BrowserSize_Plan BS3): the pointer's place, and the Browser pane told.
     pointer: () => screen.getCursorScreenPoint(),
     tellPane: (win, m) => {
-      if (!win.isDestroyed()) win.webContents.send("filament:browser-hand", m);
+      if (win.isDestroyed()) return;
+      win.webContents.send("filament:browser-hand", m);
+      const on = rail?.placed();
+      if (on && rail?.isMine(on.page)) on.page.send("filament:browser-hand", m);
     },
     veilPreload: join(ROOT, "desktop", "veil-preload.cjs"),
     // Filament's own address, where it is now (it follows a move), is never reached from the agent's browser.
@@ -416,10 +456,10 @@ async function run() {
   /** The harness's windows: its own, and the panes popped out of it (HarnessV4_BrowserSize_Plan BS4). */
   const harnessWindows = () => /** @type {BrowserWindow[]} */ ([windows.get("harness"), ...popped.values()].filter((w) => !!w && !w.isDestroyed()));
   /**
-   * The harness window a word to the pane's bridge came from — its own or a popped pane's —, when it is heard
-   * (`paneHears`). @param {Electron.IpcMainEvent | Electron.IpcMainInvokeEvent} e
+   * The harness window a word to the pane's bridge came from — its own or a popped pane's, or This computer's chat shown
+   * in place over another machine's page (lib/rail.js `isMine`) —, when it is heard (`paneHears`). @param {Electron.IpcMainEvent | Electron.IpcMainInvokeEvent} e
    */
-  const paneOf = (e) => harnessWindows().find((w) => paneHears(e.sender === w.webContents, e.senderFrame?.url, origin)) || null;
+  const paneOf = (e) => harnessWindows().find((w) => paneHears(e.sender === w.webContents || (w === windows.get("harness") && !!rail?.isMine(e.sender)), e.senderFrame?.url, origin)) || null;
   /**
    * Another machine's Browser pane a word to the bridge came from (machine-preload.cjs), where this app holds that
    * machine's chats' browser (b-remote): its pages here, the harness window its view is in, and where the view lies.
@@ -427,25 +467,30 @@ async function run() {
    */
   const machinePaneOf = (e) => {
     const at = rail?.machinePane(e.sender, e.senderFrame);
-    const there = at ? machineBrowsers.pagesOf(at.id) : null;
+    const there = at ? pagesOf(at.id) : null;
     const w = windows.get("harness");
     return at && there && w && !w.isDestroyed() ? { ...at, pages: there, w } : null;
   };
+  /**
+   * A chat's pages this app holds, by the machine its page is on: another's, or This computer's own, where its chat
+   * shows in place over another machine's page. @param {string} id
+   */
+  const pagesOf = (id) => (id === hereId() ? pages : machineBrowsers.pagesOf(id));
   /**
    * Another machine's Browser pane puts a chat's page this app holds for that machine over itself, as This computer's
    * does (lib/machine-browser.js `placeOnMachine`). @param {Electron.IpcMainInvokeEvent} e @param {any} p
    */
   const placeForMachine = (e, p) => {
-    const placed = placeOnMachine({ pane: rail?.machinePane(e.sender, e.senderFrame) ?? null, active: rail?.showing() ?? null, pagesOf: (id) => machineBrowsers.pagesOf(id), win: windows.get("harness"), zoom: e.sender.getZoomFactor(), ask: p });
+    const placed = placeOnMachine({ pane: rail?.machinePane(e.sender, e.senderFrame) ?? null, active: rail?.showing() ?? null, pagesOf, win: windows.get("harness"), zoom: e.sender.getZoomFactor(), ask: p });
     // Its view and its page on top, in that order, and the app's popover or Add sheet over both.
-    if (placed) rail?.raise();
+    rail?.raise();
     return placed;
   };
   // The Browser pane puts the chat's page over itself (BR-D11), at the rectangle it measured — in CSS pixels, so the
   // page's zoom scales it — locked under the veil while an agent drives it (BS3), and parks it as it hides.
   ipcMain.handle("filament:browser-place", (e, p) => {
     const w = paneOf(e);
-    if (!w) return placeForMachine(e, p);
+    if (!w || rail?.isMine(e.sender)) return placeForMachine(e, p);
     const [width, height] = w.getContentSize();
     const rect = placeRect(p?.rect, w.webContents.getZoomFactor(), { width, height });
     if (rect && typeof p?.tab === "string" && pages.place(p.tab, w, rect, { lock: p?.lock === true })) {
@@ -453,14 +498,17 @@ async function run() {
       if (rail && w === windows.get("harness")) rail.raise();
       return true;
     }
-    pages.parkAll(w);
+    pages.parkAll(w, "");
     return false;
   });
   ipcMain.on("filament:browser-park", (e) => {
-    const w = paneOf(e);
-    if (w) return pages.parkAll(w);
     const r = machinePaneOf(e);
-    if (r) r.pages.parkAll(r.w);
+    if (r) {
+      r.pages.parkAll(r.w, r.id);
+      return rail?.raise();
+    }
+    const w = paneOf(e);
+    if (w) pages.parkAll(w, "");
   });
   // The veil's Take over: heard from a veil of the app's own alone (`veilPressed` knows its pages), this computer's or
   // another machine's.
@@ -482,10 +530,11 @@ async function run() {
     const id = hereId();
     return { color: h.color || colorOf({ id: id || LOCAL_ID }), icon: iconOf(h) };
   };
-  /** This computer's own Filament's id (<dataDir>/machine.json, services/machine.js), in lower case; "" where none is read. */
+  let hereIs = "";
+  /** This computer's own Filament's id (<dataDir>/machine.json, services/machine.js), in lower case, read once; "" where none is read. */
   const hereId = () => {
     try {
-      return String(JSON.parse(readFileSync(join(dataDir, "machine.json"), "utf8"))?.id || "").toLowerCase();
+      return (hereIs ||= String(JSON.parse(readFileSync(join(dataDir, "machine.json"), "utf8"))?.id || "").toLowerCase());
     } catch {
       return "";
     }
@@ -559,6 +608,37 @@ async function run() {
       pairs = rail?.carryFor(e.sender, e.senderFrame) ?? null;
     } catch {}
     e.returnValue = pairs;
+  });
+  // The person's preferences, the same on every page of the app's, and what a machine's page kept at another of its
+  // addresses (lib/page-keep.js): each asked as such a page opens, before its scripts run — always answered, its page waits
+  // on it —, and told as they move. Another machine's page changes them where it is the person's own, at their press alone.
+  const pageKeep = createPageKeep({ file: join(own, "pages.json"), log: (line) => log.line(line) });
+  ipcMain.on("filament:page-opened", (e) => {
+    let start = null;
+    try {
+      const on = rail?.openedAt(e.sender, e.senderFrame);
+      if (on) start = pageKeep.opened(on.id, on.at);
+    } catch {}
+    e.returnValue = start;
+  });
+  ipcMain.on("filament:page-holds", (e, pairs) => {
+    const on = rail?.openedAt(e.sender, e.senderFrame);
+    if (on) pageKeep.holds(on.id, on.at, pairs);
+  });
+  ipcMain.on("filament:page-prefs", (e, values, start) => {
+    const from = rail?.hearsPage(e.sender, e.senderFrame);
+    if (!from || (from !== LOCAL_ID && !(rail?.openedAt(e.sender, e.senderFrame) && (from === hereId() || machineGroup.own(from)) && rail.pressedIn(from)))) return;
+    const w = windows.get("harness");
+    const here = from !== LOCAL_ID && w && !w.isDestroyed() && paneHears(true, w.webContents.getURL(), origin) ? w.webContents : null;
+    if (from === LOCAL_ID && start === true) {
+      const back = pageKeep.started(values);
+      if (Object.keys(back).length) e.sender.send("filament:page-prefs", back);
+      return;
+    }
+    const moved = pageKeep.changed(values, from === LOCAL_ID || !!here);
+    if (!Object.keys(moved).length) return;
+    here?.send("filament:page-prefs", moved);
+    for (const [id, page] of rail?.pages() ?? []) if (id !== from) page.send("filament:page-prefs", moved);
   });
   /** What each machine says it is overloaded in now, and whether the person wants it said: the popover's rows, the chips. @type {Map<string, import("../src/services/machine-overload.js").Spell[]>} */
   const overloads = new Map();
@@ -864,9 +944,19 @@ async function run() {
         },
         look: () => ({ dark: nativeTheme.shouldUseDarkColors, colors: chrome }),
         // The chat shown in place moved there, or stopped showing: This computer's page follows it (harness-preload.cjs `onGuest`).
-        onGuest: (g) => {
+        onGuest: (g, over) => {
+          if (over !== LOCAL_ID) return void rail?.pageOf(over)?.send("filament:desk-guest", g);
           if (!w.isDestroyed() && paneHears(true, w.webContents.getURL(), origin)) w.webContents.send("filament:desk-guest", g);
         },
+        // Another machine's page came before the person: told what it lists the others from.
+        onShow: () => setImmediate(() => tellDesk()),
+        // This computer's own chat shown in place over another machine's page: Filament's page here, as a window of the app's has it.
+        mine: () => {
+          const id = hereId();
+          return id ? { id, origin, prefs: SAFE, preload: join(ROOT, "desktop", "harness-preload.cjs"), own: (contents) => void ownContents.add(contents) } : null;
+        },
+        ownName,
+        isOwn: (id) => machineGroup.own(id),
         // A machine too new for this app: This computer's Settings › About, where Updates' Check now takes the newest.
         updateHere: () => void openWindow("harness", "#/settings/about"),
         updateFailed: (detail) => {
@@ -946,7 +1036,7 @@ async function run() {
           look: (id, l) => keptAnew(() => setMachineLook(machinesFile, id, l, { log: (line) => log.line(line) })),
         },
         // A machine's chats' pages this app holds, drawn over its view's Browser pane.
-        browserOf: (id) => machineBrowsers.pagesOf(id),
+        browserOf: (id) => pagesOf(id),
         menu: (rows) => Menu.buildFromTemplate(dressRows(rows)).popup({ window: w }),
         confirm: async (q) =>
           (await dialog.showMessageBox(w, { type: "question", message: q.title, detail: q.detail, buttons: [q.yes, "Cancel"], defaultId: 1, cancelId: 1, noLink: true })).response === 0,
@@ -1875,7 +1965,7 @@ async function run() {
 
   // ---- every machine's harness, watched every 10 s: the chats that come to need you, the turns that end, Your Space's new rows
   // This computer's tells after a restart what the restart cut, as it always has: no outage of its is quiet.
-  const watch = createWatch({ call: (path, init = {}) => ask(`/api${path}`, init).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`)))), outageMs: Infinity });
+  const watch = createWatch({ call: (path, init = {}) => ask(`/api${path}`, init).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`)))), outageMs: Infinity, desk: () => !!deskedOn() });
   /**
    * The Cookie header a machine's partition sends an origin: its sign-in there, read by main alone. One an https address
    * was given goes to no plain http one: a tunnel's end, on the same host as a line's.
@@ -1924,7 +2014,7 @@ async function run() {
     if (!r.ok || !Array.isArray(j?.keys)) throw new Error(String(j?.error || `Filament here answered HTTP ${r.status}`));
     return j.keys;
   };
-  const agentsThere = createMachineAgents({ machines: () => readKept(machinesFile), pick: pickHeld, cookieOf, keepSignIn, store: createMachines({ dataDir }), log: (line) => log.line(line), ownName, keysOut });
+  const agentsThere = createMachineAgents({ machines: () => readKept(machinesFile), pick: pickHeld, cookieOf, keepSignIn, store: createMachines({ dataDir }), fetchOf: (route) => fetchTo(route), log: (line) => log.line(line), ownName, keysOut });
   // The person's machines in the window (lib/machine-group.js): one just paired made one of them, one added on another
   // of theirs paired here with no code typed, one removed gone — each through the window, so none while it is closed.
   const learnedWays = {
@@ -2022,6 +2112,8 @@ async function run() {
     },
   });
   machineBrowsers.sync();
+  // A link to another machine's localhost, opened in this computer's browser by a port held here (lib/near-ports.js).
+  const nearPorts = createNearPorts({ machines: () => readKept(machinesFile), reach: createReach({ cookieOf, keepSignIn, pick: pickHeld }), cookieOf, never: () => herePlaces().ports, log: (line) => log.line(line) });
 
   // ---- the desk (the remote desk of 11-22) -----------------------------------------------------------------------------
   /**
@@ -2033,11 +2125,30 @@ async function run() {
   /** The desk as this computer's page last heard it, and as sent. @type {any} */
   let deskNow = null;
   let deskSaid = "";
+  /** This computer's own Now, chats and desk flags as its last look found them: what another machine's page lists them from. @type {{ rows: any, recent: any[], flags: string[] } | null} */
+  let deskHere = null;
+  /**
+   * The other machine whose page, shown whole, lists every machine's chats as its own app would there: one of the
+   * person's own (lib/machine-group.js `own`), never a server they rent, which hears no other machine's name. Null while
+   * This computer's page shows, or any other's.
+   */
+  const deskedOn = () => {
+    const id = rail?.active() ?? LOCAL_ID;
+    return id !== LOCAL_ID && hereId() && machineGroup.own(id) ? id : null;
+  };
+  /** This computer as a machine beside the others, for that page: reached at its own address, by the owner's key (`fetchTo`). @returns {import("./lib/machines.js").Machine[]} */
+  const hereAsOne = () => (deskedOn() ? [{ id: hereId(), name: ownName() || LOCAL_NAME, routes: [{ kind: "url", url: origin }], partition: "", addedAt: null }] : []);
+  /** How a way is asked: This computer's own as the app asks its Filament — the person's hand was in the page that asks —, any other as it pins. @param {import("./lib/machines.js").Route} route @returns {typeof fetch} */
+  const fetchTo = (route) =>
+    String(route.url) === origin
+      ? (url, init = {}) => fetch(url, { ...init, headers: { ...ownerHeaders(dataDir, origin), ...(init.method && init.method !== "GET" ? { "x-filament-press": pressKey } : {}), .../** @type {Record<string, string>} */ (init.headers || {}) } })
+      : routeFetch(route);
   /**
    * What this computer's page lists every machine's chats from: This computer as it wears itself, with the id the
    * others know it by (`machine`), and each other machine kept — its state, its colour and icon, its Now's rows, its
    * chats and what its Filament does for the desk (`flags`, watch.js `deskFlagsOf`: what one lacks, the desk greys).
-   * Another machine's page hears none of it: no page there hears another machine's names (lib/rail.js).
+   * Another machine's page hears none of it but the person's own shown whole (`deskThere`): no page there hears another
+   * machine's names else (lib/rail.js).
    */
   const deskOf = () => ({
     here: { id: LOCAL_ID, machine: hereId(), name: LOCAL_NAME, ...hereLook() },
@@ -2048,8 +2159,29 @@ async function run() {
       return { id: k.id, name: k.name, status: k.off ? "disconnected" : (row?.status ?? "reconnecting"), refused, color: colorOf(k), icon: iconOf(k), rows: had?.rows ?? { needs: [], works: [], done: [] }, recent: had?.recent ?? [], flags: had?.flags ?? [] };
     }),
   });
-  /** The desk told to this computer's page — Filament's own page in the harness window — where it moved. */
+  /**
+   * The same as another machine's page has it, as its own app would tell it there: that machine as itself, and every
+   * other beside it — This computer among them, by its Filament's id and its own name. @param {string} id
+   */
+  const deskThere = (id) => {
+    const { machines } = deskOf();
+    const it = machines.find((m) => m.id === id);
+    const up = localWatched().status;
+    const here = { id: hereId(), name: ownName() || LOCAL_NAME, status: up, refused: false, ...hereLook(), ...(deskHere ?? { rows: { needs: [], works: [], done: [] }, recent: [], flags: [] }) };
+    return { here: { id: LOCAL_ID, machine: id, name: it?.name ?? "", color: it?.color, icon: it?.icon }, machines: [here, ...machines.filter((m) => m.id !== id)] };
+  };
+  /** The desk as another machine's page last heard it: whose, and as sent. */
+  let thereSaid = "";
+  /** The desk told, where it moved, to this computer's page — Filament's own page in the harness window — and to the other machine's page shown whole that lists it too. */
   const tellDesk = () => {
+    const on = deskedOn();
+    const page = on ? rail?.pageOf(on) : null;
+    if (on && page) {
+      const d = deskThere(on);
+      const said = JSON.stringify([page.id, d]);
+      if (said !== thereSaid) page.send("filament:desk", d);
+      thereSaid = said;
+    } else thereSaid = "";
     const d = deskOf();
     const said = JSON.stringify(d);
     if (said === deskSaid) return;
@@ -2066,8 +2198,25 @@ async function run() {
     const w = windows.get("harness");
     return w && !w.isDestroyed() && paneOf(e) === w && rail?.hearsPage(e.sender, e.senderFrame) === LOCAL_ID ? w : null;
   };
-  // This computer's page asks for it as it starts listening (harness-preload.cjs `onDesk`), Filament's own page alone.
-  ipcMain.handle("filament:desk", (e) => (deskPage(e) ? (deskNow ?? deskOf()) : null));
+  /**
+   * The page a word to the desk comes from: This computer's (`deskPage`), or the other machine's shown whole that lists
+   * the others too (`deskedOn`), its Filament's own page there alone — with the machine it is, and what `desk.call`
+   * asks of the person's hand in it. @param {Electron.IpcMainEvent | Electron.IpcMainInvokeEvent} e
+   * @returns {{ w: BrowserWindow, id: string, page: Electron.WebContents, pressed: () => boolean } | null}
+   */
+  const deskFrom = (e) => {
+    const mine = deskPage(e);
+    if (mine) return { w: mine, id: LOCAL_ID, page: mine.webContents, pressed: () => true };
+    const w = windows.get("harness");
+    const on = deskedOn();
+    return on && w && !w.isDestroyed() && rail?.openedAt(e.sender, e.senderFrame)?.id === on ? { w, id: on, page: e.sender, pressed: () => !!rail?.pressedIn(on, HAND_MS) } : null;
+  };
+  // A page asks for it as it starts listening (harness-preload.cjs, machine-preload.cjs `onDesk`).
+  ipcMain.handle("filament:desk", (e) => {
+    const from = deskFrom(e);
+    if (from && from.id !== LOCAL_ID) lookSoon(hereId());
+    return !from ? null : from.id === LOCAL_ID ? (deskNow ?? deskOf()) : deskThere(from.id);
+  });
   const machineMap = createMachineMap({
     machines: () => readKept(machinesFile), store: createMachines({ dataDir }), pick: pickHeld, cookieOf, keepSignIn,
     revision: pairingVersion,
@@ -2080,40 +2229,48 @@ async function run() {
   ipcMain.handle("filament:machine-map", (e) => (deskPage(e) ? machineMap() : null));
   // Not while another machine is before the person: the page asks on behind it.
   ipcMain.handle("filament:machine-loads", (e) => (deskPage(e) && rail?.showing() === LOCAL_ID ? loads.read([LOCAL_ID, ...readKept(machinesFile).filter((m) => !m.off).map((m) => m.id)]) : null));
-  // The desk's Done cleared: those chats of a machine kept marked seen there (harness-preload.cjs `seen`), this
-  // computer's page alone, its chats' ids as ids — fifty at most —, the machine's own mark and nothing else.
+  // The desk's Done cleared: those chats of a machine kept marked seen there (harness-preload.cjs `seen`), by a page the
+  // desk is told to alone, its chats' ids as ids — fifty at most —, the machine's own mark and nothing else.
   ipcMain.handle("filament:desk-seen", async (e, p) => {
     const id = String(p?.id ?? "");
-    if (!deskPage(e) || !readKept(machinesFile).some((k) => k.id === id && !k.off)) return false;
+    const from = deskFrom(e);
+    const mine = !!from && from.id !== LOCAL_ID && id === hereId();
+    if (!from?.pressed() || !(mine || readKept(machinesFile).some((k) => k.id === id && !k.off))) return false;
     const chains = (Array.isArray(p?.chains) ? p.chains : []).map(String).filter((c) => /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$/.test(c)).slice(0, 50);
-    await Promise.all(chains.map((c) => fleet.markSeen(id, c)));
+    const seen = (/** @type {string} */ c) => ask(`/api/sessions/${encodeURIComponent(c)}/settings`, { method: "PATCH", body: JSON.stringify({ patch: { display: { unread: false } } }) }).then(() => watch.reread(c), () => {});
+    await Promise.all(chains.map((c) => (mine ? seen(c) : fleet.markSeen(id, c))));
     // Its chats read again soon, not at the next tick: the desk says them seen as they are there now.
     lookSoon(id);
     return true;
   });
-  // The desk's bridge (lib/desk.js): This computer's page acts on the other machines by the desk's operations alone, made
-  // here as this window's sign-in there — never a path, never a token. Each machine's events stream says what moved
+  // The desk's bridge (lib/desk.js): a page the desk is told to acts on the other machines by the desk's operations alone,
+  // made here as this window's sign-in there — never a path, never a token; another machine's page on this computer too. Each machine's events stream says what moved
   // there, to that page alone, and a turn, an ask or a stream (re)joined has that machine looked at again soon.
   // The ways each machine says it has — its network's, its tailnet's — learned as the desk reaches it (lib/learn-routes.js):
   // kept after the person's, the sign-in given them first, and the window and this Filament's agents reading them at once.
   const learner = createRouteLearner({ machines: () => readKept(machinesFile), ...learnedWays, log: (line) => log.line(line) });
   const desk = createDesk({
-    machines: () => readKept(machinesFile),
+    machines: () => [...readKept(machinesFile), ...hereAsOne()],
     pick: pickHeld,
+    fetchOf: fetchTo,
     cookieOf,
     keepSignIn,
-    learn: learner.learn,
+    learn: async (m, r) => void (m.id !== hereId() && (await learner.learn(m, r))),
     tell: (f) => {
-      if (f.type === "moved") fleet.reread(f.machine, f.chains);
+      if (f.type === "moved" && f.machine === hereId()) for (const c of f.chains) watch.reread(c);
+      else if (f.type === "moved") fleet.reread(f.machine, f.chains);
       if (f.type !== "writer" && f.type !== "down") lookSoon(f.machine, f.type === "moved" && f.asked ? ASKED_MS : SOON_MS);
       // What it is overloaded in, until its stream is down: what stands then is said by its next hello.
-      if (f.type === "hello" || f.type === "overload" || f.type === "down") {
+      if (f.machine !== hereId() && (f.type === "hello" || f.type === "overload" || f.type === "down")) {
         overloads.set(f.machine, ("spells" in f && f.spells) || []);
         rail?.paint();
       }
     },
   });
-  ipcMain.handle("filament:desk-call", (e, p) => (deskPage(e) ? desk.call(p) : null));
+  ipcMain.handle("filament:desk-call", (e, p) => {
+    const from = deskFrom(e);
+    return from ? desk.call(p, from.pressed) : null;
+  });
   // A chat of this computer's that goes on on another machine: the way in there opened as this window's device, the rest
   // this computer's Filament's, which asks that machine itself where the window has none.
   const chatMoves = createChatMoves({
@@ -2127,30 +2284,48 @@ async function run() {
     },
   });
   ipcMain.handle("filament:chat-move", (e, p) => (deskPage(e) ? chatMoves.call(p) : null));
-  /** A rectangle of the page's, in the window's units. @param {BrowserWindow} w @param {unknown} rect */
-  const deskRect = (w, rect) => {
+  /** The window's room, and the zoom of the page a rectangle is of. @param {{ w: BrowserWindow, page: Electron.WebContents }} from @returns {[number, { width: number, height: number }]} */
+  const roomOf = ({ w, page }) => {
     const [width, height] = w.getContentSize();
-    return placeRect(rect, w.webContents.getZoomFactor(), { width, height });
+    return [page.getZoomFactor(), { width, height }];
   };
-  // Another machine's chat shown in place over This computer's column beside its list (lib/rail.js `showChat`), moved
-  // with that column, out of sight while something of the page lies over it, and let go — that page's words alone.
+  // Another machine's chat shown in place over the column beside a page's list (lib/rail.js `showChat`), moved with that
+  // column, out of sight while something of the page lies over it, and let go — that page's words alone. This computer's
+  // own chat shows so over another machine's page.
   ipcMain.handle("filament:desk-show", (e, p) => {
-    const w = deskPage(e);
-    const [width, height] = w ? w.getContentSize() : [0, 0];
-    const ask = w ? showAsk(p, w.webContents.getZoomFactor(), { width, height }, placeRect) : null;
-    return !!ask && !!rail?.showChat(ask.id, ask.hash, ask.rect, ask.theme, ask.focus);
+    const from = deskFrom(e);
+    const ask = from ? showAsk(p, ...roomOf(from), placeRect) : null;
+    return !!from && !!ask && !!rail?.showChat(ask.id, ask.hash, ask.rect, ask.theme, ask.focus, from.id);
   });
   ipcMain.on("filament:desk-place", (e, rect, keys) => {
-    const w = deskPage(e);
-    if (w) rail?.placeChat(rect ? deskRect(w, rect) : null, keys === true);
+    const from = deskFrom(e);
+    if (from) rail?.placeChat(rect ? placeRect(rect, ...roomOf(from)) : null, keys === true, from.id);
   });
-  ipcMain.on("filament:desk-hide", (e) => void (deskPage(e) && rail?.hideChat()));
+  ipcMain.on("filament:desk-hide", (e) => {
+    const from = deskFrom(e);
+    if (from) rail?.hideChat(from.id);
+  });
+  // What a page asks of the chat shown in place over it — for Ctrl+K, or a key of the chat's —, answered by that chat's
+  // own page (lib/chat-asks.js).
+  const chatAsks = createChatAsks();
+  ipcMain.handle("filament:desk-ask", (e, p) => {
+    const from = deskFrom(e);
+    const on = from ? rail?.placed() : null;
+    const q = from && askOf(p, () => from.id === LOCAL_ID || !!rail?.pressedIn(from.id));
+    return on && q && on.over === from.id && on.id === q.machine ? chatAsks.ask(on.id, on.page, q) : null;
+  });
+  ipcMain.on("filament:machines-answer", (e, n, a) => {
+    const id = rail?.hearsPage(e.sender, e.senderFrame);
+    if (id) chatAsks.answered(id, n, a);
+  });
   // A machine's page showing a chat alone (machine-preload.cjs), while that chat shows in place: its whole page shown at
   // an address of its harness, or a key of the list beside it handed to This computer's page — by its id, one of
   // DESK_KEYS. A view out of sight, or kept from before, pulls the window nowhere.
   ipcMain.on("filament:machines-full", (e, route) => {
     const id = rail?.hearsPage(e.sender, e.senderFrame);
-    if (id && id !== LOCAL_ID && rail?.guest() === id) rail?.openOn(id, String(route ?? ""));
+    if (!id || id === LOCAL_ID || rail?.guest() !== id) return;
+    if (rail.isMine(e.sender)) openWindow("harness", /^#\/\S*$/.test(String(route)) ? String(route) : "#/");
+    else rail.openOn(id, String(route ?? ""));
   });
   // A machine's page naming a chat on a machine by that machine's Filament's id (machine-preload.cjs `openOn`: a thread's
   // lead, on the machine whose agents started it there), from the page before the person alone: This computer's opens
@@ -2160,13 +2335,13 @@ async function run() {
     const went = rail?.openNamed(rail.hearsPage(e.sender, e.senderFrame), String(p?.id ?? ""), route, hereId()) ?? null;
     return went === "here" ? !!openWindow("harness", route) : went === "there";
   });
-  /** This computer's page told what the person asked in the chat shown in place, by the machine whose view that is. @param {Electron.IpcMainEvent} e @param {string} channel @param {(machine: string) => any} said */
+  /** The page the chat shown in place lies over told what the person asked in that chat, by the machine whose view that is. @param {Electron.IpcMainEvent} e @param {string} channel @param {(machine: string) => any} said */
   const toDesk = (e, channel, said) => {
     const id = rail?.hearsPage(e.sender, e.senderFrame);
-    const w = windows.get("harness");
-    if (!id || id === LOCAL_ID || rail?.guest() !== id || !w || w.isDestroyed()) return;
-    w.webContents.focus();
-    w.webContents.send(channel, said(id));
+    const page = id && id !== LOCAL_ID && rail?.guest() === id ? rail.pageOf(rail.placed()?.over ?? "") : null;
+    if (!id || !page) return;
+    page.focus();
+    page.send(channel, said(id));
   };
   ipcMain.on("filament:machines-key", (e, key) => {
     if (DESK_KEYS.includes(String(key))) toDesk(e, "filament:desk-key", () => String(key));
@@ -2219,6 +2394,7 @@ async function run() {
     const kept = readKept(machinesFile);
     tunnels.only(kept.filter((m) => !m.off).flatMap((m) => m.routes.filter((r) => r.kind === "ssh").map((r) => String(r.url))));
     machineBrowsers.sync();
+    nearPorts.sync();
     desk.sync();
   };
   /**
@@ -2247,6 +2423,7 @@ async function run() {
    */
   const keptAnew = (write) => {
     const got = write();
+    pageKeep.only(readKept(machinesFile).map((m) => m.id));
     machinesMoved();
     return got;
   };
@@ -2254,7 +2431,7 @@ async function run() {
   let watching = false;
   /**
    * The tick's look at every machine; `only`: those machines alone, as their events stream asked (`lookSoon`) — this
-   * computer's own Filament not read, every other machine as it last stood. @param {{ only?: ReadonlySet<string> | null }} [o]
+   * computer's own Filament not read but where it is one of them, every other machine as it last stood. @param {{ only?: ReadonlySet<string> | null }} [o]
    */
   async function watchLook({ only = null } = {}) {
     if (watching || quitting) return;
@@ -2264,9 +2441,10 @@ async function run() {
       // This computer's while its Filament answers; every other machine's, whatever this one's does — each read on its
       // own, so neither one's failure costs the other's notes (the review of p3-watch).
       const up = !gone && !(owned && sup.now().state !== "up");
-      const [w, others] = await Promise.all([up && !only ? watch.look().catch(() => null) : null, fleet.look({ only }).catch(() => [])]);
+      const [w, others] = await Promise.all([up && (!only || only.has(hereId())) ? watch.look().catch(() => null) : null, fleet.look({ only }).catch(() => [])]);
       if (quitting) return;
       if (w) needsCount = w.needs;
+      if (w) deskHere = { rows: w.rows, recent: w.recent, flags: [...w.flags] };
       // The machines as kept now: one removed, disconnected or added while the looks were under way is said as it stands.
       const kept = readKept(machinesFile);
       // The turns at work on each, where its look landed: a machine not read since keeps what it said last.
@@ -2298,7 +2476,7 @@ async function run() {
       // Another machine's chat shown in place is the page before you, over This computer's (rail.js `showing`).
       const focused = BrowserWindow.getFocusedWindow();
       const shownOn = rail?.showing() ?? LOCAL_ID;
-      const showing = focused && focused === harness ? { machine: shownOn, ...shownAt(rail ? rail.urlOf(shownOn) : focused.webContents.getURL()) } : null;
+      const showing = focused && focused === harness ? { machine: shownOn === hereId() ? LOCAL_ID : shownOn, ...shownAt(rail ? rail.urlOf(shownOn) : focused.webContents.getURL()) } : null;
       const tick = tickNote(
         [
           ...(w ? [{ machine: LOCAL_ID, needs: w.needsNew, ended: w.ended.filter((e) => e.told), space: w.spaceNew }] : []),
@@ -2427,8 +2605,21 @@ async function run() {
   // The new-chat menu's other machines (pk-list), from Filament's page in a harness window alone: their names at once,
   // nothing asked of them, then each one's projects, read there with this window's sign-in; a project picked opens that
   // machine's page in the rail at its address.
-  ipcMain.handle("filament:machine-names", (e) => (paneOf(e) ? { machines: agentsThere.names() } : null));
-  ipcMain.handle("filament:machine-projects", async (e) => (paneOf(e) ? { machines: await agentsThere.projects() } : null));
+  // The person's own machine shown whole has the same of the others, This computer among them.
+  /** @param {Electron.IpcMainInvokeEvent} e @returns {import("./lib/machines.js").Machine[] | null} */
+  const listedTo = (e) => {
+    if (paneOf(e)) return readKept(machinesFile);
+    const on = deskFrom(e)?.id;
+    return on ? [...hereAsOne(), ...readKept(machinesFile).filter((m) => m.id !== on)] : null;
+  };
+  ipcMain.handle("filament:machine-names", (e) => {
+    const list = listedTo(e);
+    return list && { machines: agentsThere.names(list) };
+  });
+  ipcMain.handle("filament:machine-projects", async (e) => {
+    const list = listedTo(e);
+    return list && { machines: await agentsThere.projects(list) };
+  });
   ipcMain.handle("filament:open-on", (e, p) => (paneOf(e) && rail ? rail.openOn(String(p?.id ?? ""), String(p?.route ?? "")) : false));
   // The press key (`pressKey`), to Filament's own page in a harness window alone: its writes carry it (src/ui/lib/api.js `pressFetch`).
   ipcMain.handle("filament:press-key", (e) => (paneOf(e) ? pressKey : null));
@@ -2534,6 +2725,7 @@ async function run() {
     const squirrel = updateAs ? await installUpdate(updateAs === "restart") : false;
     pages.destroy();
     machineBrowsers.destroy();
+    nearPorts.destroy();
     desk.close();
     card?.destroy();
     tray.destroy();
@@ -2546,7 +2738,10 @@ async function run() {
   // Closing every window leaves Filament serving your agents: the tray brings a window back.
   app.on("window-all-closed", () => {});
   // However the app ends, no ssh of its is left holding a tunnel.
-  app.on("will-quit", () => tunnels.close());
+  app.on("will-quit", () => {
+    tunnels.close();
+    pageKeep.flush();
+  });
   app.on("before-quit", (e) => {
     if (quitting) return;
     e.preventDefault();

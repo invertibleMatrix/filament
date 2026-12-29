@@ -636,7 +636,7 @@ describe("the harness, watched", () => {
     // Told unless Home is the page before you in the harness — this computer's: another machine's on the rail is not it —,
     // as a chat is unless it is on screen; a press opens Your Space (pinned in the source; tickNote below).
     const main = readFileSync(new URL("../desktop/main.js", import.meta.url), "utf8");
-    assert.match(main, /const shownOn = rail\?\.showing\(\) \?\? LOCAL_ID;\n\s+const showing = focused && focused === harness \? \{ machine: shownOn, \.\.\.shownAt\(rail \? rail\.urlOf\(shownOn\) : focused\.webContents\.getURL\(\)\) \} : null;/);
+    assert.match(main, /const shownOn = rail\?\.showing\(\) \?\? LOCAL_ID;\n\s+const showing = focused && focused === harness \? \{ machine: shownOn === hereId\(\) \? LOCAL_ID : shownOn, \.\.\.shownAt\(rail \? rail\.urlOf\(shownOn\) : focused\.webContents\.getURL\(\)\) \} : null;/);
     assert.match(main, /tick\.home \? "#\/your-space" : null;\n\s+say\(tick\.note, route, tick\.machine\);/);
   });
 
@@ -1478,10 +1478,11 @@ describe("every machine, watched", () => {
     assert.match(main, /const cookieOf = async \(partition, url\) => \(await session\.fromPartition\(partition\)\.cookies\.get\(\{ url \}\)\)\.filter\(\(c\) => url\.startsWith\("https:"\) \|\| !c\.name\.startsWith\("__Host-"\)\)\.map\(\(c\) => `\$\{c\.name\}=\$\{c\.value\}`\)\.join\("; "\);/);
     assert.match(main, /const fleet = createFleet\(\{ machines: \(\) => readKept\(machinesFile\), pick: pickHeld, cookieOf, keepSignIn, revision: pairingVersion \}\);/);
     // (fails before: yes — the review of p3-watch: one machine's look that threw threw out this computer's with it)
-    // A look some machines' events stream asked (`only`) reads those alone, this computer's own not (the review of s1e).
-    assert.match(main, /const \[w, others\] = await Promise\.all\(\[up && !only \? watch\.look\(\)\.catch\(\(\) => null\) : null, fleet\.look\(\{ only \}\)\.catch\(\(\) => \[\]\)\]\);/, "every other machine watched whatever this computer's Filament does, each read on its own");
+    // A look some machines' events stream asked (`only`) reads those alone, this computer's own not (the review of s1e)
+    // but where it is one of them: another machine's page lists it too.
+    assert.match(main, /const \[w, others\] = await Promise\.all\(\[up && \(!only \|\| only\.has\(hereId\(\)\)\) \? watch\.look\(\)\.catch\(\(\) => null\) : null, fleet\.look\(\{ only \}\)\.catch\(\(\) => \[\]\)\]\);/, "every other machine watched whatever this computer's Filament does, each read on its own");
     // (fails before: yes — the review of p3-watch: this computer's watch went quiet after a restart)
-    assert.match(main, /const watch = createWatch\(\{ call: [^\n]+, outageMs: Infinity \}\);/, "this computer's tells after a restart what the restart cut");
+    assert.match(main, /const watch = createWatch\(\{ call: [^\n]+, outageMs: Infinity, desk: \(\) => !!deskedOn\(\) \}\);/, "this computer's tells after a restart what the restart cut");
     // Marked from here for a Filament from before alone: one that marks its own chats knows who has them in sight.
     assert.match(main, /for \(const m of others\) if \(m\.look && !marksItself\(m\.look\) && !holdsHarness\(m\.partition\)\) for \(const e of m\.look\.ended\) void fleet\.markUnread\(m\.id, e\.chain\);/);
     assert.match(main, /remotePages\.set\(contents, String\(\/\*\* @type \{any\} \*\/ \(o\.prefs\)\.partition \|\| ""\)\);/, "the rail's views, by their partition");
@@ -1550,7 +1551,7 @@ describe("every machine, watched", () => {
     // Its own Filament's id is read in one place (`hereId`), which a chat named by its Filament's id is opened by too
     // (rail.js `openNamed`, rt3b).
     assert.match(main, /const id = hereId\(\);\n\s+return \{ color: h\.color \|\| colorOf\(\{ id: id \|\| LOCAL_ID \}\), icon: iconOf\(h\) \};/);
-    assert.match(main, /const hereId = \(\) => \{\n\s+try \{\n\s+return String\(JSON\.parse\(readFileSync\(join\(dataDir, "machine\.json"\), "utf8"\)\)\?\.id \|\| ""\)\.toLowerCase\(\);/);
+    assert.match(main, /const hereId = \(\) => \{\n\s+try \{\n\s+return \(hereIs \|\|= String\(JSON\.parse\(readFileSync\(join\(dataDir, "machine\.json"\), "utf8"\)\)\?\.id \|\| ""\)\.toLowerCase\(\)\);/);
     assert.match(main, /machines: \(\) => readMachines\(machinesFile, origin\)\.map\(\(m\) => \(m\.local \? \{ \.\.\.m, \.\.\.hereLook\(\) \} : m\)\),/);
     assert.match(main, /here: \{ id: LOCAL_ID, machine: hereId\(\), name: LOCAL_NAME, \.\.\.hereLook\(\) \},/);
     assert.match(main, /const colorNow = \(id\) => \(id === LOCAL_ID \? hereLook\(\)\.color :/);
@@ -1595,13 +1596,13 @@ describe("every machine, watched", () => {
     const main = readFileSync(new URL("../desktop/main.js", import.meta.url), "utf8");
     for (const hook of ["add: (m) => keptAnew(() => addMachine(", "remove: (id) => keptAnew(() => removeMachine(", "off: (id, off) => keptAnew(() => setMachineOff(", "rename: (id, name) => keptAnew(() => renameMachine(", "look: (id, l) => keptAnew(() => setMachineLook("])
       assert.ok(main.includes(hook), hook);
-    assert.match(main, /const keptAnew = \(write\) => \{\n\s+const got = write\(\);\n\s+machinesMoved\(\);\n\s+return got;\n\s+\};/);
+    assert.match(main, /const keptAnew = \(write\) => \{\n\s+const got = write\(\);\n\s+pageKeep\.only\([^\n]+\n\s+machinesMoved\(\);\n\s+return got;\n\s+\};/);
     const moved = main.slice(main.indexOf("const machinesMoved = () => {"), main.indexOf("const keptAnew = "));
     for (const step of ["lineUp();", "keepAgentsWays();", "deskLooks.delete(id)", "machineRows = machineRowsOf(", "paintTray();", "tellDesk();"]) assert.ok(moved.includes(step), step);
-    assert.match(main, /const lineUp = \(\) => \{[^}]*machineBrowsers\.sync\(\);\n\s+desk\.sync\(\);\n\s+\};/, "the desk's streams held or let go");
+    assert.match(main, /const lineUp = \(\) => \{[^}]*machineBrowsers\.sync\(\);\n\s+nearPorts\.sync\(\);\n\s+desk\.sync\(\);\n\s+\};/, "the desk's streams held or let go");
     assert.match(main, /changed: \(\) => \{\n\s+if \(quitting\) return;\n\s+rail\?\.refresh\(\);\n\s+machinesMoved\(\);/, "its ways learned too");
     // The desk's Done cleared: that machine's chats read again soon, not at the next tick.
-    assert.match(main, /await Promise\.all\(chains\.map\(\(c\) => fleet\.markSeen\(id, c\)\)\);\n(\s+\/\/[^\n]*\n)*\s+lookSoon\(id\);\n\s+return true;/);
+    assert.match(main, /await Promise\.all\(chains\.map\(\(c\) => \(mine \? seen\(c\) : fleet\.markSeen\(id, c\)\)\)\);\n(\s+\/\/[^\n]*\n)*\s+lookSoon\(id\);\n\s+return true;/);
   });
 
   // (fails before: yes — the owner's of 11-08: the counts were a stylesheet put into the rail's page)

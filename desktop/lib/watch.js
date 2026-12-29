@@ -97,10 +97,10 @@ export const deskFlagsOf = (me) =>
   Array.isArray(me?.desk) ? [...new Set(me.desk.filter((/** @type {unknown} */ f) => typeof f === "string" && /^[a-z][a-z0-9-]{0,39}$/.test(f)))].slice(0, FLAGS_MOST) : [];
 
 /**
- * @param {{ call: (path: string, init?: any) => Promise<any>, now?: () => number, outageMs?: number, desk?: boolean }} o
+ * @param {{ call: (path: string, init?: any) => Promise<any>, now?: () => number, outageMs?: number, desk?: boolean | (() => boolean) }} o
  *   `call`: Filament's admin API by its path under `/api`, its answer read (a failure rejects); `outageMs`: how long
  *   unseen is an outage (Infinity: never — this computer's, which tells after a restart what the restart cut); `desk`:
- *   its chats are drawn on the desk, so the branches they work on are read too (`readPlaces`)
+ *   its chats are drawn on the desk, so the branches they work on are read too (`readPlaces`) — a function where they are but now and then
  */
 export function createWatch({ call, now = () => Date.now(), outageMs = OUTAGE_MS, desk = false }) {
   /** runId → its fold. @type {Map<string, import("../../src/ui/harness/lib/now.js").RunFold>} */
@@ -300,7 +300,7 @@ export function createWatch({ call, now = () => Date.now(), outageMs = OUTAGE_MS
     for (const c of [...threads.keys()]) if (!crews.includes(c)) [threads.delete(c), threadsAt.delete(c)];
     const due = (/** @type {string} */ chain) => !threads.has(chain) || runs.some((/** @type {any} */ r) => r.kind === "subagent" && r.endedAt == null && String(r.meta?.chain || "") === chain) || t - (threadsAt.get(chain) || 0) >= THREADS_QUIET_MS;
     const [spaceNew] = await Promise.all([readSpace(t), readFlags(t), readChats(runs, t), ...follow.map(readFold), ...crews.filter(due).map(readThreads)]);
-    if (desk) readPlaces(t).catch(() => {});
+    if (typeof desk === "function" ? desk() : desk) readPlaces(t).catch(() => {});
     // Done's chats as the list marks them unread, as the harness's own Now has them: the desk draws every group.
     const unread = new Set([...chats].filter(([, s]) => unreadSaid(s)).map(([chain]) => chain));
     const g = nowRows({ runs, folds, threads, chats: facts, unread, holders: new Map(), now: t });

@@ -1748,8 +1748,8 @@ describe("Side: a tab among the session's views", () => {
     // (fails before: yes — with no session yet, Alt+A opened the Agents popover; AG-144: it says `/btw`'s sentence)
     assert.match(app, /subagent: \(\) => \(chatOf\(state\.currentId\)\?\.chainId \? views\.side\.fresh\(\) : toast\(NO_SESSION_YET\)\),/);
     assert.match(app, /import \{ NO_SESSION_YET \} from "\.\/lib\/side\.js";/);
-    assert.match(app, /\{ id: "view-side", label: "Show Agents", icon: "users",[^\n]*run: \(\) => views\.show\("side"\) \},/);
-    assert.match(app, /\{ id: "side-new", label: "Ask on the side",[^\n]*shortcut: "subagent",[^\n]*run: \(\) => views\.side\.fresh\(\) \},/);
+    assert.match(app, /\{ id: "view-side", of: "chat", label: "Show Agents", icon: "users",[^\n]*run: \(\) => views\.show\("side"\) \},/);
+    assert.match(app, /\{ id: "side-new", of: "chat", label: "Ask on the side",[^\n]*shortcut: "subagent",[^\n]*run: \(\) => views\.side\.fresh\(\) \},/);
   });
 
   // (fails before: yes — there was no Side panel in the frame; HarnessV4_Tasks U12-D1: the tab was named Side; U13-D5:

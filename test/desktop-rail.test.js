@@ -77,11 +77,13 @@ describe("what the switcher draws", () => {
     assert.deepEqual([s.bg, s.fg, s.bar, s.dark, s.adding, s.at], ["#101010", "#eeeeee", BAR_H, true, false, at]);
     assert.ok(!s.list.includes("<img") && !s.list.includes("<b>&quot;"), s.list);
     assert.match(s.list, /<div class="row s-offline on" role="none"><button type="button" class="pick" role="menuitemradio" aria-checked="true" data-machine="m-x" title="&lt;img src=x onerror=alert\(1\)&gt; — offline · Ctrl\+2\n&quot;evil&quot; &lt;b&gt;" aria-label="&lt;img src=x onerror=alert\(1\)&gt;, offline, 120 waiting on you">/);
-    assert.match(s.list, /<i class="dot"><\/i><span class="mi c-pink"><svg [^>]+>(?:(?!<\/svg>).)*<\/svg><\/span><span class="nm"><b>&lt;img src=x onerror=alert\(1\)&gt;<\/b><small>offline — &quot;evil&quot; &lt;b&gt;<\/small><\/span><span class="ct">99\+<\/span><span class="tick"><svg/);
+    assert.match(s.list, /<i class="dot"><\/i><span class="mi c-pink"><svg [^>]+>(?:(?!<\/svg>).)*<\/svg><\/span><span class="nm"><b>&lt;img src=x onerror=alert\(1\)&gt;<\/b><small><span>offline — &quot;evil&quot; &lt;b&gt;<\/span><\/small><\/span><span class="ct">99\+<\/span><span class="tick"><svg/);
     assert.ok(s.list.includes(`<span class="mi c-pink">${ICONS.server}</span>`), "its icon, in its colour");
     assert.match(s.list, /<kbd>Ctrl\+2<\/kbd><\/button><button type="button" class="more" data-more="m-x" title="&lt;img src=x onerror=alert\(1\)&gt;: Colour, Icon, Disconnect, Remove…" aria-label="More for &lt;img/);
     assert.match(s.list, /<div class="row s-online" role="none"><button [^>]*aria-checked="false" data-machine="local"[^>]*><i class="dot"><\/i><span class="mi c-purple"><svg [^>]+>(?:(?!<\/svg>).)*<\/svg><\/span><span class="nm"><b>This computer<\/b><small><span data-system="local"><\/span><span>connected<\/span><\/small><\/span><span class="tick"><\/span><kbd>Ctrl\+1<\/kbd><\/button><button type="button" class="more" data-more="local" title="This computer: Colour, Icon"/, "connected: no line under its name; no count, no tick; its ⋯ its Colour and Icon");
     assert.match(s.list, /<div class="sep" role="separator"><\/div><button type="button" class="pick add" role="menuitem" data-add=""><svg[^]*<b>Add a machine…<\/b><\/span><\/button>$/);
+    const named = railState(railRows([{ ...localMachine(ORIGIN), name: "MacBook Pro" }], () => ({ status: "online", silentSince: null, why: null }), LOCAL_ID), { dark: true });
+    assert.match(named.list, /<b>MacBook Pro<\/b><small><span>This computer<\/span><span data-system="local"><\/span><span>connected<\/span><\/small>/, "by its own name, as the others know it");
     const here = railState(railRows([localMachine(ORIGIN), MAC], () => ({ status: "online", silentSince: null, why: null }), LOCAL_ID), { dark: false, mod: "⌘" });
     assert.match(here.list, /title="Mac mini — connected · ⌘2"/);
     assert.deepEqual([here.bg, here.fg, here.at, here.dark], ["#f3f3f3", "#1a1a1a", null, false], "no colours said yet: the theme's; no chip pressed");
@@ -108,6 +110,11 @@ describe("what the switcher draws", () => {
     assert.deepEqual(pageState(rows, LOCAL_ID), { shown: true, name: "This computer", status: "online", color: "purple", icon: "monitor", waiting: 6, open: false, frame: null });
     assert.deepEqual(pageState(rows, "m-box", { open: true, frame: { left: 0, right: 138 } }), { shown: true, name: "Workstation", status: "online", color: "green", icon: "server", waiting: 3, open: true, frame: { left: 0, right: 138 } });
     assert.ok(!/Mac mini|secret/.test(JSON.stringify(pageState(rows, "m-box"))), "another machine's name and why stay the app's");
+    // A chat of a machine that is not the person's own, over this computer's page: nothing of how this computer does.
+    const full = railRows([localMachine(ORIGIN), BOX], (id) => (id === "m-box" ? { status: "online", silentSince: null, why: null } : { status: "offline", silentSince: T0, why: null }), LOCAL_ID).map((r) => (r.local ? { ...r, over: { says: "almost out of memory" } } : r));
+    const theirs = pageState(/** @type {any} */ (full), "m-box", { at: LOCAL_ID, ours: false });
+    assert.deepEqual([theirs.name, theirs.status, "over" in theirs], ["This computer", "online", false]);
+    assert.deepEqual([pageState(/** @type {any} */ (full), "m-box", { at: LOCAL_ID }).status, pageState(/** @type {any} */ (full), "m-box", { at: LOCAL_ID }).over?.here], ["offline", "almost out of memory"], "the person's own says it");
     assert.deepEqual(pageState(railRows([localMachine(ORIGIN)], () => null, LOCAL_ID), LOCAL_ID), { shown: false, name: "This computer", status: "reconnecting", color: "purple", icon: "monitor", waiting: 0, open: false, frame: null });
   });
 });
@@ -315,14 +322,14 @@ function fakeContents() {
 /**
  * @param {{ asleep?: (id: string) => boolean, kept?: any[], answers?: Record<string, any>, zoom?: number, inserts?: string[], check?: any, keep?: any, claim?: () => Promise<any>,
  *   menu?: (rows: any[]) => void, confirm?: (q: any) => Promise<boolean>, ownId?: () => string | null, peers?: () => Promise<any>,
- *   waiting?: (id: string) => number, busy?: (id: string) => boolean, platform?: string, browserOf?: (id: string) => any, onGuest?: (g: any) => void, updateHere?: () => void, updateFailed?: (detail: string) => void,
+ *   waiting?: (id: string) => number, busy?: (id: string) => boolean, platform?: string, browserOf?: (id: string) => any, onGuest?: (g: any) => void, onShow?: (id: string) => void, mine?: () => any, updateHere?: () => void, updateFailed?: (detail: string) => void,
  *   appVersion?: string, updateThere?: any, linkAgents?: (id: string) => void, letAgentsGo?: (id: string) => Promise<unknown>, sshPair?: (alias: string, machine: any) => Promise<any>,
- *   leftBar?: { hidden: () => Promise<ReadonlySet<string> | null>, move: (id: string, hide: boolean) => Promise<string | null> }, loads?: any, working?: (id: string) => number | null, openHere?: (hash: string) => void, menuWaitMs?: number,
+ *   leftBar?: { hidden: () => Promise<ReadonlySet<string> | null>, move: (id: string, hide: boolean) => Promise<string | null> }, loads?: any, working?: (id: string) => number | null, openHere?: (hash: string) => void, menuWaitMs?: number, ownName?: () => string, isOwn?: (id: string) => boolean,
  *   group?: any, askRemove?: (q: { name: string, brought: string[] }) => Promise<{ lost: boolean, also: boolean } | null>, warn?: (message: string, detail: string) => void }} [o]
  *   `sshPair`: a code made over SSH — none given, a test's ssh asks fail, never running ssh itself; `leftBar`: This
  *   computer's left bar, read as a machine's menu opens and moved by it
  */
-function rig({ kept = [BOX, MAC], asleep, answers = /** @type {Record<string, any>} */ ({}), zoom = 1, inserts = /** @type {string[]} */ ([]), check, keep, claim, menu, confirm, ownId, peers, waiting, busy, platform = "win32", browserOf, onGuest, updateHere, updateFailed, appVersion, updateThere, linkAgents, letAgentsGo, sshPair = async () => { throw new Error("ssh asked in a test that gives none"); }, leftBar, menuWaitMs, loads, working, openHere, group, askRemove, warn } = {}) {
+function rig({ kept = [BOX, MAC], asleep, answers = /** @type {Record<string, any>} */ ({}), zoom = 1, inserts = /** @type {string[]} */ ([]), check, keep, claim, menu, confirm, ownId, peers, waiting, busy, platform = "win32", browserOf, onGuest, onShow, mine, updateHere, updateFailed, appVersion, updateThere, linkAgents, letAgentsGo, sshPair = async () => { throw new Error("ssh asked in a test that gives none"); }, leftBar, menuWaitMs, loads, working, openHere, group, askRemove, warn, ownName, isOwn } = {}) {
   let list = [localMachine(ORIGIN), ...kept];
   /** @type {any[]} */
   const views = [];
@@ -451,6 +458,8 @@ function rig({ kept = [BOX, MAC], asleep, answers = /** @type {Record<string, an
     ...(peers ? { peers } : {}),
     ...(browserOf ? { browserOf } : {}),
     ...(onGuest ? { onGuest } : {}),
+    ...(onShow ? { onShow } : {}),
+    ...(mine ? { mine } : {}),
     ...(updateHere ? { updateHere } : {}),
     updateFailed,
     ...(appVersion ? { appVersion } : {}),
@@ -461,6 +470,8 @@ function rig({ kept = [BOX, MAC], asleep, answers = /** @type {Record<string, an
     ...(working ? { working } : {}),
     ...(openHere ? { openHere } : {}),
     ...(group ? { group } : {}),
+    ...(ownName ? { ownName } : {}),
+    ...(isOwn ? { isOwn } : {}),
     linkAgents, letAgentsGo, sshPair, askRemove, warn,
   });
   const settle = async () => {
@@ -879,7 +890,7 @@ describe("the rail, run", () => {
     assert.deepEqual(started.length, 2);
     t.answers["m-box"] = { route: null, name: null, version: null, tried: [{ url: String(BOX.routes[1].url), why: "nothing listens" }] };
     await t.tick();
-    assert.match(list(), /<small>[^<]+ — updating to 1\.0\.0…<\/small>/);
+    assert.match(list(), /<small><span>[^<]+ — updating to 1\.0\.0…<\/span><\/small>/);
     assert.match(list(), /title="Workstation — [^"]*\nnothing listens"/, "its hover says why still");
     t.answers["m-box"] = on(BOX.routes[1], "1.0.0");
     await t.tick();
@@ -2466,7 +2477,7 @@ describe("adding a machine", () => {
     assert.equal(stateOf(t.win.webContents).shown, true, "still kept: the chip stays");
     t.r.openPop(LOCAL_ID, { x: 10, y: 10, width: 100, height: 28 });
     const list1 = String(t.railView().webContents.sent.at(-1)[1].list);
-    assert.match(list1, /<div class="row s-disconnected" role="none"><button [^>]*data-machine="m-box" title="Workstation — disconnected · Ctrl\+2\nPick it to connect again\." aria-label="Workstation, disconnected"><i class="dot"><\/i><span class="mi c-[a-z]+"><svg [^>]+>(?:(?!<\/svg>).)*<\/svg><\/span><span class="nm"><b>Workstation<\/b><small>disconnected<\/small>/);
+    assert.match(list1, /<div class="row s-disconnected" role="none"><button [^>]*data-machine="m-box" title="Workstation — disconnected · Ctrl\+2\nPick it to connect again\." aria-label="Workstation, disconnected"><i class="dot"><\/i><span class="mi c-[a-z]+"><svg [^>]+>(?:(?!<\/svg>).)*<\/svg><\/span><span class="nm"><b>Workstation<\/b><small><span>disconnected<\/span><\/small>/);
     assert.match(list1, /data-more="m-box" title="Workstation: Colour, Icon, Connect, Remove…"/);
     // Picked: connected again, its page opened anew.
     assert.equal(t.r.pick("m-box"), true);
@@ -2899,7 +2910,7 @@ test("a machine's page loading: what main hands it is its tab's storage before i
     return { store: Object.fromEntries(store), asked, bridges };
   };
   const old = { "filament.queue.s1": '["sent since"]', "filament.draft": "from its last visit" };
-  assert.deepEqual(run(() => [["filament.draft", "half a thought"]], old), { store: { "filament.draft": "half a thought" }, asked: ["filament:machines-carry"], bridges: ["filamentMachines", "filamentBrowser"] });
+  assert.deepEqual(run(() => [["filament.draft", "half a thought"]], old), { store: { "filament.draft": "half a thought" }, asked: ["filament:machines-carry", "filament:page-opened"], bridges: ["filamentMachines", "filamentBrowser"] });
   assert.deepEqual(run(() => [], old).store, {}, "nothing carried: what the address kept let go");
   assert.deepEqual(run(() => null, old).store, old, "loaded again where it last loaded: its own");
   const lost = run(() => {
@@ -2912,7 +2923,7 @@ test("a machine's page loading: what main hands it is its tab's storage before i
 });
 
 // (fails before: yes — the owner's of 11-08: another machine's page had no bridge, so no chip and no title bar)
-test("a machine's page's bridges: its chip's state, its press, its colours, and its Browser pane's — nothing else of the app's; This computer's page has the same chip's, and the desk", async () => {
+test("a machine's page's bridges: its chip's state, its press, its colours, its Browser pane's, and the desk its app gives the person's own — nothing else of the app's; This computer's page has the same chip's, and the desk", async () => {
   const loadPreload = (/** @type {string} */ file, /** @type {Record<string, any>} */ answers = {}) => {
     const src = readFileSync(new URL(`../desktop/${file}`, import.meta.url), "utf8");
     /** @type {Record<string, any>} */
@@ -2946,7 +2957,8 @@ test("a machine's page's bridges: its chip's state, its press, its colours, and 
   // Showing a chat alone beside This computer's list (s1j): its way to its whole page, and the list's keys by their id;
   // and the app's update page's act (s4c).
   // (rt3b) And a chat it names on a machine by that machine's id: a thread's lead.
-  assert.deepEqual(Object.keys(m.bridge.filamentMachines).sort(), ["continueHere", "deskKey", "full", "onOtherDesktop", "onState", "open", "openOn", "titleBar", "update"]);
+  // (12-30) And the desk, which main answers the person's own machine shown whole, and no other.
+  assert.deepEqual(Object.keys(m.bridge.filamentMachines).sort(), ["askChat", "call", "continueHere", "deskKey", "full", "hideChat", "machineNames", "machineProjects", "onAsk", "onContinue", "onDesk", "onGuest", "onKey", "onOtherDesktop", "onPrefs", "onState", "open", "openOn", "placeChat", "prefs", "seen", "showChat", "titleBar", "update"]);
   for (const preload of [m, loadPreload("harness-preload.cjs")]) {
     const report = preload.heard.get("filament:other-desktop");
     assert.ok(report);
@@ -2990,7 +3002,7 @@ test("a machine's page's bridges: its chip's state, its press, its colours, and 
   assert.equal(await named.bridge.filamentMachines.openOn("I".repeat(80), { toString: () => "#/task/lead0001" }), true);
   assert.deepEqual(JSON.parse(JSON.stringify(named.invoked)), [["filament:machines-open-on", { id: "I".repeat(64), route: "#/task/lead0001" }]]);
   const h = loadPreload("harness-preload.cjs");
-  assert.deepEqual(Object.keys(h.bridge.filamentMachines).sort(), ["call", "hideChat", "move", "onContinue", "onDesk", "onGuest", "onKey", "onOtherDesktop", "onState", "open", "overload", "placeChat", "seen", "showChat"], "This computer's controls wear its colours through its own bridge");
+  assert.deepEqual(Object.keys(h.bridge.filamentMachines).sort(), ["askChat", "call", "continueHere", "deskKey", "full", "hideChat", "move", "onAsk", "onContinue", "onDesk", "onGuest", "onKey", "onOtherDesktop", "onPrefs", "onState", "open", "overload", "placeChat", "prefs", "seen", "showChat"], "This computer's controls wear its colours through its own bridge");
   h.bridge.filamentMachines.open({ x: 1, y: 2, width: 3, height: 4 });
   h.bridge.filamentApp.frameArea({ left: "78", right: 0, top: 9 });
   h.bridge.filamentMachines.overload({ said: true, spells: [{ of: "cpu", since: 1 }], more: "dropped" });
@@ -2999,9 +3011,8 @@ test("a machine's page's bridges: its chip's state, its press, its colours, and 
     ["filament:frame-area", { left: 78, right: 0 }],
     ["filament:machines-overload", { said: true, spells: [{ of: "cpu", since: 1 }] }],
   ]);
-  // (fails before: yes — the remote desk of 11-22) The desk: every other machine's rows, This computer's page's alone —
-  // as it stands when the page starts to listen, then as it moves.
-  assert.ok(!("onDesk" in m.bridge.filamentMachines), "another machine's page hears no other machine's rows");
+  // (fails before: yes — the remote desk of 11-22) The desk: every other machine's rows, as it stands when the page starts
+  // to listen, then as it moves. Another machine's page listens too, and main tells it where it is the person's own.
   const first = { here: { id: "local", name: "This computer", color: "purple", icon: "monitor" }, machines: [] };
   const d = loadPreload("harness-preload.cjs", { "filament:desk": first });
   /** @type {any[]} */
@@ -3013,13 +3024,11 @@ test("a machine's page's bridges: its chip's state, its press, its colours, and 
   assert.equal(d.heard.has("filament:desk"), false, "stopped");
   assert.deepEqual(desks, [first, { ...first, machines: [{ id: "m-box" }] }]);
   // (fails before: yes — s1b) The desk's Done cleared: those chats of a machine marked seen there, through main, fifty at most.
-  assert.ok(!("seen" in m.bridge.filamentMachines), "another machine's page marks no other machine's chats");
   await d.bridge.filamentMachines.seen("m-box", ["c1", 7, ...Array.from({ length: 60 }, (_, i) => `x${i}`)]);
   const asked = d.invoked.find((x) => x[0] === "filament:desk-seen");
   assert.deepEqual([asked?.[1].id, asked?.[1].chains.length, asked?.[1].chains.slice(0, 2)], ["m-box", 50, ["c1", "7"]]);
   // (fails before: yes — s1e) The desk's operations through main (desktop/lib/desk.js): its fields alone, as plain
   // values — no path, no headers, nothing that is not a word, a number or a yes.
-  assert.ok(!("call" in m.bridge.filamentMachines), "another machine's page has no desk bridge");
   await d.bridge.filamentMachines.call({ op: "turn", machine: "m-box", chat: "c1", title: 2, q: false, path: "/remote/devices", headers: { cookie: "x" }, content: { evil: true }, url: "https://elsewhere", mode: null, ask: "r1.2", allow: true });
   assert.deepEqual(JSON.parse(JSON.stringify(d.invoked.find((x) => x[0] === "filament:desk-call")?.[1])), { op: "turn", machine: "m-box", chat: "c1", q: false, title: "2" });
   // (fails before: yes — the bridge kept plain top-level values alone, so a Run on chat's tuning never reached its
@@ -3040,18 +3049,30 @@ test("a machine's page's bridges: its chip's state, its press, its colours, and 
   // The desk told to Filament's own page in the harness window alone, and asked for by that page alone — not a popped
   // pane's, which never hears it move (the hunt on s1e).
   assert.match(main, /if \(w && !w\.isDestroyed\(\) && paneHears\(true, w\.webContents\.getURL\(\), origin\)\) w\.webContents\.send\("filament:desk", d\);/);
-  assert.match(main, /ipcMain\.handle\("filament:desk", \(e\) => \(deskPage\(e\) \? \(deskNow \?\? deskOf\(\)\) : null\)\);/);
+  assert.match(main, /ipcMain\.handle\("filament:desk", \(e\) => \{\n\s+const from = deskFrom\(e\);[^]{0,120}?return !from \? null : from\.id === LOCAL_ID \? \(deskNow \?\? deskOf\(\)\) : deskThere\(from\.id\);/);
   assert.match(main, /ipcMain\.handle\("filament:chat-move", \(e, p\) => \(deskPage\(e\) \? chatMoves\.call\(p\) : null\)\);/);
-  // Seen there: This computer's page alone, a machine kept and connected, its chats' ids as ids.
-  assert.match(main, /ipcMain\.handle\("filament:desk-seen", async \(e, p\) => \{\n\s+const id = String\(p\?\.id \?\? ""\);\n\s+if \(!deskPage\(e\) \|\| !readKept\(machinesFile\)\.some\(\(k\) => k\.id === id && !k\.off\)\) return false;\n\s+const chains = [^\n]+\.filter\(\(c\) => \/\^\[A-Za-z0-9\]\[A-Za-z0-9_\.:-\]\{0,99\}\$\/\.test\(c\)\)\.slice\(0, 50\);\n\s+await Promise\.all\(chains\.map\(\(c\) => fleet\.markSeen\(id, c\)\)\);/);
+  // Seen there: a page of the desk's alone, a machine kept and connected — or This computer, from another's page —, its chats' ids as ids.
+  assert.match(main, /ipcMain\.handle\("filament:desk-seen", async \(e, p\) => \{\n\s+const id = String\(p\?\.id \?\? ""\);\n\s+const from = deskFrom\(e\);\n\s+const mine = !!from && from\.id !== LOCAL_ID && id === hereId\(\);\n\s+if \(!from\?\.pressed\(\) \|\| !\(mine \|\| readKept\(machinesFile\)\.some\(\(k\) => k\.id === id && !k\.off\)\)\) return false;\n\s+const chains = [^\n]+\.filter\(\(c\) => \/\^\[A-Za-z0-9\]\[A-Za-z0-9_\.:-\]\{0,99\}\$\/\.test\(c\)\)\.slice\(0, 50\);[^]{0,300}?await Promise\.all\(chains\.map\(\(c\) => \(mine \? seen\(c\) : fleet\.markSeen\(id, c\)\)\)\);/);
   assert.match(main, /ipcMain\.on\("filament:machines-open", \(e, rect\) => \{\n\s+const id = rail\?\.hearsPage\(e\.sender, e\.senderFrame\);\n\s+if \(id\) rail\?\.openPop\(id, rect\);/);
   assert.match(main, /ipcMain\.on\("filament:machines-title-bar", \(e, c\) => \{\n\s+const id = rail\?\.hearsPage\(e\.sender, e\.senderFrame\);\n\s+if \(id\) rail\?\.tintFrom\(id, c\);/);
   assert.match(main, /ipcMain\.on\("filament:frame-area", \(e, r\) => void \(rail\?\.hearsPage\(e\.sender, e\.senderFrame\) === LOCAL_ID && rail\.frameArea\(r\)\)\);/);
   assert.match(main, /ipcMain\.on\("filament:rail-select", \(e, id\) => void \(rail\?\.hears\(e\.sender, e\.senderFrame\?\.url\) && rail\.pick\(String\(id\)\)\)\);/);
   assert.match(main, /machinePreload: join\(ROOT, "desktop", "machine-preload\.cjs"\),/);
   // (fails before: yes — s1j) Another machine's chat shown in place: This computer's page asks it with plain fields alone,
-  // and hears where it went and the keys it hands over; another machine's page has none of it.
-  for (const k of ["showChat", "placeChat", "hideChat", "onGuest", "onKey", "onContinue"]) assert.ok(!(k in m.bridge.filamentMachines), k);
+  // and hears where it went and the keys it hands over; another machine's page asks it by the same words.
+  /** @type {any[]} */
+  const alike = [];
+  for (const x of [d, m]) {
+    const had = [x.invoked.length, x.sent.length];
+    await x.bridge.filamentMachines.showChat({ machine: "m-box", route: "#/task/c1", rect: { x: "280", y: 0, width: 900, height: 700, more: 1 }, theme: "sepia", url: "https://elsewhere" });
+    x.bridge.filamentMachines.placeChat({ x: 1, y: 2, width: 3, height: 4, z: 9 }, true);
+    x.bridge.filamentMachines.hideChat();
+    await x.bridge.filamentMachines.askChat({ machine: "m-box", op: "list", text: "t", row: { id: "c1" } });
+    await x.bridge.filamentMachines.call({ op: "create", machine: "m-box", cwd: "/w", tune: { effort: null, window: 200_000 } });
+    await x.bridge.filamentMachines.seen("m-box", ["c1", 2]);
+    alike.push(JSON.stringify([x.invoked.splice(had[0]), x.sent.splice(had[1])]));
+  }
+  assert.equal(alike[0], alike[1]);
   await d.bridge.filamentMachines.showChat({ machine: "m-box", route: "#/task/c1", rect: { x: "280", y: 0, width: 900, height: 700, more: 1 }, theme: "sepia", url: "https://elsewhere" });
   assert.deepEqual(JSON.parse(JSON.stringify(d.invoked.find((x) => x[0] === "filament:desk-show")?.[1])), { machine: "m-box", route: "#/task/c1", rect: { x: 280, y: 0, width: 900, height: 700 }, theme: "dark", focus: false });
   await d.bridge.filamentMachines.showChat({ machine: "m-box", route: "#/task/c1", focus: "yes" });
@@ -3092,19 +3113,20 @@ test("a machine's page's bridges: its chip's state, its press, its colours, and 
   // asks as that machine, and its keys only while its chat shows in place, one of DESK_KEYS.
   for (const said of [
     `const deskPage = (e) => {\n    const w = windows.get("harness");\n    return w && !w.isDestroyed() && paneOf(e) === w && rail?.hearsPage(e.sender, e.senderFrame) === LOCAL_ID ? w : null;`,
-    `ipcMain.handle("filament:desk-show", (e, p) => {\n    const w = deskPage(e);`,
-    `return !!ask && !!rail?.showChat(ask.id, ask.hash, ask.rect, ask.theme, ask.focus);`,
-    `ipcMain.on("filament:desk-place", (e, rect, keys) => {\n    const w = deskPage(e);\n    if (w) rail?.placeChat(rect ? deskRect(w, rect) : null, keys === true);`,
-    `ipcMain.on("filament:desk-hide", (e) => void (deskPage(e) && rail?.hideChat()));`,
+    // …or from the person's own machine's page shown whole, which lists the others too: over its column alone.
+    `ipcMain.handle("filament:desk-show", (e, p) => {\n    const from = deskFrom(e);`,
+    `return !!from && !!ask && !!rail?.showChat(ask.id, ask.hash, ask.rect, ask.theme, ask.focus, from.id);`,
+    `if (from) rail?.placeChat(rect ? placeRect(rect, ...roomOf(from)) : null, keys === true, from.id);`,
+    `if (from) rail?.hideChat(from.id);`,
     // (fails before: yes — any machine's view, one out of sight or kept from before, pulled the window to its whole page)
-    `ipcMain.on("filament:machines-full", (e, route) => {\n    const id = rail?.hearsPage(e.sender, e.senderFrame);\n    if (id && id !== LOCAL_ID && rail?.guest() === id) rail?.openOn(id, String(route ?? ""));`,
-    `const toDesk = (e, channel, said) => {\n    const id = rail?.hearsPage(e.sender, e.senderFrame);\n    const w = windows.get("harness");\n    if (!id || id === LOCAL_ID || rail?.guest() !== id || !w || w.isDestroyed()) return;\n    w.webContents.focus();\n    w.webContents.send(channel, said(id));`,
+    `ipcMain.on("filament:machines-full", (e, route) => {\n    const id = rail?.hearsPage(e.sender, e.senderFrame);\n    if (!id || id === LOCAL_ID || rail?.guest() !== id) return;`,
+    `const page = id && id !== LOCAL_ID && rail?.guest() === id ? rail.pageOf(rail.placed()?.over ?? "") : null;\n    if (!id || !page) return;\n    page.focus();\n    page.send(channel, said(id));`,
     `if (DESK_KEYS.includes(String(key))) toDesk(e, "filament:desk-key", () => String(key));`,
     `if (/^[\\w-]{1,64}$/.test(String(chain))) toDesk(e, "filament:desk-continue", (machine) => ({ machine, chain: String(chain) }));`,
     // (fails before: yes — rt3b) A chat a machine's page names on a machine: as the rail reads it (`openNamed`), This
     // computer's opened in its own page, at its own Filament's id.
     `const went = rail?.openNamed(rail.hearsPage(e.sender, e.senderFrame), String(p?.id ?? ""), route, hereId()) ?? null;\n    return went === "here" ? !!openWindow("harness", route) : went === "there";`,
-    `const hereId = () => {\n    try {\n      return String(JSON.parse(readFileSync(join(dataDir, "machine.json"), "utf8"))?.id || "").toLowerCase();`,
+    `return (hereIs ||= String(JSON.parse(readFileSync(join(dataDir, "machine.json"), "utf8"))?.id || "").toLowerCase());`,
     // Its Browser pane's pages placed over it where it shows in place too.
     `active: rail?.showing() ?? null,`,
   ])
@@ -3698,6 +3720,112 @@ describe("another machine's chat shown in place", () => {
     assert.equal(t.r.urlOf(t.r.showing()), `${BOX_PAGE}?only=chat&theme=dark#/task/c2`);
     assert.equal(t.r.urlOf(LOCAL_ID), t.win.webContents.getURL());
     assert.equal(t.r.urlOf("m-gone"), "", "a machine with no page in the window: none");
+  });
+
+  // (fails before: yes — the owner's of 12-30: the PC picked in the window at the Mac, its list knew nothing of the chat at
+  // work on the Mac, and pressed, it opened the copy left on the PC)
+  test("over another machine's page shown whole: a third machine's chat, and This computer's own with Filament's bridge here; each under the page it was asked from alone", async () => {
+    const MINE = { id: "m-here", origin: ORIGIN, prefs: { sandbox: true }, preload: "harness-preload.cjs" };
+    /** @type {any[]} */
+    const [told, owned, shown] = [[], [], []];
+    const t = await desk({
+      answers: { "m-box": answered(BOX.routes[1]), "m-mac": answered(MAC.routes[0]) },
+      onGuest: (/** @type {any} */ g, /** @type {string} */ over) => void told.push([g, over]),
+      onShow: (/** @type {string} */ id) => void shown.push(id),
+      mine: () => ({ ...MINE, own: (/** @type {any} */ c) => void owned.push(c) }),
+    });
+    assert.equal(t.r.showChat("m-here", "#/task/h1", COL, "dark"), false, "This computer's page lists its own chats itself");
+    t.r.select("m-box");
+    await t.settle();
+    const box = t.box();
+    assert.deepEqual(shown, ["m-box"], "said, so its page is told of the others");
+    assert.equal(t.r.showChat("m-box", "#/task/b1", COL, "dark", false, "m-box"), false, "its own chats it shows itself");
+
+    assert.equal(t.r.showChat("m-here", "#/task/h1", COL, "dark", true, "m-box"), true);
+    await t.settle();
+    const here = t.views.find((v) => v.prefs.preload === MINE.preload);
+    assert.deepEqual(here.webContents.loads, [`${ORIGIN}/ui/harness.html?only=chat&theme=dark#/task/h1`], "at this computer's own Filament");
+    assert.deepEqual(owned, [here.webContents], "one of the app's own pages");
+    assert.equal(t.guarded.find((g) => g.contents === here.webContents).o.machine, "", "its links are this computer's");
+    assert.deepEqual([t.r.active(), t.r.guest(), t.r.showing()], ["m-box", "m-here", "m-here"]);
+    assert.deepEqual([box.visible, here.visible, here.bounds], [true, true, COL]);
+    assert.deepEqual(t.win.children.slice(-2), [box, here], "over the page whose list it stands beside");
+    assert.ok(box.webContents.css.includes(UNDRAG_COLUMN_CSS), "whose column drags no more");
+    assert.equal(t.r.isMine(here.webContents), true);
+    assert.equal(t.r.isMine(box.webContents), false);
+
+    // This computer's page, behind it, moves nothing of it; the page it lies over does.
+    assert.equal(t.r.showChat("m-mac", "#/task/a1", COL, "dark"), false);
+    t.r.placeChat(null);
+    t.r.hideChat();
+    assert.equal(here.visible, true);
+    t.r.placeChat(null, false, "m-box");
+    assert.deepEqual([here.visible, t.r.showing()], [false, "m-box"]);
+    t.r.placeChat(COL, false, "m-box");
+
+    // A third machine's in its place, and gone as that page goes from sight.
+    assert.equal(t.r.showChat("m-mac", "#/task/a1", COL, "dark", false, "m-box"), true);
+    await t.settle();
+    const mac = t.viewOf("persist:machine-m-mac");
+    assert.deepEqual(told.at(-1), [{ id: "m-here", hash: null }, "m-box"], "the page it lay over told");
+    assert.deepEqual([here.visible, mac.visible], [false, true]);
+    t.r.select(LOCAL_ID);
+    await t.settle();
+    assert.deepEqual([box.visible, mac.visible, t.r.showing()], [false, false, LOCAL_ID]);
+  });
+
+  // (fails before: yes — the owner's of 12-30: a chat of the PC's open at the Mac, the button said DESK-PC, and Settings
+  // from there were the Mac's)
+  test("its button names the machine whose page it lies over, as Settings are that one's; beside it, where the chat runs; a machine that is not the person's own hears no name of theirs", async () => {
+    const own = new Set(["m-box"]);
+    const t = await desk({ ownName: () => "MacBook Pro", isOwn: (/** @type {string} */ id) => own.has(id) });
+    t.r.showChat("m-box", "#/task/c1", COL, "dark");
+    await t.settle();
+    const heard = () => t.box().webContents.sent.filter((/** @type {any} */ s) => s[0] === "filament:machines").at(-1)[1];
+    const here = t.win.webContents.sent.filter((/** @type {any} */ s) => s[0] === "filament:machines").at(-1)[1];
+    assert.deepEqual([here.name, here.runs], ["MacBook Pro", undefined], "its own name, not This computer");
+    assert.deepEqual([heard().name, heard().icon, heard().runs.name], ["MacBook Pro", here.icon, "Workstation"]);
+    own.clear();
+    t.r.refresh();
+    assert.deepEqual([heard().name, heard().runs.name], ["This computer", "Workstation"]);
+    t.r.select("m-box");
+    await t.settle();
+    assert.deepEqual([heard().name, heard().runs], ["Workstation", undefined], "its whole page: its own");
+  });
+
+  test("a machine picked while Settings or a page of the Library is open opens the same page there; from a chat, the page it had", async () => {
+    /** @type {string[]} */
+    const here = [];
+    const t = await desk({ openHere: (/** @type {string} */ h) => void here.push(h) });
+    const at = (/** @type {any} */ page, /** @type {string} */ hash) => void (page.getURL = () => `${ORIGIN}/ui/harness.html${hash}`);
+    at(t.win.webContents, "#/settings/accounts");
+    assert.equal(t.r.pick("m-box"), true);
+    await t.settle();
+    assert.equal(t.r.active(), "m-box");
+    assert.equal(t.box().webContents.loads.at(-1), `${BOX_PAGE}#/settings/accounts`);
+    assert.equal(t.r.pick(LOCAL_ID), true);
+    assert.deepEqual([t.r.active(), here], [LOCAL_ID, ["#/settings/accounts"]]);
+    const loads = t.box().webContents.loads.length;
+    at(t.win.webContents, "#/task/c9");
+    assert.equal(t.r.pick("m-box"), true);
+    await t.settle();
+    assert.equal(t.box().webContents.loads.length, loads, "a chat is one machine's alone");
+  });
+
+  test("the page a chat lies over loaded anew: the chat goes with it; a look at the machines kept drops no chat of This computer's", async () => {
+    const t = await desk({ mine: () => ({ id: "m-here", origin: ORIGIN, prefs: {}, preload: "harness-preload.cjs", own: () => {} }) });
+    t.r.select("m-box");
+    await t.settle();
+    t.r.showChat("m-here", "#/task/h1", COL, "dark", false, "m-box");
+    await t.settle();
+    const here = t.views.find((v) => v.prefs.preload === "harness-preload.cjs");
+    t.r.refresh();
+    await t.tick();
+    assert.equal(here.visible, true);
+    assert.equal(here.webContents.closed, false);
+    t.box().webContents.emit("did-navigate", {}, BOX_PAGE);
+    await t.settle();
+    assert.equal(here.visible, false, "the new page lists it, and has not asked for it");
   });
 
   test("out of sight while something of This computer's page lies over the column, back as it goes; let go, its view kept out of sight and the column the page's again", async () => {

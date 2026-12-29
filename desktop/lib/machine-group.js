@@ -194,6 +194,8 @@ export function createMachineGroup({ machines, cookieOf, keepSignIn, pick, fetch
   }
   /** The marks of those that said they go to sleep, and were not heard since. @type {Set<string>} */
   let asleep = new Set();
+  /** The marks of the person's own, no server they rent among them. @type {Set<string>} */
+  let own = new Set();
   /** This computer's own mark as last heard: another means it was taken out of the person's machines, and has new keys. */
   let me = "";
   async function followOnce() {
@@ -202,6 +204,7 @@ export function createMachineGroup({ machines, cookieOf, keepSignIn, pick, fetch
     /** @type {Map<string, any>} */
     const theirs = new Map(g.json.machines.map((/** @type {any} */ x) => [x.mark, x]));
     asleep = new Set(g.json.machines.filter((/** @type {any} */ x) => x.asleep).map((/** @type {any} */ x) => String(x.mark)));
+    own = new Set(g.json.machines.filter((/** @type {any} */ x) => x.role === "own").map((/** @type {any} */ x) => String(x.mark)));
     const out = !!me && me !== g.json.mark;
     me = String(g.json.mark);
     // This computer lost its list, and says who is whose no more than who is not: the window stays as it is.
@@ -266,6 +269,8 @@ export function createMachineGroup({ machines, cookieOf, keepSignIn, pick, fetch
     follow,
     /** Whether a machine of the window's said it goes to sleep. @param {string} id */
     asleep: (id) => asleep.has(machineOf(id)?.member ?? ""),
+    /** Whether a machine of the window's is one of the person's own, as they were last read: never a server they rent, nor one this window alone opens. @param {string} id */
+    own: (id) => own.has(machineOf(id)?.member ?? ""),
     /** Why each of the person's machines not in this window is not, by its mark. @returns {Record<string, string>} */
     missing: () => Object.fromEntries(missing),
   };

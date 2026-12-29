@@ -8,7 +8,9 @@
 // row under This chat that changes it for this chat (lib/setting-intents.js), saying where it stands now and what the
 // change does; the Settings scope shows what else to type, each example a press that types it. In the desktop app it
 // finds chats on every other machine the left bar lists too (the remote desk of 11-22): one search a machine, through
-// the app (the desk's `search`), each under its machine's name after this computer's own, opened there on Enter.
+// the app (the desk's `search`), each under its machine's name after this computer's own, opened there on Enter. Over a
+// chat of another machine's shown in place, what it offers of "this chat" — its actions, settings and files — is that
+// one's: its page is asked for them, and does them (lib/chat-ask.js).
 import { h } from "../lib/dom.js";
 import { listedProjectName } from "./state.js";
 import { readDeskChats } from "./lib/desk.js";
@@ -22,6 +24,7 @@ import { comboOf } from "./shortcuts.js";
 import { newestOnRecord } from "./conversation/history.js";
 import { WORDS } from "./lib/words.js";
 import { settingRows, settingExamples, NOT_STARTED } from "./lib/setting-intents.js";
+import { readChatFiles, readChatPart } from "./lib/chat-ask.js";
 
 const HISTORY_KEY = "harness.searchHistory";
 const SCOPES = [
@@ -34,14 +37,16 @@ const SCOPES = [
 
 /** @typedef {{ label: string, run: () => void, detail?: string, snippet?: string, icon?: string, tone?: string, keys?: string, mono?: boolean, chat?: string }} CcRow  `chat`: the chat of this computer's list it opens, wherever that runs */
 /**
- * @typedef {{ id: string, label: string, run: () => void, icon?: string, tone?: string, shortcut?: string, when?: () => boolean }} CcAction
+ * @typedef {{ id: string, label: string, run: () => void, icon?: string, tone?: string, shortcut?: string, when?: () => boolean, of?: "chat" }} CcAction
  *   `shortcut` its id in the shortcut registry: the row shows the combo it answers to now; `when`, if it has one, says
- *   whether it is offered now (a session's views, while there is a session)
+ *   whether it is offered now (a session's views, while there is a session); `of`: it acts on the chat this page has open,
+ *   so another machine's chat shown over it offers its own instead
  */
 
 const TASK_TONE = "var(--color-sys-gray)";
-/** The recent changes listed. */
+/** The recent changes listed, and the files a search finds. */
 const CHANGE_ROWS = 6;
+const FILE_ROWS = 8;
 /**
  * How long a paint waits for all its reads before it draws the parts that came: a slow one (a turn's first read after
  * a start walks its git) leaves the rest drawn, where the list stood empty until it came. Past the archive's search and
@@ -59,8 +64,8 @@ export const THERE_WAIT_MS = 250;
 const THERE_ROWS = 6;
 /** The longest words another machine is searched for: the desk's own cap (desktop/lib/desk.js `QUERY_MAX`). */
 const THERE_QUERY_MOST = 200;
-/** This computer's own parts of a paint — its chats, the task's changes, the files —, before the other machines'. */
-const LOCAL_PARTS = 3;
+/** The parts of a paint before the other machines': what the chat shown in place offers, this computer's chats, the chat's changes, the files. */
+const LOCAL_PARTS = 4;
 
 /** The typed text marked in a row's label (the first match, case-insensitive). @param {string} label @param {string} q */
 function marked(label, q) {
@@ -143,25 +148,36 @@ export function chatActions(cb) {
  * @param {string} raw @param {string} scope @param {import("./lib/setting-intents.js").SettingFacts | null} facts @param {number} found  the rows the other parts found
  */
 export function settingsPart(raw, scope, facts, found) {
-  if (!facts || (scope !== "all" && scope !== "settings")) return { rows: [], why: [], examples: [] };
-  const said = settingRows(raw, facts);
-  if (!facts.chat && scope === "settings" && !said.why.length) said.why.push(NOT_STARTED);
-  const examples = scope === "settings" || (raw && !said.rows.length && !said.why.length && !found) ? settingExamples(facts) : [];
-  return { ...said, examples };
+  return settingsShown(facts && settingsSaid(raw, facts), raw, scope, found);
+}
+/**
+ * What a chat's page says of a setting typed: the rows that change it, why one is not offered, and all else to type.
+ * @param {string} raw @param {import("./lib/setting-intents.js").SettingFacts} facts
+ */
+export const settingsSaid = (raw, facts) => ({ chat: facts.chat, ...settingRows(raw, facts), examples: settingExamples(facts) });
+/** …and of that, what the list shows in a scope. @param {ReturnType<typeof settingsSaid> | null} said @param {string} raw @param {string} scope @param {number} found */
+function settingsShown(said, raw, scope, found) {
+  if (!said || (scope !== "all" && scope !== "settings")) return { rows: [], why: [], examples: [] };
+  const why = !said.chat && scope === "settings" && !said.why.length ? [NOT_STARTED] : said.why;
+  const examples = scope === "settings" || (raw && !said.rows.length && !why.length && !found) ? said.examples : [];
+  return { rows: said.rows, why, examples };
 }
 
 /**
  * @param {{ actions: () => CcAction[], onOpenTask: (id: string) => void, getFolder?: () => string, onInsert?: (text: string) => void, getChat?: () => any, onOpenChanges?: (path: string) => void,
  *   settings?: () => import("./lib/setting-intents.js").SettingFacts | null, onSetting?: (row: import("./lib/setting-intents.js").SettingRow) => void,
  *   machines?: () => readonly import("./lib/desk.js").DeskMachine[], deskCall?: (p: any) => Promise<any>, onOpenThere?: (machine: string, chain: string, name: string) => void,
- *   liveOf?: (id: string) => import("./lib/desk.js").DeskChat | null, movedOn?: (machine: string, chain: string) => boolean }} cb
+ *   liveOf?: (id: string) => import("./lib/desk.js").DeskChat | null, movedOn?: (machine: string, chain: string) => boolean,
+ *   chatThere?: () => import("./lib/chat-ask.js").ChatThere | null }} cb
  *   `actions`: the list, or what lists them as they are each time it asks (the panes' doors follow what is open);
  *   `settings`: the open chat as Ctrl+K reads it to change its settings; `onSetting`: a setting row run;
  *   `machines`: the other machines whose chats the left bar lists (the remote desk), searched through `deskCall` (the
  *   app's `filamentMachines.call`); `onOpenThere`: one of their chats opened on its machine, named as its row named it;
  *   `liveOf`: where a chat of this computer's is now, on the machine it moved to; `movedOn`: whether a machine's chat is
- *   an older copy of one that moved on (sidebar.js) — a chat is found once, wherever it runs
- * @returns {{ open: () => void, refresh: () => void }}
+ *   an older copy of one that moved on (sidebar.js) — a chat is found once, wherever it runs; `chatThere`: another
+ *   machine's chat shown in place over this page's, whose page answers for "this chat" in its stead
+ * @returns {{ open: () => void, refresh: () => void, answer: (p: any) => Promise<any> }}  `answer`: what the desk that
+ *   shows this page's chat in place asks of it (lib/chat-ask.js)
  */
 export function createCommandCenter(cb) {
   /** Each machine's search under way, by its id: one at a time a machine. @type {Map<string, Promise<unknown>>} */
@@ -222,7 +238,7 @@ export function createCommandCenter(cb) {
    * holds no list of files, which the next keystroke asks again.
    * @param {string} q  lower-cased @param {{ key: string, r: any }} held  this open's @param {AbortSignal} signal
    */
-  async function recentChanges(q, held, signal) {
+  async function changesHere(q, held, signal) {
     const chat = cb.getChat?.();
     const last = newestOnRecord((chat?.turns || []).filter((/** @type {any} */ t) => !t.past && t.status !== "streaming"));
     const n = last?.rec?.memory?.turn || 0;
@@ -245,10 +261,49 @@ export function createCommandCenter(cb) {
     }
   }
 
+  /** The files of the current task's folder a search finds. @param {string} raw @param {AbortSignal} signal @returns {Promise<string[]>} */
+  async function filesHere(raw, signal) {
+    const folder = cb.getFolder?.() || "";
+    if (!folder || !raw) return [];
+    const r = await api(`/files/search?cwd=${encodeURIComponent(folder)}&q=${encodeURIComponent(raw)}&limit=${FILE_ROWS}`, { signal }).catch(() => null);
+    return (r?.files || []).map((/** @type {any} */ f) => String(f.path));
+  }
+  /** What a desk asked before: a whole answer it is cut from (`changesHere`), and each read under way, which its next lets go. */
+  const askedHeld = { key: "", r: null };
+  /** @type {Map<string, AbortController>} */
+  const askedReads = new Map();
+  /** @param {string} op */
+  const askedAnew = (op) => {
+    askedReads.get(op)?.abort();
+    const c = new AbortController();
+    askedReads.set(op, c);
+    return c.signal;
+  };
+
   /** @type {(() => void) | null} */
   let refresh = null;
   return {
     refresh() { refresh?.(); },
+    async answer(p) {
+      const raw = String(p?.raw ?? "").trim();
+      const mine = () => cb.actions().filter((a) => a.of === "chat" && (!a.when || a.when()));
+      switch (p?.op) {
+        case "part": {
+          const facts = cb.settings?.() || null;
+          return { actions: mine().map(({ id, label, icon, tone, shortcut }) => ({ id, label, icon, tone, shortcut })), settings: facts && settingsSaid(raw, facts) };
+        }
+        case "changes": return { files: await changesHere(raw.toLowerCase(), askedHeld, askedAnew("changes")) };
+        case "files": return { files: (await filesHere(raw, askedAnew("files"))).map((path) => ({ path })) };
+        case "act": return { done: mine().filter((a) => a.id === p.id).map((a) => a.run()).length > 0 };
+        case "set":
+          cb.onSetting?.(p.row);
+          return { done: true };
+        case "insert":
+          cb.onInsert?.(String(p.text ?? ""));
+          return { done: true };
+        default: return null;
+      }
+    },
     open() {
       if (document.querySelector(".cc")) return; // one at a time; a second Ctrl+K must not stack another
       let scope = "all";
@@ -269,7 +324,7 @@ export function createCommandCenter(cb) {
         rowEls[hi]?.scrollIntoView({ block: "nearest" });
       };
 
-      /** This open's hold on a whole answer, from a host that does not cut it (`recentChanges`). */
+      /** This open's hold on a whole answer, from a host that does not cut it (`changesHere`). */
       const held = { key: "", r: null };
       /**
        * The reads of the paint under way, let go by a newer paint or the dialog closed: while a turn's walk runs, its
@@ -287,11 +342,16 @@ export function createCommandCenter(cb) {
         const q = raw.toLowerCase();
         /** @param {string} s */
         const want = (s) => scope === "all" || scope === s;
-        /** @type {CcRow[]} */
-        const actions = want("actions")
-          ? actionsFor(cb.actions(), q).map((a) => ({ label: a.label, run: a.run, icon: a.icon || "arrowRight", tone: a.tone, keys: a.shortcut ? comboOf(a.shortcut) : "" }))
-          : [];
-        const folder = cb.getFolder?.() || "";
+        // Another machine's chat shown in place: what is this chat's below is asked of its page, and done by it.
+        const far = cb.chatThere?.() ?? null;
+        /** What of the chat a row does, done by its page — while that is the chat shown still. @param {any} p */
+        const doThere = (p) => void (cb.chatThere?.()?.key === far?.key && far?.act(p));
+        /** @param {CcAction[]} list @returns {CcRow[]} */
+        const actionRows = (list) => (want("actions") ? actionsFor(list, q) : []).map((a) => ({ label: a.label, run: a.run, icon: a.icon || "arrowRight", tone: a.tone, keys: a.shortcut ? comboOf(a.shortcut) : "" }));
+        const actions = actionRows(cb.actions().filter((a) => !far || a.of !== "chat"));
+        /** What its settings' part says there. @type {ReturnType<typeof settingsSaid> | null} */
+        let farSaid = null;
+        const insert = (/** @type {string} */ path) => (far ? doThere({ op: "insert", text: `${fileTag(path)} ` }) : cb.onInsert?.(`${fileTag(path)} `));
         // The other machines searched for what is typed, those that answer now: after this computer's own parts, so
         // none of theirs holds its rows back (a part is drawn below the ones that came), once typing rests.
         const machines = want("tasks") && raw && cb.deskCall ? (cb.machines?.() || []).filter((m) => m.status === "online" && !m.refused) : [];
@@ -301,6 +361,12 @@ export function createCommandCenter(cb) {
         // The reads side by side, each its section's rows; one that fails lists none.
         /** @type {Promise<CcRow[]>[]} */
         const parts = [
+          !far ? Promise.resolve([]) : far.ask({ op: "part", raw }).then((a) => {
+            const part = readChatPart(a);
+            // An older Filament there takes nothing from here: said where a setting is looked for.
+            farSaid = a || scope !== "settings" ? part.settings : { chat: true, rows: [], why: [`${far.name}'s Filament takes no settings from here until it is updated`], examples: [] };
+            return actionRows(part.actions.map((x) => ({ ...x, run: () => doThere({ op: "act", id: x.id }) })));
+          }),
           (want("tasks") ? tasks(raw, signal) : Promise.resolve([])).then((found) => found.slice(0, 8).map((/** @type {any} */ s) => ({ s, live: cb.liveOf?.(String(s.id)) || null })).map(({ s, live }) => ({
             // One that moved to another machine as it is there.
             chat: String(s.id),
@@ -311,18 +377,16 @@ export function createCommandCenter(cb) {
             tone: TASK_TONE,
             run: () => cb.onOpenTask(s.id),
           }))),
-          (want("files") ? recentChanges(q, held, signal) : Promise.resolve([])).then((changes) => changes.map((f) => ({
+          (!want("files") ? Promise.resolve([]) : far ? far.ask({ op: "changes", raw }).then((a) => readChatFiles(a, CHANGE_ROWS)) : changesHere(q, held, signal)).then((changes) => changes.map((f) => ({
             label: f.path,
             detail: [f.status, f.added ? `+${f.added}` : "", f.removed ? `−${f.removed}` : ""].filter(Boolean).join(" "),
             icon: "fileDiff",
             tone: "var(--color-sys-green)",
             mono: true,
-            run: () => (cb.onOpenChanges ? cb.onOpenChanges(f.path) : cb.onInsert?.(`${fileTag(f.path)} `)),
+            run: () => (!far && cb.onOpenChanges ? cb.onOpenChanges(f.path) : insert(f.path)),
           }))),
-          (want("files") && folder && q
-            ? api(`/files/search?cwd=${encodeURIComponent(folder)}&q=${encodeURIComponent(raw)}&limit=8`, { signal }).catch(() => null)
-            : Promise.resolve(null)
-          ).then((fileHits) => (fileHits?.files || []).map((/** @type {any} */ f) => ({ label: String(f.path), icon: "file", tone: "var(--color-sys-blue)", mono: true, run: () => cb.onInsert?.(`${fileTag(String(f.path))} `) }))),
+          (!want("files") || !raw ? Promise.resolve([]) : far ? far.ask({ op: "files", raw }).then((a) => readChatFiles(a, FILE_ROWS).map((f) => f.path)) : filesHere(raw, signal))
+            .then((paths) => paths.map((path) => ({ label: path, icon: "file", tone: "var(--color-sys-blue)", mono: true, run: () => insert(path) }))),
           ...machines.map((m) => rested.then(async (go) => {
             if (!go) return [];
             const got = await thereNewest(m, raw, () => mine === seq);
@@ -346,7 +410,8 @@ export function createCommandCenter(cb) {
           if (mine !== seq) return; // a newer keystroke paints
           const localOut = came.slice(0, LOCAL_PARTS).indexOf(null);
           if (localOut < 0) machines.forEach((_, j) => void (came[LOCAL_PARTS + j] !== null && !order.includes(j) && order.push(j)));
-          draw(raw, actions, came, localOut < 0 ? LOCAL_PARTS : localOut, machines, thereWhy, order);
+          const facts = far ? null : cb.settings?.() || null;
+          draw(raw, actions, came, localOut < 0 ? LOCAL_PARTS : localOut, { machines, thereWhy, order, said: far ? farSaid : facts && settingsSaid(raw, facts), onSet: far ? (row) => doThere({ op: "set", row }) : (row) => cb.onSetting?.(row) });
           if (localOut >= 0) {
             await parts[localOut];
             continue;
@@ -360,16 +425,18 @@ export function createCommandCenter(cb) {
       /**
        * The list as the parts that came draw it, this computer's first `upto` of them: the empty line, the examples that
        * follow what was found and the history wait for the last.
-       * `machines`: the other machines searched, whose parts follow this computer's three, drawn in `order` once this
+       * `machines`: the other machines searched, whose parts follow this computer's, drawn in `order` once this
        * computer's are; `thereWhy` why one found nothing. The history waits for this computer's parts alone; the empty
-       * line and the examples wait for every machine too, and a machine still out is a line naming it.
-       * @param {string} raw @param {CcRow[]} actions @param {(CcRow[] | null)[]} came @param {number} upto
-       * @param {readonly import("./lib/desk.js").DeskMachine[]} [machines] @param {ReadonlyMap<string, string>} [thereWhy]
-       * @param {readonly number[]} [order]
+       * line and the examples wait for every machine too, and a machine still out is a line naming it. `said`: what the
+       * chat says of a setting typed, once its part came; `onSet`: one of its rows run.
+       * @param {string} raw @param {CcRow[]} own @param {(CcRow[] | null)[]} came @param {number} upto
+       * @param {{ machines: readonly import("./lib/desk.js").DeskMachine[], thereWhy: ReadonlyMap<string, string>, order: readonly number[],
+       *   said: ReturnType<typeof settingsSaid> | null, onSet: (row: import("./lib/setting-intents.js").SettingRow) => void }} o
        */
-      const draw = (raw, actions, came, upto, machines = [], thereWhy = new Map(), order = []) => {
+      const draw = (raw, own, came, upto, { machines, thereWhy, order, said, onSet }) => {
         const q = raw.toLowerCase();
-        const [taskRows, changeRows, fileRows] = came.slice(0, LOCAL_PARTS).map((got, k) => (k < upto && got) || []);
+        const [chatActs, taskRows, changeRows, fileRows] = came.slice(0, LOCAL_PARTS).map((got, k) => (k < upto && got) || []);
+        const actions = [...own, ...chatActs];
         const whole = upto >= LOCAL_PARTS;
         /** The machines drawn, each with its rows, in their order. */
         const here = new Set(taskRows.map((r) => r.chat));
@@ -377,11 +444,11 @@ export function createCommandCenter(cb) {
         const theirRows = drawn.flatMap((x) => x.rows);
         /** The machines whose search is still out. */
         const out = machines.filter((_, j) => came[LOCAL_PARTS + j] === null);
-        const set = settingsPart(raw, scope, cb.settings?.() || null, actions.length + taskRows.length + changeRows.length + fileRows.length + theirRows.length);
+        const set = settingsShown(upto > 0 ? said : null, raw, scope, actions.length + taskRows.length + changeRows.length + fileRows.length + theirRows.length);
         // What else to type waits for every search: shown while one is out, it went as that machine's rows came.
         if (!whole || out.length) set.examples = [];
         /** @type {CcRow[]} */
-        const setRows = set.rows.map((r) => ({ label: r.label, detail: r.now, snippet: r.effect || undefined, icon: r.icon, tone: r.tone, run: () => cb.onSetting?.(r) }));
+        const setRows = set.rows.map((r) => ({ label: r.label, detail: r.now, snippet: r.effect || undefined, icon: r.icon, tone: r.tone, run: () => onSet(r) }));
         rows = [...actions, ...setRows, ...taskRows, ...changeRows, ...fileRows, ...theirRows];
         if (whole && (hi >= rows.length || hi < 0)) hi = 0;
         rowEls = [];

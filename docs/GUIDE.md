@@ -562,7 +562,18 @@ put it, and a Mac names no Tailscale operator.
 Once another machine is kept, the top bar shows the machine you are looking
 at left of **Changes**: its dot (connected, reconnecting or offline), its icon in its colour, its name, and a count of
 the chats that wait on you on the others. Press it for the machines menu: each machine with its state, its icon and
-its key (Ctrl+1…9, ⌘ on a Mac), the one showing ticked; pick one to show it, or **Add a machine…**.
+its key (Ctrl+1…9, ⌘ on a Mac), the one showing ticked; pick one to show it, or **Add a machine…**. This computer
+stands there by its own name.
+
+**Which machine am I on?** The button says it, always: Settings, the Library, Artifacts and the Space are that
+machine's, and each of those pages names it first in its path (*DESK-PC › Settings › Accounts & limits*). A chat of
+another machine's you open from the list does not change the button. It says under its box where it runs (**Runs on
+Studio**). Pick another machine while one of those pages is open and you stay on that page, the other machine's now.
+
+Your look, text sizes, keyboard shortcuts and the switches of Settings › Appearance are the same on every machine's page
+in the app, wherever you change them. A link to `localhost` in another machine's chat opens that machine's server in
+this computer's browser: the app holds the same port here where it is free, else another, for as long as it is in use.
+It needs a **Full** pairing, reaches no Filament's own port, and where nothing runs at that address it says so.
 
 The menu shows each machine whole, so you can see where to work without opening Settings. Under its name stand its
 system and what its chats do, then three gauges that move while the menu is open: **CPU** in use, **Memory** a program
@@ -667,7 +678,9 @@ machine gone from your list only where that fails.
 
 **Every machine in one list.** Once another machine is kept, This computer's left bar lists every machine's chats,
 not its own alone, and so does the bar of each machine that keeps the others: the same rows in the same order, each
-thread under its chat, whichever one you sit at. A row says a machine only where its chat runs on another: that
+thread under its chat, whichever one you sit at. Pick another machine of yours in the menu and its page's list does
+the same, with this computer's chats in it too: press one and it opens there, in place, live. A machine you did not
+pair as your own lists its own chats alone. A row says a machine only where its chat runs on another: that
 machine's icon in its colour at the end of the title's line, beside the age, and before it the machine's name where the
 title leaves room for it, without its owner's (*Sam's MacBook Pro* says *MacBook Pro*). A thread on the machine of the
 chat it stands under wears the icon alone; a row with neither runs on the machine you sit at.
@@ -697,7 +710,9 @@ last five off until it is updated. Go to another chat of that machine's from ins
 follows; choose one of this computer's and it goes — pressed while Settings, the Library or a Space is up, it leaves
 them, as this computer's chats do. A menu, a dialog, Ctrl+K or Settings of this computer's opens over it — it steps out
 of sight meanwhile —, and Ctrl+K, Ctrl+B, Alt+N, Ctrl+N, Ctrl+O and Ctrl+Shift+[ and ] pressed in it are the left bar's,
-as anywhere else in the window, the keys back in the chat as what they opened goes. While it shows, this computer's
+as anywhere else in the window, the keys back in the chat as what they opened goes. Ctrl+K's actions on a chat, its
+files and its changes are then that chat's, done on its machine, and so is a key that acts on the chat (its model, mode
+or effort, find, fork, a pane) pressed while the left bar has the keys. While it shows, this computer's
 chat's title steps out of the bar's top row. Its header's **Open full page** — or Settings, the Library or a Space
 asked for there — shows that machine whole in the window, as Ctrl+2 does. A machine whose Filament cannot show a chat
 alone (0.9.85 or older) opens its whole page instead, and says so once, as you come back to this computer. A notification of its chat

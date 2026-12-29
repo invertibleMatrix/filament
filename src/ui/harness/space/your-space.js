@@ -25,6 +25,7 @@ import { chipTone } from "../lib/bar-rows.js";
 import { ageEl, moveAges, needRows } from "./needs-rows.js";
 import { routinesFailed, routinesPart, routinesShown } from "./routines.js";
 import { watchersFailed, watchersPart, watchersShown } from "./watchers.js";
+import { machineCrumb } from "../lib/machine-chip.js";
 
 const TICK_MS = 2_000;
 /** How often the page reads Your Space again while it is open and in view: At a glance's sources read at their every. */
@@ -216,7 +217,7 @@ export function renderYourSpace(host, cb) {
 
   const lineEl = h("p", { class: "sp-line" });
   const top = h("div", { class: "settings-top sp-top" },
-    h("span", { class: "sp-crumb" }, h("span", { class: "sp-crumb-ic", html: ICONS.house }), h("span", { class: "sp-crumb-page" }, "Home")),
+    h("span", { class: "sp-crumb" }, machineCrumb(), h("span", { class: "sp-crumb-ic", html: ICONS.house }), h("span", { class: "sp-crumb-page" }, "Home")),
     h("span", { class: "sp-top-acts" }, h("button", { class: "ghost sm", type: "button", onclick: () => cb.onClose() }, "Back to chat")));
   const head = h("div", { class: "sp-head" },
     h("span", { class: "team-tile sp-tile ys-tile", "aria-hidden": "true", html: ICONS.house }),

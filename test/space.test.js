@@ -4561,7 +4561,7 @@ describe("its address and the ways in", () => {
     assert.match(app, /if \(route\.kind !== "space"\) \{\s+leaveSpace\(\);\s+frame\.querySelector\(":scope > \.space:not\(\.your-space\)"\)\?\.remove\(\);\s+\}/, "it goes when the address leaves it, its look kept");
     assert.match(app, /if \(route\.kind !== "your-space"\) frame\.querySelector\(":scope > \.your-space"\)\?\.remove\(\);/, "Your Space too (S5b)");
     assert.match(app, /holdJump\(\{ section, start: `project:\$\{id\}` \}\);/);
-    assert.match(app, /id: "space", label: "Go to the Space"/);
+    assert.match(app, /id: "space", of: "chat", label: "Go to the Space"/);
     const sidebar = src("sidebar.js");
     // (The row counted by a loop of its own until 11-12; it reads the page's rule now, and sidebar-spaces.test.js draws it.)
     assert.match(sidebar, /const lanes = at\?\.ok \? lanePlaces\(at\.main, works\) : \[\];/, "the main folder is a lane, as the Space shows it: the page's own rule");

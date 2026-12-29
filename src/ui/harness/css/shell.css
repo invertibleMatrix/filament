@@ -115,6 +115,14 @@
 .mc-ic.c-indigo { color: var(--color-sys-indigo-text); }
 .mc-ic.c-yellow { color: var(--color-sys-yellow-text); }
 .hdr-machine .pbtn-chev { margin-left: -3px; }
+/* The machine a page is of, first in its path; and where a chat shown over another machine's page runs, under its box. */
+.mc-at, .mc-runs { display: inline-flex; align-items: center; min-width: 0; }
+.mc-at[hidden], .mc-runs[hidden] { display: none; }
+.mc-at { gap: 6px; margin-right: 6px; vertical-align: bottom; }
+.mc-at-name, .mc-runs-name { min-width: 0; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mc-at-name { font-weight: 600; color: var(--color-foreground); }
+.mc-at-sep { color: var(--color-foreground-subtlest); }
+.mc-runs { flex: 0 1 auto; gap: 6px; padding: 0 6px; font-size: var(--text-ui-sm); color: var(--color-foreground); }
 .mc-count { flex: none; min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box; border-radius: 8px; display: grid; place-items: center;
   font-size: var(--text-ui-xs); font-weight: 700; color: var(--color-on-accent); background: var(--color-sys-orange-text); }
 /* A machine overloaded, this one or another: a mark, no count. */

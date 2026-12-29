@@ -6,7 +6,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
-import { machineChip } from "../src/ui/harness/lib/machine-chip.js";
+import { machineChip, machineCrumb, runsOnTag } from "../src/ui/harness/lib/machine-chip.js";
 import { ICONS } from "../src/ui/harness/lib/icons.js";
 import { harnessCss } from "./helpers/page-source.js";
 
@@ -116,6 +116,38 @@ test("a machine overloaded: a gauge on the button, this one's words and how many
   assert.equal(el.title, "This computer — connected · almost out of memory · 2 other machines are overloaded. Switch machine");
   tell({});
   assert.deepEqual([mark.hidden, el.title], [true, "This computer — connected. Switch machine"]);
+});
+
+// (fails before: yes — the owner's of 12-30: Accounts & limits opened from the Mac's page, thought to be the PC's)
+test("each page names its machine first in its path, icon in its colour, once another is kept: heard once for every page, a later one drawn at once; none in a browser", () => {
+  const f = fakeBridge();
+  let heard = 0;
+  const bridge = { ...f.bridge, onState: (/** @type {any} */ fn) => (heard++, f.bridge.onState(fn)) };
+  const first = /** @type {any} */ (machineCrumb({ bridge }));
+  assert.notEqual(first.getAttribute("hidden"), null, "before the app says anything");
+  f.tell({ shown: false, name: "DESK-PC", status: "online" });
+  assert.equal(first.hidden, true, "no other machine kept: nothing to tell apart");
+  f.tell({ shown: true, name: "DESK-PC", status: "online", color: "teal", icon: "server" });
+  const [face, name] = first.childNodes;
+  assert.deepEqual([first.hidden, name.textContent, face.className, face.innerHTML], [false, "DESK-PC", "mc-ic c-teal", ICONS.server]);
+  const second = /** @type {any} */ (machineCrumb({ bridge }));
+  assert.deepEqual([second.hidden, second.childNodes[1].textContent, heard], [false, "DESK-PC", 1]);
+  f.tell({ shown: true, name: "<b>Studio</b>", status: "online" });
+  assert.deepEqual([first, second].map((el) => el.childNodes[1].textContent), ["<b>Studio</b>", "<b>Studio</b>"], "a name is text");
+  assert.notEqual(machineCrumb({ bridge: undefined }).getAttribute("hidden"), null);
+  for (const page of ["settings/page.js", "library/page.js", "artifacts-page.js", "space/space.js", "space/your-space.js"])
+    assert.match(readFileSync(new URL(`../src/ui/harness/${page}`, import.meta.url), "utf8"), /crumb" \},\s*machineCrumb\(\),/, page);
+});
+
+test("a chat shown over another machine's page says under its box where it runs; any other says nothing", () => {
+  const f = fakeBridge();
+  const el = /** @type {any} */ (runsOnTag({ bridge: f.bridge }));
+  f.tell({ shown: true, name: "MacBook Pro", status: "online" });
+  assert.equal(el.hidden, true, "a chat of the machine shown");
+  f.tell({ shown: true, name: "MacBook Pro", status: "online", runs: { name: "DESK-PC", color: "pink", icon: "monitor" } });
+  assert.deepEqual([el.hidden, el.childNodes[1].textContent, el.childNodes[0].className], [false, "Runs on DESK-PC", "mc-ic c-pink"]);
+  f.tell({ shown: true, name: "DESK-PC", status: "online" });
+  assert.equal(el.hidden, true, "its whole page shown again");
 });
 
 test("pressed: the app's popover at its rectangle, the press its alone", () => {

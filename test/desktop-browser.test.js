@@ -434,6 +434,41 @@ describe("the app's pages", () => {
     pages.lift(harness);
   });
 
+  // (fails before: yes — the review of 12-30: This computer's chat over the Mac's page left its own pane blank)
+  test("this computer's chat over another machine's page and its own page behind have a page each, and one both show goes back as that chat goes", async () => {
+    const f = fakeElectron();
+    const pages = createPages({ electron: f.electron, send: () => {}, veilPreload: "veil.cjs" });
+    await pages.handle({ op: "open", tab: "t1" });
+    await pages.handle({ op: "open", tab: "t2" });
+    const harness = new f.Win();
+    const [v1, v2] = f.made.views;
+    const kids = () => harness.contentView.children;
+    const [behind, over] = [{ x: 300, y: 40, width: 500, height: 600 }, { x: 900, y: 40, width: 400, height: 500 }];
+    pages.place("t1", harness, behind, { lock: true });
+    const veil = kids().at(-1);
+    // Another page of its own over it: the one behind stays where it is, under the machine's view.
+    pages.place("t2", harness, over, { by: "m-here" });
+    assert.ok(kids().includes(v1) && kids().includes(v2));
+    assert.ok(!kids().includes(veil), "the page on top is nobody's to wait for");
+    const view = { machine: "m-mac" };
+    harness.contentView.addChildView(view);
+    pages.lift(harness, "m-here");
+    assert.deepEqual(kids().slice(-2), [view, v2], "its own alone comes over the view");
+    pages.parkAll(harness, "m-here");
+    assert.ok(kids().includes(v1) && !kids().includes(v2));
+    assert.ok(kids().includes(veil), "driven by an agent still: its veil again");
+    // The same page in both: the chat over it has it, and the pane behind may ask for it meanwhile.
+    pages.place("t1", harness, over, { by: "m-here" });
+    const there = JSON.stringify(v1.bounds);
+    assert.equal(pages.place("t1", harness, { ...behind, width: 480 }), true);
+    assert.equal(JSON.stringify(v1.bounds), there, "not taken from under the person");
+    pages.parkAll(harness, "m-here");
+    assert.notEqual(JSON.stringify(v1.bounds), there);
+    assert.ok(kids().includes(v1), "back in the pane behind");
+    pages.parkAll(harness, "");
+    assert.ok(!kids().includes(v1));
+  });
+
   test("a page goes over the pane and back to its parking; one page a window; closing, the link's end and Quit let them go", async () => {
     const f = fakeElectron();
     const pages = createPages({ electron: f.electron, send: () => {} });

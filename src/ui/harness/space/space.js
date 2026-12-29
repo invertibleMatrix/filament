@@ -68,6 +68,7 @@ import { holdJump } from "../settings/search.js";
 import { modelAt } from "../lib/space-settings.js";
 import { spaceSettingsSheet } from "./settings-sheet.js";
 import { askSheet } from "./ask-sheet.js";
+import { machineCrumb } from "../lib/machine-chip.js";
 
 /** The project's settings the door opens, each with the project already chosen in its Applies to (§4.16). */
 export const PROJECT_PAGES = Object.freeze([
@@ -785,7 +786,7 @@ export function renderSpace(host, at, cb) {
       { anchor, side: "bottom", align: "start", width: 220 });
   }
   const top = h("div", { class: "settings-top sp-top" },
-    h("span", { class: "sp-crumb" }, crumbIc, crumbName, h("span", { class: "sp-crumb-sep" }, "›"), crumbPage, crumbAppSep, crumbApp, crumbGo),
+    h("span", { class: "sp-crumb" }, machineCrumb(), crumbIc, crumbName, h("span", { class: "sp-crumb-sep" }, "›"), crumbPage, crumbAppSep, crumbApp, crumbGo),
     h("span", { class: "sp-top-acts" },
       settingsBtn,
       h("button", { class: "ghost sm", type: "button", onclick: () => cb.onClose() }, "Back to chat")));

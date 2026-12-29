@@ -653,8 +653,8 @@ export function createSidebar(host, cb, rail = null) {
   });
 
   // --- the desk (the remote desk of 11-22): every other machine's chats beside this computer's, in the desktop app ---
-  // The app tells this computer's page alone what its watch found on each machine kept (lib/desk.js reads it); in a
-  // browser, and on another machine's page, there is none, and the bar is as it was.
+  // The app tells this computer's page, and the page of another of the person's own machines shown whole, what its watch
+  // found on each machine kept (lib/desk.js reads it); in a browser there is none, and the bar is as it was.
   /** The desk as the app last told it; null until it does. @type {import("./lib/desk.js").Desk | null} */
   let desk = null;
   /**
@@ -834,7 +834,8 @@ export function createSidebar(host, cb, rail = null) {
   function openOnMachine(m, route) {
     const machine = asKept(m);
     if (cb.openThere) return cb.openThere(machine, route);
-    void (/** @type {any} */ (globalThis).filamentApp?.openOn?.(machine.id, route))?.catch?.(() => {});
+    const g = /** @type {any} */ (globalThis);
+    void (g.filamentApp ?? g.filamentMachines)?.openOn?.(machine.id, route)?.catch?.(() => {});
   }
   /**
    * A machine as the app keeps it: its id in lower case (desktop/lib/machines.js `idOf`) — a sub-agent's machine says
@@ -3920,6 +3921,8 @@ export function createSidebar(host, cb, rail = null) {
      * names where a project is too, whatever the bar shows (app.js `runOnRunning`, `alsoOnMachines`).
      */
     deskEvery: () => desk?.machines || [],
+    /** Whether the app tells this page of the person's other machines. */
+    desked: () => !!desk,
     /**
      * Another machine's chat shown in place beside the bar, or none (lib/desk-guest.js): its row marked, this computer's
      * open chat's not. @param {{ machine: string, chain: string | null } | null} g

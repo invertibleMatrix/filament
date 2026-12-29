@@ -4,7 +4,7 @@
 // the shared store under `filament.harness.*` (the store prefixes `Filament.` itself, so the keys here
 // pass `harness.<name>`). Values are typed against PREF_DEFAULTS: a stored raw is coerced to the
 // default's type, and anything missing or unreadable falls back to the default. onChange hands back
-// (key, value) and returns an unsubscribe.
+// (key, value, heard) and returns an unsubscribe; `heard`: set on another page of the desktop app's (`hear`).
 import { store } from "../lib/store.js";
 
 export const PREF_DEFAULTS = {
@@ -42,6 +42,16 @@ export const PREF_DEFAULTS = {
   // The team cards in a transcript folded to their head line (the owner's ask of 10-23): JSON, their keys, newest last.
   foldedMarks: "[]",
 };
+
+/**
+ * The preferences that are the person's wherever they look from: the desktop app has them the same on every machine's
+ * page it shows (lib/prefs-follow.js). Not what a machine does by them (its chats archived, its notifications), nor a
+ * place in its own things.
+ */
+export const FOLLOWED = Object.freeze([
+  "theme", "uiFontSize", "codeFontSize", "motion", "performanceMode", "sendKey", "whileWorking", "shortcuts", "hintsSeen",
+  "showReasoning", "showTodos", "groupExplore", "groupTerminal", "groupChanges", "statusPanel", "artifactsLayout", "overviewLayout",
+]);
 
 /** A boolean pref is stored as "on"/"off" (the older panels' spelling; "1"/"true" read back too). @param {string} raw */
 const truthy = (raw) => raw === "on" || raw === "true" || raw === "1";
@@ -88,7 +98,22 @@ export const prefs = {
     for (const fn of [...listeners]) fn(key, out);
     return out;
   },
-  /** @param {(key: string, value: any) => void} fn @returns {() => void} */
+  /** Some of them as they are stored, null for one never set. @param {readonly string[]} keys @returns {Record<string, string | null>} */
+  rawOf: (keys) => Object.fromEntries(keys.map((k) => [k, store.get(`harness.${k}`)])),
+  /**
+   * Those set on another page, as it stored them: worn here at once. The app says those that moved alone, and this page's
+   * storage may hold them already: written there before this hears of it (machine-preload.cjs), or shared with that page.
+   * @param {Record<string, string | null>} values */
+  hear(values) {
+    for (const key of FOLLOWED) {
+      const raw = Object.hasOwn(values ?? {}, key) ? values[key] : undefined;
+      if (raw === undefined || (raw !== null && typeof raw !== "string")) continue;
+      if (raw === null) store.remove(`harness.${key}`);
+      else store.set(`harness.${key}`, raw);
+      for (const fn of [...listeners]) fn(key, prefs.get(key), true);
+    }
+  },
+  /** @param {(key: string, value: any, heard?: boolean) => void} fn @returns {() => void} */
   onChange(fn) {
     listeners.add(fn);
     return () => listeners.delete(fn);

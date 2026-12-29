@@ -666,7 +666,7 @@ test("the app holds the tunnels: the rail's pick, the tray's watch and the Add s
   assert.match(main, /async function watchLook\(\{ only = null \} = \{\}\) \{[\s\S]{0,120}lineUp\(\);/);
   assert.match(main, /const lineUp = \(\) => \{\n\s+const kept = readKept\(machinesFile\);\n\s+tunnels\.only\(kept\.filter\(\(m\) => !m\.off\)\.flatMap\(\(m\) => m\.routes\.filter\(\(r\) => r\.kind === "ssh"\)\.map\(\(r\) => String\(r\.url\)\)\)\);/);
   assert.match(main, /quitting = true;\s+tunnels\.close\(\);/);
-  assert.match(main, /app\.on\("will-quit", \(\) => tunnels\.close\(\)\);/);
+  assert.match(main, /app\.on\("will-quit", \(\) => \{\n\s+tunnels\.close\(\);/);
   // The Add sheet's Set it up over SSH: the host its address names, read as the setup reads one.
   assert.match(main, /ipcMain\.on\("filament:rail-ssh-setup", \(e, link\) => \{[\s\S]{0,400}"filament:ssh-setup-open", \{ alias: sshHostOf\(String\(link \?\? ""\)\.slice\(0, 300\), \{ user: true \}\) \}\);/);
 });

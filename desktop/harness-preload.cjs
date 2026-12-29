@@ -188,8 +188,18 @@ contextBridge.exposeInMainWorld("filamentApp", {
 // The machine chip left of Changes (the owner's of 11-08, in the rail's place): what it hears — shown once another
 // machine is kept, This computer's name, state, colour and icon, how many chats wait on you on the others, whether its
 // popover is open — and its press, the app's popover under it (lib/rail.js). Another machine's page has the same, alone
-// (machine-preload.cjs). And the desk (the remote desk of 11-22), This computer's page's alone: every other machine's
-// Now and chats, which another machine's page never hears.
+// (machine-preload.cjs). And the desk (the remote desk of 11-22): every other machine's Now and chats, which another
+// machine's page hears only where it is one of the person's own, shown whole.
+// This computer's chat shown in place over another machine's page, made anew (lib/rail.js `carryFor`): what its page kept
+// for its tab — its drafts, its queued messages — put back before the page's own scripts run. No other page has any.
+try {
+  const carried = ipcRenderer.sendSync("filament:machines-carry");
+  if (Array.isArray(carried)) {
+    sessionStorage.clear();
+    for (const [k, v] of carried) sessionStorage.setItem(String(k), String(v));
+  }
+} catch {}
+
 contextBridge.exposeInMainWorld("filamentMachines", {
   /** @param {(away: boolean) => void} fn */
   onOtherDesktop: (fn) => {
@@ -284,8 +294,43 @@ contextBridge.exposeInMainWorld("filamentMachines", {
    * `keys`: the keys its again. @param {any} rect @param {boolean} [keys]
    */
   placeChat: (rect, keys) => ipcRenderer.send("filament:desk-place", rect ? rectOf(rect) : null, keys === true),
+  /**
+   * The person's preferences as this page stores them (src/ui/harness/prefs.js `FOLLOWED`): all of them as it starts,
+   * then each as it changes, for every other machine's page to wear. @param {Record<string, string | null>} values @param {boolean} [start]
+   */
+  prefs: (values, start) => ipcRenderer.send("filament:page-prefs", { ...values }, start === true),
+  /** Those changed on another machine's page. @param {(values: Record<string, string | null>) => void} fn */
+  onPrefs: (fn) => void ipcRenderer.on("filament:page-prefs", (/** @type {any} */ _e, /** @type {any} */ values) => fn(values)),
+  /**
+   * What the page asks of the chat shown in place, answered by that chat's own page (src/ui/harness/lib/chat-ask.js):
+   * `{ machine, op, raw, id, text, row }`, its fields alone, as plain values. Null where that page does not answer.
+   * @param {any} p @returns {Promise<any>}
+   */
+  askChat: (p) => {
+    /** @type {Record<string, any>} */
+    const q = {};
+    for (const k of ["machine", "op", "raw", "id", "text"]) if (typeof p?.[k] === "string") q[k] = p[k];
+    if (p?.row && typeof p.row === "object") q.row = p.row;
+    return ipcRenderer.invoke("filament:desk-ask", q);
+  },
   /** The chat shown in place let go: the column the page's own again. */
   hideChat: () => ipcRenderer.send("filament:desk-hide"),
+  // This page showing one of this computer's chats alone, in place over another machine's page (lib/rail.js `mine`): the
+  // same words a machine's view has for it (machine-preload.cjs) — its whole page, a key of the list's beside it, what
+  // that page asks of the chat, and a chat to go on there.
+  /** @param {string} route */
+  full: (route) => ipcRenderer.send("filament:machines-full", String(route ?? "").slice(0, 2000)),
+  /** @param {string} id */
+  deskKey: (id) => ipcRenderer.send("filament:machines-key", String(id ?? "").slice(0, 40)),
+  /** @param {(p: any) => Promise<any>} fn */
+  onAsk: (fn) =>
+    void ipcRenderer.on("filament:machines-ask", (/** @type {any} */ _e, /** @type {number} */ n, /** @type {any} */ p) =>
+      void Promise.resolve()
+        .then(() => fn(p))
+        .catch(() => null)
+        .then((a) => ipcRenderer.send("filament:machines-answer", n, a ?? null))),
+  /** @param {string} chain */
+  continueHere: (chain) => ipcRenderer.send("filament:machines-continue", String(chain ?? "").slice(0, 64)),
   /**
    * The chat shown in place as its page goes — `{ id, hash }`: the machine, its page's address, null as it stops showing
    * there. @param {(g: any) => void} fn @returns {() => void}  stops hearing it
