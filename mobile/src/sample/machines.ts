@@ -6,7 +6,7 @@ import type { Row } from "../store/disk";
 import { sampleAround, sampleLoad, samplePlatform, SPENT } from "./around";
 import { sampleAnswer, sampleAsks, stopped } from "./asks";
 import { MACHINES, sampleDone, sampleOutcome, sampleRows, sampleSpaces, stepped } from "./desk";
-import { SAMPLE_ORDER, SAMPLE_WEIGHED, sampleHeld, sampleOffer } from "./held";
+import { SAMPLE_WEIGHED, sampleHeld, sampleOffer } from "./held";
 import { answerTo, RUNNING, sampleRun, type SampleRun } from "./run";
 import { samplePicture, sampleSaid, turnsOf, type Said } from "./said";
 
@@ -58,9 +58,7 @@ export function sampleTransport(paired = true, asks = false): Transport {
     if (asks && machine === "srv" && path === "/api/agent-accounts") return { agents: SPENT };
     if (path.endsWith("/reset-credit")) return { outcome: "reset" };
     if (path.includes("/compose?")) return SAMPLE_WEIGHED;
-    if (path === "/api/fallback-order") return SAMPLE_ORDER;
-    if (path.endsWith("/payment")) return { payment: { until: Date.now() + 60 * 60_000 } };
-    if (path === "/api/models?all=1") return { models: SPENT.map(({ upstream }: any) => ({ id: `${upstream}/sample`, upstream, codingAgent: true })) };
+    if (asks && path === "/api/models?all=1") return { models: SPENT.map(({ upstream }: any) => ({ id: `${upstream}/sample`, upstream, codingAgent: true })) };
     return sampleAround(machine, method, path, body, rows[machine] ?? []);
   }
   function saidOf(machine: string, path: string) {

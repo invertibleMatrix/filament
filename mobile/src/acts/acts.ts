@@ -7,6 +7,7 @@ import { deleteProjectWords, deleteSpaceWords, projectArchivedWords, spaceDelete
 import { againOf, forkTreeWords, placeName } from "../../../src/ui/harness/lib/labels.js";
 import { isUnderWay, moveCalls, moveCardOf, type MoveCalls } from "../../../src/ui/harness/lib/move-on.js";
 import { overrulesSent } from "../../../src/ui/harness/lib/overrules.js";
+import { switchWords, type RuleRow } from "../../../src/ui/harness/lib/modes.js";
 import { listKey, projectKey } from "../../../src/ui/harness/lib/phone-bar.js";
 import { exactReturn, movedWords, moveCancelledWords, moveTargets } from "../../../src/ui/harness/lib/project-move.js";
 import { backWords } from "../../../src/ui/harness/lib/space-view.js";
@@ -483,6 +484,26 @@ export function createActs({ send, changes, desk, machines, library, lists, box 
         await reply(ask, { choice: "allow" });
         return still;
       }, () => still);
+    },
+    /** Their chat's mode is another one: each call that waits for a yes is judged again under it, and one it still asks about waits on. */
+    async judged(chat: Place, mode: string, waits: readonly Waits[]): Promise<void> {
+      const words = switchWords(mode);
+      if (!words) return;
+      const root = `/sessions/${at(chat.chain)}`;
+      const calls = waits.filter((one): one is Permission => one.kind === "permission" && !!one.by);
+      const out = await Promise.allSettled(calls.map(({ by, id, agent }) => {
+        if (by === "run") return send(chat.machine, `${root}/asks/${encodeURIComponent(id)}/answer`, { method: "POST", body: { outcome: "switched" }, again: HEARD });
+        if (by === "agent") return send(chat.machine, `${root}/subagents/${encodeURIComponent(agent!)}/answer`, { method: "POST", body: { answer: words, modeSwitch: true }, again: HEARD });
+        return send(chat.machine, `${root}/turns`, { method: "POST", body: { content: words, modeSwitch: true, stream: true, sendId: newSend() }, begins: true, again: { been: ({ body }) => (body?.sent ? {} : undefined) } });
+      }));
+      // One that was answered meanwhile waits no more.
+      const failed = out.find((one) => one.status === "rejected" && !isOver(one.reason));
+      if (failed?.status === "rejected") throw failed.reason;
+    },
+    /** A rule the chat goes by is let go: its agent asks again. With the chat's settings as they are after it. */
+    async forget(chat: Place, rule: RuleRow): Promise<Done & { settings: unknown }> {
+      const { said } = await send(chat.machine, `/sessions/${at(chat.chain)}/rules/forget`, { method: "POST", body: rule });
+      return { words: "Forgotten: its agent asks again next time", settings: said };
     },
     /** A secret, kept where its machine keeps it: said how, or why it was not. It is held nowhere here, and never sent twice. */
     async keep(ask: Secret, value: string): Promise<Done> {

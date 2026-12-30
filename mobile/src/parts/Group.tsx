@@ -72,14 +72,14 @@ export const Note = ({ children }: { children: ReactNode }) => <Words size={13} 
 export const Wrong = ({ words }: { words: string }) => <View accessibilityLiveRegion="polite"><Words size={13} tone="err" line={19} style={styles.note}>{words}</Words></View>;
 
 /** One of a few, side by side. */
-export function Segments<T extends string | number>({ options, value, onPick, label }: { options: readonly { id: T; label: string }[]; value: T; onPick: (id: T) => void; label: string }) {
+export function Segments<T extends string | number>({ options, value, onPick, label }: { options: readonly { id: T; label: string; /** It cannot be chosen now. */ disabled?: boolean }[]; value: T; onPick: (id: T) => void; label: string }) {
   const { c, dark } = useLook();
   return (
     <View accessibilityLabel={label} style={[styles.segments, { backgroundColor: c.ctl }]}>
       {options.map((option) => {
         const on = option.id === value;
         return (
-          <Press key={option.id} state={{ selected: on }} onPress={() => onPick(option.id)} lit="transparent" style={[styles.segment, on ? { backgroundColor: dark ? c.ctl2 : "#fff", boxShadow: "0 1px 3px rgba(0,0,0,0.2)" } : null]}>
+          <Press key={option.id} state={{ selected: on }} disabled={option.disabled} onPress={() => onPick(option.id)} lit="transparent" style={[styles.segment, option.disabled ? styles.off : null, on ? { backgroundColor: dark ? c.ctl2 : "#fff", boxShadow: "0 1px 3px rgba(0,0,0,0.2)" } : null]}>
             <Words size={14.5} weight={600} tone={on ? "l1" : "l2"}>{option.label}</Words>
           </Press>
         );
@@ -159,6 +159,7 @@ const styles = StyleSheet.create({
   fill: { flex: 1, minWidth: 0 },
   note: { paddingTop: 9, paddingHorizontal: 6 },
   segments: { flexDirection: "row", padding: 3, borderRadius: 15 },
+  off: { opacity: 0.45 },
   segment: { flex: 1, height: 36, borderRadius: 12, alignItems: "center", justifyContent: "center" },
   field: { flexDirection: "row", alignItems: "center", gap: 10, height: 44, marginHorizontal: 14, marginBottom: 10, paddingHorizontal: 14, borderRadius: 16 },
   input: { flex: 1, minWidth: 0, height: 44, padding: 0, fontSize: 15.5 },

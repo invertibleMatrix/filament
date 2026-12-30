@@ -15,8 +15,8 @@ const HELD: Record<string, () => { error: string } & Record<string, unknown>> = 
       suggested: "fold", session: "plain", window: 200_000, usable: 120_000, own: 9_000, handoff: { way: "summary", by: "claude-opus-5-6", cache: { state: "warm", idleMs: 60_000, ttlMs: HOUR, leftMs: 41 * 60_000 } }, side: { way: "side", by: "glm-5.3", cache: null },
     },
   }),
-  order: () => ({ error: "Work is out of room.", fallbackQuestion: { ranOut: CLAUDE, until: Date.now() + 2 * HOUR, out: [{ ...CLAUDE, until: Date.now() + 2 * HOUR }], next: { upstream: "codex", model: "gpt-6.3-astra" }, carry: { way: "form", form: "fold", tokens: 38_000 }, confirm: "sample" } }),
-  paid: () => ({ error: "Work is out of room.", fallbackQuestion: { ranOut: CLAUDE, until: Date.now() + 2 * HOUR, out: [{ ...CLAUDE, until: Date.now() + 2 * HOUR }], next: { upstream: "openrouter", model: "glm-5.3", paid: true }, carry: { way: "form", form: "fold", tokens: 38_000 }, cost: 0.08, confirm: "sample" } }),
+  order: () => ({ error: "Work is out of room.", fallbackQuestion: { ranOut: CLAUDE, until: Date.now() + 2 * HOUR, out: [{ ...CLAUDE, until: Date.now() + 2 * HOUR }], next: { upstream: "codex", model: "codex/gpt-6.3-astra" }, carry: { way: "form", form: "fold", tokens: 38_000 }, confirm: "sample" } }),
+  paid: () => ({ error: "Work is out of room.", fallbackQuestion: { ranOut: CLAUDE, until: Date.now() + 2 * HOUR, out: [{ ...CLAUDE, until: Date.now() + 2 * HOUR }], next: { upstream: "openrouter", model: "openrouter/z-ai/glm-5.3", paid: true }, carry: { way: "form", form: "fold", tokens: 38_000 }, cost: 0.08, confirm: "sample" } }),
   nowhere: () => ({ error: "No account can take this.", accountUnavailable: true, fallback: { out: [{ ...CLAUDE, until: Date.now() + 2 * HOUR }] } }),
 };
 const OFFERS: readonly [RegExp, Record<string, unknown>][] = [
@@ -30,7 +30,7 @@ export function sampleOffer(words: string) {
 export const sampleHeld = (words: string) => Object.entries(HELD).find(([word]) => new RegExp(`\\b${word}\\b`, "i").test(words))?.[1]();
 
 const summary = (model: string, cost: number, reads: string) => ({ after: 9_000, exact: false, headTurns: 12, transcriptTokens: 110_000, reads, slices: 1, model, fork: reads === "fork", cost, possible: true, window: 200_000 });
-/** The chat weighed, and the order's rows, as a machine says them. */
+/** The chat weighed, as a machine says it. */
 export const SAMPLE_WEIGHED = {
   current: { whole: 131_000, usable: 170_000 },
   compaction: {
@@ -39,4 +39,3 @@ export const SAMPLE_WEIGHED = {
     writers: { session: summary("claude-opus-5-6", 0.51, "whole"), side: summary("glm-5.3", 0.06, "whole"), cache: { state: "cold", leftMs: 0, tokens: 131_000, model: "claude-opus-5-6", forkRoom: null } },
   },
 };
-export const SAMPLE_ORDER = { rows: [{ ...CLAUDE, payment: { billing: "plan" } }, { upstream: "codex", model: "gpt-6.3-astra", payment: { billing: "plan" } }, { upstream: "openrouter", model: "glm-5.3", payment: { billing: "metered", review: "sample", month: 3.42 } }] };

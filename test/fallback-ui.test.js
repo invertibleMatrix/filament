@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fakeH, buttonsOf, textOf } from "./helpers/fake-dom.js";
 import { accountOrderDialog } from "../src/ui/harness/lib/account-order.js";
-import { tuningChoices } from "../src/ui/harness/lib/fallback-model.js";
+import { tuningChoices } from "../src/ui/harness/lib/fallback-edit.js";
 
 const settle = () => new Promise(r => setImmediate(r));
 const first = { upstream: "work", model: null };

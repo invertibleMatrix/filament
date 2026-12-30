@@ -1,4 +1,5 @@
 // A machine's settings under the finger: at once, in order, and back where the machine says no.
+import { docsOf } from "../../src/acts/settings";
 import { DEFAULTS, knobsOf } from "../../src/around/knobs";
 import { machinesOf, refused } from "./there";
 
@@ -6,7 +7,7 @@ const GET = `pc GET ${DEFAULTS}`;
 const SET = `pc PATCH ${DEFAULTS}`;
 const begin = async (set: unknown) => {
   const there = machinesOf({ [GET]: { flat: { "loop.permissions": "edit", "loop.cardWait": 10 } }, [SET]: set });
-  const all = knobsOf(there);
+  const all = knobsOf(docsOf(there));
   const knobs = all("pc");
   await there.said.ask("pc", DEFAULTS);
   return { ...there, all, knobs };

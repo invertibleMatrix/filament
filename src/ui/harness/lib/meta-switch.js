@@ -4,7 +4,7 @@
 // server's `withMetaBacking` (services/session-settings.js) reads the fields. Pure, so test/orchestrator-picker.test.js
 // holds it.
 
-import { tagOf } from "./agent-cards.js";
+import { tagOf } from "./card-look.js";
 
 /**
  * What the chat runs on now that came from its orchestrator (source "orchestrator"), as fields to pin on the session:

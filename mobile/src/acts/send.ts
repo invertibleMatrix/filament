@@ -11,7 +11,7 @@ export class Refused extends Error {
   }
 }
 export type Ask = {
-  method?: "GET" | "POST" | "PATCH" | "DELETE";
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: object;
   /**
    * Done twice it is as done once: where the line was cut before the answer came it is asked again. `been` reads a refusal

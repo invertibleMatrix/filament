@@ -6,7 +6,7 @@ import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } fr
 import { soft } from "../look/colors";
 import { Icon } from "../look/Icon";
 import { useColors, useLook } from "../look/Look";
-import { Arc } from "../look/Mark";
+import { Arc, makerOf, Tile } from "../look/Mark";
 import { Ring } from "../look/Ring";
 import { digits, face, Words } from "../look/Words";
 import { usePages } from "../move/Pages";
@@ -15,9 +15,9 @@ import { useTouched } from "../move/touched";
 import { Button } from "../parts/Button";
 import { doneTap } from "../parts/feel";
 import { Press } from "../parts/Press";
-import { OnTile } from "./SetupTile";
 import type { Stopping } from "./outbox";
-import { MODES, type Facts, type Opens, type Setup } from "./types";
+import { MODES, type Setup } from "./setup";
+import type { Facts, Opens } from "./types";
 
 /** How high the strip under the box is, with what parts it from the box: what the ride leaves behind. */
 export const STRIP = 42;
@@ -56,7 +56,7 @@ export function Composer({ setup, facts, live, stopping, hint, fresh, box, draft
     onSend(draft);
   };
   const mode = MODES.find((m) => m.id === setup.mode);
-  const level = setup.levels.findIndex((l) => l.id === setup.level);
+  const { face: tuned, family } = setup;
   return (
     <View style={[styles.box, { backgroundColor: c.raised, borderColor: c.hair, boxShadow: `inset 0 1px 0 ${c.edge}, ${c.lift}` }]}>
       <Animated.View pointerEvents="none" style={[styles.ring, { borderColor: soft(c.blue, 0.46), boxShadow: `0 0 0 3.5px ${soft(c.blue, 0.16)}` }, ring]} />
@@ -94,11 +94,13 @@ export function Composer({ setup, facts, live, stopping, hint, fresh, box, draft
           </Pill>
         )}
         <Pill cuts label={`${setup.name}. Pick a model`} onPress={() => onOpen("model")}>
-          <OnTile on={setup.on} size={18} />
+          <Tile maker={makerOf(setup.on)} size={18} />
           <Words size={14} weight={500} numberOfLines={1} style={styles.cuts} maxFontSizeMultiplier={1.15}>{setup.short}</Words>
         </Pill>
-        {setup.levels.length ? (
-          <Pill label={`Effort ${setup.levels[level]?.label ?? ""}`} onPress={() => onOpen("effort")}><Bars of={setup.levels.length - 1} lit={level} fast={setup.fast} /></Pill>
+        {tuned.show ? (
+          <Pill label={`${family?.effort ? `Effort ${tuned.label}` : tuned.label}${tuned.fast && family?.effort ? ", fast" : ""}. Tune the model`} onPress={() => onOpen("effort")}>
+            {family?.effort ? <Bars of={tuned.of} lit={tuned.lit} fast={tuned.fast} /> : <Icon name={family?.speed || family?.codexSpeed ? "zap" : family?.window ? "maximize2" : "sparkles"} size={15} color={tuned.fast ? c.fill : c.l2} />}
+          </Pill>
         ) : null}
         {live && !lit ? <Stop stopping={stopping} onPress={onStop} /> : <Send lit={lit} onPress={send} onHold={live && lit && onWays ? () => onWays(draft) : undefined} />}
       </View>

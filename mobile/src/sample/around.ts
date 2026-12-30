@@ -1,6 +1,7 @@
 // What the made-up machines answer the pages round the chats: the plans of their coding agents, their Library, what new
 // chats start with, and a search that finds words said in a chat.
 import type { Row } from "../store/disk";
+import { createBook, flatten } from "./book";
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -11,7 +12,7 @@ const now = Date.now();
 const window = (id: string, label: string, usedPercent: number, resets: number, windowMins: number, more = {}) =>
   ({ id, kind: id, label, usedPercent, resetsAt: now + resets, windowMins, status: null, at: now, source: "sample", state: "ok", pace: null, ...more });
 const account = (upstream: string, agent: string, agentName: string, type: string, email: string | null, plan: string, windows: readonly object[], more = {}) => ({
-  upstream, name: agentName, type, agent, agentName, here: true, says: true, login: null, label: "Default", added: false, home: null, style: "folder", oneAccount: null, ways: [], signsOut: true, signingIn: null, lastSignIn: null,
+  upstream, name: agentName, type, agent, agentName, here: true, says: true, login: null, label: "Default", added: false, home: null, style: "folder", oneAccount: null, ways: [], signsOut: true, signingIn: null, lastSignIn: null, ...(email ? { priority: { payment: { billing: "plan", until: null, review: null, reason: "" }, policy: null, askHandoff: false } } : {}),
   account: {
     identity: email ? { kind: "account", label: plan, plan, email, organization: null, detail: null, billing: "plan" } : { kind: "none", label: "", plan: null, email: null, organization: null, detail: null, billing: null }, signedOut: !email, identityAt: now, identitySource: "sample",
     windows, fullest: (windows[0] as { id?: string } | undefined)?.id ?? null, spent: false, freeAt: null, extra: null, credits: null, resetCredits: null, reached: null, noWindows: null, at: now, ...more,
@@ -55,7 +56,6 @@ const LISTS: Readonly<Record<string, unknown>> = {
   "/api/artifacts": { artifacts: Array.from({ length: 47 }, (_, i) => { const [title, icon, description] = PAGES[i % PAGES.length]!; return { name: `page-${i}`, title: i < PAGES.length ? title : `${title} ${i}`, icon, description, updatedAt: now - (i + 1) * 5 * HOUR }; }) },
 };
 const REST: Readonly<Record<string, unknown>> = {
-  "/api/upstreams": { upstreams: [{ id: "anthropic", name: "Anthropic", enabled: true, key: { stored: true } }, { id: "openai", name: "OpenAI", enabled: true, key: { stored: true } }, { id: "openrouter", name: "OpenRouter", enabled: true, key: { stored: true } }, { id: "deepseek", name: "DeepSeek", enabled: false, key: { stored: true } }] },
   "/api/memory/models": { enabled: true, models: { summarizer: "auto", now: "claude-haiku-5-5" } },
   "/api/remote/devices": { devices: [{ id: "phone", name: "Galaxy S22 Ultra", scope: "full", kind: "app", lastSeenAt: now }, { id: "laptop", name: "Laptop's browser", scope: "view", kind: "browser", lastSeenAt: now - 2 * DAY }] },
 };
@@ -66,11 +66,12 @@ const settings = (machine: string) => (flat[machine] ??= {
   "loop.permissions": "edit", "loop.learnedPermissions.enabled": true, "loop.cardWait": 10, "loop.rules": [{ tool: "bash", pattern: "npm test", verdict: "allow" }, { tool: "bash", pattern: "rm *", verdict: "deny" }],
   "instructions.session": "Say what you checked, and what you did not.", "instructions.load": true, "plugins.web.fetch": true, "plugins.web.search": false, "plugins.browser": true, "context.compaction.mode": "auto",
 });
-const flatten = (patch: object, at = ""): [string, unknown][] =>
-  Object.entries(patch).flatMap(([key, value]) => (value && typeof value === "object" && !Array.isArray(value) ? flatten(value, `${at}${key}.`) : [[at + key, value] as [string, unknown]]));
 
+const sampleBook = createBook();
 /** What it answers of these; undefined for what is none of them. */
 export function sampleAround(machine: string, method: string, path: string, body: any, rows: readonly Row[]): unknown {
+  const said = sampleBook(method, path, body, rows);
+  if (said) return said;
   if (path === "/api/agent-accounts") return { agents: AGENTS[machine] ?? [] };
   if (path.startsWith("/api/agent-accounts/")) return { agent: AGENTS[machine]?.find((one: any) => path.includes(`/${one.upstream}/`)) };
   if (path === "/api/defaults/settings") {

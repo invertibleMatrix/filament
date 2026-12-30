@@ -176,12 +176,14 @@ export function Sheet({ title, sub, lead, end, tall = false, children }: {
 }
 
 let scrollers = 0;
-/** What scrolls in a sheet. There may be two, side by side. */
-export function SheetScroll({ children, pad = true, style, inside }: { children: ReactNode; pad?: boolean; style?: StyleProp<ViewStyle>; inside?: StyleProp<ViewStyle> }) {
+/** What scrolls in a sheet. There may be two, side by side. `onNear`: its end is a screen away, once for each height it has. `to`: how far down it begins. */
+export function SheetScroll({ children, pad = true, style, inside, onNear, to = 0 }: { children: ReactNode; pad?: boolean; style?: StyleProp<ViewStyle>; inside?: StyleProp<ViewStyle>; onNear?: () => void; to?: number }) {
   const { pan, from, tall, on, scrolled } = use(Within)!;
   const [id] = useState(() => ++scrollers);
   const ref = useAnimatedRef<Animated.ScrollView>();
   const y = useSharedValue(0);
+  const told = useSharedValue(0);
+  useEffect(() => { if (to) ref.current?.scrollTo({ y: to, animated: false }); }, [ref, to]);
   // Under a tall sheet's list the keyboard needs as much room again, once it is up.
   const keyboard = useKeyboardState((now) => (now.isVisible ? now.height : 0));
   const native = useNativeGesture({
@@ -200,6 +202,9 @@ export function SheetScroll({ children, pad = true, style, inside }: { children:
     if (from.value !== null && e.contentOffset.y > 0) return scrollTo(ref, 0, 0, false);
     y.value = e.contentOffset.y;
     if (on.value === id) scrolled.value = e.contentOffset.y;
+    if (!onNear || told.value === e.contentSize.height || e.contentOffset.y + e.layoutMeasurement.height * 2 < e.contentSize.height) return;
+    told.value = e.contentSize.height;
+    scheduleOnRN(onNear);
   });
   return (
     <GestureDetector gesture={native}>

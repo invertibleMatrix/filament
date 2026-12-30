@@ -2,56 +2,13 @@
 // What a row of the Fallback order runs on: the chip that says it, and its menu with the connection's models and, for
 // the one chosen, its effort and context window. What the row leaves unsaid is the chat's own. DOM parts as the caller's.
 import { h } from "../../lib/dom.js";
-import { AGENT_LEVELS, familyName, levelWords, locate, memberFor, tuningOf, windowWords } from "./families.js";
+import { LISTED, offersOf, tuningChoices } from "./fallback-edit.js";
 import { rowNames, sameRow } from "./fallback-words.js";
 import { ICONS } from "./icons.js";
 import { segments } from "./parts.js";
 import { popover } from "./ui.js";
 
 /** @typedef {import("./fallback-chat.js").Row} Row */
-/** @typedef {{ name: string, model: string, ids: string[] }} Offer */
-
-/** The most models the menu lists at once; past it, the search finds the rest. */
-const LISTED = 60;
-const OWN = "The chat's own";
-
-/** What a connection can run. @param {string} upstream @param {{ models: any[], families: any[] }} o @returns {Offer[]} */
-export function offersOf(upstream, { models, families }) {
-  const own = families.filter((f) => f.upstream === upstream && f.kind !== "other" && f.members?.length)
-    .map((f) => ({ name: familyName(f), model: String(f.members[0].id), ids: f.members.map((/** @type {any} */ x) => String(x.id)) }));
-  if (own.length) return own;
-  const n = rowNames({ accounts: [], models, families });
-  return models.filter((x) => x.upstream === upstream).map((x) => ({ name: n.model({ upstream, model: x.id }), model: String(x.id), ids: [String(x.id)] }));
-}
-
-/**
- * The effort and the context window a row can name for its model, each with what it names now. A model whose ids spell
- * one of them has the row name another of its ids; for the rest the row says it, or leaves it to the chat.
- * @param {Row} row @param {any[]} families
- * @returns {{ label: string, value: string, options: { id: string, label: string }[], as: (id: string) => Row }[]}
- */
-export function tuningChoices(row, families) {
-  const at = row.model ? locate(families, row.model) : null;
-  if (!at) return [];
-  const { family: f } = at;
-  const named = tuningOf(at);
-  /** @param {"effort" | "window"} axis @param {any} value @returns {Row} */
-  const member = (axis, value) => ({ ...row, model: memberFor(f, { ...named, [axis]: value }, axis).id });
-  /** @param {"effort" | "window"} axis @param {any} value @returns {Row} */
-  const said = (axis, value) => { const { [axis]: _, ...rest } = row; return value ? { ...rest, [axis]: value } : rest; };
-  const choices = [];
-  const levels = (f.effort?.levels || []).filter((l) => AGENT_LEVELS.includes(l));
-  if (levels.length && f.effort?.via === "name")
-    choices.push({ label: "Effort", value: named.effort || "", options: [...(f.members.some((x) => !x.effort) ? [""] : []), ...levels].map((id) => ({ id, label: levelWords(id) })), as: (/** @type {string} */ id) => member("effort", id || null) });
-  else if (levels.length)
-    choices.push({ label: "Effort", value: row.effort || "", options: [{ id: "", label: OWN }, { id: "model", label: levelWords(null) }, ...levels.map((id) => ({ id, label: levelWords(id) }))], as: (/** @type {string} */ id) => said("effort", id) });
-  const windows = f.window?.options || [];
-  if (windows.length > 1 && f.window?.via === "name")
-    choices.push({ label: "Context window", value: String(named.window || 0), options: windows.map((n) => ({ id: String(n), label: windowWords(n || f.window?.standard) || "Standard" })), as: (/** @type {string} */ id) => member("window", Number(id)) });
-  else if (windows.length > 1)
-    choices.push({ label: "Context window", value: String(row.window || ""), options: [{ id: "", label: OWN }, ...windows.map((n) => ({ id: String(n), label: windowWords(n) }))], as: (/** @type {string} */ id) => said("window", Number(id)) });
-  return choices;
-}
 
 /**
  * The chip and its menu. What is chosen there is handed to `onPick` whole, as the menu closes.

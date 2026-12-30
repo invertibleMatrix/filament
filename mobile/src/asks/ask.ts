@@ -32,9 +32,13 @@ type Of = {
   /** Why it is answered nowhere on this phone, "" where it is. */
   stuck: string;
 };
-/** `words`: beside its Deny, they say why; `hears`: its agent reads them with it. `always`: its Allow lets every call like it run from then on, as `only` says. */
+/**
+ * `words`: beside its Deny, they say why; `hears`: its agent reads them with it. `always`: its Allow lets every call like it run
+ * from then on, as `only` says. `by`: who judges it again as its chat's mode moves — the chat's next turn, the run it was
+ * asked in, the agent that asks —, "" for one that waits for Filament's own agent.
+ */
 export type Permission = Of & {
-  kind: "permission"; tool: string; says: string; command: string; changes: readonly Change[]; more: string; words: boolean; hears: boolean; always: boolean; only: string; rule: Rule | null;
+  kind: "permission"; tool: string; says: string; command: string; changes: readonly Change[]; more: string; words: boolean; hears: boolean; always: boolean; only: string; rule: Rule | null; by: "turn" | "run" | "agent" | "";
 };
 /** `form`: a coding agent's, answered as one. */
 export type Questions = Of & { kind: "question"; form: boolean; says: string; detail: string; questions: readonly Question[] };
@@ -113,7 +117,7 @@ function asked(of: Of, raw: any, form: any): Ask {
   if (raw.kind === "permission" && (pressed || judged || of.stuck || of.part)) {
     const said = permissionSaid({ paused: { ...judged, tool: raw.tool, command: raw.command, question: text(form?.title) || says } }, { inChat: true });
     return {
-      ...of, kind: "permission", tool: said.tool, says: said.words, command: said.command, changes: said.changes, more: said.more, always: judged?.always === true, only: said.only, rule: ruleOf(said),
+      ...of, kind: "permission", tool: said.tool, says: said.words, command: said.command, changes: said.changes, more: said.more, always: judged?.always === true, only: said.only, rule: ruleOf(said), by: raw.loopOnly === true ? "" : of.agent ? "agent" : form || of.part ? "run" : "turn",
       // Those the chat's own agent does not hear go to it as a message; a sub-agent would never read them.
       hears, words: hears || (!!form && !of.agent),
       stuck: of.stuck || (CUT.test(said.command) ? "Its command is longer than Filament shows. Read it on the computer before you allow it." : ""),

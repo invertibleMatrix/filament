@@ -1,5 +1,5 @@
 // The third page: what was said, under the chat's own bar. Its composer rides the keyboard over the end of it.
-import { useCallback, useEffect, useMemo, useRef, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, type ComponentType, type RefObject } from "react";
 import { Linking, StyleSheet, View, type TextInputInstance } from "react-native";
 import { useSharedValue, withTiming, type SharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -150,17 +150,16 @@ function Looks({ words }: { words: string }) {
   );
 }
 
-/** The sheets the composer has itself, where there is something to pick; what else its buttons open is the page's to ask for. */
+const SHEETS: Partial<Record<Opens, ComponentType>> = { mode: ModeSheet, model: ModelSheet, effort: EffortSheet };
+/** The composer's own sheets; what else its buttons open is the page's to ask for. */
 function useOpens() {
-  const { talk, acts } = useTalk();
+  const { acts } = useTalk();
   const { open } = useSheet();
   return useCallback((what: Opens) => {
-    const picks = talk.get().sources.length > 0;
-    if (picks && what === "mode") open(<ModeSheet />);
-    else if (picks && what === "model") open(<ModelSheet />);
-    else if (picks && what === "effort") open(<EffortSheet />);
-    else acts.ask(what);
-  }, [acts, open, talk]);
+    const Its = SHEETS[what];
+    if (Its) open(<Its />);
+    else acts.ask(what as Parameters<typeof acts.ask>[0]);
+  }, [acts, open]);
 }
 
 function Box({ input, live }: { input: RefObject<TextInputInstance | null>; live: boolean }) {

@@ -67,6 +67,16 @@ export function derive<R>(from: readonly Reads<unknown>[], work: (was: R | undef
   };
 }
 
+/** `work`, done again only where what it is given is another thing than the last time. */
+export function once<A extends readonly unknown[], R>(work: (...of: A) => R) {
+  let last: A | null = null;
+  let made: R;
+  return (...of: A) => {
+    if (!last || of.some((one, i) => !Object.is(one, last![i]))) [made, last] = [work(...of), of];
+    return made;
+  };
+}
+
 /** `next`, with each piece of it that says what it said in `was` being the one from there. Plain objects and lists alone. */
 export function steady<T>(was: T | undefined, next: T): T {
   if (Object.is(was, next) || typeof was !== "object" || typeof next !== "object" || !was || !next) return next;

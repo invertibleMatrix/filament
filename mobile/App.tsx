@@ -1,6 +1,6 @@
 // First of all: its parts read it as it reads them, so one of them asked for before it would find names not yet there.
 import "../src/ui/harness/lib/labels.js";
-import { useCallback, useMemo, type ComponentType, type ReactNode } from "react";
+import { useCallback, useMemo, type ReactNode } from "react";
 import { StatusBar } from "expo-status-bar";
 import { Keyboard, StyleSheet, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
@@ -26,15 +26,12 @@ import { ToastProvider } from "./src/parts/Toast";
 import { useStore } from "./src/store/store";
 import { touched } from "./src/wire/phone";
 
-/** `Setup`: what says what the open chat runs on, where that is not its machine: the samples' own. */
-type Given = { theme?: "dark" | "light"; Setup?: ComponentType<{ children: ReactNode }> };
-
-export default function App({ mine, theme, Setup }: Given & { mine: Mine }) {
+export default function App({ mine, theme }: { mine: Mine; theme?: "dark" | "light" }) {
   return (
     <GestureHandlerRootView style={styles.whole}>
       <SafeAreaProvider>
         <KeyboardProvider>
-          <MineProvider mine={mine}><Looks theme={theme}><Phone Setup={Setup} /></Looks></MineProvider>
+          <MineProvider mine={mine}><Looks theme={theme}><Phone /></Looks></MineProvider>
         </KeyboardProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
@@ -47,7 +44,7 @@ function Looks({ theme, children }: { theme?: "dark" | "light"; children: ReactN
   return <LookProvider theme={theme ?? (set || undefined)}>{children}</LookProvider>;
 }
 
-function Phone({ Setup = ChatSetup }: Given) {
+function Phone() {
   const { c, dark } = useLook();
   const pages = (
     <PagesProvider onLeaveChat={Keyboard.dismiss}>
@@ -68,7 +65,7 @@ function Phone({ Setup = ChatSetup }: Given) {
     <View style={[styles.whole, { backgroundColor: c.bg }]} onTouchStartCapture={touched}>
       <StatusBar style={dark ? "light" : "dark"} />
       <ToastProvider>
-        <Lists><Setup>{pages}</Setup></Lists>
+        <Lists><ChatSetup>{pages}</ChatSetup></Lists>
       </ToastProvider>
     </View>
   );

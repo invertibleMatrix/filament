@@ -7,6 +7,7 @@ import { DEFAULTS, knobsOf } from "../../src/around/knobs";
 import { ACCOUNTS } from "../../src/around/limits";
 import { createSearch } from "../../src/around/search";
 import { createSend, Refused } from "../../src/acts/send";
+import { docsOf } from "../../src/acts/settings";
 import { createSaid } from "../../src/store/said";
 import { app, type App } from "../acts/there";
 import { filament, until } from "../wire/filament";
@@ -58,7 +59,7 @@ it("reads all it draws, and a phone that only looks is refused what the app says
 
 it("changes a setting of the machine's, and not from a phone that only looks", async () => {
   const [all, some] = [asks(phone), asks(looks)];
-  const [mine, theirs] = [knobsOf(all)(all.machine), knobsOf(some)(some.machine)];
+  const [mine, theirs] = [knobsOf(docsOf(all))(all.machine), knobsOf(docsOf(some))(some.machine)];
   await Promise.all([all.said.ask(all.machine, DEFAULTS), some.said.ask(some.machine, DEFAULTS)]);
   expect(theirs.now.get()["loop.permissions"]).toBe(mine.now.get()["loop.permissions"]);
   const rule = { tool: "bash", pattern: "npm test", verdict: "allow" };

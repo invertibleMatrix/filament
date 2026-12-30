@@ -6,7 +6,6 @@ import { createElement } from "react";
 import App from "./App";
 import { start } from "./src/machines/mine";
 import { sampleTransport } from "./src/sample/machines";
-import { SampleSetup } from "./src/sample/Setup";
 import { noFiles } from "./src/store/disk";
 
 document.head.insertAdjacentHTML("beforeend", "<style>input:focus,textarea:focus{outline:none}</style>");
@@ -23,4 +22,4 @@ loadAsync({
   "Inter-Bold": require("./assets/fonts/Inter-Bold.ttf"),
   "JetBrainsMono-Regular": require("./assets/fonts/JetBrainsMono-Regular.ttf"),
   "JetBrainsMono-SemiBold": require("./assets/fonts/JetBrainsMono-SemiBold.ttf"),
-}).finally(() => registerRootComponent(() => createElement(App, { mine, theme, Setup: SampleSetup })));
+}).finally(() => registerRootComponent(() => createElement(App, { mine, theme })));

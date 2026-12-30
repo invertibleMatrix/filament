@@ -5,6 +5,7 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import type { Machine } from "../../modules/filament-transport";
 import { createActs } from "../../src/acts/acts";
+import { docsOf } from "../../src/acts/settings";
 import { Asking, Lists } from "../../src/acts/doing";
 import { useLists } from "../../src/chats/desk";
 import type { View } from "../../src/chats/types";
@@ -64,7 +65,7 @@ const show = async ({ all = MACHINES, view = {}, answers = {} }: { all?: readonl
   const { made, send, wire } = there;
   const acts = createActs({ send, changes: made.changes, box: { post: jest.fn(), hold: jest.fn() }, desk: made, machines: made.machines, library: made.library, lists: { again: jest.fn() } });
   mine = {
-    acts, desk: made.desk, view: made.view, inbox: made.inbox, wire, send, said: there.said, knobs: knobsOf(there), opened: { open: opened },
+    acts, desk: made.desk, view: made.view, inbox: made.inbox, wire, send, said: there.said, knobs: knobsOf(docsOf(there)), opened: { open: opened },
     kept: { feeds: made.changes.now }, prefs: keptPrefs({ settings: {}, set: kept } as any),
     machines: { now: createStore({ ...made.machines.get(), about: { pc: { platform: "win32" } }, gone: null }) },
   } as unknown as Mine;

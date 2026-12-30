@@ -1,6 +1,7 @@
 import { useTalks } from "../chat/talk";
-import { makerOf, Tile, type RanOn } from "../look/Mark";
+import { makerOf, Tile } from "../look/Mark";
+import type { Card } from "./setup";
 
-/** The mark of what runs: a model's maker, or the crown of an orchestrator, which runs on several. */
-export const OnTile = ({ on, size }: { on: RanOn | null; size: number }) => (on ? <Tile maker={makerOf(on)} size={size} /> : <Tile icon="crown" tone="purple" size={size} />);
-export const SetupTile = ({ size }: { size: number }) => <OnTile on={useTalks((now) => now.setup.on)} size={size} />;
+export const CardTile = ({ card: { icon, tone }, size }: { card: Card; size: number }) => <Tile icon={icon} tone={tone} size={size} />;
+/** The mark of whoever made the model the chat runs on. */
+export const SetupTile = ({ size }: { size: number }) => <Tile maker={makerOf(useTalks((now) => now.setup.on))} size={size} />;

@@ -3,7 +3,8 @@ import { act, screen } from "@testing-library/react-native";
 import { Refused } from "../../src/acts/send";
 import { Sent } from "../../src/chat/Sent";
 import { SPENT } from "../../src/sample/around";
-import { SAMPLE_ORDER, SAMPLE_WEIGHED, sampleHeld } from "../../src/sample/held";
+import { createBook } from "../../src/sample/book";
+import { SAMPLE_WEIGHED, sampleHeld } from "../../src/sample/held";
 import { useStore } from "../../src/store/store";
 import { has, laid, press, settle, toast } from "../asks/there";
 import { draw } from "./drawn";
@@ -27,7 +28,7 @@ const All = () => <>{useStore(to.box.words, () => to.box.sending(C)).map((m, i, 
 /** What the person sent, and its machine asked this about: by a word of the samples. */
 async function show(words: string, answers: Record<string, unknown> = {}) {
   made = there();
-  Object.assign(made.answers, { "/api/sessions/c/compose?": SAMPLE_WEIGHED, "/api/sessions/c/settings": {}, "/api/agent-accounts": { agents: SPENT }, "/api/upstreams": { upstreams: [{ id: "openrouter", name: "OpenRouter" }] }, "/api/fallback-order": SAMPLE_ORDER }, answers);
+  Object.assign(made.answers, { "/api/sessions/c/compose?": SAMPLE_WEIGHED, "/api/sessions/c/settings": {}, "/api/agent-accounts": { agents: SPENT }, "/api/upstreams": { upstreams: [{ id: "openrouter", name: "OpenRouter" }] }, "/api/fallback-order": createBook()("GET", "/api/fallback-order", null, []) }, answers);
   to = sends(made);
   to.says["/turns"] = stops(words);
   await draw(<All />, to.mine, { chat: made.chat, write });

@@ -1,0 +1,1359 @@
+{
+ "answer": {
+  "models": [
+   {
+    "id": "claude/claude-opus-5-6",
+    "upstream": "claude",
+    "upstreamModel": "claude-opus-5-6",
+    "source": "discovered",
+    "context_window": 200000,
+    "codingAgent": true,
+    "label": "Opus 5.6",
+    "note": "Best for everyday, complex tasks"
+   },
+   {
+    "id": "claude/claude-opus-5-6[1m]",
+    "upstream": "claude",
+    "upstreamModel": "claude-opus-5-6[1m]",
+    "source": "discovered",
+    "context_window": 1000000,
+    "codingAgent": true,
+    "label": "Opus 5.6 (1M)"
+   },
+   {
+    "id": "claude/claude-fable-5-2",
+    "upstream": "claude",
+    "upstreamModel": "claude-fable-5-2",
+    "source": "discovered",
+    "context_window": 1000000,
+    "codingAgent": true,
+    "label": "Fable 5.2",
+    "note": "Longest work, highest usage"
+   },
+   {
+    "id": "claude/claude-sonnet-5-6",
+    "upstream": "claude",
+    "upstreamModel": "claude-sonnet-5-6",
+    "source": "discovered",
+    "context_window": 200000,
+    "codingAgent": true,
+    "label": "Sonnet 5.6"
+   },
+   {
+    "id": "claude/claude-haiku-5-5",
+    "upstream": "claude",
+    "upstreamModel": "claude-haiku-5-5",
+    "source": "discovered",
+    "context_window": 200000,
+    "codingAgent": true,
+    "label": "Haiku 5.5",
+    "note": "Fastest for quick answers"
+   },
+   {
+    "id": "codex/gpt-6.3-astra",
+    "upstream": "codex",
+    "upstreamModel": "gpt-6.3-astra",
+    "source": "discovered",
+    "context_window": 400000,
+    "codingAgent": true,
+    "label": "GPT-6.3-Astra",
+    "note": "Strong model for everyday coding"
+   },
+   {
+    "id": "codex/gpt-6-terra",
+    "upstream": "codex",
+    "upstreamModel": "gpt-6-terra",
+    "source": "discovered",
+    "context_window": 400000,
+    "codingAgent": true,
+    "label": "GPT-6-Terra"
+   },
+   {
+    "id": "grok/grok-4.6",
+    "upstream": "grok",
+    "upstreamModel": "grok-4.6",
+    "source": "discovered",
+    "context_window": 256000,
+    "codingAgent": true
+   },
+   {
+    "id": "anthropic/claude-opus-5-6",
+    "upstream": "anthropic",
+    "upstreamModel": "claude-opus-5-6",
+    "source": "discovered",
+    "context_window": 200000
+   },
+   {
+    "id": "anthropic/claude-sonnet-5-6",
+    "upstream": "anthropic",
+    "upstreamModel": "claude-sonnet-5-6",
+    "source": "discovered",
+    "context_window": 200000
+   },
+   {
+    "id": "anthropic/claude-haiku-5-5",
+    "upstream": "anthropic",
+    "upstreamModel": "claude-haiku-5-5",
+    "source": "discovered",
+    "context_window": 200000
+   },
+   {
+    "id": "openai/gpt-6.3-astra",
+    "upstream": "openai",
+    "upstreamModel": "gpt-6.3-astra",
+    "source": "discovered",
+    "context_window": 400000
+   },
+   {
+    "id": "openai/gpt-6-terra",
+    "upstream": "openai",
+    "upstreamModel": "gpt-6-terra",
+    "source": "discovered",
+    "context_window": 400000
+   },
+   {
+    "id": "openai/text-embedding-4",
+    "upstream": "openai",
+    "upstreamModel": "text-embedding-4",
+    "source": "discovered",
+    "context_window": 8000
+   },
+   {
+    "id": "openrouter/deepseek/deepseek-v4.1-pro",
+    "upstream": "openrouter",
+    "upstreamModel": "deepseek/deepseek-v4.1-pro",
+    "source": "discovered",
+    "context_window": 128000
+   },
+   {
+    "id": "openrouter/z-ai/glm-5.3",
+    "upstream": "openrouter",
+    "upstreamModel": "z-ai/glm-5.3",
+    "source": "discovered",
+    "context_window": 200000
+   },
+   {
+    "id": "openrouter/moonshotai/kimi-k3",
+    "upstream": "openrouter",
+    "upstreamModel": "moonshotai/kimi-k3",
+    "source": "discovered",
+    "context_window": 256000
+   },
+   {
+    "id": "openrouter/moonshotai/kimi-k3-fast",
+    "upstream": "openrouter",
+    "upstreamModel": "moonshotai/kimi-k3-fast",
+    "source": "discovered",
+    "context_window": 256000
+   },
+   {
+    "id": "openrouter/qwen/qwen-4-max",
+    "upstream": "openrouter",
+    "upstreamModel": "qwen/qwen-4-max",
+    "source": "discovered",
+    "context_window": 1000000
+   },
+   {
+    "id": "openrouter/google/gemini-3.5-pro",
+    "upstream": "openrouter",
+    "upstreamModel": "google/gemini-3.5-pro",
+    "source": "discovered",
+    "context_window": 1000000
+   },
+   {
+    "id": "openrouter/openai/gpt-6.3-astra-low",
+    "upstream": "openrouter",
+    "upstreamModel": "openai/gpt-6.3-astra-low",
+    "source": "discovered",
+    "context_window": 400000
+   },
+   {
+    "id": "openrouter/openai/gpt-6.3-astra-high",
+    "upstream": "openrouter",
+    "upstreamModel": "openai/gpt-6.3-astra-high",
+    "source": "discovered",
+    "context_window": 400000
+   },
+   {
+    "id": "mac/codex/gpt-6-nano",
+    "upstream": "mac",
+    "upstreamModel": "codex/gpt-6-nano",
+    "source": "discovered",
+    "context_window": 200000
+   }
+  ],
+  "families": [
+   {
+    "id": "claude/claude-opus-5-6",
+    "upstream": "claude",
+    "kind": "variants",
+    "members": [
+     {
+      "id": "claude/claude-opus-5-6",
+      "effort": null,
+      "speed": null,
+      "thinking": null,
+      "window": null,
+      "context_window": 200000
+     },
+     {
+      "id": "claude/claude-opus-5-6[1m]",
+      "effort": null,
+      "speed": null,
+      "thinking": null,
+      "window": 1000000,
+      "context_window": 1000000
+     }
+    ],
+    "effort": {
+     "via": "setting",
+     "levels": [
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max"
+     ],
+     "default": "medium"
+    },
+    "speed": null,
+    "thinking": null,
+    "window": {
+     "via": "name",
+     "options": [
+      0,
+      1000000
+     ],
+     "standard": 200000
+    },
+    "context_window": 200000,
+    "codingAgent": true,
+    "label": "Opus 5.6",
+    "note": "Best for everyday, complex tasks",
+    "cacheTime": true
+   },
+   {
+    "id": "claude/claude-fable-5-2",
+    "upstream": "claude",
+    "kind": "model",
+    "members": [
+     {
+      "id": "claude/claude-fable-5-2",
+      "effort": null,
+      "speed": null,
+      "thinking": null,
+      "window": null,
+      "context_window": 1000000
+     }
+    ],
+    "effort": {
+     "via": "setting",
+     "levels": [
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max"
+     ],
+     "default": "high"
+    },
+    "speed": null,
+    "thinking": null,
+    "window": null,
+    "context_window": 1000000,
+    "codingAgent": true,
+    "label": "Fable 5.2",
+    "note": "Longest work, highest usage",
+    "cacheTime": true
+   },
+   {
+    "id": "claude/claude-sonnet-5-6",
+    "upstream": "claude",
+    "kind": "model",
+    "members": [
+     {
+      "id": "claude/claude-sonnet-5-6",
+      "effort": null,
+      "speed": null,
+      "thinking": null,
+      "window": null,
+      "context_window": 200000
+     }
+    ],
+    "effort": {
+     "via": "setting",
+     "levels": [
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max"
+     ],
+     "default": "medium"
+    },
+    "speed": null,
+    "thinking": null,
+    "window": null,
+    "context_window": 200000,
+    "codingAgent": true,
+    "label": "Sonnet 5.6",
+    "cacheTime": true
+   },
+   {
+    "id": "claude/claude-haiku-5-5",
+    "upstream": "claude",
+    "kind": "model",
+    "members": [
+     {
+      "id": "claude/claude-haiku-5-5",
+      "effort": null,
+      "speed": null,
+      "thinking": null,
+      "window": null,
+      "context_window": 200000
+     }
+    ],
+    "effort": {
+     "via": "setting",
+     "levels": [
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max"
+     ],
+     "default": "medium"
+    },
+    "speed": null,
+    "thinking": null,
+    "window": null,
+    "context_window": 200000,
+    "codingAgent": true,
+    "label": "Haiku 5.5",
+    "note": "Fastest for quick answers",
+    "cacheTime": true
+   },
+   {
+    "id": "codex/gpt-6.3-astra",
+    "upstream": "codex",
+    "kind": "model",
+    "members": [
+     {
+      "id": "codex/gpt-6.3-astra",
+      "effort": null,
+      "speed": null,
+      "thinking": null,
+      "window": null,
+      "context_window": 400000
+     }
+    ],
+    "effort": {
+     "via": "setting",
+     "levels": [
+      "low",
+      "medium",
+      "high",
+      "xhigh"
+     ],
+     "default": null
+    },
+    "codexSpeed": {
+     "supported": true,
+     "fast": true,
+     "default": "standard"
+    },
+    "speed": null,
+    "thinking": null,
+    "window": null,
+    "context_window": 400000,
+    "codingAgent": true,
+    "label": "GPT-6.3-Astra",
+    "note": "Strong model for everyday coding"
+   },
+   {
+    "id": "codex/gpt-6-terra",
+    "upstream": "codex",
+    "kind": "model",
+    "members": [
+     {
+      "id": "codex/gpt-6-terra",
+      "effort": null,
+      "speed": null,
+      "thinking": null,
+      "window": null,
+      "context_window": 400000
+     }
+    ],
+    "effort": {
+     "via": "setting",
+     "levels": [
+      "low",
+      "medium"
+     ],
+     "default": null
+    },
+    "codexSpeed": {
+     "supported": true,
+     "fast": false,
+     "default": null
+    },
+    "speed": null,
+    "thinking": null,
+    "window": null,
+    "context_window": 400000,
+    "codingAgent": true,
+    "label": "GPT-6-Terra"
+   },
+   {
+    "id": "grok/grok-4.6",
+    "upstream": "grok",
+    "kind": "model",
+    "members": [
+     {
+      "id": "grok/grok-4.6",
+      "effort": null,
+      "speed": null,
+      "thinking": null,
+      "window": null,
+      "context_window": 256000
+     }
+    ],
+    "effort": null,
+    "speed": null,
+    "thinking": null,
+    "window": null,
+    "context_window": 256000,
+    "codingAgent": true
+   },
+   {
+    "id": "anthropic/claude-opus-5-6",
+    "upstream": "anthropic",
+    "kind": "model",
+    "members": [
+     {
+      "id": "anthropic/claude-opus-5-6",
+      "effort": null,
+      "speed": null,
+      "thinking": null,
+      "window": null,
+      "context_window": 200000
+     }
+    ],
+    "effort": {
+     "via": "setting",
+     "levels": [
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max"
+     ],
+     "default": "medium",
+     "capWithoutThinking": "high"
+    },
+    "speed": {
+     "via": "setting",
+     "options": [
+      "standard",
+      "fast"
+     ],
+     "multiplier": 2,
+     "wire": "anthropic"
+    },
+    "thinking": {
+     "via": "setting",
+     "options": [
+      "off",
+      "on"
+     ]
+    },
+    "price": {
+     "input": 4,
+     "output": 20
+    },
+    "window": {
+     "via": "setting",
+     "options": [
+      200000,
+      1000000
+     ],
+     "standard": 200000
+    },
+    "context_window": 200000,
+    "cacheTime": true
+   },
+   {
+    "id": "anthropic/claude-sonnet-5-6",
+    "upstream": "anthropic",
+    "kind": "model",
+    "members": [
+     {
+      "id": "anthropic/claude-sonnet-5-6",
+      "effort": null,
+      "speed": null,
+      "thinking": null,
+      "window": null,
+      "context_window": 200000
+     }
+    ],
+    "effort": {
+     "via": "setting",
+     "levels": [
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max"
+     ],
+     "default": "medium",
+     "capWithoutThinking": "high"
+    },
+    "speed": null,
+    "thinking": {
+     "via": "setting",
+     "options": [
+      "off",
+      "on"
+     ]
+    },
+    "price": {
+     "input": 2,
+     "output": 10
+    },
+    "window": {
+     "via": "setting",
+     "options": [
+      200000,
+      1000000
+     ],
+     "standard": 200000
+    },
+    "context_window": 200000,
+    "cacheTime": true
+   },
+   {
+    "id": "anthropic/claude-haiku-5-5",
+    "upstream": "anthropic",
+    "kind": "model",
+    "members": [
+     {
+      "id": "anthropic/claude-haiku-5-5",
+      "effort": null,
+      "speed": null,
+      "thinking": null,
+      "window": null,
+      "context_window": 200000
+     }
+    ],
+    "effort": {
+     "via": "setting",
+     "levels": [
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max"
+     ],
+     "default": "medium",
+     "capWithoutThinking": "high"
+    },
+    "speed": null,
+    "thinking": {
+     "via": "setting",
+     "options": [
+      "off",
+      "on"
+     ]
+    },
+    "price": {
+     "input": 0.1,
+     "output": 0.5
+    },
+    "window": {
+     "via": "setting",
+     "options": [
+      200000,
+      1000000
+     ],
+     "standard": 200000
+    },
+    "context_window": 200000,
+    "cacheTime": true
+   },
+   {
+    "id": "openai/gpt-6.3-astra",
+    "upstream": "openai",
+    "kind": "model",
+    "members": [
+     {
+      "id": "openai/gpt-6.3-astra",
+      "effort": null,
+      "speed": null,
+      "thinking": null,
+      "window": null,
+      "context_window": 400000
+     }
+    ],
+    "effort": {
+     "via": "setting",
+     "levels": [
+      "low",
+      "medium",
+      "high"
+     ],
+     "default": "medium"
+    },
+    "speed": {
+     "via": "setting",
+     "options": [
+      "standard",
+      "fast",
+      "flex"
+     ],
+     "multiplier": 2,
+     "flexMultiplier": 0.5,
+     "wire": "openai"
+    },
+    "thinking": null,
+    "price": {
+     "input": 2,
+     "output": 16
+    },
+    "window": null,
+    "context_window": 400000
+   },
+   {
+    "id": "openai/gpt-6-terra",
+    "upstream": "openai",
+    "kind": "model",
+    "members": [
+     {
+      "id": "openai/gpt-6-terra",
+      "effort": null,
+      "speed": null,
+      "thinking": null,
+      "window": null,
+      "context_window": 400000
+     }
+    ],
+    "effort": null,
+    "speed": null,
+    "thinking": null,
+    "window": null,
+    "context_window": 400000
+   },
+   {
+    "id": "openai/text-embedding-4",
+    "upstream": "openai",
+    "kind": "other",
+    "members": [
+     {
+      "id": "openai/text-embedding-4",
+      "effort": null,
+      "speed": null,
+      "thinking": null,
+      "window": null,
+      "context_window": 8000
+     }
+    ],
+    "effort": null,
+    "speed": null,
+    "thinking": null,
+    "window": null
+   },
+   {
+    "id": "openrouter/deepseek/deepseek-v4.1-pro",
+    "upstream": "openrouter",
+    "kind": "model",
+    "members": [
+     {
+      "id": "openrouter/deepseek/deepseek-v4.1-pro",
+      "effort": null,
+      "speed": null,
+      "thinking": null,
+      "window": null,
+      "context_window": 128000
+     }
+    ],
+    "effort": null,
+    "speed": null,
+    "thinking": null,
+    "price": {
+     "input": 0.27,
+     "output": 1.1
+    },
+    "window": null,
+    "context_window": 128000
+   },
+   {
+    "id": "openrouter/z-ai/glm-5.3",
+    "upstream": "openrouter",
+    "kind": "model",
+    "members": [
+     {
+      "id": "openrouter/z-ai/glm-5.3",
+      "effort": null,
+      "speed": null,
+      "thinking": null,
+      "window": null,
+      "context_window": 200000
+     }
+    ],
+    "effort": null,
+    "speed": null,
+    "thinking": null,
+    "price": {
+     "input": 0.6,
+     "output": 2.2
+    },
+    "window": null,
+    "context_window": 200000
+   },
+   {
+    "id": "openrouter/moonshotai/kimi-k3",
+    "upstream": "openrouter",
+    "kind": "variants",
+    "members": [
+     {
+      "id": "openrouter/moonshotai/kimi-k3",
+      "effort": null,
+      "speed": null,
+      "thinking": null,
+      "window": null,
+      "context_window": 256000
+     },
+     {
+      "id": "openrouter/moonshotai/kimi-k3-fast",
+      "effort": null,
+      "speed": "fast",
+      "thinking": null,
+      "window": null,
+      "context_window": 256000
+     }
+    ],
+    "effort": null,
+    "speed": {
+     "via": "name",
+     "options": [
+      "standard",
+      "fast"
+     ]
+    },
+    "thinking": null,
+    "window": null,
+    "context_window": 256000
+   },
+   {
+    "id": "openrouter/qwen/qwen-4-max",
+    "upstream": "openrouter",
+    "kind": "model",
+    "members": [
+     {
+      "id": "openrouter/qwen/qwen-4-max",
+      "effort": null,
+      "speed": null,
+      "thinking": null,
+      "window": null,
+      "context_window": 1000000
+     }
+    ],
+    "effort": null,
+    "speed": null,
+    "thinking": null,
+    "window": null,
+    "context_window": 1000000
+   },
+   {
+    "id": "openrouter/google/gemini-3.5-pro",
+    "upstream": "openrouter",
+    "kind": "model",
+    "members": [
+     {
+      "id": "openrouter/google/gemini-3.5-pro",
+      "effort": null,
+      "speed": null,
+      "thinking": null,
+      "window": null,
+      "context_window": 1000000
+     }
+    ],
+    "effort": {
+     "via": "setting",
+     "levels": [
+      "low",
+      "high"
+     ],
+     "default": null
+    },
+    "speed": null,
+    "thinking": null,
+    "price": {
+     "input": 1.25,
+     "output": 10
+    },
+    "window": null,
+    "context_window": 1000000
+   },
+   {
+    "id": "openrouter/openai/gpt-6.3-astra",
+    "upstream": "openrouter",
+    "kind": "variants",
+    "members": [
+     {
+      "id": "openrouter/openai/gpt-6.3-astra-low",
+      "effort": "low",
+      "speed": null,
+      "thinking": null,
+      "window": null,
+      "context_window": 400000
+     },
+     {
+      "id": "openrouter/openai/gpt-6.3-astra-high",
+      "effort": "high",
+      "speed": null,
+      "thinking": null,
+      "window": null,
+      "context_window": 400000
+     }
+    ],
+    "effort": {
+     "via": "name",
+     "levels": [
+      "low",
+      "high"
+     ],
+     "plain": false,
+     "default": null
+    },
+    "speed": null,
+    "thinking": null,
+    "window": null,
+    "context_window": 400000
+   },
+   {
+    "id": "mac/codex/gpt-6-nano",
+    "upstream": "mac",
+    "kind": "model",
+    "members": [
+     {
+      "id": "mac/codex/gpt-6-nano",
+      "effort": null,
+      "speed": null,
+      "thinking": null,
+      "window": null,
+      "context_window": 200000
+     }
+    ],
+    "effort": null,
+    "speed": null,
+    "thinking": null,
+    "window": null,
+    "context_window": 200000,
+    "onMachine": "MacBook Pro"
+   }
+  ],
+  "upstreams": {
+   "claude": {},
+   "codex": {},
+   "grok": {},
+   "anthropic": {},
+   "openai": {},
+   "openrouter": {},
+   "mac": {}
+  }
+ },
+ "upstreams": [
+  {
+   "id": "claude",
+   "name": "Claude Code",
+   "type": "acp",
+   "enabled": true
+  },
+  {
+   "id": "codex",
+   "name": "Codex",
+   "type": "codex",
+   "enabled": true
+  },
+  {
+   "id": "grok",
+   "name": "Grok Build",
+   "type": "acp",
+   "enabled": true
+  },
+  {
+   "id": "anthropic",
+   "name": "Anthropic",
+   "type": "anthropic",
+   "enabled": true
+  },
+  {
+   "id": "openai",
+   "name": "OpenAI",
+   "type": "openai-compatible",
+   "enabled": true
+  },
+  {
+   "id": "openrouter",
+   "name": "OpenRouter",
+   "type": "openai-compatible",
+   "enabled": true
+  },
+  {
+   "id": "mac",
+   "name": "MacBook Pro",
+   "type": "filament",
+   "enabled": true
+  }
+ ],
+ "accounts": [
+  {
+   "upstream": "claude",
+   "agent": "claude-code",
+   "agentName": "Claude Code",
+   "type": "acp",
+   "name": "Claude Code",
+   "label": "Default",
+   "here": true,
+   "says": true
+  },
+  {
+   "upstream": "codex",
+   "agent": "codex",
+   "agentName": "Codex",
+   "type": "codex",
+   "name": "Codex",
+   "label": "Default",
+   "here": true,
+   "says": true
+  },
+  {
+   "upstream": "grok",
+   "agent": "grok-build",
+   "agentName": "Grok Build",
+   "type": "acp",
+   "name": "Grok Build",
+   "label": "Default",
+   "here": true,
+   "says": true
+  }
+ ],
+ "offered": [
+  {
+   "key": "claude",
+   "name": "Claude Code",
+   "rows": [
+    [
+     "Opus 5.6",
+     "Best for everyday, complex tasks",
+     "200K–1M context"
+    ],
+    [
+     "Fable 5.2",
+     "Longest work, highest usage",
+     "1M context"
+    ],
+    [
+     "Sonnet 5.6",
+     "200K context"
+    ],
+    [
+     "Haiku 5.5",
+     "Fastest for quick answers",
+     "200K context"
+    ]
+   ]
+  },
+  {
+   "key": "codex",
+   "name": "Codex",
+   "rows": [
+    [
+     "GPT-6.3-Astra",
+     "Strong model for everyday coding",
+     "400K context"
+    ],
+    [
+     "GPT-6-Terra",
+     "400K context"
+    ]
+   ]
+  },
+  {
+   "key": "grok",
+   "name": "Grok Build",
+   "rows": [
+    [
+     "Grok 4.6",
+     "256K context"
+    ]
+   ]
+  },
+  {
+   "key": "anthropic",
+   "name": "Anthropic",
+   "rows": [
+    [
+     "Claude Opus 5.6",
+     "200K–1M context",
+     "$4 in, $20 out"
+    ],
+    [
+     "Claude Sonnet 5.6",
+     "200K–1M context",
+     "$2 in, $10 out"
+    ],
+    [
+     "Claude Haiku 5.5",
+     "200K–1M context",
+     "$0.1 in, $0.5 out"
+    ]
+   ]
+  },
+  {
+   "key": "openai",
+   "name": "OpenAI",
+   "rows": [
+    [
+     "GPT-6.3 Astra",
+     "400K context",
+     "$2 in, $16 out"
+    ],
+    [
+     "GPT-6 Terra",
+     "400K context"
+    ]
+   ]
+  },
+  {
+   "key": "openrouter",
+   "name": "OpenRouter",
+   "rows": [
+    [
+     "DeepSeek V4.1 Pro",
+     "128K context",
+     "$0.27 in, $1.1 out"
+    ],
+    [
+     "GLM-5.3",
+     "200K context",
+     "$0.6 in, $2.2 out"
+    ],
+    [
+     "Kimi K3",
+     "256K context"
+    ],
+    [
+     "Qwen 4 Max",
+     "1M context"
+    ],
+    [
+     "Gemini 3.5 Pro",
+     "1M context",
+     "$1.25 in, $10 out"
+    ],
+    [
+     "GPT-6.3 Astra",
+     "400K context"
+    ]
+   ]
+  },
+  {
+   "key": "mac",
+   "name": "MacBook Pro",
+   "rows": [
+    [
+     "GPT-6 Nano",
+     "200K context",
+     "On MacBook Pro"
+    ]
+   ]
+  }
+ ],
+ "tuned": {
+  "claude/claude-opus-5-6": {
+   "name": "Opus 5.6",
+   "effort": {
+    "now": "Auto",
+    "levels": [
+     "Auto",
+     "Low",
+     "Med",
+     "High",
+     "X-High",
+     "Max"
+    ],
+    "says": "The model decides how hard to think: its own default is Medium."
+   },
+   "window": {
+    "options": [
+     "200K",
+     "1M"
+    ],
+    "says": [
+     "The standard window: the session compacts as it nears 200K tokens."
+    ]
+   }
+  },
+  "claude/claude-fable-5-2": {
+   "name": "Fable 5.2",
+   "effort": {
+    "now": "Auto",
+    "levels": [
+     "Auto",
+     "Low",
+     "Med",
+     "High",
+     "X-High",
+     "Max"
+    ],
+    "says": "The model decides how hard to think: its own default is High."
+   }
+  },
+  "claude/claude-sonnet-5-6": {
+   "name": "Sonnet 5.6",
+   "effort": {
+    "now": "Auto",
+    "levels": [
+     "Auto",
+     "Low",
+     "Med",
+     "High",
+     "X-High",
+     "Max"
+    ],
+    "says": "The model decides how hard to think: its own default is Medium."
+   }
+  },
+  "claude/claude-haiku-5-5": {
+   "name": "Haiku 5.5",
+   "effort": {
+    "now": "Auto",
+    "levels": [
+     "Auto",
+     "Low",
+     "Med",
+     "High",
+     "X-High",
+     "Max"
+    ],
+    "says": "The model decides how hard to think: its own default is Medium."
+   }
+  },
+  "codex/gpt-6.3-astra": {
+   "name": "GPT-6.3-Astra",
+   "effort": {
+    "now": "Auto",
+    "levels": [
+     "Auto",
+     "Low",
+     "Med",
+     "High",
+     "X-High"
+    ],
+    "says": "The model decides how hard to think."
+   },
+   "speed": {
+    "options": [
+     "Inherit",
+     "Standard",
+     "Fast"
+    ],
+    "says": [
+     "This choice stays on for the chat. Inherit lets Codex choose. Codex lists Standard as the model default. Fast can use more of your plan or credits. The exact rate is unknown."
+    ]
+   }
+  },
+  "codex/gpt-6-terra": {
+   "name": "GPT-6-Terra",
+   "effort": {
+    "now": "Auto",
+    "levels": [
+     "Auto",
+     "Low",
+     "Med"
+    ],
+    "says": "The model decides how hard to think."
+   },
+   "speed": {
+    "options": [
+     "Inherit",
+     "Standard",
+     "Fast"
+    ],
+    "says": [
+     "This choice stays on for the chat. Inherit lets Codex choose. Codex hasn’t offered Fast for this model on this account. Refresh models in Settings › Coding agents."
+    ]
+   }
+  },
+  "grok/grok-4.6": {
+   "name": "Grok 4.6"
+  },
+  "anthropic/claude-opus-5-6": {
+   "name": "Claude Opus 5.6",
+   "effort": {
+    "now": "Auto",
+    "levels": [
+     "Auto",
+     "Low",
+     "Med",
+     "High",
+     "X-High",
+     "Max"
+    ],
+    "says": "The model decides how hard to think: its own default is Medium."
+   },
+   "thinking": [
+    "Extended thinking",
+    "Extra high and Max need it"
+   ],
+   "speed": {
+    "options": [
+     "Standard",
+     "Fast"
+    ],
+    "says": [
+     "The model's normal speed and price. Fast is up to 2.5× faster output, billed at 2× the price."
+    ]
+   },
+   "window": {
+    "options": [
+     "200K",
+     "1M"
+    ],
+    "says": [
+     "The standard window: the session compacts as it nears 200K tokens."
+    ]
+   }
+  },
+  "anthropic/claude-sonnet-5-6": {
+   "name": "Claude Sonnet 5.6",
+   "effort": {
+    "now": "Auto",
+    "levels": [
+     "Auto",
+     "Low",
+     "Med",
+     "High",
+     "X-High",
+     "Max"
+    ],
+    "says": "The model decides how hard to think: its own default is Medium."
+   },
+   "thinking": [
+    "Extended thinking",
+    "Extra high and Max need it"
+   ],
+   "window": {
+    "options": [
+     "200K",
+     "1M"
+    ],
+    "says": [
+     "The standard window: the session compacts as it nears 200K tokens."
+    ]
+   }
+  },
+  "anthropic/claude-haiku-5-5": {
+   "name": "Claude Haiku 5.5",
+   "effort": {
+    "now": "Auto",
+    "levels": [
+     "Auto",
+     "Low",
+     "Med",
+     "High",
+     "X-High",
+     "Max"
+    ],
+    "says": "The model decides how hard to think: its own default is Medium."
+   },
+   "thinking": [
+    "Extended thinking",
+    "Extra high and Max need it"
+   ],
+   "window": {
+    "options": [
+     "200K",
+     "1M"
+    ],
+    "says": [
+     "The standard window: the session compacts as it nears 200K tokens."
+    ]
+   }
+  },
+  "openai/gpt-6.3-astra": {
+   "name": "GPT-6.3 Astra",
+   "effort": {
+    "now": "Auto",
+    "levels": [
+     "Auto",
+     "Low",
+     "Med",
+     "High"
+    ],
+    "says": "The model decides how hard to think: its own default is Medium."
+   },
+   "speed": {
+    "options": [
+     "Standard",
+     "Fast",
+     "Flex"
+    ],
+    "says": [
+     "The model's normal speed and price. Fast is the provider's priority lane, billed at 2× the price when it is served there. Flex is the provider's cheaper tier, slower when it is busy, billed at 0.5× the price when it is served there."
+    ]
+   }
+  },
+  "openai/gpt-6-terra": {
+   "name": "GPT-6 Terra"
+  },
+  "openrouter/deepseek/deepseek-v4.1-pro": {
+   "name": "DeepSeek V4.1 Pro"
+  },
+  "openrouter/z-ai/glm-5.3": {
+   "name": "GLM-5.3"
+  },
+  "openrouter/moonshotai/kimi-k3": {
+   "name": "Kimi K3",
+   "speed": {
+    "options": [
+     "Standard",
+     "Fast"
+    ],
+    "says": [
+     "The model's normal speed. Fast is the provider's faster variant of this model, at a higher price than standard."
+    ]
+   }
+  },
+  "openrouter/qwen/qwen-4-max": {
+   "name": "Qwen 4 Max"
+  },
+  "openrouter/google/gemini-3.5-pro": {
+   "name": "Gemini 3.5 Pro",
+   "effort": {
+    "now": "Auto",
+    "levels": [
+     "Auto",
+     "Low",
+     "High"
+    ],
+    "says": "The model decides how hard to think."
+   }
+  },
+  "openrouter/openai/gpt-6.3-astra": {
+   "name": "GPT-6.3 Astra",
+   "effort": {
+    "now": "Low",
+    "levels": [
+     "Low",
+     "High"
+    ],
+    "says": "Quick reasoning: fast and inexpensive."
+   }
+  },
+  "mac/codex/gpt-6-nano": {
+   "name": "GPT-6 Nano"
+  }
+ }
+}

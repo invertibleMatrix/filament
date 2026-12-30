@@ -3,14 +3,15 @@
 // changes, each change with an Undo. A row says who it is, how much of its plan is used, how a chat goes on there and
 // how it is paid. Adding one is add-fallback.js; pinning one chat to a row is fallback-pin.js.
 import { h } from "../../lib/dom.js";
-import { hasRoom, paymentExpiry, untilWords, whenWords } from "../../lib/accounts.js";
+import { paymentExpiry } from "../../lib/accounts.js";
 import { sourceNames } from "../../lib/providers.js";
 import { state as page } from "../state.js";
 import { addFallback } from "./add-fallback.js";
+import { leftOut, nextLine, paidUse, payOf, rowFacts } from "./fallback-edit.js";
 import { modelChip } from "./fallback-model.js";
 import { api } from "./api.js";
 import { whereNext } from "./fallback-chat.js";
-import { briefCarry, carryLines, dollars, identityWords, leftWords, ordersOf, rowNames, sameRow, usageOf, waitsFor } from "./fallback-words.js";
+import { identityWords, ordersOf, rowNames, sameRow, waitsFor } from "./fallback-words.js";
 import { ICONS } from "./icons.js";
 import { makerGlyph } from "./makers.js";
 import { changePaidUse } from "./paid-use.js";
@@ -20,7 +21,7 @@ import { dialog, toast as pageToast } from "./ui.js";
 /** @typedef {import("../../lib/accounts.js").AgentRow} AgentRow */
 /** @typedef {import("./fallback-chat.js").AccountChoice} AccountChoice */
 /** @typedef {import("./fallback-chat.js").Row} Row */
-/** @typedef {{ rows: Row[], then: "ask" | "next", goOn: boolean, goBack: boolean, paid: Record<string, "ask" | "skip"> }} Order */
+/** @typedef {import("./fallback-edit.js").Order} Order */
 
 /** Approves an hour of paid use for the row a send stopped at (`fallbackQuestion.next`). @param {any} q @param {ReturnType<typeof rowNames>} names @param {any} [io] */
 export async function approveFallback(q, names, io = {}) {
@@ -90,7 +91,7 @@ export function accountOrderDialog(group, io = {}) {
   });
 
   const names = () => rowNames({ accounts: group, models, families, rows: order?.rows });
-  const payOf = (/** @type {string} */ id) => info.find((r) => r.upstream === id)?.payment ?? names().login(id)?.priority?.payment;
+  const stands = () => ({ order, info, names: names(), where, now: clock() });
   const fail = (/** @type {any} */ e) => error.replaceChildren(String(e?.message || e));
   /** Finds again what the focus is on, once the sheet is drawn anew: a row by what it is, a choice by its pressed option. @returns {(() => HTMLElement | undefined | null) | null} */
   function focused() {
@@ -145,13 +146,7 @@ export function accountOrderDialog(group, io = {}) {
   function drawNext() {
     if (!order) return;
     if (!where && ours()) return next.replaceChildren();
-    const row = where ? (where.stays ? where.now : where.to) : order.rows.find((r) => {
-      const a = names().login(r.upstream);
-      return !info.find((x) => sameRow(x, r))?.reason && (!a || hasRoom(a));
-    });
-    if (!row) return next.replaceChildren(order.rows.length ? "No row has room now. A chat waits or asks." : "");
-    const left = leftWords(names().login(row.upstream), clock(), true);
-    next.replaceChildren(where ? "Next turn would use " : "A chat that runs out would go on with ", m("b", {}, names().full(row)), left ? ` · ${left}` : "");
+    next.replaceChildren(...nextLine(where, order, info, names(), clock()).map((part) => (typeof part === "string" ? part : m("b", {}, part.b))));
   }
 
   /** @param {any} data */
@@ -371,19 +366,8 @@ export function accountOrderDialog(group, io = {}) {
 
   /** @param {Row} row @param {number} i @param {number} count */
   function rowOf(row, i, count) {
-    const n = names();
-    const agent = n.login(row.upstream);
-    const pay = payOf(row.upstream);
-    const paid = pay?.billing === "extra" || pay?.billing === "metered";
-    const reason = info.find((x) => sameRow(x, row))?.reason || where?.view?.rows?.find((/** @type {any} */ x) => sameRow(x, row) || (!row.model && x.upstream === row.upstream && !where?.view?.current?.model))?.reason;
-    const used = usageOf(agent, clock());
-    const current = !!where && sameRow(where.now, row);
-    const carry = !where ? null : where.view.rows?.find((/** @type {any} */ x) => sameRow(x, row))?.carry || (!where.stays && sameRow(where.to, row) ? where.view.carry : null);
-    const [how, line] = reason && !used?.words.includes("spent") ? ["Can't run now", reason] : carryLines(row, { current, carry });
+    const { agent, used, how, line, name, place, maker, sub, use, bill, brief } = rowFacts(row, stands());
     const held = lift?.to === i;
-    const name = n.full(row);
-    const ask = paid && order?.paid?.[row.upstream] === "skip" ? "skipped" : "ask me";
-    const sub = agent ? (row.model ? null : identityWords(agent)) : paid || !pay ? "API key" : "Provider";
     const chip = (/** @type {string} */ cls) => !row.model ? null : modelChip({ h: m, popover: io.popover, class: cls, align: "start", row, name, models, families, keeps: !!agent, taken: (to) => !!order?.rows.some((r) => sameRow(r, to)),
       onPick: (to) => void (order && save({ ...order, rows: order.rows.map((r) => (sameRow(r, row) ? to : r)) }, i)) });
     const act = (/** @type {string} */ text, /** @type {() => void} */ press, off = false, cls = "") => pill(m, text, press, { label: `${text} · ${name}`, disabled: off, class: cls });
@@ -398,14 +382,14 @@ export function accountOrderDialog(group, io = {}) {
     },
       m("span", { class: "fb-n pt-faint" }, String(i + 1)),
       m("span", { class: "fb-grip", "aria-hidden": "true", html: ICONS.gripVertical }),
-      tile(m, n.maker(row), makerGlyph),
-      m("div", { class: "fb-who" }, m("div", { class: "fb-name" }, name), m("div", { class: "fb-short" }, n.place(row)), m("div", { class: "pt-d fb-sub" }, sub, chip("is-quiet"))),
+      tile(m, maker, makerGlyph),
+      m("div", { class: "fb-who" }, m("div", { class: "fb-name" }, name), m("div", { class: "fb-short" }, place), m("div", { class: "pt-d fb-sub" }, sub, chip("is-quiet"))),
       m("div", { class: "fb-use pt-d" },
-        used ? m("span", {}, [used.words, used.resets].filter(Boolean).join(" · ")) : m("span", {}, agent && !paid ? "Usage not read yet" : "No plan limits: billed per call"),
+        m("span", {}, use),
         used?.share != null ? m("span", { class: `pt-meter${used.tone ? ` is-${used.tone}` : ""}`, role: "meter", "aria-label": `${name}: ${used.words}`, "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(used.share) }, m("i", { style: `width:${used.share}%` })) : null),
       m("div", { class: "fb-carry pt-d" }, m("b", {}, how), m("div", {}, line)),
-      m("span", { class: `fb-bill pt-chip${paid ? " is-amber" : pay?.billing === "plan" ? " is-green" : ""}` }, paid ? (pay.billing === "extra" ? "Extra" : "Paid") : pay?.billing === "plan" ? "Included" : "Not checked"),
-      m("div", { class: "fb-brief pt-d" }, paid ? `paid · ${ask}` : used && !row.model ? used.words : row.model ? briefCarry(carry) : agent ? identityWords(agent) : reason || "Not connected"),
+      m("span", { class: `fb-bill pt-chip${bill.tone ? ` is-${bill.tone}` : ""}` }, bill.label),
+      m("div", { class: "fb-brief pt-d" }, brief),
       m("button", { type: "button", class: "fb-out pt-x", title: "Leave out (Del)", "aria-label": `Leave out · ${name}`, tabindex: "-1", html: ICONS.x, onclick: () => leaveOut(i) }),
       m("button", { type: "button", class: "fb-more", "aria-label": `Actions for ${name}`, "aria-expanded": String(!!expanded && sameRow(expanded, row)),
         onclick: () => { expanded = sameRow(expanded, row) ? null : row; draw(); } }),
@@ -420,13 +404,9 @@ export function accountOrderDialog(group, io = {}) {
 
   /** What the order does when it reaches a connection that costs money. @param {string} id */
   function paidBlock(id) {
-    const p = payOf(id);
-    if (!p || (!p.until && !["extra", "metered"].includes(p.billing) && !order?.paid?.[id])) return null;
-    const until = paymentExpiry(p, clock()) || 0;
-    const allowed = until > clock();
-    const name = names().full({ upstream: id });
-    const mode = allowed ? "allow" : order?.paid?.[id] === "skip" ? "skip" : "ask";
-    const row = info.find((r) => r.upstream === id);
+    const it = paidUse(id, stands());
+    if (!it) return null;
+    const { payment: p, row, allowed, name, mode, says, options, spend } = it;
     const pay = async (/** @type {boolean} */ off) => {
       const target = { ...names().login(id), upstream: id, label: names().login(id)?.label || name, priority: { payment: p } };
       const changed = await changePaidUse(/** @type {AgentRow} */ (/** @type {unknown} */ (target)), off, { ...io, h: m, facts: { model: row ? names().model(row) : "", month: row?.month } });
@@ -445,14 +425,10 @@ export function accountOrderDialog(group, io = {}) {
       draw();
       void check();
     };
-    const spend = [where?.view?.lastTurn?.upstream === id && `Last turn ${dollars(where.view.lastTurn.cost)}`, row?.month != null && `this month ${dollars(row.month)}`].filter(Boolean).join(" · ");
     return m("section", { class: "fb-paid" }, m("div", { class: "pt-h" }, `Paid use · ${name}`), m("div", { class: "pt-grp" },
-      m("div", { class: "pt-r" }, words(m, "When the order reaches it", allowed ? `Allowed until ${whenWords(until, clock())}, for every chat on the order` : p.review ? "" : p.reason)),
-      m("div", { class: "pt-r" }, segments(m, { label: `Paid use of ${name}`, value: mode, onChange: (to) => void choose(to), options: [
-        { id: "skip", label: "Skip it" }, { id: "ask", label: "Ask me" },
-        { id: "allow", label: allowed ? `Allowed · ${untilWords(until - clock())} left` : "Allow for 1 hour", disabled: !allowed && !p.review, title: p.review ? "" : p.reason },
-      ] })),
-      spend ? m("div", { class: "pt-r" }, m("span", { class: "pt-d" }, spend[0].toUpperCase() + spend.slice(1))) : null));
+      m("div", { class: "pt-r" }, words(m, "When the order reaches it", says)),
+      m("div", { class: "pt-r" }, segments(m, { label: `Paid use of ${name}`, value: mode, onChange: (to) => void choose(to), options })),
+      spend ? m("div", { class: "pt-r" }, m("span", { class: "pt-d" }, spend)) : null));
   }
 
   async function useInAll() {
@@ -481,12 +457,10 @@ export function accountOrderDialog(group, io = {}) {
     const stood = focused() || back;
     const rows = lift ? moved(lift.from, lift.to) : order.rows;
     const ids = [...new Set(rows.map((r) => r.upstream))];
-    const ends = ids.map((id) => paymentExpiry(payOf(id), clock()) || 0).filter((t) => t > clock());
+    const ends = ids.map((id) => paymentExpiry(payOf(id, info, names()), clock()) || 0).filter((t) => t > clock());
     // Drawn again as a minute of allowed paid use passes.
     if (ends.length) timer = setTimeout(() => { if (!closed && !busy && !lift) draw(); }, Math.min(60_000, Math.min(...ends) - clock() + 10));
-    // The other logins of the agents whose rows keep the chat's model; every login while the order is empty.
-    const agents = rows.filter((r) => !r.model).map((r) => names().login(r.upstream)?.agent);
-    const out = group.filter((a) => a.priority && !a.off && !ids.includes(a.upstream) && (!rows.length || agents.includes(a.agent)));
+    const out = leftOut(group, rows, names());
     const paid = ids.map(paidBlock).filter(Boolean);
     const rule = (/** @type {"goBack" | "goOn"} */ key, /** @type {string} */ label, sub = "") => switchRow(m, { label, sub, on: order?.[key] === true, onChange: (on) => change({ [key]: on }), class: `fb-${key}` });
     const waits = rows.length ? waitsFor({ order, rows: info }, names(), clock()) : [];
