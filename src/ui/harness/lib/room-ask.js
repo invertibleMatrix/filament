@@ -118,6 +118,18 @@ export function askFacts(ask) {
  */
 
 /**
+ * What the way to stop being asked (`roomCard`'s `never`) writes to the chat, says, and does with the message: which
+ * question it switches off (`keeps`, of `context.compaction`) — a cold cache's, what the chat sends ahead changed, or a
+ * message that does not fit, which then makes room by itself —, and whether the message goes as it is (`sends`).
+ * @param {string} kind  the question's (`Ask.kind`)
+ */
+export function askNever(kind) {
+  if (kind === "changed") return { keeps: { changeQuestion: false }, sends: true, said: "This chat no longer asks when what it sends ahead changed. Switch it back: How earlier turns are kept › After an update" };
+  if (kind === "cold" || kind === "lost") return { keeps: { resumeQuestion: false }, sends: true, said: "This chat no longer asks when its cache is cold. Switch it back: How earlier turns are kept › Back after a break" };
+  return { keeps: { mode: "auto" }, sends: false, said: "This chat makes room by itself from now on. Switch it back: How earlier turns are kept › Then" };
+}
+
+/**
  * A Compact and send under way, as the card keeps it (HarnessV4_Tasks U11): what it comes to — false, or the words of
  * why it could not go, gives the card back — and the card's sentence while it runs. The page keeps it with its turn,
  * so a card drawn again meanwhile (a chat switched away from and back) shows it running.

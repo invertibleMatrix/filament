@@ -302,25 +302,10 @@ export function createGoOn(page) {
     }
   }
   /**
-   * What a switch's card makes room by before its message goes, by the way chosen on it: the handoff (the owner's of
-   * 11-08) — the model that answered the chat's last turn writes its summary first, Filament's by the loop's model from
-   * its cache while it is warm, a coding agent's in its own session (the compaction `by: "last"`) —; the side model's
-   * summary of Filament's copy (`side`, the owner's of 11-27: the compaction `once: { writer: "model" }`), by the side
-   * model picked on the card for this once where one was (`sideModel`, the owner's of 12-07); or into Filament's loop the
-   * instant fold, with no model call (`fold`, the owner's of 12-07).
-   * @param {import("../lib/switch-ask.js").Handoff | { way: "fold" }} first @param {string | null} [sideModel]
-   * @returns {{ method?: "summary" | "fold", way?: "self", once?: { writer: "model" | "session", model?: string }, by?: "last" }}
-   */
-  function switchRoom(first, sideModel = null) {
-    if (first.way === "fold") return { method: "fold" };
-    if (first.way === "side") return { method: "summary", once: { writer: "model", ...(sideModel ? { model: sideModel } : {}) } };
-    return { ...(first.way === "summary" ? { method: "summary", once: { writer: "session" } } : { way: "self" }), by: "last" };
-  }
-  /**
-   * A switch's way first (`switchRoom`), then the refused message past the card, the side switched to starting from what
+   * A switch's way first (lib/switch-ask.js `switchSends`), then the refused message past the card, the side switched to starting from what
    * it made. While it is made the turn says so (`makingRoom`), as Compact and send's does; one that could not be made
    * answers the words of why, and the card asks again.
-   * @param {any} chat @param {any} turn @param {ReturnType<typeof switchRoom>} room
+   * @param {any} chat @param {any} turn @param {NonNullable<ReturnType<typeof import("../lib/switch-ask.js").switchSends>["room"]>} room
    * @returns {Promise<boolean | string>}
    */
   async function roomAndSend(chat, turn, room) {
@@ -457,6 +442,6 @@ export function createGoOn(page) {
   };
 
   return { sendOrQueue, agentsKeeper, accountKeeper, wakeAgain, SENT_ONCE, BRIEF_AGAIN_LATER, sendAgain,
-    compactAndSend, roomAndSend, switchRoom, sendsIn, takeBackAsked, continueOn, stopContinue, signInTo, forkAt,
+    compactAndSend, roomAndSend, sendsIn, takeBackAsked, continueOn, stopContinue, signInTo, forkAt,
     summonCompactionCard, switchAccount, askedChats, compactingChats, againMark, installAgent };
 }

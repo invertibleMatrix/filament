@@ -1,7 +1,7 @@
 // @ts-check
 // A turn that runs while this page did not send it: found and followed to its end, steers given and taken back, who writes
 // in the chat when it is open twice, and what a gap in the feed missed.
-import { api, noteSendId, followRun, whenReadOnly } from "../lib/api.js";
+import { api, followRun, whenReadOnly } from "../lib/api.js";
 import { applyWords } from "../lib/stream.js";
 import { TAB_ID, acting, whenShown, writerClaim } from "../lib/tab.js";
 import { createInSight } from "../lib/in-sight.js";
@@ -9,7 +9,7 @@ import { settingsFollower } from "../live-topic.js";
 import { state, chatOf, draftFor, saveDraft, draftFilesFor, saveDraftFiles } from "../state.js";
 import { LIVE_LOST_WORDS } from "../conversation/timeline.js";
 import { notifyRunEnded, ensureNotificationPermission } from "../notify.js";
-import { queueUnheard } from "../lib/queue-rules.js";
+import { noteSendId, queueUnheard } from "../lib/queue-rules.js";
 import { noteUnseenTurn } from "../lib/release.js";
 import { pageShown, whenPageShown } from "../lib/page-shown.js";
 import { watchLive } from "../lib/live-watch.js";

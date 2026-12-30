@@ -14,7 +14,7 @@ const SEND_AGAIN_MS = 250;
 /** What a run says of a note of its. */
 const NOTE_NEWS = Object.freeze(["steer-read", "steer-unread", "steer-return", "steer-drop", "steer-edit"]);
 
-/** The name an unread note's send goes by: a window's (ui/harness/lib/api.js `noteSendId`). @param {string} run @param {string} note */
+/** The name an unread note's send goes by: a window's (ui/harness/lib/queue-rules.js `noteSendId`). @param {string} run @param {string} note */
 export const noteSendId = (run, note) => `note-${note}-${run}`.replace(/[^A-Za-z0-9_-]/g, "-").slice(0, 64);
 
 /** @typedef {{ run: string, note: string, text: string, images?: { mediaType: string, ref: string }[] }} SiteNote */

@@ -8,7 +8,7 @@ import { SENDS_KEPT, createSiteMessages, noteSendId } from "../src/app/site-mess
 import { plainContent } from "../src/http/admin/embed.js";
 import { createEventBus } from "../src/services/events.js";
 import { createRunLog } from "../src/services/runs.js";
-import { noteSendId as pageNoteSendId } from "../src/ui/harness/lib/api.js";
+import { noteSendId as pageNoteSendId } from "../src/ui/harness/lib/queue-rules.js";
 import { scratchDir } from "./helpers/scratch.js";
 import { until } from "./helpers/wait.js";
 

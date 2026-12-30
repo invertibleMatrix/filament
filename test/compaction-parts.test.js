@@ -9,7 +9,7 @@
 // the ways over Filament's methods.
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { afterWords, askChoices, choiceCompaction, costWords, foldOfferWords, paceWords, isCold, methodThumb, METHODS, NOT_OFFERED, readsWords, sessionKind, sessionMethod, SIDE_NONE, wayNow, wayReason } from "../src/ui/harness/lib/room-ways.js";
+import { afterWords, askChoices, choiceCompaction, costWords, foldOfferWords, paceWords, isCold, methodThumb, METHODS, NOT_OFFERED, readsWords, roomOptions, sessionKind, sessionMethod, SIDE_NONE, wayNow, wayReason } from "../src/ui/harness/lib/room-ways.js";
 import { roomCard, SEND } from "../src/ui/harness/lib/room-ask.js";
 import { contextWidget } from "../src/ui/harness/widgets/context.js";
 import { howSection } from "../src/ui/harness/panes/context-how.js";
@@ -365,6 +365,19 @@ test("a resume card offers only the ways that make the chat smaller", () => {
   assert.deepEqual(ways(["same", "fold"]).map((w) => [w.id, w.recommended]), [["fold", true], ["same", false]]);
   assert.deepEqual(ways(["same"]).map((w) => w.id), ["same"]);
   assert.deepEqual(ways([]), []);
+});
+
+test("the card's ways are weighed for its question: what the chat holds in Filament's own session, who writes, and the ways after what it sends ahead changed", () => {
+  const weighed = (/** @type {any} */ ask, /** @type {any} */ plan = COLD_PLAN, agentName = "Claude Code") => roomOptions({ compaction: plan, current: { whole: 140_000, usable: 160_000 } }, ask, { agentName, chosen: "same", now: 0 });
+  const cold = weighed({ kind: "cold" });
+  assert.deepEqual([cold?.tokens, cold?.usable, cold?.agentName, cold?.writable], [140_000, 160_000, undefined, true]);
+  assert.deepEqual([cold?.same, cold?.writer], [COLD_PLAN.writers.session.model, COLD_PLAN.writers.side.model]);
+  assert.deepEqual(cold?.ways.map((w) => w.id), askChoices({ plan: COLD_PLAN, agent: false, agentName: "", now: 0, chosen: "same" }).map((w) => w.id));
+  assert.deepEqual(weighed({ kind: "size", changes: ["a tool"] })?.ways.map((w) => w.id), askChoices({ plan: COLD_PLAN, agent: false, agentName: "", now: 0, chosen: "same", changed: true }).map((w) => w.id));
+  assert.deepEqual(weighed({ kind: "size", ways: ["fold"] })?.ways.map((w) => w.id), ["fold"], "those its question names alone");
+  const agent = weighed({ kind: "size" }, { ...COLD_PLAN, agent: { own: "session", self: null }, range: "from turn 4" });
+  assert.deepEqual([agent?.agentName, agent?.tokens, agent?.range], ["Claude Code", undefined, "from turn 4"]);
+  assert.equal(weighed({ kind: "size" }, { native: false }), null, "a client's session: none of Filament's");
 });
 
 // (fails before: yes — the owner's rules of 10-31: the card offered five ways against a target, Least lossy and the

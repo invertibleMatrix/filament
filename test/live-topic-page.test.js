@@ -28,7 +28,7 @@ import { attachmentBlock, messageContent } from "../src/ui/harness/lib/attached.
 import { awayBack, awayNext, queueAdd, queueState, queuedAnswer, queuedFiles, queuedOverrules, queuedText, queuedVia } from "../src/ui/harness/lib/queue-rules.js";
 import { againOf, sentOnce, canResumeLimit, steerForkOf, steerForkRefusal, STEER_FORK_USAGE } from "../src/ui/harness/lib/labels.js";
 import { isClientView } from "../src/ui/harness/lib/room-ways.js";
-import { switchWay } from "../src/ui/lib/card-picks.js";
+import { switchSends } from "../src/ui/harness/lib/switch-ask.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { footerEl } from "../src/ui/harness/conversation/turn.js";
 
@@ -2545,7 +2545,7 @@ describe("a message that waits for a running turn", () => {
     // Through `compactAndSend`, which marks the turn as making room for Now meanwhile (the merge of main into uiux).
     assert.match(APP_SRC, /if \(made !== true\) return made \|\| false;\s+(?:\/\/ [^\n]+\n\s+)*try \{\s+return await sendAsked\(chat, turn, \{ sendAsIs: true, carry \}\);/, "Compact and send answers what its send came to");
     assert.match(APP_SRC, /onCompact: \(chat, turn, choice, once, carry\) => compactAndSend\(chat, turn, choice, once, carry\),/);
-    assert.match(APP_SRC, /toast\(changed \? [^\n]+\);\s+return sendAsked\(chat, turn, cold \|\| changed \? \{ sendAsIs: true, carry \} : \{\}\);/, "and so does the way to stop being asked, with a lost card's form");
+    assert.match(APP_SRC, /toast\(never\.said\);\s+return sendAsked\(chat, turn, never\.sends \? \{ sendAsIs: true, carry \} : \{\}\);/, "and so does the way to stop being asked, with a lost card's form");
     const shot = { kind: "image", name: "a.png", type: "image/png", data: "AAAA" };
     /** A row the card stopped before its message went: the session asked first. */
     const asked = () => ({ n: 2, status: "error", userText: "go on", sent: [shot], reply: { httpStatus: 409, error: "asks", errorBody: { resumeQuestion: { why: "cold" } } } });
@@ -2674,8 +2674,8 @@ describe("a message that waits for a running turn", () => {
     const answerOf = (key) => {
       const at = APP_SRC.indexOf(`  ${key}: (chat, turn`);
       const end = APP_SRC.indexOf("\n  },\n", at);
-      const names = ["turnRunsIn", "sendAsked", "sendAgain", "switchWay"];
-      return new Function(...names, `return ({\n${APP_SRC.slice(at, end)}\n  },\n});`)(...names.map((n) => ({ ...lifted, switchWay })[n]))[key];
+      const names = ["turnRunsIn", "sendAsked", "sendAgain", "switchSends"];
+      return new Function(...names, `return ({\n${APP_SRC.slice(at, end)}\n  },\n});`)(...names.map((n) => ({ ...lifted, switchSends })[n]))[key];
     };
     const onSendAsIs = answerOf("onSendAsIs");
     const onSwitch = answerOf("onSwitch");

@@ -8,7 +8,6 @@
 // first send, hydrated from `/transcript` on open and on reload. The conductor owns every async edge; the
 // regions own only their DOM; the shell owns the window.
 import { h } from "../lib/dom.js";
-import { switchWay } from "../lib/card-picks.js";
 import { api, newSendId, setRemotePage, setViewOnlyApi, VIEW_ONLY_REFUSED } from "./lib/api.js";
 import { sourceNames } from "../lib/providers.js";
 import { browseFolder, pathExample } from "./lib/folder-browse.js";
@@ -22,8 +21,8 @@ import { GUEST, NOT_A_VISITORS, SITE_TAB, VISIT } from "./lib/visit.js";
 import { createDeskGuest } from "./lib/desk-guest.js";
 import { createShell } from "./shell.js";
 import { createTimeline } from "./conversation/timeline.js";
-import { carryChoices, switchChoices } from "./lib/switch-ask.js";
-import { withoutAsked } from "./lib/room-ask.js";
+import { carryChoices, switchChoices, switchSends } from "./lib/switch-ask.js";
+import { askNever, withoutAsked } from "./lib/room-ask.js";
 import { createStatusCapsule, createStatusPanel } from "./conversation/status-panel.js";
 import { setTitleLead } from "./notify.js";
 import { createPopped, followSwitch, followable, mainLine, popBridgeOf, popTabOf } from "./panes/pop-out.js";
@@ -31,7 +30,7 @@ import { createComposer, VIEW_ONLY_WORDS } from "./composer/composer.js";
 import { awayBack } from "./lib/queue-rules.js";
 import { switchAnswer } from "./lib/modes.js";
 import { mountWidgets } from "./widgets/host.js";
-import { askChoices, choiceCompaction, sessionKind } from "./lib/room-ways.js";
+import { choiceCompaction, roomOptions, sessionKind } from "./lib/room-ways.js";
 import { createModelSelect, machinesOf } from "./composer/model.js";
 import { createSidebar } from "./sidebar.js";
 import { createAlerts } from "./alerts.js";
@@ -913,7 +912,7 @@ const {
 
 const {
   sendOrQueue, agentsKeeper, accountKeeper, wakeAgain, SENT_ONCE, BRIEF_AGAIN_LATER, sendAgain, compactAndSend,
-  roomAndSend, switchRoom, sendsIn, takeBackAsked, continueOn, stopContinue, signInTo, forkAt, summonCompactionCard,
+  roomAndSend, sendsIn, takeBackAsked, continueOn, stopContinue, signInTo, forkAt, summonCompactionCard,
   switchAccount, askedChats, compactingChats, againMark, installAgent,
 } = createGoOn(page);
 
@@ -1224,14 +1223,10 @@ const transcript = createTimeline(shell.convFrame, {
   // calls, Send as it is sends it past the card, and the instant fold folds the copy first; on either, the handoff has
   // the model that answered last write its summary first, or the side model, the one picked on the card where one was
   // (`roomAndSend`, the owner's of 11-08 and 12-07).
-  // What each answer does is the server's own word for it where no card asks (lib/card-picks.js `switchWay`).
   onSwitch: (chat, turn, form, ask, o) => {
     if (turnRunsIn(chat)) return false;
-    const s = ask?.switch;
-    const way = switchWay(form, s);
-    if ("room" in way) return roomAndSend(chat, turn, way.room === "handoff" && s?.handoff ? switchRoom(s.handoff) : way.room === "side" && s?.side ? switchRoom(s.side, o?.sideModel ?? null) : switchRoom({ way: "fold" }));
-    if ("send" in way) return sendAsked(chat, turn, { sendAsIs: true });
-    return sendAsked(chat, turn, { carry: way.carry });
+    const { room, ...sends } = switchSends(form, ask?.switch, o?.sideModel ?? null);
+    return room ? roomAndSend(chat, turn, room) : sendAsked(chat, turn, sends);
   },
   // Use the server's weights for this send. Only older peers need a separate history preview.
   switchOptions: async (chat, ask) => {
@@ -1257,22 +1252,8 @@ const transcript = createTimeline(shell.convFrame, {
       toast(errText(e), "err");
       return null;
     }
-    const plan = pv?.compaction;
-    if (!plan?.native || !plan.methods) return null;
     // The card is about the message being sent: the agent of the model it goes to, as the composer has it.
-    const agentName = (sessionChat() === chat ? chosenAgent()?.agentName : ask.reads?.name) || "The agent";
-    return {
-      // What the chat sends ahead changed, on its own card or a cold one: a compaction of Filament's is recommended.
-      ways: askChoices({ plan, agent: !!plan.agent, agentName, now: Date.now(), chosen: sessionKind(chat.view), changed: ask.kind === "changed" || !!ask.changes?.length, model: ask.kind === "model", fresh: ask.kind === "cold" && !!ask.fresh, small: !!ask.small, allowed: ask.ways ?? (ask.kind === "cold" ? plan.resumeWays : null) }),
-      ...(!plan.agent ? { tokens: pv.current?.whole, usable: pv.current?.usable } : {}),
-      // The card's sentence names the agent that makes room, or starts fresh from Filament's summary (U11).
-      ...(plan.agent ? { agentName } : {}),
-      writable: true,
-      same: String(plan.writers?.session?.model || ""),
-      writer: String(plan.writers?.side?.model || ""),
-      // Where the copy starts at a coding agent's own compaction (the lead's X12 D4).
-      ...(plan.range ? { range: String(plan.range) } : {}),
-    };
+    return roomOptions(pv, ask, { agentName: sessionChat() === chat ? chosenAgent()?.agentName : ask.reads?.name, chosen: sessionKind(chat.view), now: Date.now() });
   },
   // The card's writer for this once: any model, a coding agent's among them, each under its own source.
   writerPicker: writerPickerFor,
@@ -1289,11 +1270,10 @@ const transcript = createTimeline(shell.convFrame, {
   },
   // A lost session's card sends the form picked on it with Just send too (the hunt of carry-card).
   onNeverAsk: async (chat, turn, kind, carry) => {
-    const cold = kind === "cold" || kind === "lost";
-    const changed = kind === "changed";
-    if (turnRunsIn(chat) || !(await writeSessionSettings(chat, { patch: { context: { compaction: changed ? { changeQuestion: false } : cold ? { resumeQuestion: false } : { mode: "auto" } } } }))) return false;
-    toast(changed ? "This chat no longer asks when what it sends ahead changed. Switch it back: How earlier turns are kept › After an update" : cold ? "This chat no longer asks when its cache is cold. Switch it back: How earlier turns are kept › Back after a break" : "This chat makes room by itself from now on. Switch it back: How earlier turns are kept › Then");
-    return sendAsked(chat, turn, cold || changed ? { sendAsIs: true, carry } : {});
+    const never = askNever(kind);
+    if (turnRunsIn(chat) || !(await writeSessionSettings(chat, { patch: { context: { compaction: never.keeps } } }))) return false;
+    toast(never.said);
+    return sendAsked(chat, turn, never.sends ? { sendAsIs: true, carry } : {});
   },
   // The card `/compaction` brought up (the owner's words of 10-18). Compact: the way chosen on it, as the card that asks
   // before a message makes room, then the message it holds, past the cold question — the card was its answer. Send as

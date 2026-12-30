@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { noteSendId } from "../src/ui/harness/lib/api.js";
+import { noteSendId } from "../src/ui/harness/lib/queue-rules.js";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
 import { turnClock } from "../src/app/sessions/service.js";

@@ -1521,7 +1521,7 @@ export function createComposer(host, cb) {
     goOn.hidden = !q.next || !same;
     if (q.next) goOn.textContent = goOnWords(q, namesIn(q));
     wait.textContent = until > now ? `Wait for ${whenWords(until, now)}` : "Wait";
-    const how = [said.how, same ? "" : "Send the changed message to check again.", files.length ? "Its files stay in this tab until a reload." : ""].filter(Boolean).join(" ");
+    const how = [said.how, q.next ? "" : "Your message stays in the box until you send it.", same ? "" : "Send the changed message to check again.", files.length ? "Its files stay in this tab until a reload." : ""].filter(Boolean).join(" ");
     if (stopTitle.textContent !== said.title) stopTitle.textContent = said.title;
     stopHow.replaceChildren(...(said.next ? ["Next in your order: ", h("b", {}, said.next), `. ${how}`] : [how]));
     if (stopSeen !== q && same && ta.value.trim()) {

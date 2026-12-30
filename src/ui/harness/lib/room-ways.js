@@ -5,7 +5,8 @@
 // (`standing`), the method a session compacts by (`sessionMethod`), the way an agent's session takes now and why
 // (`wayNow`, `wayReason`), a method's cost in a few words (`costWords`), its pace (`paceWords`) and how its writer reads
 // the turns (`readsWords`), the choices of the card that asks before a message is sent (`askChoices`, in the card's plain
-// words: `roomWords`) and the compaction each asks of the server (`choiceCompaction`).
+// words: `roomWords`), weighed for its question (`roomOptions`), and the compaction each asks of the server
+// (`choiceCompaction`).
 import { METHODS as METHOD_WORDS, methodOf as methodWordsOf, roomWords, WAYS as WAY_WORDS } from "../../lib/context-words.js";
 import { coldPick, modelPick, roomPick, wayNow } from "../../lib/card-picks.js";
 import { clock, spanWords, tok, usd } from "../../lib/figures.js";
@@ -386,4 +387,30 @@ export function askChoices({ plan, agent, agentName, now, chosen = null, changed
   // A kind the session chose stays first on a cold cache, and still says what it costs.
   for (const r of [...own, ...kinds]) if (r.id === pick) Object.assign(r, { recommended: true, tag: r.tag || "Recommended" });
   return [...own, ...kinds.filter((k) => k.id === pick), ...kinds.filter((k) => k.id !== pick)].filter((r) => !allowed || (allowed.includes(r.id) && !r.disabled));
+}
+
+/**
+ * What the card that asks before a message lists, from the session's preview weighed with the compactor's plan
+ * (`GET /sessions/:id/compose?dry=1&compaction=1`): each way to make room for its question (`askChoices`), who writes and
+ * what the chat holds. Null where Filament plans none for the session.
+ * @param {any} pv @param {import("./room-ask.js").Ask} ask
+ * @param {{ agentName?: string | null, chosen?: string | null, now: number }} o  `agentName`: the coding agent the message goes to; `chosen`: the kind the session chose (`sessionKind`)
+ * @returns {import("./room-ask.js").AskOptions | null}
+ */
+export function roomOptions(pv, ask, { agentName: named, chosen = null, now }) {
+  const plan = pv?.compaction;
+  if (!plan?.native || !plan.methods) return null;
+  const agentName = named || "The agent";
+  return {
+    // What the chat sends ahead changed, on its own card or a cold one: a compaction of Filament's is recommended.
+    ways: askChoices({ plan, agent: !!plan.agent, agentName, now, chosen, changed: ask.kind === "changed" || !!ask.changes?.length, model: ask.kind === "model", fresh: ask.kind === "cold" && !!ask.fresh, small: !!ask.small, allowed: ask.ways ?? (ask.kind === "cold" ? plan.resumeWays : null) }),
+    ...(!plan.agent ? { tokens: pv.current?.whole, usable: pv.current?.usable } : {}),
+    // The card's sentence names the agent that makes room, or starts fresh from Filament's summary (U11).
+    ...(plan.agent ? { agentName } : {}),
+    writable: true,
+    same: String(plan.writers?.session?.model || ""),
+    writer: String(plan.writers?.side?.model || ""),
+    // Where the copy starts at a coding agent's own compaction (the lead's X12 D4).
+    ...(plan.range ? { range: String(plan.range) } : {}),
+  };
 }

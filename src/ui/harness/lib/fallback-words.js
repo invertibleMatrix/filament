@@ -1,7 +1,7 @@
 // @ts-check
 // The Fallback order in words, the same in the model picker's foot, the menu that pins a chat, the order's sheet, the
-// card over the message box and the line in the chat: who a row is, what it runs, how much of its plan is used, and how
-// a chat goes on there. DOM-free.
+// card over the message box and the line in the chat: who a row is, what it runs, how much of its plan is used, how a
+// chat goes on there, and what its paid use is asked with. DOM-free.
 import { accountName, accountState, fullestOf, gaugeOf, glanceOf, maskEmail, paymentExpiry, percentWords, planTag, readsAs, whenWords, whoOf, windowName } from "../../lib/accounts.js";
 import { familyName, levelWords, locate, prettyModel, windowWords } from "./families.js";
 import { makerOf, providerMaker } from "./makers.js";
@@ -174,14 +174,14 @@ const outOfRoom = (out, until, names, now) => {
 /**
  * What stopped a send where nothing in the order can take it, and when the soonest has room again.
  * @param {readonly (Row & { until?: number | null })[]} spent  those out of room @param {ReturnType<typeof rowNames>} names @param {number} [now]
- * @returns {{ title: string, how: string, until: number | null }}
+ * @returns {{ title: string, how: string, until: number | null }}  `how`: not where the message is kept until then
  */
 export function noneWords(spent, names, now = Date.now()) {
   const free = spent.map((r) => Number(r.until)).filter((t) => t > now);
   const until = free.length ? Math.min(...free) : null;
   return {
     title: outOfRoom(spent, until, names, now) || "Nothing in your order can take this message.",
-    how: `${spent.length ? "Nothing else in your order can take it." : "Its connections are signed out, turned off or skipped."} Your message stays in the box until you send it.`,
+    how: spent.length ? "Nothing else in your order can take it." : "Its connections are signed out, turned off or skipped.",
     until,
   };
 }
@@ -210,6 +210,27 @@ export const nextWords = (q, names) => {
 
 /** The button that answers it. @param {any} q @param {ReturnType<typeof rowNames>} names */
 export const goOnWords = (q, names) => `Go on with ${names.short(q.next)}${q.next.paid && !q.next.allowed ? "…" : ""}`;
+
+/** @param {number} n */
+export const dollars = (n) => (n > 0 && n < 0.01 ? "under $0.01" : `$${n.toFixed(2)}`);
+/** What the question can say of the price: the model by name, what reading this chat there costs, and the month so far, in dollars. @typedef {{ model?: string, cost?: number | null, month?: number | null }} PaidFacts */
+/**
+ * The question before an hour of paid use of a connection. `month`: what it was this month so far, null where that is
+ * not known.
+ * @param {string} who @param {boolean} metered  billed by the call, not a plan's extra usage @param {PaidFacts} facts
+ */
+export function paidQuestion(who, metered, facts) {
+  const price = metered ? `${facts.model || "It"} bills per call${facts.cost ? `: about ${dollars(facts.cost)} to read this chat once` : ""}.`
+    : "Its plan is used up. What runs there is extra usage, billed to that account.";
+  return {
+    title: `Allow paid turns on ${who} for an hour?`,
+    text: `${price} Every chat on the order may use it, with no spending cap. After the hour Filament asks again.`,
+    month: facts.month == null ? null : { label: `This month on ${who}`, spent: dollars(facts.month) },
+    yes: "Allow for 1 hour",
+  };
+}
+/** What a yes to it asks of the server (`POST /agent-accounts/:upstream/payment`). @param {{ billing: string | null, review: unknown }} payment  as the order's row says it */
+export const paidYes = ({ billing, review }) => ({ billing, review, durationMs: 3_600_000, uncapped: true });
 
 /** The line where a chat went on by itself (`fallbackMove`). @param {any} move @param {ReturnType<typeof rowNames>} names @param {string} at */
 export function wentOnWords(move, names, at) {

@@ -9,6 +9,7 @@ import { readSse, createAnthropicAccumulator } from "./stream.js";
 import { saidUnder } from "./failure.js";
 import { TAB_ID, takeNow } from "./tab.js";
 import { holdWhileShown } from "../../lib/put-away.js";
+import { viaHeader } from "./queue-rules.js";
 import { runSocket } from "./run-socket.js";
 import { carried } from "./carried.js";
 import { GUEST, VISIT, VISIT_HEADERS, guestAsk, notAVisitors } from "./visit.js";
@@ -194,30 +195,6 @@ async function readReply(res, onEvent, onRunEvent = null) {
  * knows its turn. `getRandomValues`, unlike `randomUUID`, is there on a page served to another machine by its address.
  */
 export const newSendId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
-/**
- * The name of a send that carries on a message its run never read: the same in every window that follows the run, so
- * the server takes it once (sessions/service.js `NOTE_SEND`).
- * @param {string} runId @param {string} noteId
- */
-export const noteSendId = (runId, noteId) => `note-${noteId}-${runId}`.replace(/[^A-Za-z0-9_-]/g, "-").slice(0, 64);
-
-/**
- * The head that says how a turn's message went while the turn before it ran (the owner's of 11-09), for the server to
- * keep with the turn's record:
- *
- *   x-filament-via: row=<row>; by=<by>
- *
- * `<row>`: one word of lowercase letters and dashes, at most 40 — `when-done` (the ⌄ menu's Send when it's done, or
- * the send key where it does that), `stop-and-send` (Stop and send), `next-step` (Send at its next step, where the message
- * went as the next one instead: its run took none, or the turn ended before a run was known), `unread-note` (a note the turn ended before reading, sent again as the next message),
- * `queue-next-step` (the queue panel's send on a row), and the menu's other rows as their steers name them (`interrupt`, `aside`). `<by>`: `key` (the send key), `click` (the button, a row) or `auto` (no press:
- * Filament sent it again by itself). Exactly one space after the `;`, the fields in that order. No head at all for a
- * message typed between turns, or anything not of that form — a reader takes its absence as "not said".
- * @param {{ row: string, by: string } | null | undefined} via @returns {{ "x-filament-via"?: string }}
- */
-export const viaHeader = (via) =>
-  via && /^[a-z][a-z-]{0,39}$/.test(String(via.row)) && (via.by === "key" || via.by === "click" || via.by === "auto") ? { "x-filament-via": `row=${via.row}; by=${via.by}` } : {};
-
 /**
  * One turn of a native session (HarnessV2 §8.1): the server composes the request from the archive and the session's
  * settings; only the new message travels. The reply is in `/v1/messages` shape, streamed. `onHeaders` gets the request

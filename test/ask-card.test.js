@@ -13,8 +13,8 @@ import { describe, test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { askCard, errorBanner, switchCard } from "../src/ui/harness/conversation/interaction.js";
-import { askFacts, askFlag, askOf, askReason, askSentence, askTitle, asIsLine, wayDoes, withoutAsked } from "../src/ui/harness/lib/room-ask.js";
-import { carryChoices, switchChoices } from "../src/ui/harness/lib/switch-ask.js";
+import { askFacts, askFlag, askNever, askOf, askReason, askSentence, askTitle, asIsLine, wayDoes, withoutAsked } from "../src/ui/harness/lib/room-ask.js";
+import { carryChoices, switchChoices, switchSends } from "../src/ui/harness/lib/switch-ask.js";
 import { stoppedToAsk } from "../src/ui/harness/conversation/history.js";
 import { spanWords } from "../src/ui/harness/widgets/kit.js";
 import { stubDocument, stubFocus } from "./helpers/dom-stub.js";
@@ -668,7 +668,7 @@ describe("the card that asks before a message is sent", () => {
     assert.match(timeline, /chat = c;\s+turnTops = null;\s+cardWork = null;/);
     const app = appSource();
     assert.match(app, /async function compactAndSend\(chat, turn, choice, once, carry\) \{\n {2}if \(turnRunsIn\(chat\) \|\| !chat\.chainId\) return false;\n {2}const c = choiceCompaction\(choice, once\?\.model \?\? null\);[\s\S]{0,300}?made = await compactSession\(chat, c\.method, c\.way, c\.once, \{ sending: true, message: againContent\(turn\) \}\);[\s\S]{0,200}?if \(made !== true\) return made \|\| false;/);
-    assert.match(app, /ways: askChoices\(\{ plan, agent: !!plan\.agent, agentName, now: Date\.now\(\), chosen: sessionKind\(chat\.view\), changed: ask\.kind === "changed" \|\| !!ask\.changes\?\.length, model: ask\.kind === "model", fresh: ask\.kind === "cold" && !!ask\.fresh, small: !!ask\.small, allowed: ask\.ways \?\? \(ask\.kind === "cold" \? plan\.resumeWays : null\) \}\),/, "the kind the session chose is chosen first");
+    assert.match(app, /return roomOptions\(pv, ask, \{ agentName: sessionChat\(\) === chat \? chosenAgent\(\)\?\.agentName : ask\.reads\?\.name, chosen: sessionKind\(chat\.view\), now: Date\.now\(\) \}\);/, "the kind the session chose is chosen first");
     // The message goes again past the cold question: the card was its answer.
     // The whole message: its pictures and files go again with the words (`againOf`), a message of pictures alone too.
     // Through `sendAsked`, whose answer is the card's: a send refused gives the card back with why. Room is made for it
@@ -678,14 +678,6 @@ describe("the card that asks before a message is sent", () => {
     // What the compaction came to: the toast says room was made; one that could not go answers why, for the card.
     assert.match(app, /toast\(sending\s+\? `Room made\$\{compactionFacts\(r\.compaction\)\}\$\{chatOf\(state\.currentId\) === chat \? " — your message is on its way" : ""\}`/);
     assert.match(app, /if \(sending\) return stopped \? "Stopped: nothing was compacted, and your message waits here\." : `Room was not made: \$\{errText\(e\)\}\. Your message waits here\.`;/);
-    assert.match(app, /\.\.\.\(plan\.agent \? \{ agentName \} : \{\}\),/);
-    // Each card's way to stop being asked writes its own switch, and says where to switch it back.
-    assert.match(app, /compaction: changed \? \{ changeQuestion: false \} : cold \? \{ resumeQuestion: false \} : \{ mode: "auto" \}/);
-    assert.match(app, /Switch it back: How earlier turns are kept › After an update/);
-    // A cold question that said what changed asks nothing more once switched off: the words go as they are.
-    assert.match(app, /return sendAsked\(chat, turn, cold \|\| changed \? \{ sendAsIs: true, carry \} : \{\}\);/);
-    assert.match(app, /Switch it back: How earlier turns are kept › Back after a break/);
-    assert.match(app, /Switch it back: How earlier turns are kept › Then/);
   });
 
   // (fails before: yes — the owner's report 10-17: after Compact and send the message showed twice, the first under a
@@ -1119,12 +1111,23 @@ describe("the card a switch asks with", () => {
 
   // (fails before: yes — the owner's of 12-07: a switch's card made room by a summary alone, by the chat's side model)
   test("a switch's way first, as the page asks the server for it: the fold with no writer, the side model picked for this once", () => {
-    const { switchRoom } = lift(["switchRoom"], {});
-    assert.deepEqual(switchRoom({ way: "fold" }), { method: "fold" });
-    assert.deepEqual(switchRoom({ way: "side", by: "glm-flash", cache: null }, "zai/glm-5.3"), { method: "summary", once: { writer: "model", model: "zai/glm-5.3" } });
-    assert.deepEqual(switchRoom({ way: "side", by: "glm-flash", cache: null }), { method: "summary", once: { writer: "model" } }, "none picked: the chat's side model");
-    assert.deepEqual(switchRoom({ way: "summary", by: "opus", cache: null }, "zai/glm-5.3"), { method: "summary", once: { writer: "session" }, by: "last" }, "a pick names the side's writer alone");
-    assert.deepEqual(switchRoom({ way: "self", by: "Claude Code", cache: null }), { way: "self", by: "last" });
+    const side = { way: "side", by: "glm-flash", cache: null };
+    const loop = /** @type {any} */ ({ loop: true, handoff: { way: "summary", by: "opus", cache: null }, side, fold: { after: 9_000, turns: 4 } });
+    const agent = { ...loop, loop: false, handoff: { way: "self", by: "Claude Code", cache: null } };
+    assert.deepEqual(switchSends("fold", loop), { room: { method: "fold" } });
+    assert.deepEqual(switchSends("side", loop, "zai/glm-5.3"), { room: { method: "summary", once: { writer: "model", model: "zai/glm-5.3" } } });
+    assert.deepEqual(switchSends("side", loop), { room: { method: "summary", once: { writer: "model" } } }, "none picked: the chat's side model");
+    assert.deepEqual(switchSends("handoff", loop, "zai/glm-5.3"), { room: { method: "summary", once: { writer: "session" }, by: "last" } }, "a pick names the side's writer alone");
+    assert.deepEqual(switchSends("handoff", agent), { room: { way: "self", by: "last" } });
+    assert.deepEqual(switchSends("send", loop), { sendAsIs: true });
+    assert.deepEqual(switchSends("fold", agent), { carry: "fold" }, "into an agent, Folded is a form its session carries");
+  });
+
+  test("the way to stop being asked switches off the question asked, and sends the message as it is but where it did not fit", () => {
+    assert.deepEqual(["cold", "lost", "changed", "size"].map((kind) => [askNever(kind).keeps, askNever(kind).sends]), [
+      [{ resumeQuestion: false }, true], [{ resumeQuestion: false }, true], [{ changeQuestion: false }, true], [{ mode: "auto" }, false],
+    ]);
+    assert.deepEqual(["changed", "cold", "size"].map((kind) => askNever(kind).said.split("Switch it back: How earlier turns are kept › ")[1]), ["After an update", "Back after a break", "Then"]);
   });
 
   // (fails before: yes — the review of a2e843221: a failed turn's Retry the page could not send, its chat's turn still
@@ -1253,8 +1256,8 @@ describe("the card a switch asks with", () => {
     assert.match(timeline, /const askShim = \(c, turn, ask, failed, dismiss\) => \{\s+const notNow = [^\n]+\n\s+const kept = keptOf\(turn\);\n\s+return ask\.kind === "switched" \? switchCard\(turn\.error, ask, \{\s+options: cb\.switchOptions \? \(\) => cb\.switchOptions\?\.\(c, ask\) \?\? Promise\.resolve\(null\) : undefined,\s+onSwitch: cb\.onSwitch \? \(form, o\) => cb\.onSwitch\?\.\(c, turn, form, ask, o\) : undefined,\s+writerPicker: cb\.writerPicker,/);
     assert.match(timeline, /onCompact: cb\.onCompact \? \(choice, once, carry\) => cb\.onCompact\?\.\(c, turn, choice, once, ask\.kind === "lost" \? carry \?\? null : ask\.carry \?\? null\) : undefined,/);
     const app = appSource();
-    // What each answer does is lib/card-picks.js `switchWay`'s, as the server answers where no card asks.
-    assert.match(app, /onSwitch: \(chat, turn, form, ask, o\) => \{\s+if \(turnRunsIn\(chat\)\) return false;\s+const s = ask\?\.switch;\s+const way = switchWay\(form, s\);\s+if \("room" in way\) return roomAndSend\(chat, turn, way\.room === "handoff" && s\?\.handoff \? switchRoom\(s\.handoff\) : way\.room === "side" && s\?\.side \? switchRoom\(s\.side, o\?\.sideModel \?\? null\) : switchRoom\(\{ way: "fold" \}\)\);\s+if \("send" in way\) return sendAsked\(chat, turn, \{ sendAsIs: true \}\);\s+return sendAsked\(chat, turn, \{ carry: way\.carry \}\);/);
+    // What each answer does is lib/switch-ask.js `switchSends`'s, by the server's own word where no card asks.
+    assert.match(app, /onSwitch: \(chat, turn, form, ask, o\) => \{\s+if \(turnRunsIn\(chat\)\) return false;\s+const \{ room, \.\.\.sends \} = switchSends\(form, ask\?\.switch, o\?\.sideModel \?\? null\);\s+return room \? roomAndSend\(chat, turn, room\) : sendAsked\(chat, turn, sends\);/);
     assert.match(app, /switchOptions: async \(chat, ask\) => \{\s+const s = ask\.switch;\s+if \(sessionChat\(\) !== chat \|\| !chat\.chainId \|\| ask\.kind !== "switched" \|\| !s\) return null;\s+if \(s\.loop \|\| s\.resumes \|\| ask\.forms\) return switchChoices\(ask, s\);\s+return composePreview\(\)\.then\(\(pv\) => switchChoices\(pv, s\)/, "its forms, apart from the card's ways");
     // The handoff: the compaction as the model that answered last — or by the side model, on Filament's copy (the owner's
     // of 11-27) —, then the message past the card.
@@ -1277,7 +1280,7 @@ describe("the card a switch asks with", () => {
     /** The refused message's content, which the room is weighed with. */
     const message = [{ type: "text", text: "the message" }];
     const covered = Object.assign(new Error("nothing to compact: every completed turn is already under the summary of turns 1–4"), { status: 409, body: { error: "nothing to compact: every completed turn is already under the summary of turns 1–4", covered: true } });
-    const { roomAndSend, switchRoom } = lift(["roomAndSend", "switchRoom", "compactNow", "compactAsk?", "roomMade?", "roomNotMade?", "compactingBetween?"], {
+    const { roomAndSend } = lift(["roomAndSend", "compactNow", "compactAsk?", "roomMade?", "roomNotMade?", "compactingBetween?"], {
       state: { currentId: "c1" },
       chatOf: () => null,
       turnRunsIn: () => false,
@@ -1293,9 +1296,9 @@ describe("the card a switch asks with", () => {
     });
     const chat = { id: "c1", chainId: "s-c1", turns: [] };
     const turn = {};
-    const handoff = { way: "summary", by: "m-1", cache: null };
-    assert.equal(await roomAndSend(chat, turn, switchRoom(handoff)), "Another tab writes this session", "written, its send refused: the card comes back");
-    assert.equal(await roomAndSend(chat, turn, switchRoom(handoff)), true, "pressed again: the message goes on from the summary that stands");
+    const { room } = switchSends("handoff", /** @type {any} */ ({ handoff: { way: "summary", by: "m-1", cache: null } }));
+    assert.equal(await roomAndSend(chat, turn, room), "Another tab writes this session", "written, its send refused: the card comes back");
+    assert.equal(await roomAndSend(chat, turn, room), true, "pressed again: the message goes on from the summary that stands");
     assert.deepEqual(sends, [{ sendAsIs: true }, { sendAsIs: true }]);
     assert.deepEqual(asked.map((b) => [b.by, b.message]), [["last", message], ["last", message]]);
   });
@@ -1476,7 +1479,7 @@ describe("the card a lost session asks with", () => {
     const timeline = readFileSync("src/ui/harness/conversation/timeline.js", "utf8");
     assert.match(timeline, /onNeverAsk: cb\.onNeverAsk \? \(carry\) => cb\.onNeverAsk\?\.\(c, turn, ask\.kind, carry\) : undefined,/);
     const app = appSource();
-    assert.match(app, /onNeverAsk: async \(chat, turn, kind, carry\) => \{[^]*?return sendAsked\(chat, turn, cold \|\| changed \? \{ sendAsIs: true, carry \} : \{\}\);/);
+    assert.match(app, /onNeverAsk: async \(chat, turn, kind, carry\) => \{\s+const never = askNever\(kind\);[^]*?patch: \{ context: \{ compaction: never\.keeps \} \}[^]*?return sendAsked\(chat, turn, never\.sends \? \{ sendAsIs: true, carry \} : \{\}\);/);
   });
 
   test("no forms where the page weighs none, or the card is no lost session's", async () => {

@@ -1,11 +1,11 @@
 // @ts-check
 // What a change of a chat's model, account or effort asks and says, in plain values, for the page
 // (conversation/interaction.js) and for the phone's app: between turns, the forms and summaries a new session can start
-// from (`switchChoices`, `switchAsked`), and a lost session's (`carryChoices`); while a turn runs, what changed, the two
+// from (`switchChoices`, `switchAsked`, `switchSends`), and a lost session's (`carryChoices`); while a turn runs, what changed, the two
 // answers and what the card shows (`switchedWhat`, `whenChoices`, `switchNow`), and the pickers' line (`switchRunsLine`).
 import { fmt } from "../../lib/format.js";
 import { spanWords, tok } from "../../lib/figures.js";
-import { carryPick, switchPick, transferFits, transferTokens } from "../../lib/card-picks.js";
+import { carryPick, switchPick, switchWay, transferFits, transferTokens } from "../../lib/card-picks.js";
 import { CARRY_WORDS } from "../../lib/context-words.js";
 import { codexSpeedName, LEVELS, prettyModel } from "./families.js";
 
@@ -298,6 +298,26 @@ export function switchAsked(ask, kept = {}) {
       return { ways: shown.map((o) => ({ ...o, on: o.id === chosen })), writes: shown.find((o) => o.id === "side")?.label ?? null };
     },
   };
+}
+
+/**
+ * What the way chosen on a switch's card has the message sent with: `room`, the compaction asked for before it goes,
+ * past the card then; else past the card at once (`sendAsIs`), or with the form a coding agent's fresh session carries
+ * (`carry`). What each way is, is the server's own word where no card asks (lib/card-picks.js `switchWay`). Room is
+ * made by the handoff (the owner's of 11-08) — the model that answered the chat's last turn writes its summary first,
+ * Filament's by the loop's model from its cache while it is warm, a coding agent's in its own session (`by: "last"`) —;
+ * by the side model's summary of Filament's copy (the owner's of 11-27), by the one picked on the card for this once
+ * where one was (`sideModel`, the owner's of 12-07); or into Filament's loop by the instant fold, with no model call.
+ * @param {string} form @param {SwitchAsk | null | undefined} q @param {string | null} [sideModel]
+ * @returns {{ room?: { method?: "summary" | "fold", way?: "self", once?: { writer: "model" | "session", model?: string }, by?: "last" }, sendAsIs?: true, carry?: string }}
+ */
+export function switchSends(form, q, sideModel = null) {
+  const way = switchWay(form, q);
+  if ("send" in way) return { sendAsIs: true };
+  if ("carry" in way) return { carry: way.carry };
+  if (way.room === "fold") return { room: { method: "fold" } };
+  if (way.room === "side") return { room: { method: "summary", once: { writer: "model", ...(sideModel ? { model: sideModel } : {}) } } };
+  return { room: { ...(q?.handoff?.way === "self" ? { way: "self" } : { method: "summary", once: { writer: "session" } }), by: "last" } };
 }
 
 /**

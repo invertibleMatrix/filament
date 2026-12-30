@@ -9,10 +9,10 @@ import { state as page } from "../state.js";
 import { addFallback } from "./add-fallback.js";
 import { modelChip } from "./fallback-model.js";
 import { api } from "./api.js";
-import { briefCarry, carryLines, identityWords, leftWords, ordersOf, rowNames, sameRow, usageOf, waitsFor } from "./fallback-words.js";
+import { briefCarry, carryLines, dollars, identityWords, leftWords, ordersOf, rowNames, sameRow, usageOf, waitsFor } from "./fallback-words.js";
 import { ICONS } from "./icons.js";
 import { makerGlyph } from "./makers.js";
-import { changePaidUse, dollars } from "./paid-use.js";
+import { changePaidUse } from "./paid-use.js";
 import { kbd, pill, segments, switchRow, tile, words } from "./parts.js";
 import { dialog, toast as pageToast } from "./ui.js";
 
