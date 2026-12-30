@@ -4,8 +4,9 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import { foldOfferWords, isClientView } from "../../../src/ui/harness/lib/room-ways.js";
 import { lineFromWords, windowTokensOf } from "../../../src/ui/harness/lib/context-figures.js";
-import type { Ask } from "../../../src/ui/harness/lib/room-ask.js";
+import type { Ask, AskKept } from "../../../src/ui/harness/lib/room-ask.js";
 import { tok } from "../../../src/ui/lib/figures.js";
+import { PickOne } from "../composer/PickModel";
 import { useColors } from "../look/Look";
 import { Ring } from "../look/Ring";
 import { digits, Words } from "../look/Words";
@@ -18,13 +19,13 @@ import type { Behind } from "./behind";
 import { contextOf, type Context } from "./context";
 import { useAskedOf } from "./here";
 import type { OpenChat } from "./open";
-import { RoomWays, roomOf, useRoomCard } from "./Room";
+import { RoomWays, roomOf, sideFor, useRoomCard } from "./Room";
 import { useStands, useTalk, useTalks } from "./talk";
 import { useStore } from "../store/store";
 
 /** How long what fills an agent's window is let stand while its count moves. */
 const INSIDE_MS = 5000;
-type Step = "line" | "way" | "window" | "compact" | null;
+type Step = "line" | "way" | "window" | "compact" | { side: string } | null;
 
 export function ContextSheet() {
   const { chat } = useTalk();
@@ -49,11 +50,18 @@ function Its({ chat }: { chat: OpenChat }) {
   }, [agent, held]);
   const { said: record } = useAskedOf(chat.behind, !agent && newest ? chat.behind.record(newest) : null);
   const context = contextOf(now, { setup, book, windows, inside, record, asks: now.runs.turn?.phase === "asks" });
+  /** How room is to be made, while the person chooses. */
+  const chosen = useRef<AskKept>({});
   const back = <Button icon="chevronLeft" small label="Back to the context" onPress={() => go(null)} />;
   if (step === "line" && context.line) return <Sheet title="Your line" sub="Where the chat counts as full" lead={back}><LineStep context={context} done={() => go(null)} /></Sheet>;
   if (step === "way" && context.way) return <Sheet title="Makes room by" sub="How the earlier turns give way" lead={back}><WayStep context={context} done={() => go(null)} /></Sheet>;
   if (step === "window" && context.window) return <Sheet title={`${context.windowOf.name}’s window`} lead={back}><WindowStep context={context} done={() => go(null)} /></Sheet>;
-  if (step === "compact") return <Sheet title="Compact now" lead={back}><CompactStep chat={chat} /></Sheet>;
+  if (step === "compact") return <Sheet title="Compact now" lead={back}><CompactStep chat={chat} kept={chosen.current} onSide={(side) => go({ side })} /></Sheet>;
+  if (step && typeof step === "object") return (
+    <Sheet tall title="Side model" sub={sideFor("compaction")} lead={<Button icon="chevronLeft" small label="Back to Compact now" onPress={() => go("compact")} />}>
+      <PickOne book={book} model={step.side} onPick={(model) => { chosen.current.model = model; }} onDone={() => go("compact")} />
+    </Sheet>
+  );
   return (
     <Sheet title="Context" sub={context.title}>
       <SheetScroll key="whole">
@@ -211,7 +219,7 @@ function WindowStep({ context: { window }, done }: { context: Context; done: () 
 
 const CAN = { options: true };
 /** The card that asks how, brought up by the person: nothing is made before the press at its end. */
-function CompactStep({ chat }: { chat: OpenChat }) {
+function CompactStep({ chat, kept, onSide }: { chat: OpenChat; kept: AskKept; onSide: (writer: string) => void }) {
   const { acts } = useTalk();
   const { close } = useSheet();
   const now = useStands((state) => state);
@@ -219,7 +227,7 @@ function CompactStep({ chat }: { chat: OpenChat }) {
     const { face, live, agent } = now;
     return { kind: "summoned", sends: false, ...(live.streaming && !agent ? { midTurn: true } : {}), tokens: face.known || face.tokens > 0 ? face.tokens : null, estimated: face.estimated || !face.known, window: face.window, usable: face.line?.tokens ?? null };
   });
-  const room = useRoomCard({ words: "", ask, can: CAN, behind: chat.behind, who: now.who });
+  const room = useRoomCard({ words: "", ask, can: CAN, kept, behind: chat.behind, who: now.who });
   const act = () => {
     close();
     (ask.midTurn ? acts.compactAtStep : acts.compact)(roomOf(room.card));
@@ -227,7 +235,7 @@ function CompactStep({ chat }: { chat: OpenChat }) {
   return (
     <SheetScroll key="compact">
       <Words size={14.5} line={20}>{room.face.sentence}</Words>
-      <RoomWays {...room} />
+      <RoomWays {...room} onSide={onSide} />
       <View style={styles.does}><Button grow main disabled={room.face.act.off || (room.card.listed && !room.said)} onPress={act}>{room.face.act.label}</Button></View>
     </SheetScroll>
   );

@@ -71,16 +71,22 @@ export function spending(plans: readonly Plan[], feeds: Readonly<Record<string, 
 export const planAt = (plans: readonly Plan[], { machine, upstream }: { machine: string; upstream: string }) =>
   plans.find((plan) => plan.everywhere.some((at) => at.machine === machine && at.row.upstream === upstream));
 
+/** An account of a machine's as it is now, among those it said. */
+const keeper = (said: SaidStore, machine: string) => (agent: AgentRow | undefined) => {
+  const list = said.of(machine, ACCOUNTS).body;
+  if (agent && list) said.keep(machine, ACCOUNTS, { ...list, agents: list.agents.map((one: AgentRow) => (one.upstream === agent.upstream ? agent : one)) });
+};
 /** Asks an account's agent anew who it runs as and how much is left. What it said is kept, where it said why it could not too. */
 export async function checkAccount({ send, said }: { send: Send; said: SaidStore }, { machine, row }: Pick<At, "machine" | "row">) {
-  const keep = (agent: AgentRow | undefined) => {
-    const list = said.of(machine, ACCOUNTS).body;
-    if (agent && list) said.keep(machine, ACCOUNTS, { ...list, agents: list.agents.map((one: AgentRow) => (one.upstream === agent.upstream ? agent : one)) });
-  };
+  const keep = keeper(said, machine);
   try {
     keep((await send(machine, `${ACCOUNTS}/${encodeURIComponent(row.upstream)}/check`, { method: "POST", again: {} })).said?.agent);
   } catch (why) {
     if (why instanceof Refused) keep(why.body?.agent);
     throw why;
   }
+}
+/** Lets an account's sub-agents show in its app's list, for every chat on it. */
+export async function shareWorkers({ send, said }: { send: Send; said: SaidStore }, { machine, row }: Pick<At, "machine" | "row">) {
+  keeper(said, machine)((await send(machine, `${ACCOUNTS}/${encodeURIComponent(row.upstream)}`, { method: "PATCH", body: { shareWorkerHistory: true }, again: {} })).said?.agent);
 }

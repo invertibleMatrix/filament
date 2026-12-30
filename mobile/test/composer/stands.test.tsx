@@ -92,11 +92,34 @@ describe("the Context sheet", () => {
     expect(page.did()).toEqual([[`POST ${AT}/compactions/7/undo`, {}]]);
   });
 
+  it("has a side model write that is picked in a step of the sheet, and goes back to what was chosen", async () => {
+    page = await show({ ...given, answers: { [`POST ${AT}/compact`]: { compaction: { method: "summary", fromTurn: 1, toTurn: 1 } } } });
+    const it = await context();
+    await press(it.getByRole("button", { name: "Compact now…" }));
+    await settle();
+    await press(it.getByRole("button", { name: /^Side model/ }));
+    await press(it.getByRole("button", { name: "Change the side model, GLM-5.3" }));
+    expect(it.getByText("For this compaction only: nothing is saved to the chat's settings")).toBeTruthy();
+    await fireEvent.changeText(it.getByPlaceholderText("Models, or fast, 1M…"), "kimi");
+    await press(it.getByRole("button", { name: /^Kimi K3,/ }));
+    await settle();
+    expect(it.getByRole("button", { name: "Change the side model, Kimi K3" })).toBeTruthy();
+    expect(it.getByRole("button", { name: /^Side model/ }).props.accessibilityState).toMatchObject({ checked: true });
+    await press(it.getByRole("button", { name: "Compact" }));
+    await settle();
+    expect(page.did()).toEqual([[`POST ${AT}/compact`, expect.objectContaining({ method: "summary", once: { writer: "model", model: "openrouter/moonshotai/kimi-k3" } })]]);
+  });
+
   it("makes none before the press at the end, and goes back a step at a time", async () => {
     page = await show(given);
     const it = await context();
     await press(it.getByRole("button", { name: "Compact now…" }));
     await settle();
+    await press(it.getByRole("button", { name: /^Instant fold/ }));
+    await press(it.getByRole("button", { name: /^Change the side model/ }));
+    await press(it.getByRole("button", { name: "Back to Compact now" }));
+    await settle();
+    expect(it.getByRole("button", { name: /^Instant fold/ }).props.accessibilityState).toMatchObject({ checked: true });
     await press(it.getByRole("button", { name: "Back to the context" }));
     expect(it.getByText("Context")).toBeTruthy();
     expect(page.did()).toEqual([]);

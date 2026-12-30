@@ -58,7 +58,7 @@ export function sampleAsks(chain: string, now = Date.now()): Row[] {
   const cards: object[] = [
     { id: "h1", held: { id: "h1", chainId: chain, at: now, until: now + 58_000, turn: 3, onTimeout: "accept", why: "", state: "waiting", by: null, answeredAt: null, started: [], failed: [], launches: [{ n: 1, description: "Build the floating stick", kind: "builder", model: "claude-sonnet-5-6", where: "copy", declines: "" }, { n: 2, description: "Check it at 360 px", kind: "reviewer", model: "gpt-6.3-astra", where: "copy", declines: "" }] } },
     { id: `side.${chain}.${now}`, side: { ids: ["stick", "fire"], at: now, turn: 3, until: now + 45_000, onTimeout: "decline", why: "two of them write the same folder", model: "claude-opus-5-6", tasks: [{ id: "stick", name: "Floating stick", writes: ["src/stick.js", "src/input.js"] }, { id: "fire", name: "Hold to fire", writes: [] }] } },
-    { id: "w1", worker: { id: "w1", kind: "builder", description: "Port the collision code to the worker", account: "you@work" } },
+    { id: "w1", worker: { id: "w1", kind: "builder", description: "Port the collision code to the worker", account: "you@work", upstream: "codex", model: "codex/gpt-6.3-astra", state: "waiting" } },
   ];
   return [
     ...asks.map((ask: any, i) => ({ id: `ask:${ask.id}`, chain, ask: { from: "chat", at: now - (20 - i) * MIN, ...ask } })),
@@ -88,7 +88,7 @@ export function sampleAnswer(rows: readonly Row[], method: string, path: string,
     const held = card("held")?.card.held;
     return method === "GET" ? { said: { holds: held ? [{ ...held, left: held.until - Date.now() }] : [] } } : { said: { ok: true, hold: { ...held, state: "accepted" } }, gone: `card:${id}` };
   }
-  if (of === "worker-choices") return { said: { ok: true }, gone: `card:${id}` };
+  if (of === "worker-choices" && method === "POST") return { said: { ok: true, choice: { account: "Codex", model: body?.model } }, gone: `card:${id}` };
   if (of === "graph" && id === "side-run" && method === "GET") return { said: { running: 1, turn: true, repo: true, worktree: true, checkoutMs: null, now: Date.now() } };
   if (of === "graph") return { said: { ok: true, started: body?.tasks?.map((task: any) => task.id), later: false, refused: [] }, gone: card("side")?.id };
 }

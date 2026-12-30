@@ -10,6 +10,7 @@ import { h, standing } from "../../lib/dom.js";
 import { accountName, accountState, cap, whoOf } from "../../lib/accounts.js";
 import { api } from "./api.js";
 import { confirmDialog, dialog, menu } from "./ui.js";
+import { shareWorkersAsk } from "./worker-ways.js";
 
 /** @typedef {import("../../lib/accounts.js").AgentRow} AgentRow */
 /** @typedef {import("../../lib/accounts.js").AccountKeeper} AccountKeeper */
@@ -225,11 +226,7 @@ export function accountActs(cb, io = {}) {
   /** @param {AgentRow} r */
   const workerHistory = async (r) => {
     const share = r.workerHistory === "blocked";
-    if (share && !await ask({
-      title: "Show sub-agents in the Codex app?",
-      description: `Sub-agents of every chat on ${accountName(r)} then start with no question, and their threads show in the Codex app's list. You can stop this later in Settings › Coding agents; threads already there stay.`,
-      confirmLabel: "Show sub-agents",
-    })) return;
+    if (share && !await ask(shareWorkersAsk(r))) return;
     await holding(r, async () => {
       try {
         const out = await call(`/agent-accounts/${encodeURIComponent(r.upstream)}`, { method: "PATCH", body: { shareWorkerHistory: share } });

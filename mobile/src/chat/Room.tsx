@@ -7,12 +7,14 @@ import { choiceCompaction, roomOptions } from "../../../src/ui/harness/lib/room-
 import { carryChoices, type SwitchChoice } from "../../../src/ui/harness/lib/switch-ask.js";
 import type { How } from "../acts/room";
 import { Option, Options, Small } from "../asks/parts";
+import { PickModel } from "../composer/PickModel";
 import { useColors } from "../look/Look";
 import { Arc } from "../look/Mark";
 import { Words } from "../look/Words";
 import type { Behind } from "./behind";
 import { useAskedOf } from "./here";
 import { Link } from "./parts";
+import { useTalks } from "./talk";
 
 /** `kept`: what the person chose, where that outlives the card. `who`: the coding agent it is made in. */
 export function useRoomCard({ words, ask, can, kept, behind, who }: { words: string; ask: Ask; can: Parameters<typeof roomCard>[2]; kept?: AskKept; behind: Behind; who?: string }) {
@@ -22,7 +24,7 @@ export function useRoomCard({ words, ask, can, kept, behind, who }: { words: str
     return card;
   });
   const [, draw] = useReducer((n: number) => n + 1, 0);
-  const { said, failed, again } = useAskedOf(behind, card.listed ? behind.room() : null);
+  const { said, failed, again } = useAskedOf(behind, card.listed ? behind.room(card.once()?.model) : null);
   useEffect(() => {
     const ways = said && roomOptions(said.preview, ask, { agentName: who, chosen: said.chosen, now: Date.now() });
     if (!ways) return;
@@ -36,6 +38,13 @@ export function useRoomCard({ words, ask, can, kept, behind, who }: { words: str
 export const Forms = ({ ways, onPick }: { ways: readonly (SwitchChoice & { on: boolean })[]; onPick: (id: string) => void }) => (
   <Options>{ways.map((way) => <Option key={way.id} choice={{ label: way.label, line: way.on ? way.sub : way.sub.split(" · ")[0]!, best: way.recommended }} on={way.on} off={way.disabled} onPress={() => onPick(way.id)} />)}</Options>
 );
+
+/** Who writes a side model's summary, for this once alone. */
+export function SideModel({ what, writer, onPick, onOpen }: { what: "compaction" | "switch"; writer: string; onPick: (model: string) => void; onOpen?: () => void }) {
+  const book = useTalks((now) => now.book);
+  return <PickModel title="Side model" sub={sideFor(what)} book={book} words={`Side model, for this ${what} only`} model={writer} onPick={onPick} onOpen={onOpen} />;
+}
+export const sideFor = (what: string) => `For this ${what} only: nothing is saved to the chat's settings`;
 
 /** While its machine weighs the ways. */
 export function Weighs({ children }: { children: string }) {
@@ -56,9 +65,11 @@ const Way = ({ row: { label, tag, line, title, figures, on, off }, onPress }: { 
   return <Option choice={{ label, best: tag === "Recommended", tag, line: (on || !brief ? [line, brief] : [brief]).filter(Boolean).join("\n") }} on={on} off={off} onPress={onPress} />;
 };
 
-export function RoomWays({ card, face, draw, said, failed, again }: ReturnType<typeof useRoomCard>) {
+/** `onSide`: opens the picker of its side model in the sheet that these stand in. */
+export function RoomWays({ card, face, draw, said, failed, again, onSide }: ReturnType<typeof useRoomCard> & { onSide?: (writer: string) => void }) {
   const [more, setMore] = useState(false);
   const pick = (id: string) => { card.pick(id); draw(); };
+  const onWriter = (model: string) => { if (card.pickWriter(model)) draw(); };
   return (
     <>
       {face.forms.length ? <Small>The new session carries the turns as</Small> : null}
@@ -67,6 +78,7 @@ export function RoomWays({ card, face, draw, said, failed, again }: ReturnType<t
       {said || !card.listed ? null : failed ? <View style={styles.line}><Small>What each way leaves and costs could not be read.</Small><Link onPress={again}>Try again</Link></View>
         : <Weighs>{card.weighing()}</Weighs>}
       {face.rest.length ? <View style={styles.line}><Link onPress={() => setMore(!more)}>{more ? "Fewer ways" : face.more!}</Link></View> : null}
+      {card.writes && face.writerFor ? <SideModel what="compaction" writer={card.writer()} onPick={onWriter} onOpen={onSide && (() => onSide(card.writer()))} /> : null}
       {face.facts.length ? <Small>{face.facts.join(" · ")}</Small> : null}
     </>
   );

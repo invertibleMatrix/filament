@@ -149,6 +149,7 @@ export function Lists({ children }: { children: ReactNode }) {
       keep: (ask, value) => doing.keep(ask, value).then(told),
       offer: (offer, how) => run(doing.offer(offer, how)),
       left: (offer) => doing.left(offer),
+      worker: (offer, model) => doing.worker(offer, model),
       again: (chat, turn) => over(doing.again(chat, turn)),
       goOn: (chat, turn, to) => over(doing.goOn(chat, turn, to)),
       async reset(machine, upstream) {

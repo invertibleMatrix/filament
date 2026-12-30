@@ -2,6 +2,7 @@
 import { act, fireEvent, screen } from "@testing-library/react-native";
 import { Linking } from "react-native";
 import { Refused } from "../../src/acts/send";
+import models from "../../src/sample/models.json";
 import { dock, every, has, laid, letGo, pick, press, settle, sheet, show, toast, write } from "./there";
 
 let made: Awaited<ReturnType<typeof show>>;
@@ -487,8 +488,81 @@ describe("what holds no turn up", () => {
     made = await show([all.side!, all.w1!]);
     await press(dock(), "Ignore");
     expect(made.did()).toEqual([["POST /sessions/c/graph/side-offer/ignore", { at: 1_800_000_000_000 }]]);
-    expect(dock().getByText(/Codex · you@work/)).toBeTruthy();
     await press(dock(), "Cancel the sub-agent");
     expect(made.did()).toEqual([["POST /sessions/c/worker-choices/w1", { answer: "cancel" }]]);
+  });
+});
+
+describe("a sub-agent that needs an answer about its account", () => {
+  const AT = "/sessions/c/worker-choices/w1";
+  const CODEX = "codex/gpt-6.3-astra";
+  const signed = { account: { identity: { email: "you@example.com" } } };
+  const accounts = (workerHistory: string) => ({ agents: models.accounts.map((one) => ({ ...one, ...signed, ...(one.upstream === "codex" ? { type: "codex", workerHistory } : {}) })) });
+  const target = (model: string, history: string | null, more: object = {}) => ({ target: { model, upstream: model.split("/")[0], account: "Default", history, version: `v ${model}`, ...more } });
+  const asked = (workerHistory: string, more: Record<string, unknown> = {}) => ({
+    answers: { "GET /agent-accounts": accounts(workerHistory), "GET /models": models.answer, "GET /upstreams": { upstreams: models.upstreams }, "GET /agents": { shipped: [], saved: [] }, [`POST ${AT}`]: { ok: true, choice: { account: "Default", model: CODEX } }, ...more },
+  });
+
+  it("starts where the person signed in once more on the computer, as soon as its machine says so", async () => {
+    made = await show([all.w1!], asked("blocked"));
+    expect(dock().getByText(/^It would run on Codex · you@work\. .*Where should this sub-agent's thread go\?$/)).toBeTruthy();
+    expect(dock().getByText("Sign in on that computer, in Settings › Coding agents. This card goes on from there.")).toBeTruthy();
+    expect([has(dock(), "Start"), has(dock(), "Cancel the sub-agent")]).toEqual([false, true]);
+    made.answers["GET /agent-accounts"] = accounts("separate");
+    made.answers[`GET ${AT}`] = target(CODEX, "separate");
+    await settle(6000);
+    expect(dock().getByText(/^Runs on Default · GPT-6\.3 Astra/)).toBeTruthy();
+    await press(dock(), "Start");
+    expect(made.did()).toEqual([[`POST ${AT}`, { answer: "start", model: CODEX, version: `v ${CODEX}` }]]);
+    expect(toast()!.getByText(`Builder started on Default · ${CODEX}`)).toBeTruthy();
+    gone();
+  });
+
+  it("is let show in the Codex app only after what that holds for was read", async () => {
+    made = await show([all.w1!], asked("blocked", { "PATCH /agent-accounts/codex": { agent: accounts("shared").agents.find(({ upstream }) => upstream === "codex") }, [`GET ${AT}`]: target(CODEX, "shared") }));
+    await fireEvent(dock().getByRole("button", { name: /^Show it in the Codex app/ }), "buttonPress", { nativeEvent: {} });
+    await press(dock(), "Review sharing…");
+    await laid();
+    expect(made.did()).toEqual([]);
+    expect(sheet().getByText(/^Sub-agents of every chat on .* then start with no question/)).toBeTruthy();
+    await press(sheet(), "Show sub-agents");
+    expect(made.did()).toEqual([["PATCH /agent-accounts/codex", { shareWorkerHistory: true }]]);
+    expect(dock().getByText(/shown in the Codex app/)).toBeTruthy();
+    await press(dock(), "Start");
+    expect(made.did()).toEqual([[`POST ${AT}`, { answer: "start", model: CODEX, version: `v ${CODEX}` }]]);
+  });
+
+  it("runs on another model, of those that may run it alone", async () => {
+    made = await show([all.w1!], asked("blocked", { [`GET ${AT}?model=claude`]: target("claude/claude-opus-5-6", null), [`GET ${AT}?model=openrouter`]: target("openrouter/z-ai/glm-5.3", null) }));
+    await press(dock(), /^Use another model/);
+    await press(dock(), "Change the model, Opus 5.6");
+    await laid();
+    expect(sheet().queryByRole("button", { name: /^Codex/ })).toBeNull();
+    await press(sheet(), "OpenRouter");
+    await press(sheet(), /^GLM-5\.3,/);
+    await settle();
+    expect(has(dock(), "Change the model, GLM-5.3")).toBe(true);
+    await press(dock(), "Start");
+    expect(made.did()).toEqual([[`POST ${AT}`, { answer: "start", model: "openrouter/z-ai/glm-5.3", version: "v openrouter/z-ai/glm-5.3" }]]);
+  });
+
+  it("offers no start its machine did not say stands as it was asked", async () => {
+    made = await show([all.w1!], asked("separate", { [`GET ${AT}`]: target(CODEX, "shared") }));
+    expect(dock().getByText("The account changed. Check the profile again.")).toBeTruthy();
+    expect(has(dock(), "Start")).toBe(false);
+    made.answers[`GET ${AT}`] = target(CODEX, "separate", { chatChanged: true });
+    await press(dock(), "Check again");
+    expect(dock().getByText(/^The chat has newer messages\. Review them before starting\. · Runs on Default/)).toBeTruthy();
+    made.answers[`POST ${AT}`] = new Refused("Sign in again", 409);
+    made.answers["GET /sessions/c/worker-choices"] = { choices: [{ id: "w1", state: "waiting" }] };
+    await press(dock(), "Start");
+    expect(toast()!.getByText("Sign in again")).toBeTruthy();
+    expect(has(dock(), "Cancel the sub-agent")).toBe(true);
+  });
+
+  it("starts nothing while its turn is held", async () => {
+    made = await show([{ ...all.w1!, card: { ...all.w1!.card, worker: { ...all.w1!.card.worker, state: "paused" } } }], asked("separate"));
+    expect(dock().getByText("Resume the turn to choose a model.")).toBeTruthy();
+    expect(dock().getByRole("button", { name: "Paused" }).props.accessibilityState).toMatchObject({ disabled: true });
   });
 });

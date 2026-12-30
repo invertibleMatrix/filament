@@ -1,6 +1,6 @@
 // A change of a chat's model or effort made while its turn runs: what the phone says becomes of it, the card where its
 // machine has one ask, and what an answer sends there.
-import { act, screen, within } from "@testing-library/react-native";
+import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { Refused } from "../../src/acts/send";
 import { SAMPLE_MOVE } from "../../src/sample/held";
 import { turn } from "../chat/there";
@@ -61,6 +61,20 @@ it("carries the chat to it in the form that is chosen", async () => {
   await press(card().getByRole("button", { name: "Move at its next step" }));
   await settle();
   expect(page.did()).toEqual([[`POST ${AT}`, { when: "step", id: 1, carry: "fold" }]]);
+});
+
+it("has the summary written by a side model that was picked for this once", async () => {
+  page = await running(view(move()), { weights: MOVE, answers: { [`POST ${AT}`]: view(move({ follows: true, carry: "side", sideModel: "openrouter/moonshotai/kimi-k3" })) } });
+  const picker = await sheet(/^Change the side model, GLM-5\.3/);
+  await fireEvent.changeText(picker.getByPlaceholderText("Models, or fast, 1M…"), "kimi");
+  await settle();
+  await press(within(screen.getByTestId("sheet")).getByRole("button", { name: /^Kimi K3,/ }));
+  await settle();
+  await settle();
+  await press(card().getByRole("button", { name: /^Summary by Kimi K3/ }));
+  await press(card().getByRole("button", { name: "Move at its next step" }));
+  await settle();
+  expect(page.did()).toEqual([[`POST ${AT}`, { when: "step", id: 1, carry: "side", sideModel: "openrouter/moonshotai/kimi-k3" }]]);
 });
 
 it("says in the machine's words why an answer did not go, and asks still", async () => {

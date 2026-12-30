@@ -18,6 +18,7 @@ import { SheetProvider } from "../../src/parts/Sheet";
 import { ToastProvider } from "../../src/parts/Toast";
 import { sampleAsks } from "../../src/sample/asks";
 import type { Row } from "../../src/store/disk";
+import { createSaid } from "../../src/store/said";
 import { KEY, there } from "../chat/there";
 import { given } from "../chats/given";
 
@@ -47,7 +48,7 @@ export async function show(rows: readonly Row[], { viewOnly = false, answers = {
   };
   const box = { post: jest.fn(), hold: jest.fn() };
   const acts = createActs({ send, changes: made.changes, box, desk: made, machines: made.machines, library: made.library, lists: { again: jest.fn() } });
-  const mine = { acts, desk: made.desk, view: made.view, waits: createWaits(made.changes.now), wire: { at: () => chat } } as unknown as Mine;
+  const mine = { acts, send, said: createSaid(send), desk: made.desk, view: made.view, waits: createWaits(made.changes.now), wire: { at: () => chat } } as unknown as Mine;
   const tidied = tidyDrafts(made.changes.now);
   const here = { chat: chat.chat, key: KEY, on: "Main PC", viewOnly, go: jest.fn(), copy: jest.fn(), fork: jest.fn(), write: jest.fn() };
   await render(

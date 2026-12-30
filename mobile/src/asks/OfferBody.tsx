@@ -5,12 +5,14 @@ import { StyleSheet, View } from "react-native";
 import { prettyModel } from "../../../src/ui/harness/lib/families.js";
 import { allInCopies, heldClockWords, heldLaunchSub } from "../../../src/ui/harness/lib/held-words.js";
 import { NO_MODEL_WORDS, sideClockWords, writesWords } from "../../../src/ui/harness/lib/side-offer.js";
+import { workerAccount } from "../../../src/ui/harness/lib/worker-ways.js";
 import { useLists } from "../chats/desk";
 import { digits, Words } from "../look/Words";
 import { Button } from "../parts/Button";
 import { LOOKS_ONLY, type BodyProps } from "./AskBody";
 import type { Offer } from "./offer";
 import { Buttons, More, Small, toChat } from "./parts";
+import { WorkerBody } from "./WorkerBody";
 
 /** Past its end by this much, a card that still stands waits for the person: its machine let it wait. */
 const GRACE_MS = 10_000;
@@ -77,13 +79,14 @@ export function OfferBody({ offer, said, where, viewOnly, does, onOpen }: BodyPr
       </>
     );
   }
+  if (!viewOnly) return <WorkerBody offer={offer} said={said} where={where} does={does} onOpen={onOpen} />;
   const { worker } = offer;
   return (
     <>
       {said.includes(worker.task) ? null : <Words size={15} line={21.5} style={styles.task}>{worker.task}</Words>}
       {where}
-      <Small>{`It would run on ${worker.account && worker.account !== "Codex" ? `Codex · ${worker.account}` : "Codex"}. Say on that computer where its thread goes, or leave it out here.`}</Small>
-      {foot ?? <Buttons><Button grow onPress={answer("decline")}>Cancel the sub-agent</Button><More items={toChat(onOpen)} /></Buttons>}
+      <Small>{`It would run on ${workerAccount(worker)}.`}</Small>
+      {foot}
     </>
   );
 }

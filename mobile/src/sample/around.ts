@@ -29,6 +29,9 @@ export const SPENT = [
   { ...account("codex-work", "codex", "Codex", "codex", "you@work.example", "Business", [window("5h", "5-hour", 12, 4 * HOUR, 300)]), name: "Codex · Work", label: "Work", added: true }, CLAUDE,
 ];
 const AGENTS: Readonly<Record<string, readonly object[]>> = { pc: [CLAUDE, CODEX, GROK], mac: [CLAUDE], srv: [CODEX] };
+/** The machines whose Codex may show its sub-agents in its app's list, as the person said. */
+const shares = new Set<string>();
+const agentsOf = (machine: string) => (AGENTS[machine] ?? []).map((one: any) => (one.upstream === "codex" ? { ...one, workerHistory: shares.has(machine) ? "shared" : "blocked" } : one));
 
 const LOADS: Readonly<Record<string, object>> = {
   pc: { cpu: { count: 32, busyPercent: 34 }, memory: { totalBytes: 64 * GB, availableBytes: 26 * GB }, disks: [{ drive: "H:", of: ["projects"], freeBytes: 410 * GB, totalBytes: 1860 * GB }] },
@@ -72,8 +75,16 @@ const sampleBook = createBook();
 export function sampleAround(machine: string, method: string, path: string, body: any, rows: readonly Row[]): unknown {
   const said = sampleBook(method, path, body, rows);
   if (said) return said;
-  if (path === "/api/agent-accounts") return { agents: AGENTS[machine] ?? [] };
-  if (path.startsWith("/api/agent-accounts/")) return { agent: AGENTS[machine]?.find((one: any) => path.includes(`/${one.upstream}/`)) };
+  if (path === "/api/agent-accounts") return { agents: agentsOf(machine) };
+  if (path.startsWith("/api/agent-accounts/")) {
+    if (method === "PATCH" && body.shareWorkerHistory) shares.add(machine);
+    return { agent: agentsOf(machine).find((one: any) => `${path}/`.includes(`/${one.upstream}/`)) };
+  }
+  if (method === "GET" && path.includes("/worker-choices/")) {
+    const model = new URL(path, "https://c").searchParams.get("model")!;
+    const at = agentsOf(machine).find(({ upstream }: any) => model.startsWith(`${upstream}/`));
+    return { target: { model, upstream: model.split("/")[0], account: at?.label ?? "OpenRouter", history: at?.workerHistory ?? null, version: "1" } };
+  }
   if (path === "/api/defaults/settings") {
     if (method === "PATCH") flat[machine] = { ...settings(machine), ...Object.fromEntries(flatten(body.patch ?? {})), ...Object.fromEntries((body.unset ?? []).map((path: string) => [path, undefined])) };
     const now = settings(machine);

@@ -12,7 +12,7 @@ import { Button } from "../parts/Button";
 import { useStore } from "../store/store";
 import { useAsked, useHere } from "./here";
 import type { Read } from "./reading";
-import { Forms, Weighs } from "./Room";
+import { Forms, SideModel, Weighs } from "./Room";
 import { useTalk } from "./talk";
 
 /** What the turn does now, by which its next step comes sooner or later. */
@@ -53,7 +53,7 @@ function Its({ sw, told }: { sw: SwitchState; told: boolean }) {
   return (
     <Question icon="arrowRightLeft" title={title} words={words}>
       {ways ? <Options>{ways.map(({ id, label, line, recommended, disabled, on }) => <Option key={id} choice={{ label, line, best: recommended }} on={on} off={disabled} onPress={() => picks(card.pick)(id)} />)}</Options> : null}
-      {carry ? <View style={styles.apart}><Small>{carry.lead}</Small>{carry.ways ? <Forms ways={carry.ways} onPick={picks(card.pickCarry)} /> : weighed ? null : <Weighs>Weighing what each way carries…</Weighs>}</View> : null}
+      {carry ? <View style={styles.apart}><Small>{carry.lead}</Small>{carry.ways ? <Forms ways={carry.ways} onPick={picks(card.pickCarry)} /> : weighed ? null : <Weighs>Weighing what each way carries…</Weighs>}{carry.writes ? <SideModel what="switch" writer={carry.writer} onPick={(model) => { if (card.pickWriter(model)) draw(); }} /> : null}</View> : null}
       {waits ? <Small>{waits}</Small> : null}
       {facts.length ? <Small>{facts.join(" · ")}</Small> : null}
       {act || more.length ? (

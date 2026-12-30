@@ -15,7 +15,7 @@ import { useSheet } from "../parts/Sheet";
 import { useToast } from "../parts/Toast";
 import { useAsked, useHere } from "./here";
 import { PaidSheet } from "./PaidSheet";
-import { Forms, RoomWays, roomOf, useRoomCard } from "./Room";
+import { Forms, RoomWays, roomOf, SideModel, useRoomCard } from "./Room";
 
 const CAN = { options: true, sendAsIs: true, neverAsk: true, carryOptions: true };
 /** What the person chose on a card, by the question it was asked with: a card that comes back with why it could not be done stands as it was left. */
@@ -77,7 +77,7 @@ function Switch({ m, ask, go, leave, notNow }: Shown & { ask: Ask }) {
     return card;
   });
   const [, draw] = useReducer((n: number) => n + 1, 0);
-  const { ways } = card.face();
+  const { ways, writes } = card.face();
   const act = () => {
     const { form, sideModel } = card.answers()!;
     const { room, ...sends } = switchSends(form, ask.switch, sideModel);
@@ -87,6 +87,7 @@ function Switch({ m, ask, go, leave, notNow }: Shown & { ask: Ask }) {
     <Question icon="arrowRightLeft" title={askQuestion(ask)} words={words} note={m.why === words ? "" : m.why}>
       <Small>{card.lead}</Small>
       <Forms ways={ways} onPick={(id) => { card.pick(id); draw(); }} />
+      {writes ? <SideModel what="switch" writer={card.writer()} onPick={(model) => { if (card.pickWriter(model)) draw(); }} /> : null}
       <Buttons>
         <Button onPress={notNow}>Not now</Button>
         <Button main grow disabled={!card.answers()} onPress={act}>{card.act(true).label}</Button>

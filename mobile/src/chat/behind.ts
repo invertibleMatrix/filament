@@ -145,12 +145,12 @@ export function createBehind({ at, chain }: { at: () => Pick<Line, "request"> | 
         return { said: { accounts: agents.json?.agents ?? [], models: (providers.json?.upstreams ?? []).map(({ id, name }: any) => ({ id, upstream: id, upstreamName: name })) }, kept: false };
       },
     }),
-    /** What the chat holds and every way to make room in it, weighed, with the kind it chose. */
-    room: (): Asked<{ preview: any; chosen: ReturnType<typeof sessionKind> }> => ({
-      key: "room",
+    /** What the chat holds and every way to make room in it, weighed, with the kind it chose. `writer`: the side model that would write for this once, "" for the chat's own. */
+    room: (writer = ""): Asked<{ preview: any; chosen: ReturnType<typeof sessionKind> }> => ({
+      key: `room ${writer}`,
       async read() {
         const of = `/api/sessions/${encodeURIComponent(chain)}`;
-        const [preview, settings] = await Promise.all([ask(`${of}/compose?dry=1&compaction=1`), ask(`${of}/settings`)]);
+        const [preview, settings] = await Promise.all([ask(`${of}/compose?dry=1&compaction=1${writer ? `&onceModel=${encodeURIComponent(writer)}` : ""}`), ask(`${of}/settings`)]);
         if (!preview.ok) throw new Error(`It answered ${preview.status}`);
         return { said: { preview: preview.json, chosen: sessionKind({ settings: settings.json }) }, kept: false };
       },

@@ -6,10 +6,10 @@ import { sessionMethod } from "../../../src/ui/harness/lib/room-ways.js";
 import type { Done } from "../acts/acts";
 import type { Place } from "../acts/changes";
 import { settingsAt, type Change } from "../acts/settings";
-import { ACCOUNTS } from "../around/limits";
 import { clock, useDesk, useLists, useView } from "../chats/desk";
 import type { Desk } from "../chats/types";
-import { bookOf, ownMode, picks, picksOf, setupOf, slows, tunes, untunes, type Book, type Setup } from "../composer/setup";
+import { BOOK, bookAt } from "../composer/books";
+import { ownMode, picks, setupOf, slows, tunes, untunes, type Book, type Setup } from "../composer/setup";
 import type { RanOn } from "../look/Mark";
 import { useMine, type Mine } from "../machines/mine";
 import { useToast } from "../parts/Toast";
@@ -21,30 +21,7 @@ import { factsFrom, stateFrom } from "./state";
 import { createWeighing } from "./weigh";
 import { TalkProvider, type Talk, type TalkActs } from "./talk";
 
-/** What a machine says its chats can run on. */
-const BOOK = ["/models", ACCOUNTS, "/upstreams", "/agents"] as const;
 const NOTHING: RanOn = { model: "" };
-
-/** Each machine's, worked out once for all of its chats. */
-const books = new WeakMap<Mine["said"], (machine: string) => { book: Book; picks: Talk["picks"]; why: string }>();
-function booksOf(said: Mine["said"]) {
-  const made = new Map<string, ReturnType<typeof make>>();
-  const make = () => once((...[models, accounts, upstreams, agents]: readonly any[]) => {
-    const book = bookOf(models, accounts, upstreams, agents);
-    return { book, picks: models ? picksOf(book) : null };
-  });
-  return (machine: string) => {
-    const work = made.get(machine) ?? make();
-    made.set(machine, work);
-    const all = BOOK.map((path) => said.of(machine, path));
-    return { ...work(...all.map(({ body }) => body)), why: all[0]!.body ? "" : all[0]!.why };
-  };
-}
-const bookAt = (said: Mine["said"], machine: string) => {
-  const of = books.get(said) ?? booksOf(said);
-  books.set(said, of);
-  return of(machine);
-};
 
 function talkOf({ said, docs }: Pick<Mine, "said" | "docs">, desk: Reads<Desk>, key: string, { machine, chain }: Place): Reads<Talk> {
   const doc = docs(machine, settingsAt(chain));

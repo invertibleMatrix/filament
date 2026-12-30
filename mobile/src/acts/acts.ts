@@ -19,7 +19,8 @@ import { otherPlaces } from "../../../src/ui/harness/lib/worktree-words.js";
 import { taughtElsewhere } from "../../../src/ui/lib/claims.js";
 import { mergeKey } from "../../../src/ui/rules/family.js";
 import type { Answer, Permission, Secret } from "../asks/ask";
-import type { Offer } from "../asks/offer";
+import type { Offer, OfferAnswer } from "../asks/offer";
+import { workerAnswered, type WorkerPreview } from "../../../src/ui/harness/lib/worker-ways.js";
 import { rowOf as rowOfWaits, type Waits } from "../asks/waiting";
 import type { createDesk } from "../chats/gather";
 import { asksOf, type Outbox } from "../composer/outbox";
@@ -521,8 +522,7 @@ export function createActs({ send, changes, desk, machines, library, lists, box 
       gone();
       return { words: String(said.said || "Kept") };
     },
-    /** `always`: and its chat asks no more before it starts sub-agents. A worker's is only ever left. */
-    offer: (offer: Offer, how: "accept" | "decline" | "always"): Promise<Done> => settle(offer, async () => {
+    offer: (offer: Offer, how: OfferAnswer): Promise<Done> => settle(offer, async () => {
       const chat = `/sessions/${at(offer.chain)}`;
       if (offer.kind === "held") {
         const { said } = await send(offer.machine, `${chat}/held-launches/${encodeURIComponent(offer.id)}`, { method: "POST", body: { answer: how }, again: HEARD });
@@ -530,8 +530,9 @@ export function createActs({ send, changes, desk, machines, library, lists, box 
         return failed.length ? `Not started: ${failed.join("; ")}` : how === "always" ? "Sub-agents start without asking in this chat from now on" : "";
       }
       if (offer.kind === "worker") {
-        await send(offer.machine, `${chat}/worker-choices/${encodeURIComponent(offer.id)}`, { method: "POST", body: { answer: "cancel" }, again: HEARD });
-        return "";
+        const starts = typeof how === "object";
+        const { said } = await send(offer.machine, `${chat}/worker-choices/${encodeURIComponent(offer.id)}`, { method: "POST", body: starts ? { answer: "start", ...how } : { answer: "cancel" }, again: HEARD });
+        return starts && said.choice ? workerAnswered(offer.worker, said.choice) : "";
       }
       const { side } = offer;
       if (how === "decline") {
@@ -546,6 +547,10 @@ export function createActs({ send, changes, desk, machines, library, lists, box 
       const { said } = await send(offer.machine, `${chat}/graph/side-run`, { method: "POST", body: acceptBody(side, side.model, facts), again: HEARD });
       return Array.isArray(said.started) ? sideStartedWords(said.later ? side.tasks.map((task) => task.id) : said.started, !!said.later, said.refused ?? []) : "";
     }),
+    /** What its machine says of a held sub-agent on that model, before it starts there. */
+    async worker(offer: Offer, model: string): Promise<WorkerPreview> {
+      return (await read(offer, `/sessions/${at(offer.chain)}/worker-choices/${encodeURIComponent(offer.id)}?model=${encodeURIComponent(model)}`)).target;
+    },
     /** How long an offer still waits before it answers itself, in ms: its machine's clock is not this phone's. Null for one that waits for the person alone, or is there no more. */
     async left(offer: Offer): Promise<number | null> {
       const chat = `/sessions/${at(offer.chain)}`;

@@ -1,12 +1,12 @@
 // A message that its machine stopped with a question: its card, what each way sends, and what stands where nothing came of it.
-import { act, screen } from "@testing-library/react-native";
+import { act, fireEvent, screen } from "@testing-library/react-native";
 import { Refused } from "../../src/acts/send";
 import { Sent } from "../../src/chat/Sent";
 import { SPENT } from "../../src/sample/around";
 import { createBook } from "../../src/sample/book";
 import { SAMPLE_WEIGHED, sampleHeld } from "../../src/sample/held";
 import { useStore } from "../../src/store/store";
-import { has, laid, press, settle, toast } from "../asks/there";
+import { has, laid, press, settle, sheet, toast } from "../asks/there";
 import { draw } from "./drawn";
 import { sends, there } from "./there";
 
@@ -91,6 +91,21 @@ describe("room before it goes", () => {
     expect(chosen()).toEqual(["Instant fold"]);
   });
 
+  it("has a side model write that the person picked for this once, weighed anew with it", async () => {
+    await show("cold");
+    made.took(/compose/);
+    await press(screen, "Change the side model, GLM-5.3");
+    await fireEvent.changeText((await laid()).getByPlaceholderText("Models, or fast, 1M…"), "kimi");
+    await settle();
+    await press(sheet(), /^Kimi K3,/);
+    await settle();
+    expect(made.took(/compose.*/)).toEqual([expect.stringMatching(/&onceModel=openrouter%2Fmoonshotai%2Fkimi-k3$/)]);
+    expect(has(screen, "Change the side model, Kimi K3")).toBe(true);
+    await press(screen, /^Side model/);
+    await press(screen, "Compact and send");
+    expect(to.did()[0]).toEqual(["POST compact", expect.objectContaining({ method: "summary", once: { writer: "model", model: "openrouter/moonshotai/kimi-k3" } })]);
+  });
+
   it("is weighed by its machine, and weighed again where that could not be read", async () => {
     await show("cold", { "/api/sessions/c/compose?": undefined });
     expect(screen.getByText("What each way leaves and costs could not be read.")).toBeTruthy();
@@ -116,6 +131,18 @@ describe("a switch to another agent", () => {
     await press(screen, /^Folded, ≈/);
     await press(screen, /^(Send|Switch|Start|Go on)/);
     expect(to.did()).toEqual([["POST turns", expect.objectContaining({ carry: "fold" })]]);
+  });
+
+  it("starts from the summary of a side model that was picked for it", async () => {
+    await show("switch");
+    await press(screen, "Change the side model, GLM-5.3");
+    await fireEvent.changeText((await laid()).getByPlaceholderText("Models, or fast, 1M…"), "kimi");
+    await settle();
+    await press(sheet(), /^Kimi K3,/);
+    await settle();
+    await press(screen, /^Summary by Kimi K3/);
+    await press(screen, /and send$|^Send|^Switch/);
+    expect(to.did()[0]).toEqual(["POST compact", expect.objectContaining({ once: { writer: "model", model: "openrouter/moonshotai/kimi-k3" } })]);
   });
 
   it("starts from the summary that is written first", async () => {

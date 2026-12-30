@@ -6,7 +6,8 @@ import { sessionAge } from "../../../src/ui/harness/lib/labels.js";
 import type { About, ProjectAt } from "../acts/acts";
 import type { Place } from "../acts/changes";
 import type { Answer, Ask, Permission, Secret } from "../asks/ask";
-import type { Offer } from "../asks/offer";
+import type { WorkerPreview } from "../../../src/ui/harness/lib/worker-ways.js";
+import type { Offer, OfferAnswer } from "../asks/offer";
 import { derive, useStore, type Reads, type Store } from "../store/store";
 import { barLines, keepLines, type Line } from "./lines";
 import type { Desk, View } from "./types";
@@ -27,9 +28,11 @@ export type Acts = {
   always: (ask: Permission) => void;
   /** Fails with why where it was not kept. */
   keep: (ask: Secret, value: string) => Promise<void>;
-  offer: (offer: Offer, how: "accept" | "decline" | "always") => void;
+  offer: (offer: Offer, how: OfferAnswer) => void;
   /** How long it waits yet, in ms: null for one that waits for the person alone. */
   left: (offer: Offer) => Promise<number | null>;
+  /** What its machine says of a held sub-agent on that model, before it starts there. */
+  worker: (offer: Offer, model: string) => Promise<WorkerPreview>;
   /** The message whose turn failed, sent again: over once that is done, or came to nothing. */
   again: (chat: Place, turn: number) => Promise<void>;
   /** …on another account of its machine's, which the chat is on from here. `went`: what that is called once it did. */

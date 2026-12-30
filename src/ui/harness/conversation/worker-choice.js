@@ -1,29 +1,16 @@
 // @ts-check
 import { h } from "../../lib/dom.js";
-import { accountName, accountState, offered } from "../../lib/accounts.js";
+import { accountState } from "../../lib/accounts.js";
 import { ICONS } from "../lib/icons.js";
-import { pickable, prettyModel, priceLine } from "../lib/families.js";
+import { WORKER_REMEMBER, WORKER_WAYS, previewWords, workerAccount, workerAnswered, workerFamilies, workerRole, workerWays } from "../lib/worker-ways.js";
 import { createModelSelect } from "../composer/model.js";
 
 /** @typedef {import("../lib/subagents.js").WorkerChoice} Worker */
 /** @typedef {import("../../lib/accounts.js").AgentRow} Account */
 /** @typedef {import("../lib/families.js").Family} Family */
-/** @typedef {{ model: string, account: string, upstream: string, history: string | null, version: string, chatChanged?: boolean }} Preview */
+/** @typedef {import("../lib/worker-ways.js").WorkerPreview} Preview */
+/** @typedef {import("../lib/worker-ways.js").WorkerWay} Way */
 /** @typedef {{ accounts: () => Account[], families: () => Family[], models: () => any[], signIn: (id: string) => void, share: (row: Account) => Promise<void>, check: (row: Account) => Promise<void>, refresh: () => Promise<void>, call: (path: string, init?: any) => Promise<any>, toast: (text: string, kind?: string) => void, focus: () => void }} Actions */
-
-/** @param {Worker} worker @param {Account[]} rows @param {Family[]} families */
-function routes(worker, rows, families) {
-  const accounts = new Map(rows.map((r) => [r.upstream, r]));
-  const origin = accounts.get(worker.upstream);
-  const other = pickable(families).flatMap((f) => {
-    const row = accounts.get(f.upstream);
-    if (f.noTools || f.onMachine || row?.off || row?.workerHistory === "blocked") return [];
-    if (f.codingAgent && (!row || !offered(rows, f.upstream))) return [];
-    if (row?.type === "codex" && (!row.workerHistory || accountState(row) !== "in")) return [];
-    return f.members.map(({ id }) => ({ id, history: row?.workerHistory, upstream: f.upstream, price: priceLine(f) }));
-  }).filter((m) => m.id !== worker.model);
-  return { origin, other };
-}
 
 /** @param {Actions} io */
 export function createWorkerDock(io) {
@@ -65,8 +52,7 @@ export function createWorkerDock(io) {
 function workerCard(initial, io, reopen, folded) {
   let worker = initial;
   const base = "/sessions/" + encodeURIComponent(worker.chainId) + "/worker-choices/" + encodeURIComponent(worker.id);
-  const role = worker.kind.charAt(0).toUpperCase() + worker.kind.slice(1);
-  const account = worker.account === "Codex" ? "Codex" : "Codex · " + worker.account;
+  const role = workerRole(worker);
   let expanded = false;
   let removed = false;
   let busy = false;
@@ -74,6 +60,7 @@ function workerCard(initial, io, reopen, folded) {
   let key = "";
   /** @type {Family[] | undefined} */
   let lastFamilies;
+  /** @type {Way} */
   let mode = "private";
   /** @type {Map<string, string>} */
   const picks = new Map();
@@ -82,7 +69,7 @@ function workerCard(initial, io, reopen, folded) {
   const picker = createModelSelect({ align: "start", onChange: (id) => { picks.set(mode, id); draw(); picker.el.focus(); } });
   try {
     const previous = JSON.parse(localStorage.getItem(preference) || "null");
-    if (previous?.account === worker.account && ["private", "share", "other"].includes(previous.mode)) {
+    if (previous?.account === worker.account && WORKER_WAYS.includes(previous.mode)) {
       mode = previous.mode;
       if (typeof previous.model === "string") picks.set(mode, previous.model);
     }
@@ -101,7 +88,7 @@ function workerCard(initial, io, reopen, folded) {
     lead,
     options,
     h("div", { class: "worker-actions" },
-      h("label", { class: "worker-remember" }, remember, "Use this answer for every sub-agent on " + account),
+      h("label", { class: "worker-remember" }, remember, WORKER_REMEMBER + workerAccount(worker)),
       cancel, primary));
   body.classList.add("hidden");
   el.append(summary, body);
@@ -155,7 +142,7 @@ function workerCard(initial, io, reopen, folded) {
       }
       if (!removed) {
         if (focused && (el.contains(document.activeElement) || document.activeElement === document.body)) io.focus();
-        io.toast(target ? role + " started on " + choice.account + " · " + choice.model : role + " cancelled");
+        io.toast(workerAnswered(worker, target ? choice : null));
       }
     } catch (e) {
       if (!removed) {
@@ -170,17 +157,14 @@ function workerCard(initial, io, reopen, folded) {
     }
   }
 
-  /** @param {{ id: string, price: string, upstream: string, history?: string }} model @param {number} ticket */
-  async function preview({ id: name, price, upstream, history }, ticket) {
-    note.textContent = "Checking " + name + "…";
+  /** @param {import("../lib/worker-ways.js").WorkerModel} on @param {number} ticket */
+  async function preview(on, ticket) {
+    note.textContent = "Checking " + on.id + "…";
     action("Checking…", null);
     try {
-      const { target } = await io.call(base + "?model=" + encodeURIComponent(name));
+      const { target } = await io.call(base + "?model=" + encodeURIComponent(on.id));
       if (generation !== ticket) return;
-      if (target.model !== name || !target.version || target.upstream !== upstream || target.history !== (history || null))
-        throw new Error("The account changed. Check the profile again.");
-      note.textContent = [target.chatChanged ? "The chat has newer messages. Review them before starting." : "", "Runs on " + target.account, prettyModel(target.model) || target.model, target.history === "shared" ? "shown in the Codex app" : "",
-        price && price !== "Coding agent" ? price : "account charges may apply"].filter(Boolean).join(" · ");
+      note.textContent = previewWords(target, on);
       action("Start", () => { if (ticket === generation) void answer(target); });
     } catch (e) {
       if (generation !== ticket) return;
@@ -192,59 +176,37 @@ function workerCard(initial, io, reopen, folded) {
   function draw() {
     const ticket = ++generation;
     if (removed || !expanded) return;
-    const { origin, other } = routes(worker, io.accounts(), io.families());
-    const shared = origin?.workerHistory === "shared";
-    const own = origin?.workerHistory === "separate";
-    lead.textContent = `${own ? "" : "Codex runs from its app's own folder here. "}Where should this sub-agent's thread go?`;
+    const { lead: says, ways, models, pick, next } = workerWays(worker, { accounts: io.accounts(), families: io.families() }, { way: mode, model: picks.get(mode), busy });
+    lead.textContent = says;
     const pending = worker.state !== "waiting" || busy;
     cancel.disabled = busy;
     remember.disabled = pending;
     const focused = options.contains(document.activeElement);
     const pickerFocused = document.activeElement === picker.el;
-    const models = mode === "other" ? other : [];
-    const pick = models.find((m) => m.id === picks.get(mode)) || models[0];
-    /** @param {string} value @param {string} heading @param {string} hint */
-    const option = (value, heading, hint) => {
+    /** @param {(typeof ways)[number]} way */
+    const option = ({ id: value, label: heading, hint, best }) => {
       const selected = mode === value;
       const input = h("input", { type: "radio", name: worker.id, value, checked: selected ? "" : null,
         disabled: pending ? "" : null, onchange: () => { mode = value; draw(); } });
       const label = h("label", { class: "worker-radio" }, input, h("span", { class: "pt-radio", "aria-hidden": "true" }), h("span", { class: "pt-grow" },
-        h("span", { class: "worker-name" }, heading, value === "private" ? h("span", { class: "pt-chip is-green" }, "Recommended") : null),
-        selected || value === "private" ? h("span", { class: "pt-d" }, hint) : null, selected ? note : null));
+        h("span", { class: "worker-name" }, heading, best ? h("span", { class: "pt-chip is-green" }, "Recommended") : null),
+        selected || best ? h("span", { class: "pt-d" }, hint) : null, selected ? note : null));
       const box = h("div", { class: "pt-r worker-option" + (selected ? " is-picked" : "") }, label);
-      if (selected && models.length > 1) {
-        const ids = new Set(models.map((m) => m.id));
+      if (selected && pick && models.length > 1) {
         picker.setAccounts(io.accounts());
         picker.setModels(io.models());
-        picker.setFamilies(io.families().map((f) => ({ ...f, members: f.members.filter((m) => ids.has(m.id)) })).filter((f) => f.members.length));
+        picker.setFamilies(workerFamilies(models, io.families()));
         picker.set(pick.id);
         picker.setLocked(pending ? "Checking the account…" : null);
         box.append(picker.el);
       }
       return box;
     };
-    options.replaceChildren(
-      option("private", "Keep it out of the Codex app", own ? "Codex has a folder of its own now" : "sign in once more: Codex gets a folder of its own, for every chat"),
-      option("share", "Show it in the Codex app", shared ? "sub-agents show in its list" : "sub-agents of every chat show in its list; asked once more"),
-      option("other", "Use another model", "for this sub-agent alone; your chat keeps its model"));
+    options.replaceChildren(...ways.map(option));
     if (focused && !pending) (pickerFocused && options.contains(picker.el) ? picker.el : options.querySelector("input:checked"))?.focus();
-    note.textContent = "";
-    if (pending) {
-      note.textContent = worker.state === "paused" ? "Resume the turn to choose a model." : "Checking the account…";
-      action(worker.state === "paused" ? "Paused" : "Please wait…", null);
-    } else if (mode !== "other" && origin && accountState(origin) !== "in") {
-      action(origin.signingIn ? "Resume sign-in" : "Sign in to " + accountName(origin), () => io.signIn(origin.upstream));
-    } else if (mode === "share") {
-      if (shared) void preview({ id: worker.model, upstream: worker.upstream, history: "shared", price: "" }, ticket);
-      else if (origin?.workerHistory === "blocked") action("Review sharing…", () => void io.share(origin));
-      else action("Account unavailable", null);
-    } else if (pick) void preview(pick, ticket);
-    else if (mode === "other") action("No other model available", null);
-    else if (own) void preview({ id: worker.model, upstream: worker.upstream, history: "separate", price: "" }, ticket);
-    else if (origin) {
-      note.textContent = "The Codex app stays signed in, with its own threads. Then start the sub-agent here.";
-      action("Sign in…", () => io.signIn(origin.upstream));
-    } else action("Account unavailable", null);
+    note.textContent = "note" in next ? next.note : "";
+    if (next.does === "start") void preview(next.on, ticket);
+    else action(next.label, next.does === "sign-in" ? () => io.signIn(next.upstream) : next.does === "share" ? () => void io.share(next.row) : null);
   }
 
   return {
