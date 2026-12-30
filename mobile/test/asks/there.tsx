@@ -10,6 +10,7 @@ import { tidyDrafts } from "../../src/asks/drafts";
 import { createWaits } from "../../src/asks/waiting";
 import { HereProvider } from "../../src/chat/here";
 import { LookProvider } from "../../src/look/Look";
+import { keptPrefs } from "../../src/look/prefs";
 import { MineProvider, type Mine } from "../../src/machines/mine";
 import { DeepPages } from "../../src/move/Deep";
 import { PagesProvider } from "../../src/move/Pages";
@@ -42,13 +43,14 @@ export async function show(rows: readonly Row[], { viewOnly = false, answers = {
     const ask = `${method} ${path}`;
     asked.push({ ask, body });
     const key = Object.keys(answers).filter((one) => ask.startsWith(one)).sort((a, b) => b.length - a.length)[0];
-    const said = key === undefined ? {} : answers[key];
+    const said = key === undefined ? {} : await answers[key];
     if (said instanceof Error) throw said;
     return { at: machine, said };
   };
   const box = { post: jest.fn(), hold: jest.fn() };
   const acts = createActs({ send, changes: made.changes, box, desk: made, machines: made.machines, library: made.library, lists: { again: jest.fn() } });
-  const mine = { acts, send, said: createSaid(send), desk: made.desk, view: made.view, waits: createWaits(made.changes.now), wire: { at: () => chat } } as unknown as Mine;
+  const prefs = keptPrefs({ settings: {}, set: async () => {} });
+  const mine = { acts, send, prefs, said: createSaid(send), desk: made.desk, view: made.view, waits: createWaits(made.changes.now), wire: { at: () => chat } } as unknown as Mine;
   const tidied = tidyDrafts(made.changes.now);
   const here = { chat: chat.chat, key: KEY, on: "Main PC", viewOnly, go: jest.fn(), copy: jest.fn(), fork: jest.fn(), write: jest.fn() };
   await render(
@@ -58,12 +60,14 @@ export async function show(rows: readonly Row[], { viewOnly = false, answers = {
   );
   await settle();
   return {
-    answers, chat, box,
+    answers, chat, box, prefs,
     say: (changed: Parameters<typeof made.say>[1], gone?: readonly string[]) => act(async () => made.say("pc", changed, gone)),
     stand: (current: boolean) => act(async () => made.stand("pc", current)),
     /** What was asked of the machine since, but for what is only read. */
     did: () => asked.splice(0).filter(({ ask }) => !ask.startsWith("GET")).map(({ ask, body }) => [ask, body]),
+    /** Nothing waits any more, once the page is gone: what was chosen of it goes too. */
     close() {
+      made.say("pc", [], rows.map(({ id }) => id));
       tidied();
       made.close();
       made.view.set({});

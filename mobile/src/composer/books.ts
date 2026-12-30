@@ -1,6 +1,6 @@
 // What a machine says its chats can run on, worked out once for all that is drawn of it: its models, the accounts and
 // providers they run on, and the person's agents.
-import { useEffect } from "react";
+import { useCallback, useEffect } from "react";
 import { ACCOUNTS } from "../around/limits";
 import { useSaid } from "../around/parts";
 import { useMine, type Mine } from "../machines/mine";
@@ -30,10 +30,17 @@ export function bookAt(said: Mine["said"], machine: string): At {
   return of(machine);
 }
 
-/** A machine's, outside its open chat: its accounts are asked for anew, for what is chosen of them, and the rest where it was not said yet. Null until it said its models and accounts. */
-export function useBook(machine: string): Book | null {
+/**
+ * A machine's, outside its open chat: its accounts are asked for anew, for what is chosen of them, and the rest where it
+ * was not said yet. `book`: null until it said its models and accounts; `why`: why it did not. `look`: asks for all anew.
+ */
+export function useBook(machine: string): { book: Book | null; why: string; look: () => void } {
   const { said } = useMine();
   useSaid([machine], ACCOUNTS);
+  const look = useCallback(() => { for (const path of BOOK) void said.ask(machine, path); }, [machine, said]);
   useEffect(() => { for (const path of BOOK) if (path !== ACCOUNTS && !said.of(machine, path).body) void said.ask(machine, path); }, [machine, said]);
-  return useStore(said.now, () => (said.of(machine, BOOK[0]).body && said.of(machine, ACCOUNTS).body ? bookAt(said, machine).book : null));
+  const needs = () => [BOOK[0], ACCOUNTS].map((path) => said.of(machine, path));
+  const book = useStore(said.now, () => (needs().every(({ body }) => body) ? bookAt(said, machine).book : null));
+  const why = useStore(said.now, () => needs().find(({ body, asking }) => !body && !asking)?.why ?? "");
+  return { book, why, look };
 }

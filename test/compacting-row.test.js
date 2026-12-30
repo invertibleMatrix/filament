@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { compactingParts, ranFor, QUIET_MS } from "../src/ui/harness/lib/compacting-words.js";
 import { compactingRow } from "../src/ui/harness/conversation/compacting.js";
-import { compactionWords, compactionFacts, compactionCostWords, undoWords } from "../src/ui/harness/lib/labels.js";
+import { COMPACTION_STOPPED, compactionWords, compactionFacts, compactionCostWords, undoWords } from "../src/ui/harness/lib/labels.js";
 import { afterCompactionCost } from "../src/ui/harness/conversation/history.js";
 import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
 import { appSource } from "./helpers/page-source.js";
@@ -148,7 +148,8 @@ describe("where the page wires it", () => {
     assert.match(paint, /if \(chat\.live\) return transcript\.compacting\(p, \{ onStop: \(\) => stopCurrent\(\), stopTitle: "Stop the turn: its compaction stops with it, and your message is not sent" \}\);/);
     assert.match(paint, /transcript\.compacting\(p\);\s*$/);
     assert.match(app, /api\(`\/sessions\/\$\{encodeURIComponent\(String\(chat\.chainId\)\)\}\/compact\/stop`, \{ method: "POST", body: \{\} \}\)/);
-    assert.match(app, /const stopped = \/\*\* @type \{any\} \*\/ \(e\)\?\.body\?\.stopped === true;[\s\S]{0,500}?\n\s+if \(sending\) return stopped \? "Stopped: nothing was compacted, and your message waits here\." : [^\n]+\n\s+if \(stopped\) toast\("Compaction stopped: nothing was written"\);\s+else toast\(errText\(e\), "err"\);/);
+    assert.match(app, /const stopped = \/\*\* @type \{any\} \*\/ \(e\)\?\.body\?\.stopped === true;[\s\S]{0,500}?\n\s+if \(sending\) return stopped \? "Stopped: nothing was compacted, and your message waits here\." : [^\n]+\n\s+if \(stopped\) toast\(COMPACTION_STOPPED\);\s+else toast\(errText\(e\), "err"\);/);
+    assert.equal(COMPACTION_STOPPED, "Compaction stopped: nothing was written");
   });
 
   test("a dropped end leaves no row standing: the five-second resync reads the compactions running now", () => {

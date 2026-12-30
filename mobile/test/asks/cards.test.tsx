@@ -2,6 +2,7 @@
 import { act, fireEvent, screen } from "@testing-library/react-native";
 import { Linking } from "react-native";
 import { Refused } from "../../src/acts/send";
+import * as pages from "../../src/move/Pages";
 import models from "../../src/sample/models.json";
 import { dock, every, has, laid, letGo, pick, press, settle, sheet, show, toast, write } from "./there";
 
@@ -389,8 +390,8 @@ describe("what is not answered here", () => {
     const list = "/api/sessions/c/asks";
     made = await show([part], { lists: { [list]: undefined } });
     expect([has(dock(), /^(Allow|Deny)/), !!dock().getByText("The rest of it could not be read.")]).toEqual([false, true]);
-    made.close();
     await screen.unmount();
+    made.close();
     made = await show([part], { lists: { [list]: { asks: [all.a1!.ask] } } });
     await press(dock(), "See all of it");
     await press(await laid(), "Allow once");
@@ -407,8 +408,8 @@ describe("what is not answered here", () => {
     answers[list] = { asks: [{ ...all.a1!.ask, loopOnly: true }] };
     await press(dock(), "Try again");
     expect(has(dock(), "See all of it")).toBe(true);
-    made.close();
     await screen.unmount();
+    made.close();
 
     made = await show([part], { lists: { [list]: undefined } });
     await act(async () => made.chat.standing.set({ state: "off" }));
@@ -510,12 +511,26 @@ describe("a sub-agent that needs an answer about its account", () => {
     expect([has(dock(), "Start"), has(dock(), "Cancel the sub-agent")]).toEqual([false, true]);
     made.answers["GET /agent-accounts"] = accounts("separate");
     made.answers[`GET ${AT}`] = target(CODEX, "separate");
-    await settle(6000);
+    await settle(11_000);
     expect(dock().getByText(/^Runs on Default · GPT-6\.3 Astra/)).toBeTruthy();
     await press(dock(), "Start");
     expect(made.did()).toEqual([[`POST ${AT}`, { answer: "start", model: CODEX, version: `v ${CODEX}` }]]);
     expect(toast()!.getByText(`Builder started on Default · ${CODEX}`)).toBeTruthy();
+    expect(made.prefs.get().workers).toEqual({});
     gone();
+  });
+
+  it("asks nothing of its machine for a page that cannot be seen", async () => {
+    const shown = jest.spyOn(pages, "useShown").mockReturnValue(false);
+    made = await show([all.w1!], asked("blocked", { [`GET ${AT}`]: target(CODEX, "separate") }));
+    made.answers["GET /agent-accounts"] = accounts("separate");
+    await settle(30_000);
+    expect(has(dock(), "Start")).toBe(false);
+    shown.mockReturnValue(true);
+    await made.say([{ ...all.w1!, card: { ...all.w1!.card, at: 2 } }]);
+    await settle(11_000);
+    expect(has(dock(), "Start")).toBe(true);
+    shown.mockRestore();
   });
 
   it("is let show in the Codex app only after what that holds for was read", async () => {
@@ -555,9 +570,85 @@ describe("a sub-agent that needs an answer about its account", () => {
     expect(dock().getByText(/^The chat has newer messages\. Review them before starting\. · Runs on Default/)).toBeTruthy();
     made.answers[`POST ${AT}`] = new Refused("Sign in again", 409);
     made.answers["GET /sessions/c/worker-choices"] = { choices: [{ id: "w1", state: "waiting" }] };
-    await press(dock(), "Start");
+    made.answers["POST /agent-accounts/codex/check"] = new Refused("It is not signed in", 409);
+    const press1 = fireEvent(dock().getByRole("button", { name: "Start" }), "buttonPress", { nativeEvent: {} });
+    made.answers[`GET ${AT}`] = target(CODEX, "separate", { version: "v2" });
+    await press1;
+    await settle();
     expect(toast()!.getByText("Sign in again")).toBeTruthy();
-    expect(has(dock(), "Cancel the sub-agent")).toBe(true);
+    // How it stands was asked for anew, as was its account: what was refused is not sent again.
+    made.answers[`POST ${AT}`] = { ok: true, choice: { account: "Default", model: CODEX } };
+    await press(dock(), "Start");
+    expect(made.did()).toEqual([
+      [`POST ${AT}`, { answer: "start", model: CODEX, version: `v ${CODEX}` }],
+      ["POST /agent-accounts/codex/check", undefined],
+      [`POST ${AT}`, { answer: "start", model: CODEX, version: "v2" }],
+    ]);
+  });
+
+  it("comes back as the person left it, with a model picked while it was away", async () => {
+    made = await show([all.w1!], asked("separate", { [`GET ${AT}?model=claude`]: target("claude/claude-opus-5-6", null), [`GET ${AT}?model=openrouter`]: target("openrouter/z-ai/glm-5.3", null) }));
+    await press(dock(), /^Use another model/);
+    await press(dock(), "Change the model, Opus 5.6");
+    await laid();
+    await made.stand(false);
+    await settle();
+    gone();
+    await press(sheet(), "OpenRouter");
+    await press(sheet(), /^GLM-5\.3,/);
+    await made.stand(true);
+    await settle();
+    expect(dock().getByRole("button", { name: /^Use another model/ }).props.accessibilityState).toMatchObject({ checked: true });
+    expect(has(dock(), "Change the model, GLM-5.3")).toBe(true);
+  });
+
+  it("starts the next ones of its account as this one, where the person says so", async () => {
+    const answers = asked("separate", { [`GET ${AT}`]: target("claude/claude-opus-5-6", null), "GET /sessions/c/worker-choices/w2": target("claude/claude-opus-5-6", null) });
+    made = await show([all.w1!], answers);
+    await press(dock(), /^Use another model/);
+    await press(dock(), "Use this answer for every sub-agent on Codex · you@work");
+    expect(made.prefs.get().workers).toEqual({});
+    await press(dock(), "Start");
+    expect(made.prefs.get().workers).toEqual({ "pc/codex": { account: "you@work", way: "other", model: "claude/claude-opus-5-6" } });
+    const next = (id: string, account: string) => ({ ...all.w1!, id: `card:${id}`, card: { ...all.w1!.card, worker: { ...all.w1!.card.worker, id, account } } });
+    await made.say([next("w2", "you@work")], [all.w1!.id]);
+    await settle();
+    expect(dock().getByRole("button", { name: /^Use another model/ }).props.accessibilityState).toMatchObject({ checked: true });
+    // It is that account's: another's asks as it always did.
+    await made.say([next("w3", "you@home")], ["card:w2"]);
+    await settle();
+    expect(dock().getByRole("button", { name: /^Keep it out of the Codex app/ }).props.accessibilityState).toMatchObject({ checked: true });
+  });
+
+  it("says why its computer did not say what it could run on, and asks it anew", async () => {
+    made = await show([all.w1!], asked("separate", { "GET /models": new Refused("Main PC did not answer", 500), [`GET ${AT}`]: target(CODEX, "separate") }));
+    expect(dock().getByText("Main PC did not answer")).toBeTruthy();
+    made.answers["GET /models"] = models.answer;
+    await press(dock(), "Try again");
+    expect(has(dock(), "Start")).toBe(true);
+    // What it can run on is read anew where another model is asked for.
+    made.answers["GET /models"] = { ...models.answer, models: [], families: [] };
+    await press(dock(), /^Use another model/);
+    expect(has(dock(), "No other model available")).toBe(true);
+  });
+
+  it("says in the sheet why its account's sub-agents were not let show, and shuts no sheet but its own", async () => {
+    made = await show([all.w1!], asked("blocked", { "PATCH /agent-accounts/codex": new Refused("The Codex app is open", 409) }));
+    await fireEvent(dock().getByRole("button", { name: /^Show it in the Codex app/ }), "buttonPress", { nativeEvent: {} });
+    await press(dock(), "Review sharing…");
+    await laid();
+    await press(sheet(), "Show sub-agents");
+    expect(sheet().getByText("The Codex app is open")).toBeTruthy();
+    let answer!: (said: object) => void;
+    made.answers["PATCH /agent-accounts/codex"] = new Promise((done) => { answer = done; });
+    await press(sheet(), "Show sub-agents");
+    await press(sheet(), "Not now");
+    await press(dock(), /^Use another model/);
+    await press(dock(), "Change the model, Opus 5.6");
+    await laid();
+    await act(async () => answer({ agent: accounts("shared").agents.find(({ upstream }) => upstream === "codex") }));
+    await settle();
+    expect(sheet().getByText("Model")).toBeTruthy();
   });
 
   it("starts nothing while its turn is held", async () => {

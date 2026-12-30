@@ -9,6 +9,7 @@ import { describe, test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { windowFace, windowFacts } from "../src/ui/harness/lib/context-figures.js";
 import { switchRunsLine } from "../src/ui/harness/lib/switch-ask.js";
+import { gaugeHeard } from "../src/ui/harness/lib/live-gauge.js";
 import { createModelSelect } from "../src/ui/harness/composer/model.js";
 import { createEffortControl } from "../src/ui/harness/composer/effort.js";
 import { createComposer } from "../src/ui/harness/composer/composer.js";
@@ -217,6 +218,7 @@ describe("the page: what a running turn runs on, as its run says it", () => {
       viewOnlyPage: () => false,
       switchRunsLine,
       prettyModel,
+      gaugeHeard,
       ...more,
     };
     const app = lift(["runKnown", "runningModelOf", "runAgentOf", "meterHears", "meterBack", "agentOf", "chosenAgent", "spendsAgent", "coderNameOf", "runMoved", "paintRunsLine", "switchHeard"], scope);

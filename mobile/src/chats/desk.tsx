@@ -28,7 +28,7 @@ export type Acts = {
   always: (ask: Permission) => void;
   /** Fails with why where it was not kept. */
   keep: (ask: Secret, value: string) => Promise<void>;
-  offer: (offer: Offer, how: OfferAnswer) => void;
+  offer: (offer: Offer, how: OfferAnswer) => Promise<Error | null>;
   /** How long it waits yet, in ms: null for one that waits for the person alone. */
   left: (offer: Offer) => Promise<number | null>;
   /** What its machine says of a held sub-agent on that model, before it starts there. */
