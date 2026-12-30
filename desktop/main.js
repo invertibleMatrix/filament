@@ -38,6 +38,7 @@ import { keepSettings, readSettings } from "./lib/settings.js";
 import { appIdOf, logonItem, oldAppIdOf, oldLogonEntry } from "./lib/logon.js";
 import { iconsOf } from "./lib/icons.js";
 import { LINK_PATH, createLink, createPages, inboundKeyOf, paneHears, placeRect } from "./lib/browser-host.js";
+import { createCaster } from "./lib/caster.js";
 import { filamentsOwn } from "../src/core/browser.js";
 import { DESK_HIDDEN, deskHiddenOf, moveDeskHidden } from "../src/core/desk-hidden.js";
 import { POP_SIZE, popPlaceName, popTab, popUrl } from "./lib/pop-out.js";
@@ -420,8 +421,11 @@ async function run() {
   // The pages are the app's (BR-D1), parked in a window no one sees; Filament reaches them over its socket with its own
   // key, whether the app started it or attached to it (BR-D2). The link goes with Filament, and its pages with the link:
   // Filament forgets them as it goes, and opens a chat's page again at its next call.
+  /** The pages as live video, for a page elsewhere that watches one: this Filament's and the other machines' alike. */
+  const caster = createCaster({ electron: { BrowserWindow, ipcMain, session }, dir: join(ROOT, "desktop") });
   const pages = createPages({
-    electron: { WebContentsView, BrowserWindow, session, nativeImage },
+    caster,
+    electron: { WebContentsView, BrowserWindow, session, nativeImage, screen },
     send: (m) => link.send(m),
     log: (line) => log.line(line),
     menu: (_wc, p) => rightClick(p, /^https?:/i.test(String(p.linkURL || ""))),
@@ -2086,13 +2090,15 @@ async function run() {
     changed: (row) => {
       for (const w of harnessWindows()) if (paneHears(true, w.webContents.getURL(), origin)) w.webContents.send("filament:browser-link", row);
     },
-    pagesFor: (m, send) => {
+    pagesFor: (m, send, queued) => {
       /** @type {ReturnType<typeof createPages> | null} */
       let made = null;
       const guards = machineGuards({ here: herePlaces, tunneled: () => !!made?.proxying() });
       made = createPages({
-        electron: { WebContentsView, BrowserWindow, session, nativeImage },
+        caster,
+        electron: { WebContentsView, BrowserWindow, session, nativeImage, screen },
         send,
+        queued,
         partition: partitionFor(m.id),
         log: (line) => log.line(`${m.name}: ${line}`),
         menu: (_wc, p) => rightClick(p, /^https?:/i.test(String(p.linkURL || ""))),
@@ -2724,6 +2730,7 @@ async function run() {
     stopBackgroundWork();
     const squirrel = updateAs ? await installUpdate(updateAs === "restart") : false;
     pages.destroy();
+    caster.close();
     machineBrowsers.destroy();
     nearPorts.destroy();
     desk.close();

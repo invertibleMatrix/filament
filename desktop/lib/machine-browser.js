@@ -185,7 +185,7 @@ export function machineGuards({ here, tunneled }) {
  * @typedef {import("./machines.js").Machine} Machine
  * @typedef {ReturnType<typeof import("./browser-host.js").createPages>} Pages  a machine's pages
  * @typedef {ReturnType<typeof createProxy>} Proxy  the proxy a machine's pages' localhost goes to
- * @typedef {{ send: (text: string) => void, sendBinary?: (data: Buffer) => void, close: () => void }} Socket
+ * @typedef {{ send: (text: string) => void, sendBinary?: (data: Buffer) => void, queued?: () => number, close: () => void }} Socket
  * @typedef {"off" | "connecting" | "connected" | "refused"} BrowserLink
  * @typedef {{ id: string, browser: boolean, browserLink: BrowserLink, browserWords: string | null, said?: string, failed?: true }} BrowserRow
  *   a machine as its row shows its switch: on or off, its link, and what stands in the way or what is so; `said`, an
@@ -217,7 +217,7 @@ export function placeOnMachine({ pane, active, pagesOf, win, zoom, ask }) {
 
 /**
  * @param {{ machines: () => Machine[], cookieOf: (partition: string, origin: string) => Promise<string>, keep: (id: string, on: boolean) => Machine | null,
- *   pagesFor: (m: Machine, send: (msg: any) => void) => Pages, pick?: typeof pickRoute, dial?: typeof dialSocket, log?: (line: string) => void,
+ *   pagesFor: (m: Machine, send: (msg: any) => void, queued: () => number) => Pages, pick?: typeof pickRoute, dial?: typeof dialSocket, log?: (line: string) => void,
  *   wait?: (fn: () => void, ms: number) => any, clear?: (t: any) => void, proxyFor?: (m: Machine, send: (b: Buffer) => void) => Proxy, changed?: (row: BrowserRow) => void }} o
  *   `machines`: the machines the window keeps, read now; `cookieOf`: the Cookie header the machine's partition sends that
  *   origin; `keep`: the switch kept (machines.js `setMachineBrowser`); `pagesFor`: a machine's pages, its words to its
@@ -383,7 +383,7 @@ export function createMachineBrowsers({ machines, cookieOf, keep, pagesFor, pick
   const start = (m) => {
     /** @type {Held} */
     const k = { machine: m, pages: /** @type {any} */ (null), sock: null, up: false, tries: 0, timer: null, stopped: false, refused: false, words: null, turn: 0, proxy: null, ready: Promise.resolve() };
-    k.pages = pagesFor(m, (msg) => send(k, msg));
+    k.pages = pagesFor(m, (msg) => send(k, msg), () => k.sock?.queued?.() ?? 0);
     held.set(m.id, k);
     void connect(k);
   };

@@ -14,7 +14,8 @@
 // keeps its own size, whoever watches (HarnessV4_BrowserSize_Plan BS1): parked at it, and over the pane drawn at it,
 // scaled to fit and centred — the pane's shape never reaches the page. A page watched from a pane with no app of its
 // own (another machine's harness, a browser's tab: the owner's remote Filament of 11-06, Part 4) is cast to Filament
-// while it is (`cast`): Chrome's screencast where a pane draws it at its own size, else its picture taken a few times
+// while it is (`cast`): as video, where the page that watches decodes one (lib/caster.js), parked or not; else Chrome's
+// screencast where a pane draws it at its own size, or its picture taken a few times
 // a second and sent where it changed (drawn at another scale or parked, the screencast shows no whole page), each a
 // JPEG — the newest alone.
 // Electron's classes come in from main.js: this file imports no Electron, so the tests run it on stand-ins.
@@ -54,6 +55,25 @@ export const CAST_SHOT_MS = 200;
 export const CAST_QUALITY = 60;
 /** A cast frame's long side at the most, in pixels: a page bigger than it is sent shrunk. */
 export const CAST_LONG = 1600;
+/**
+ * A page the app's own pane draws smaller comes as video of what is drawn there: at this share of the page's own points
+ * at the least, in the screen's pixels, else its words are no longer read and its pictures are cast.
+ */
+export const FILM_SHARP = 0.5;
+/** The most pixels along the long side a tab is captured at, for the part of it the page is drawn in. */
+const FILM_FULL = 3840;
+/** Its video begins again only so long after its pane last changed the scale: a pane under drag changes it at each move. */
+export const FILM_SETTLE_MS = 250;
+/**
+ * A video that ended by itself — its page moved on as it began, the graphics chip was reset — is tried again after a
+ * while, so many times; one that ran so long before has them all again.
+ */
+export const FILM_RETRY_MS = 5000;
+const FILM_TRIES = 3;
+const FILM_RAN_MS = 60_000;
+/** A link that holds this much not gone yet takes no more of a video, and is asked again so much later. */
+export const FILM_QUEUED = 512 * 1024;
+const FILM_AGAIN_MS = 400;
 /**
  * How long the developer's hand keeps a page once their pointer has left it and no key is typed into it (BS3, BS-D10,
  * BS-D11): then it goes back to the agent.
@@ -263,13 +283,13 @@ export function drawnIn(size, rect) {
 
 /**
  * The pages: a tab per id Filament names, its WebContentsView parked until the person's pane shows it.
- * @param {{ electron: { WebContentsView: any, BrowserWindow: any, session: any, nativeImage?: any }, send: (m: any) => void, log?: (line: string) => void,
+ * @param {{ electron: { WebContentsView: any, BrowserWindow: any, session: any, nativeImage?: any, screen?: any }, send: (m: any) => void, log?: (line: string) => void,
  *   newId?: () => string, menu?: ((wc: any, params: any) => void) | null, wait?: (ms: number) => Promise<void>, clock?: () => number,
  *   pointer?: () => { x: number, y: number } | null, tellPane?: (win: any, m: any) => void, veilPreload?: string,
  *   every?: (fn: () => void, ms: number) => any, stopEvery?: (t: any) => void, own?: (url: string) => boolean | string,
  *   keys?: (win: any, e: any, input: any) => void, partition?: string,
  *   named?: ((url: string, resolve: (host: string) => Promise<string[] | null>) => string | Promise<string>) | null,
- *   landed?: ((url: string, ip: string) => string) | null, holdDebounceMs?: number }} o
+ *   landed?: ((url: string, ip: string) => string) | null, holdDebounceMs?: number, caster?: import("./caster.js").Caster | null, queued?: () => number }} o
  *   `send`: a word to Filament; `menu`: the page's right-click; `wait`, `clock`: the capture's tries; `pointer`: where the
  *   pointer is on the screen; `tellPane`: a word to a window's Browser pane, of the developer's hand (BS3); `veilPreload`:
  *   the veil's bridge; `every`, `stopEvery`: the hand's watch — the tests' stand-ins; `own`: whether an address is
@@ -278,25 +298,28 @@ export function drawnIn(size, rect) {
  *   Ctrl+1..9 (lib/rail.js); `partition`: the profile, `PARTITION` — another machine's pages have one of their own
  *   (lib/machine-browser.js); `named`: words for a request whose host's name the profile resolves to an address no page
  *   reaches, asked before it goes (another machine's pages: a name for this computer's loopback); `landed`: words for a
- *   request that reached an address it never should — its tab closes, the words its agent's
+ *   request that reached an address it never should — its tab closes, the words its agent's; `caster`: what makes a tab's
+ *   video, without which it is cast by its pictures; `queued`: the bytes `send` took that have not gone yet
  */
-export function createPages({ electron, send, log = () => {}, newId = () => `t-${randomUUID().slice(0, 8)}`, menu = null, wait = (ms) => new Promise((r) => setTimeout(r, ms)), clock = Date.now, pointer = () => null, tellPane = () => {}, veilPreload = "", every = setInterval, stopEvery = clearInterval, own = () => false, keys = () => {}, partition = PARTITION, named = null, landed = null, holdDebounceMs = 0 }) {
-  const { WebContentsView, BrowserWindow, session, nativeImage = null } = electron;
+export function createPages({ electron, send, log = () => {}, newId = () => `t-${randomUUID().slice(0, 8)}`, menu = null, wait = (ms) => new Promise((r) => setTimeout(r, ms)), clock = Date.now, pointer = () => null, tellPane = () => {}, veilPreload = "", every = setInterval, stopEvery = clearInterval, own = () => false, keys = () => {}, partition = PARTITION, named = null, landed = null, holdDebounceMs = 0, caster = null, queued = () => 0 }) {
+  const { WebContentsView, BrowserWindow, session, nativeImage = null, screen = null } = electron;
   /**
    * @typedef {{ id: string, view: any, wc: any, host: any, size: { width: number, height: number }, fit: boolean, scale: number,
-   *   rect: Rect | null, drawn: Rect | null, held: string, holdTimer: ReturnType<typeof setTimeout> | null, cast: Cast | null, castSeq: number, turn: Promise<void> | null,
+   *   rect: Rect | null, drawn: Rect | null, held: string, holdTimer: ReturnType<typeof setTimeout> | null, cast: Cast | null, castSeq: number, codecs: readonly string[], filmless: boolean, filmTries: number, turn: Promise<void> | null, move: { stale: boolean } | null,
  *   by: string, lock: boolean, under: { rect: Rect, lock: boolean } | null }} Page
  *   `by`: the view over the window's own page whose pane has it now, "" for that page's; `under`: where that page's own
  *   pane had it, or asked for it, while such a view has it — back there as the view lets it go
    *   `size`: the page's own, in CSS pixels; `fit`: it takes the pane's size instead, as before BS1 (Fit the pane,
    *   BS-D5); `scale`: the view's pixels per page pixel now; `rect`: the pane's rectangle it is drawn in, while it is,
    *   and `drawn` where in it; `held`: the size and scale the page's protocol was last told; `cast`: its cast to
-   *   Filament, while a page watches it, and `castSeq` its frames' number so far; `turn`: its mouse or Chrome's
-   *   screenshot of it under way (`inTurn`)
-   * @typedef {{ way: "screencast" | "shots", key: string, last: string, said: boolean, sentAt: number }} Cast
-   *   `way`: Chrome's screencast (a page over a pane at its own size) or its picture taken every `CAST_SHOT_MS`;
+   *   Filament, while a page watches it, and `castSeq` its frames' number so far; `codecs`: the video those who watch
+   *   take, none where one of them takes none; `filmless`: none can be made now, `filmTries` how often it was tried again; `turn`: its mouse or Chrome's
+   *   screenshot of it under way (`inTurn`), and `move` the mouse's newest move that waits for it
+   * @typedef {{ way: "video" | "screencast" | "shots", key: string, last: string, said: boolean, sentAt: number, film?: import("./caster.js").Film, wants: boolean, asking: boolean }} Cast
+   *   `way`: live video (`film`), Chrome's screencast (a page over a pane at its own size) or its picture taken every `CAST_SHOT_MS`;
    *   `key`: the way and the frame's size it was started at; `last`: the last picture's JPEG sent, `said` whether a
-   *   picture not taken was logged; `sentAt`: when its last frame went
+   *   picture not taken was logged; `sentAt`: when its last frame went; `wants`: pieces of its video were left out, and it goes
+   *   on from one that stands by itself, `asking` for it in a while
    */
   /** Each window's veil, laid over its page while an agent drives it (BS3). @type {Map<any, any>} */
   const veils = new Map();
@@ -357,8 +380,12 @@ export function createPages({ electron, send, log = () => {}, newId = () => `t-$
   const profile = () => {
     if (ses) return ses;
     ses = session.fromPartition(partition);
-    // No camera, microphone, place, notification, MIDI or the like: a page asks, and is told no (BR-D12).
-    ses.setPermissionRequestHandler((/** @type {any} */ _wc, /** @type {string} */ _p, /** @type {(ok: boolean) => void} */ grant) => grant(false));
+    // No camera, microphone, place, notification, MIDI or the like: a page asks, and is told no (BR-D12). A page cast as
+    // video is asked for its own capture here too, by the app's window that makes it (lib/caster.js), whose page is a
+    // file: no page of the profile is one, so that yes is never a page's.
+    ses.setPermissionRequestHandler((/** @type {any} */ wc, /** @type {string} */ what, /** @type {(ok: boolean) => void} */ grant, /** @type {any} */ d) =>
+      grant(what === "display-capture" && d?.securityOrigin === "file:///" && tabs.get(tabOf(wc) ?? "")?.cast?.way === "video"),
+    );
     ses.setPermissionCheckHandler(() => false);
     // Filament's own address is reached by nothing of the profile — a page's link, a redirect, a frame, a script's fetch,
     // the driver's navigation —: its API trusts this machine, so a page there could read its keys and change its
@@ -507,13 +534,28 @@ export function createPages({ electron, send, log = () => {}, newId = () => `t-$
     const k = Math.min(1, CAST_LONG / Math.max(s.width, s.height));
     return { width: Math.max(1, Math.round(s.width * k)), height: Math.max(1, Math.round(s.height * k)) };
   };
-  /** A frame to Filament, numbered for its page, the page's own size beside it. @param {Page} t @param {string} data */
-  const sendFrame = (t, data) => {
+  /**
+   * The sizes of a page's video: the video's own, and, for a page its pane draws smaller — into the corner of a surface of
+   * the page's size (`pictureOf`) —, what the tab is captured at. Null for one no video shows well: drawn larger, which
+   * cuts it off, or too small to be read. @param {Page} t
+   */
+  const filmSize = (t) => {
+    // An encoder takes even sides alone.
+    const even = (/** @type {{ width: number, height: number }} */ s, /** @type {number} */ k) => ({ width: Math.max(2, Math.floor(s.width * k) & ~1), height: Math.max(2, Math.floor(s.height * k) & ~1) });
+    if (!t.rect || t.fit || t.scale === 1) return { ...even(castSize(t), 1), full: undefined };
+    const pixels = Number(screen?.getDisplayMatching(t.host.getBounds()).scaleFactor) || 1;
+    if (t.scale > 1 || t.scale * pixels < FILM_SHARP) return null;
+    const long = Math.max(t.size.width, t.size.height);
+    const full = even(t.size, Math.min(pixels, FILM_FULL / long, CAST_LONG / (long * t.scale)));
+    return { ...even(full, t.scale), full };
+  };
+  /** A frame to Filament, numbered for its page, the page's own size beside it. @param {Page} t @param {string} data @param {{ key: boolean, codec: string } | null} [video]  a piece of its video */
+  const sendFrame = (t, data, video = null) => {
     const c = t.cast;
     if (!c || !data || tabs.get(t.id) !== t) return;
     c.sentAt = clock();
     const s = spaceOf(t);
-    send({ op: "frame", tab: t.id, seq: ++t.castSeq, data, width: s.width, height: s.height, way: c.way });
+    send({ op: "frame", tab: t.id, seq: ++t.castSeq, data, width: s.width, height: s.height, way: video ? "video" : c.way === "video" ? "shots" : c.way, ...(video ? { key: video.key, codec: video.codec } : {}) });
   };
   /** A picture of the app's as a frame: a JPEG at the frame's size. @param {Page} t @param {any} img */
   const jpegOf = (t, img) => img.resize({ ...castSize(t), quality: "good" }).toJPEG(CAST_QUALITY).toString("base64");
@@ -577,24 +619,73 @@ export function createPages({ electron, send, log = () => {}, newId = () => `t-$
     const c = t.cast;
     if (!c) return;
     t.cast = null;
+    c.film?.stop();
     if (c.way === "screencast") void Promise.resolve(t.wc.debugger.isAttached() && t.wc.debugger.sendCommand("Page.stopScreencast", {})).catch(() => {});
   };
   /**
-   * A page cast to Filament by the way its place allows — Chrome's screencast over a pane that draws it at its own size
+   * A page's video, each piece of it sent; where none can be made, or it ends by itself, its pictures are cast instead.
+   * @param {Page} t @param {Cast} c @param {NonNullable<ReturnType<typeof filmSize>>} size
+   */
+  const film = (t, c, size) => {
+    if (t.cast !== c) return;
+    const began = clock();
+    c.film = /** @type {import("./caster.js").Caster} */ (caster).start(t.wc, { ...size, codecs: t.codecs }, {
+      piece: (p) => {
+        if (t.cast !== c) return;
+        if (queued() > FILM_QUEUED) {
+          if (!c.wants) c.film?.slower();
+          c.wants = true;
+        }
+        if (c.wants && (!p.key || queued() > FILM_QUEUED)) return askKey(t, c);
+        c.wants = false;
+        sendFrame(t, Buffer.from(p.data).toString("base64"), p);
+      },
+      lost: (why) => {
+        if (t.cast !== c || tabs.get(t.id) !== t) return;
+        log(`browser: a page's video ended (${why}); its pictures are cast instead`);
+        if (clock() - began > FILM_RAN_MS) t.filmTries = 0;
+        t.filmless = true;
+        castOn(t);
+        if (t.filmTries++ >= FILM_TRIES) return;
+        void wait(FILM_RETRY_MS).then(() => {
+          if (!t.filmless || tabs.get(t.id) !== t) return;
+          t.filmless = false;
+          if (t.cast) castOn(t);
+        });
+      },
+    });
+    void firstFrame(t);
+  };
+  /** A video some pieces of which were left out goes on once the link takes more: a page at rest makes none by itself. @param {Page} t @param {Cast} c */
+  const askKey = (t, c) => {
+    if (c.asking) return;
+    c.asking = true;
+    void wait(FILM_AGAIN_MS).then(() => {
+      c.asking = false;
+      if (t.cast !== c || !c.wants) return;
+      if (queued() > FILM_QUEUED) askKey(t, c);
+      else c.film?.key();
+    });
+  };
+  /**
+   * A page cast to Filament by the way its place and those who watch allow — as video where they take one and it shows the
+   * page well (`filmSize`); else Chrome's screencast over a pane that draws it at its own size
    * (scale 1, or fitting the pane), the page as it is now sent at once; its picture every `CAST_SHOT_MS` anywhere else,
    * and where the screencast does not start. Started again as its place, its scale or its size moves; as it is, left so.
    * @param {Page} t
    */
   const castOn = (t) => {
-    const way = t.rect && (t.fit || t.scale === 1) ? "screencast" : "shots";
-    const size = castSize(t);
-    const key = `${way}|${size.width}x${size.height}`;
+    const filmed = caster && t.codecs.length && !t.filmless ? filmSize(t) : null;
+    const way = filmed ? "video" : t.rect && (t.fit || t.scale === 1) ? "screencast" : "shots";
+    const size = filmed ?? castSize(t);
+    const key = `${way}|${size.width}x${size.height}${filmed ? `|${t.codecs.join()}` : ""}${filmed?.full ? `|${filmed.full.width}x${filmed.full.height}` : ""}`;
     if (t.cast?.key === key) return;
     castOff(t);
     /** @type {Cast} */
-    const c = { way, key, last: "", said: false, sentAt: 0 };
+    const c = { way, key, last: "", said: false, sentAt: 0, wants: false, asking: false };
     t.cast = c;
     if (way === "shots") return shots(t, c);
+    if (filmed) return void (filmed.full ? wait(FILM_SETTLE_MS).then(() => film(t, c, filmed)) : film(t, c, filmed));
     const started = t.wc.debugger.isAttached()
       ? t.wc.debugger.sendCommand("Page.startScreencast", { format: "jpeg", quality: CAST_QUALITY, maxWidth: size.width, maxHeight: size.height, everyNthFrame: 1 })
       : Promise.reject(new Error("its protocol is not attached"));
@@ -756,7 +847,7 @@ export function createPages({ electron, send, log = () => {}, newId = () => `t-$
     const wc = view.webContents;
     nameRenderer(wc, () => `the Browser tab ${tab}${siteOf(wc) ? ` at ${siteOf(wc)}` : ""}`);
     /** @type {Page} */
-    const t = { id: tab, view, wc, host: null, size: { width: size.width, height: size.height }, fit: false, scale: 1, rect: null, drawn: null, held: "", holdTimer: null, cast: null, castSeq: 0, turn: null, by: "", lock: false, under: null };
+    const t = { id: tab, view, wc, host: null, size: { width: size.width, height: size.height }, fit: false, scale: 1, rect: null, drawn: null, held: "", holdTimer: null, cast: null, castSeq: 0, codecs: [], filmless: false, filmTries: 0, turn: null, move: null, by: "", lock: false, under: null };
     tabs.set(tab, t);
     parkOne(t);
     guard(tab, wc);
@@ -833,12 +924,18 @@ export function createPages({ electron, send, log = () => {}, newId = () => `t-$
     try {
       const ms = Math.max(1, Math.min(SHOT_MS, end - clock()));
       // In its turn: no mouse reaches the page while Chrome draws it at scale 1 for the screenshot (`inTurn`).
-      const shot = await inTurn(t, () =>
-        Promise.race([
-          t.wc.debugger.sendCommand("Page.captureScreenshot", { format: "png" }),
-          wait(ms).then(() => { throw new Error(`Chrome's screenshot did not answer in ${ms / 1000} s`); }),
-        ]),
-      );
+      const shot = await inTurn(t, async () => {
+        const video = t.cast?.film;
+        video?.hold(true);
+        try {
+          return await Promise.race([
+            t.wc.debugger.sendCommand("Page.captureScreenshot", { format: "png" }),
+            wait(ms).then(() => { throw new Error(`Chrome's screenshot did not answer in ${ms / 1000} s`); }),
+          ]);
+        } finally {
+          video?.hold(false);
+        }
+      });
       const img = nativeImage.createFromBuffer(Buffer.from(String(shot?.data || ""), "base64"));
       if (!img.isEmpty()) return img;
       throw new Error("Chrome's screenshot came back empty");
@@ -915,7 +1012,15 @@ export function createPages({ electron, send, log = () => {}, newId = () => `t-$
         // and its keys are the page's own, as they are. A mouse's point waits for Chrome's screenshot under way, which
         // draws the page at scale 1 meanwhile (`inTurn`), and takes the scale as it is then.
         if (method !== "Input.dispatchMouseEvent") return t.wc.debugger.sendCommand(method, params);
-        return inTurn(t, () => t.wc.debugger.sendCommand(method, t.scale !== 1 ? { ...params, x: Number(params.x) * t.scale, y: Number(params.y) * t.scale } : params));
+        // A move still waiting as the next comes is never made: a slow page would run after the hand.
+        const mine = { stale: false };
+        if (t.move && params.type === "mouseMoved") t.move.stale = true;
+        t.move = params.type === "mouseMoved" ? mine : null;
+        return inTurn(t, () => {
+          if (mine.stale) return Promise.resolve({});
+          if (t.move === mine) t.move = null;
+          return t.wc.debugger.sendCommand(method, t.scale !== 1 ? { ...params, x: Number(params.x) * t.scale, y: Number(params.y) * t.scale } : params);
+        });
       }
       case "capture":
         return capture(tab, m.width, m.height);
@@ -927,8 +1032,16 @@ export function createPages({ electron, send, log = () => {}, newId = () => `t-$
       case "cast": {
         const t = tabs.get(tab);
         if (!t) throw new Error(`the app has no tab ${tab} now`);
-        if (m.on === true) castOn(t);
-        else castOff(t);
+        if (m.on === true) {
+          t.codecs = Array.isArray(m.video) ? m.video.map(String) : [];
+          if (!t.cast) {
+            t.filmless = false;
+            t.filmTries = 0;
+          }
+          castOn(t);
+          if (m.slower === true) t.cast?.film?.slower();
+          if (m.key === true) t.cast?.film?.key();
+        } else castOff(t);
         return { casting: !!t.cast, way: t.cast?.way ?? null };
       }
       case "close":

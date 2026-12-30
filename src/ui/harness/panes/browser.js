@@ -22,6 +22,7 @@ import { api as adminApi } from "../lib/api.js";
 import { icon } from "../lib/icons.js";
 import { button, confirmDialog, dialog, menu, tooltip } from "../lib/ui.js";
 import { runSocket } from "../lib/run-socket.js";
+import { createFilm, filmCodecs, noFilm } from "../lib/film.js";
 import { atWork } from "../state.js";
 import { openOut } from "../artifact-acts.js";
 
@@ -46,8 +47,9 @@ export const LOOK_MS = 1500;
 export const SHOT_MS = 2000;
 /** How often the page's place is checked: the pane moved, something came over it. */
 export const PLACE_MS = 250;
-/** The person's mouse moves on a cast page go this far apart at the least: the newest of those between, then. */
+/** The person's mouse moves on a cast page go this far apart at the least, and on one that comes as video: the newest of those between, then. */
 export const MOVE_MS = 50;
+export const FILM_MOVE_MS = 16;
 /** A refusal of the person's input is said this far apart at the most: a drag refused is one toast. */
 const REFUSED_MS = 5000;
 /**
@@ -191,7 +193,7 @@ export function pagePoint(at, box, page) {
  * @param {HTMLElement} body
  * @param {{ chat?: any, head?: HTMLElement, onToast?: (m: string, k?: string) => void,
  *   api?: (path: string, init?: any) => Promise<any>, bridge?: ReturnType<typeof bridgeOf>, doc?: Document,
- *   working?: () => boolean, now?: () => number, cast?: (chain: string, tap: import("../lib/run-socket.js").CastTap) => { stop: () => void, input: (ev: Record<string, unknown>) => void } }} ctx
+ *   working?: () => boolean, now?: () => number, cast?: (chain: string, tap: import("../lib/run-socket.js").CastTap, video?: readonly string[]) => { stop: () => void, input: (ev: Record<string, unknown>) => void, seen?: (seq: number) => void } }} ctx
  *   `api`, `bridge`, `doc`: the admin API, the app's bridge and the document; `working`: whether the chat's agent is at
  *   work (state.js `atWork` by default); `now`: the clock; `cast`: the chat's browser watched live (the page's run
  *   socket by default) — the tests' stand-ins
@@ -199,7 +201,7 @@ export function pagePoint(at, box, page) {
 export function renderBrowser(body, ctx) {
   const call = ctx.api || adminApi;
   const bridge = ctx.bridge === undefined ? bridgeOf() : ctx.bridge;
-  const castOf = ctx.cast || ((/** @type {string} */ c, /** @type {any} */ tap) => runSocket.cast(c, tap));
+  const castOf = ctx.cast || ((/** @type {string} */ c, /** @type {any} */ tap, /** @type {readonly string[]} */ video = []) => runSocket.cast(c, tap, video));
   const doc = ctx.doc || document;
   const toast = ctx.onToast || (() => {});
   const chain = String(ctx.chat?.chainId || "");
@@ -248,9 +250,20 @@ export function renderBrowser(body, ctx) {
   const strip = h("div", { class: "brw-tabs" });
   const line = h("div", { class: "brw-line", role: "status" });
   const picture = /** @type {HTMLImageElement} */ (h("img", { class: "brw-picture hidden", alt: "The page in the chat's browser", draggable: "false" }));
-  picture.addEventListener("load", () => picture.classList.remove("hidden"));
-  picture.addEventListener("error", () => picture.classList.add("hidden"));
-  const stage = h("div", { class: "brw-stage" }, picture);
+  /** The page's video, drawn, where it comes as one; `filming`: that is what shows. */
+  const canvas = /** @type {HTMLCanvasElement} */ (h("canvas", { class: "brw-picture hidden", role: "img", "aria-label": "The page in the chat's browser" }));
+  let filming = false;
+  /** Which of the two last showed the page live. @type {"picture" | "film"} */
+  let latest = "picture";
+  /** What stands in for the page: its picture, its video, or nothing. @param {"picture" | "film" | ""} what */
+  const stands = (what) => {
+    filming = what === "film";
+    picture.classList.toggle("hidden", what !== "picture");
+    canvas.classList.toggle("hidden", !filming);
+  };
+  picture.addEventListener("load", () => void (filming || stands("picture")));
+  picture.addEventListener("error", () => void (filming || stands("")));
+  const stage = h("div", { class: "brw-stage" }, picture, canvas);
   const bar = h("div", { class: "brw-bar" }, back, fwd, reload, address, sizeChip, take, more);
   const pane = h("div", { class: "brw-pane" }, bar, strip, line, stage);
   const viewWords = h("div", { class: "pane-empty brw-view-only hidden" }, VIEW_ONLY_BROWSER_WORDS);
@@ -395,13 +408,41 @@ export function renderBrowser(body, ctx) {
   /** The frame drawn now: its tab, number and the page's own size. @type {{ tab: string, seq: number, width: number, height: number } | null} */
   let drawn = null;
   let refusedAt = 0;
+  /** @param {{ tab: string, seq: number, width: number, height: number }} f @param {"picture" | "film"} as */
+  const shows = (f, as) => {
+    const was = yours();
+    latest = as;
+    drawn = { tab: String(f.tab), seq: Number(f.seq) || 0, width: Number(f.width) || 0, height: Number(f.height) || 0 };
+    // A picture after the video shows once it is read: the one that stood there before is old.
+    if (as === "picture" && filming) filming = false;
+    else if (!filming) stands(as);
+    if (yours() !== was) paintLine();
+  };
+  const film = createFilm(canvas, {
+    drew: (f) => {
+      if (!alive || !watching || f.tab !== live.tab) return;
+      // Decoded late, a newer picture stands already.
+      if (drawn?.tab === f.tab && f.seq < drawn.seq) return;
+      shows(f, "film");
+    },
+    seen: (seq) => watching?.seen?.(seq),
+    // Watched again without one: its pictures, from now on.
+    broke: () => {
+      noFilm();
+      unwatch();
+      if (alive && seen()) watchLive();
+    },
+  });
   /** The chat's browser watched live — again at the next read where its socket went. */
   function watchLive() {
     if (native() || watching || !alive || viewOnly) return;
+    const video = filmCodecs(() => void (alive && seen() && watchLive()));
+    if (!video) return;
     /** @type {ReturnType<typeof castOf> | null} */
     let mine = null;
     const gone = () => {
       if (watching === mine) watching = null;
+      film.close();
       live = { on: false, tab: null };
       if (alive) {
         paintLine();
@@ -412,6 +453,11 @@ export function renderBrowser(body, ctx) {
       mine = castOf(chain, {
         state: (s) => {
           if (!alive || watching !== mine) return;
+          // Off, or another tab: what comes next is numbered anew.
+          if (!s?.on || s.tab !== live.tab) {
+            drawn = null;
+            film.close();
+          }
           live = { on: !!s?.on, tab: s?.tab ?? null };
           paintLine();
           // Off — no app, or one that casts nothing —: the page's picture, read every 2 s, stands in.
@@ -421,11 +467,9 @@ export function renderBrowser(body, ctx) {
           if (!alive || watching !== mine || !f?.data) return;
           // A frame older than the one drawn is dropped: the page shows as it is now.
           if (drawn && drawn.tab === f.tab && Number(f.seq) <= drawn.seq) return;
-          const was = yours();
-          drawn = { tab: String(f.tab), seq: Number(f.seq) || 0, width: Number(f.width) || 0, height: Number(f.height) || 0 };
+          if (f.way === "video") return film.take(f);
           picture.src = `data:image/jpeg;base64,${f.data}`;
-          picture.classList.remove("hidden");
-          if (yours() !== was) paintLine();
+          shows(f, "picture");
         },
         refused: (why) => {
           if (!alive || clock() - refusedAt < REFUSED_MS) return;
@@ -433,7 +477,7 @@ export function renderBrowser(body, ctx) {
           toast(`The browser: ${why}`, "err");
         },
         drop: gone,
-      });
+      }, video);
       watching = mine;
     } catch {
       gone();
@@ -447,6 +491,7 @@ export function renderBrowser(body, ctx) {
     const w = watching;
     watching = null;
     w?.stop();
+    film.close();
     if (live.on) {
       live = { on: false, tab: null };
       paintLine();
@@ -462,7 +507,7 @@ export function renderBrowser(body, ctx) {
   /** Where the pointer is on the page, in its own points. @param {any} e */
   const pointOn = (e) => {
     if (!drawn) return null;
-    const r = picture.getBoundingClientRect();
+    const r = (canvas.classList.contains("hidden") ? picture : canvas).getBoundingClientRect();
     return pagePoint({ x: Number(e.clientX) || 0, y: Number(e.clientY) || 0 }, { x: r.left ?? r.x ?? 0, y: r.top ?? r.y ?? 0, width: r.width || 0, height: r.height || 0 }, drawn);
   };
   /** The last press: when, where in the window, its button and its count (`CLICK_MS`). */
@@ -531,7 +576,7 @@ export function renderBrowser(body, ctx) {
       if (held) held = { e: held.e, p };
       nextMove = mouse(e, "mouseMoved", p);
       if (moveTimer) return;
-      const wait = MOVE_MS - (clock() - movedAt);
+      const wait = (filming ? FILM_MOVE_MS : MOVE_MS) - (clock() - movedAt);
       if (wait <= 0) flushMove();
       else moveTimer = setTimeout(flushMove, wait);
     });
@@ -643,7 +688,7 @@ export function renderBrowser(body, ctx) {
     // (the check runs four times a second).
     if (!seen()) {
       park();
-      picture.classList.add("hidden");
+      stands("");
       // Seen again with the stage covered, its picture is read at once, not a throttle's wait later.
       shotAt = 0;
       return;
@@ -653,7 +698,7 @@ export function renderBrowser(body, ctx) {
     if (!st?.available || !tab || !visible || covered) {
       park();
       if (covered && st?.available && tab) shot();
-      else picture.classList.add("hidden");
+      else stands("");
       return;
     }
     // While an agent drives the page, the app's veil lies over it: the developer's mouse reaches it through Take over.
@@ -668,8 +713,8 @@ export function renderBrowser(body, ctx) {
         if (placedKey !== key) return;
         placed = !!ok;
         refuse(!placed);
-        picture.classList.toggle("hidden", placed);
-        if (!placed) shot();
+        if (placed) stands("");
+        else shot();
       },
       () => {},
     );
@@ -691,12 +736,15 @@ export function renderBrowser(body, ctx) {
   /** The page's picture, read again at most every `SHOT_MS` — where no cast shows the page live, the last resort. */
   function shot() {
     if (viewOnly) return;
-    if (!st?.available || !shownTab()) return void picture.classList.add("hidden");
+    if (!st?.available || !shownTab()) return stands("");
+    // Live, what was drawn last stands again: a page at rest sends nothing new.
+    if (live.on) return void (drawn && drawn.tab === live.tab && stands(latest));
     // Not before the person (no app's: the app's own place decides): no picture is read.
-    if (live.on || (!bridge && !seen())) return;
+    if (!bridge && !seen()) return;
     const now = Date.now();
     if (now - shotAt < SHOT_MS) return;
     shotAt = now;
+    filming = false;
     picture.src = `/api${path}/shot?at=${now}`;
   }
 
@@ -739,7 +787,7 @@ export function renderBrowser(body, ctx) {
     unwatch();
     drawn = null;
     picture.removeAttribute("src");
-    picture.classList.add("hidden");
+    stands("");
     park();
   }
   viewOnlyPanes.add(paintViewOnly);
@@ -767,6 +815,7 @@ export function renderBrowser(body, ctx) {
     const w = watching;
     watching = null;
     w?.stop();
+    film.close();
     park();
   }
   // The run's pulse refreshes the pane in place (`refreshBrowser`): a draw anew would park the page and put it back.

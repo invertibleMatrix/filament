@@ -7665,8 +7665,12 @@ it, the agent's calls are answered at once that you have it — no waiting — a
 on (each one to take back), **Open this page in your browser**, and **Clear the browser's data…**. A menu or a sheet
 of the harness's over the pane puts the page away for as long as it shows, a picture of the page in its place. In a
 browser tab, or driving another machine's Filament (from the app's machines menu, a paired device) whose pages this app
-does not hold, the pane shows the page live as the app on that machine — or, with no app there, Chrome on that machine — casts it, a few frames a second, while the pane is on your screen (a tab behind, or Settings over
-the panes, stops it until you are back): once you **Take over**, your clicks — double and triple ones too —, scrolling,
+does not hold, the pane shows the page live, while it is on your screen (a tab behind, or Settings over
+the panes, stops it until you are back). The app on that machine sends it as video, up to 60 frames a second, whether or
+not anyone looks at it there: a page at rest costs next to nothing, and on a slow line the video gets coarser before it falls behind. It comes
+as pictures instead, a few a second, where your browser takes no such video (one reached over plain `http` from another
+machine), where the app there draws the page too small to be read, and with no app there, where Chrome on that machine
+takes them. Once you **Take over**, your clicks — double and triple ones too —, scrolling,
 keys and paste reach the page where you put them, even while the app on that machine shows the page small in its own
 window. A view-only device sees none of the chat's browser: a page there may
 show what someone signs in with, so its pane says so and asks for nothing. Where the app on that machine is too old

@@ -10,7 +10,8 @@ import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { EventEmitter } from "node:events";
-import { CAST_LONG, CAST_MS, CAST_QUALITY, CAST_SHOT_MS, createPages } from "../desktop/lib/browser-host.js";
+import { CAST_LONG, CAST_MS, CAST_QUALITY, CAST_SHOT_MS, FILM_QUEUED, FILM_RETRY_MS, FILM_SETTLE_MS, createPages } from "../desktop/lib/browser-host.js";
+import { CAST_CODECS } from "../src/core/browser.js";
 import { NO_HOST, createBrowserHost } from "../src/app/browser/host.js";
 import { NOT_TAKEN_WORDS, createBrowsers, inputCommand } from "../src/app/browser/registry.js";
 import { VIEW_CAST_WORDS, VIEW_INPUT_WORDS, runSocketUpgrade } from "../src/http/admin/run-socket.js";
@@ -57,9 +58,10 @@ function picture(name) {
 /**
  * Stand-ins for the Electron the pages use, with what a cast asks of a page: its protocol's commands and events, its
  * captures.
- * @param {{ startScreencast?: () => Promise<any> }} [o]  how Chrome answers a screencast's start
+ * @param {{ startScreencast?: () => Promise<any>, dpr?: number }} [o]  how Chrome answers a screencast's start; the
+ *   screen's pixels per point, with which Chrome's own screenshot is taken too
  */
-function fakeElectron({ startScreencast = async () => ({}) } = {}) {
+function fakeElectron({ startScreencast = async () => ({}), dpr = 0 } = {}) {
   /** @type {{ windows: any[], views: any[] }} */
   const made = { windows: [], views: [] };
   class Debugger extends Emitter {
@@ -152,6 +154,9 @@ function fakeElectron({ startScreencast = async () => ({}) } = {}) {
     getContentBounds() {
       return { x: 0, y: 0, width: 1440, height: 900 };
     }
+    getBounds() {
+      return this.getContentBounds();
+    }
     isDestroyed() {
       return this.destroyed;
     }
@@ -159,8 +164,34 @@ function fakeElectron({ startScreencast = async () => ({}) } = {}) {
       this.destroyed = true;
     }
   }
-  const ses = { setPermissionRequestHandler() {}, setPermissionCheckHandler() {}, webRequest: { onBeforeRequest() {} }, on() {} };
-  return { electron: { WebContentsView: View, BrowserWindow: Win, session: { fromPartition: () => ses } }, made, Win };
+  const ses = {
+    /** The profile's answer to what a page asks for. @type {any} */
+    perm: null,
+    setPermissionRequestHandler(/** @type {any} */ f) {
+      this.perm = f;
+    },
+    setPermissionCheckHandler() {},
+    webRequest: { onBeforeRequest() {} },
+    on() {},
+  };
+  const shown = dpr ? { nativeImage: { createFromBuffer: () => picture("Chrome's") }, screen: { getDisplayMatching: () => ({ scaleFactor: dpr }) } } : {};
+  return { electron: { WebContentsView: View, BrowserWindow: Win, session: { fromPartition: () => ses }, ...shown }, made, ses, Win };
+}
+
+/** What makes the pages' videos, stood in: each it began, and what it was told since. */
+function fakeCaster() {
+  /** @type {{ wc: any, how: any, to: any, told: string[] }[]} */
+  const films = [];
+  return {
+    films,
+    start(/** @type {any} */ wc, /** @type {any} */ how, /** @type {any} */ to) {
+      /** @type {string[]} */
+      const told = [];
+      films.push({ wc, how, to, told });
+      return { stop: () => void told.push("stop"), key: () => void told.push("key"), slower: () => void told.push("slower"), hold: (/** @type {boolean} */ on) => void told.push(on ? "hold" : "go") };
+    },
+    close() {},
+  };
 }
 
 /** A clock's waits held until the test lets them go. */
@@ -294,6 +325,143 @@ describe("the app casts a page (E-remote Part 4)", () => {
     const first = framesIn(said)[0];
     assert.deepEqual([first.width, first.height], [2560, 1600], "the space its points are in: the page's own");
   });
+
+  // (fails before: yes — a page elsewhere saw four pictures a second)
+  test("where those who watch decode one, a page comes as video: its picture at once, then each piece numbered with the page's own size; a word on to its maker; one it cannot make, its pictures from then on", async () => {
+    const f = fakeElectron();
+    /** @type {any[]} */
+    const said = [];
+    /** @type {string[]} */
+    const lines = [];
+    const held = heldWaits();
+    const caster = fakeCaster();
+    const pages = createPages({ electron: f.electron, send: (m) => said.push(m), wait: held.wait, caster, log: (l) => void lines.push(l) });
+    await pages.handle({ op: "open", tab: "t1", width: 1281, height: 801 });
+    const wc = f.made.views[0].webContents;
+    // The app's own capture alone is let through, of a page cast as video: a page's own is refused.
+    const may = (/** @type {string} */ what, /** @type {string} */ from) => {
+      let yes = null;
+      f.ses.perm(wc, what, (/** @type {boolean} */ y) => (yes = y), { securityOrigin: from });
+      return yes;
+    };
+    assert.equal(may("display-capture", "file:///"), false, "not cast yet");
+    assert.deepEqual(await pages.handle({ op: "cast", tab: "t1", on: true, video: ["vp8"] }), { casting: true, way: "video" });
+    assert.deepEqual([may("display-capture", "file:///"), may("display-capture", "https://a.test/"), may("media", "file:///")], [true, false, false]);
+    assert.deepEqual(caster.films.map((x) => x.how), [{ width: 1280, height: 800, full: undefined, codecs: ["vp8"] }], "even sides");
+    await settle();
+    assert.deepEqual(framesIn(said).map((m) => [m.seq, m.way, m.width, m.height]), [[1, "shots", 1281, 801]]);
+    caster.films[0].to.piece({ key: true, codec: "vp8", data: new Uint8Array([1, 2]) });
+    assert.deepEqual(framesIn(said).at(-1), { op: "frame", tab: "t1", seq: 2, data: "AQI=", width: 1281, height: 801, way: "video", key: true, codec: "vp8" });
+    await pages.handle({ op: "cast", tab: "t1", on: true, video: ["vp8"], key: true });
+    await pages.handle({ op: "cast", tab: "t1", on: true, video: ["vp8"], slower: true });
+    assert.deepEqual(caster.films.map((x) => x.told), [["key", "slower"]], "the same video");
+    caster.films[0].to.lost("no chip");
+    assert.deepEqual(pages.castOf("t1"), { way: "shots" });
+    assert.ok(lines.some((l) => /a page's video ended \(no chip\); its pictures are cast instead/.test(l)), lines.join("\n"));
+    caster.films[0].to.piece({ key: false, codec: "vp8", data: new Uint8Array([3]) });
+    assert.equal(framesIn(said).filter((m) => m.way === "video").length, 1, "a piece late after it goes nowhere");
+    // Tried again after a while, three times.
+    for (const n of [2, 3, 4]) {
+      for (const w of held.waits.splice(0).filter((x) => x.ms === FILM_RETRY_MS)) w.go();
+      await settle();
+      assert.deepEqual([caster.films.length, pages.castOf("t1")], [n, { way: "video" }]);
+      caster.films[n - 1].to.lost("no chip");
+      assert.deepEqual(pages.castOf("t1"), { way: "shots" });
+    }
+    assert.ok(!held.waits.some((w) => w.ms === FILM_RETRY_MS));
+    // Nobody who watches decodes one: pictures.
+    await pages.handle({ op: "cast", tab: "t1", on: false });
+    assert.deepEqual(await pages.handle({ op: "cast", tab: "t1", on: true }), { casting: true, way: "shots" });
+    assert.equal(caster.films.length, 4);
+    // One more watches, which decodes another codec: made in what both do.
+    await pages.handle({ op: "cast", tab: "t1", on: false });
+    await pages.handle({ op: "cast", tab: "t1", on: true, video: [...CAST_CODECS] });
+    await pages.handle({ op: "cast", tab: "t1", on: true, video: ["vp8"] });
+    assert.deepEqual(caster.films.slice(4).map((x) => [x.how.codecs, x.told]), [[[...CAST_CODECS], ["stop"]], [["vp8"], []]]);
+  });
+
+  // (fails before: yes — the outside read of 12-30: a laptop's uplink took pieces without end, its lag with them)
+  test("a link to another machine that is behind takes no more of a video, slower from there on, and it goes on from a piece that stands by itself, asked for though the page is at rest", async () => {
+    const f = fakeElectron();
+    /** @type {any[]} */
+    const said = [];
+    const held = heldWaits();
+    const caster = fakeCaster();
+    let queued = 0;
+    const pages = createPages({ electron: f.electron, send: (m) => said.push(m), wait: held.wait, caster, queued: () => queued });
+    await pages.handle({ op: "open", tab: "t1" });
+    await pages.handle({ op: "cast", tab: "t1", on: true, video: ["vp8"] });
+    const [film] = caster.films;
+    const piece = (/** @type {number} */ n, key = false) => film.to.piece({ key, codec: "vp8", data: new Uint8Array([n]) });
+    const sent = () => framesIn(said).filter((m) => m.way === "video").map((m) => Buffer.from(m.data, "base64")[0]);
+    piece(1, true);
+    queued = FILM_QUEUED + 1;
+    piece(2);
+    piece(3, true);
+    assert.deepEqual([sent(), film.told], [[1], ["slower"]]);
+    held.go();
+    await settle();
+    assert.deepEqual(film.told, ["slower"], "behind still");
+    queued = 0;
+    piece(4);
+    held.go();
+    await settle();
+    assert.deepEqual(film.told, ["slower", "key"]);
+    piece(5, true);
+    piece(6);
+    assert.deepEqual(sent(), [1, 5, 6]);
+  });
+
+  // (fails before: yes — the same: moves come at a frame's pace now, and a slow page ran seconds after the hand)
+  test("of the moves that wait for a slow page, the newest is made, none past a press", async () => {
+    const f = fakeElectron();
+    const pages = createPages({ electron: f.electron, send: () => {} });
+    await pages.handle({ op: "open", tab: "t1" });
+    const dbg = f.made.views[0].webContents.debugger;
+    /** @type {(() => void)[]} */
+    const answers = [];
+    const sent = dbg.sendCommand.bind(dbg);
+    dbg.sendCommand = (/** @type {string} */ m, /** @type {any} */ p) => (sent(m, p), new Promise((r) => answers.push(() => r({}))));
+    const mouse = (/** @type {string} */ type, /** @type {number} */ x) => pages.handle({ op: "cdp", tab: "t1", method: "Input.dispatchMouseEvent", params: { type, x, y: 0 } });
+    const all = [mouse("mouseMoved", 1), mouse("mouseMoved", 2), mouse("mouseMoved", 3), mouse("mousePressed", 3), mouse("mouseMoved", 4), mouse("mouseMoved", 5), mouse("mouseReleased", 5)];
+    for (let i = 0; i < 6; i++) {
+      await settle();
+      answers.shift()?.();
+    }
+    await Promise.all(all);
+    assert.deepEqual(dbg.of("Input.dispatchMouseEvent").map((/** @type {any} */ p) => [p.type, p.x]), [["mouseMoved", 1], ["mouseMoved", 3], ["mousePressed", 3], ["mouseMoved", 5], ["mouseReleased", 5]]);
+  });
+
+  // (fails before: yes — the drive's picture of 12-30: the page stood small in the video's corner, white around it)
+  test("a page the app's own pane draws smaller is cut out of what is captured, at the screen's pixels, once the pane settles; too small to be read, or drawn larger, its pictures; Chrome's screenshot of it holds the video still", async () => {
+    const f = fakeElectron({ dpr: 2 });
+    const held = heldWaits();
+    const caster = fakeCaster();
+    const pages = createPages({ electron: f.electron, send: () => {}, wait: held.wait, caster });
+    await pages.handle({ op: "open", tab: "t1" });
+    const win = new f.Win();
+    await pages.handle({ op: "cast", tab: "t1", on: true, video: ["vp8"] });
+    assert.equal(caster.films.length, 1, "parked: whole");
+    // Under drag: each width another scale, one video at the end.
+    for (const width of [500, 450, 400]) pages.place("t1", win, { x: 0, y: 0, width, height: 800 });
+    assert.deepEqual(caster.films[0].told, ["stop"]);
+    assert.equal(caster.films.length, 1);
+    assert.ok(held.waits.every((w) => w.ms === FILM_SETTLE_MS));
+    held.go();
+    await settle();
+    assert.deepEqual(caster.films.slice(1).map((x) => x.how), [{ width: 800, height: 500, full: { width: 2560, height: 1600 }, codecs: ["vp8"] }]);
+    assert.deepEqual(caster.films[1].told, ["hold", "go"], "its first picture is Chrome's screenshot");
+    assert.deepEqual(pages.castOf("t1"), { way: "video" });
+    // Drawn at a fifth: 0.4 of a pixel for each of the page's points.
+    pages.place("t1", win, { x: 0, y: 0, width: 256, height: 800 });
+    assert.deepEqual(pages.castOf("t1"), { way: "shots" });
+    pages.place("t1", win, { x: 0, y: 0, width: 1920, height: 1200 });
+    assert.deepEqual(pages.castOf("t1"), { way: "shots" });
+    pages.place("t1", win, { x: 0, y: 0, width: 1280, height: 800 });
+    assert.deepEqual(pages.castOf("t1"), { way: "video" });
+    assert.equal(caster.films.at(-1)?.how.full, undefined);
+    await pages.handle({ op: "cast", tab: "t1", on: false });
+  });
 });
 
 /**
@@ -379,6 +547,36 @@ describe("Filament hands the cast to the pages that watch", () => {
     assert.deepEqual(castsIn(app.sent).at(-1), { tab: t1, on: false }, "the last stop ends the cast");
     stop2();
     assert.equal(castsIn(app.sent).length, 6);
+  });
+
+  test("a tab is asked for as video in the codecs every page that watches decodes, asked again as they come and go; one that comes to a video waits for a piece that stands by itself, which it may ask for", async () => {
+    const app = fakeApp();
+    const browsers = createBrowsers({ host: app.host });
+    await browsers.person("c1", { act: "new" });
+    const t1 = String(browsers.shownTab("c1"));
+    const videos = () => app.sent.filter((m) => m.op === "cast" && m.on).map((m) => m.video);
+    const all = { ...watcher(), video: [...CAST_CODECS] };
+    const stopAll = browsers.watch("c1", all);
+    await settle();
+    assert.deepEqual(videos(), [[...CAST_CODECS]]);
+    app.take({ ...frameOf(t1, 1, "P"), way: "video", key: true, codec: "vp8" });
+    assert.deepEqual(all.frames, [{ tab: t1, seq: 1, data: "P", width: 1280, height: 800, way: "video", key: true, codec: "vp8" }]);
+    const one = { ...watcher(), video: ["vp8"] };
+    const stopOne = browsers.watch("c1", one);
+    assert.deepEqual(one.frames, [], "a piece says nothing by itself");
+    const none = watcher();
+    const stopNone = browsers.watch("c1", none);
+    assert.deepEqual(videos().slice(1), [["vp8"], []]);
+    browsers.again("c1", { key: true });
+    assert.equal(videos().length, 3, "pictures: there is no piece to ask for");
+    stopNone();
+    stopOne();
+    assert.deepEqual(videos().slice(3), [["vp8"], [...CAST_CODECS]]);
+    browsers.again("c1", { key: true });
+    browsers.again("nobody", { key: true });
+    assert.deepEqual(app.sent.at(-1).key, true);
+    assert.equal(videos().length, 6);
+    stopAll();
   });
 
   test("the app's going ends the cast, said; an app older than the cast says so, and the pane reads its picture", async () => {
@@ -555,10 +753,15 @@ function fakeCasts() {
   const watches = [];
   /** @type {[string, any, unknown][]} */
   const inputs = [];
+  /** What was asked of a video. @type {any[]} */
+  const again = [];
   let refuse = "";
   return {
     watches,
     inputs,
+    asked: again,
+    /** @param {string} _chain @param {any} how */
+    again: (_chain, how) => void again.push(how),
     /** @param {string} why */
     refuseWith: (why) => void (refuse = why),
     /** @param {string} chain @param {any} w */
@@ -627,6 +830,61 @@ describe("the run socket carries the cast", () => {
       sock.ask({ op: "cast", key: "d", chain: "c2" });
       sock.destroy();
       assert.equal(casts.watches[1].stopped, true, "the socket's close ends its casts");
+    } finally {
+      sock.destroy();
+    }
+  });
+
+  // (fails before: yes — nothing went as video; and, of the first cut of 12-30, a page at rest asked for nothing while the
+  // socket was full, and stayed as it was)
+  test("a video's pieces go in turn from one that stands by itself; its page behind, they are left out, fewer bits asked for, and it goes on from the next such piece, asked for though none comes", async () => {
+    const casts = fakeCasts();
+    const sock = upgraded(casts);
+    try {
+      sock.ask({ op: "cast", key: "c", chain: "c1", video: ["vp8", "of no one's"] });
+      const { w } = casts.watches[0];
+      assert.deepEqual(w.video, ["vp8"]);
+      w.state({ on: true, tab: "t1" });
+      const p = (/** @type {number} */ seq, key = false) => ({ tab: "t1", seq, data: `P${seq}`, width: 1280, height: 800, way: "video", key, codec: "vp8" });
+      const sent = () => sock.said().filter((m) => m.frame).map((m) => m.frame.seq);
+      assert.deepEqual(casts.asked, [{ key: true }], "it comes to one under way");
+      w.frame(p(1));
+      assert.deepEqual(sent(), []);
+      w.frame(p(2, true));
+      w.frame(p(3));
+      assert.deepEqual(sent(), [2, 3]);
+      sock.ask({ op: "seen", key: "c", seq: 3 });
+      sock.writableLength = 1 << 20;
+      w.frame(p(4));
+      w.frame(p(5, true));
+      assert.deepEqual(sent(), [2, 3]);
+      assert.deepEqual(casts.asked.slice(1), [{ slower: true }], "once, however many are left out");
+      // The page at rest from here on: nothing more comes of itself.
+      sock.writableLength = 0;
+      await until(() => casts.asked.length > 2, "a piece that stands by itself asked for");
+      assert.deepEqual(casts.asked.slice(2), [{ key: true }]);
+      w.frame(p(6));
+      assert.deepEqual(sent(), [2, 3]);
+      w.frame(p(7, true));
+      w.frame(p(8));
+      assert.deepEqual(sent(), [2, 3, 7, 8]);
+      // Told of none drawn for a while, it is behind too; told, it goes on.
+      await new Promise((r) => setTimeout(r, 700));
+      w.frame(p(9));
+      assert.deepEqual(casts.asked.slice(3), [{ slower: true }]);
+      sock.ask({ op: "seen", key: "c", seq: 8 });
+      await until(() => casts.asked.length > 4, "a piece that stands by itself asked for");
+      w.frame(p(10, true));
+      assert.deepEqual(sent(), [2, 3, 7, 8, 10]);
+      // Another tab's begins anew, and the same one's that was off.
+      for (const tab of ["t2", "t1"]) {
+        w.state({ on: true, tab: "t2" });
+        w.frame({ ...p(1, true), tab: "t2" });
+        w.state({ on: false, tab });
+        w.state({ on: true, tab });
+        w.frame({ ...p(2), tab });
+      }
+      assert.deepEqual(sent(), [2, 3, 7, 8, 10, 1, 1]);
     } finally {
       sock.destroy();
     }
