@@ -483,6 +483,30 @@ describe("native sessions: the service", () => {
     assert.deepEqual((await runs({ model: "same", effort: "model" }))[0], "same", "Auto where the row says so");
   });
 
+  // (fails before: yes — the yes was checked again after the room was made, against the settings it had changed itself)
+  test("a yes to a fallback stands where Filament makes room for the message on its way", async () => {
+    const pipe = fakePipeline({ resultText: () => "x".repeat(40000), finalText: () => "y".repeat(40000) });
+    const price = (contextTokens) => ({ input: 1, output: 1, contextTokens });
+    const windows = { large: 900_000, small: 40_000, other: 900_000 };
+    const names = Object.keys(windows);
+    const cfg = { ...config.get(), experimental: { askHandoff: false, askCompaction: false },
+      sessions: { fallbackOrder: { rows: [{ upstream: "small", model: "small" }, { upstream: "other", model: "other" }], then: "ask" } },
+      upstreams: names.map((id) => ({ id, type: "anthropic", baseUrl: "http://localhost:5555", pricing: { [id]: price(windows[id]) } })),
+      routes: names.map((id) => ({ match: id, upstream: id })) };
+    const out = new Set(["large"]);
+    const fallback = createFallback({ read: () => ({ cfg, families: [], account: () => null, problem: () => null, now: now() }),
+      wall: (id) => out.has(id) ? { why: "Limit", until: null, spent: true } : null });
+    const s = createSessions({ ...deps(pipe), config: { get: () => cfg }, fallback });
+    const { id } = s.create({ cwd: folder, model: "large", settings: { model: { fallbackOrder: true } } });
+    out.clear();
+    for (const content of ["one", "two"]) await s.turn(id, { content, stream: false }, fakeReq(), new FakeRes());
+    out.add("large");
+    const { confirm } = await s.previewFallback(id);
+    const { report } = await s.turn(id, { content: "three", stream: false, fallback: confirm }, fakeReq(), new FakeRes());
+    assert.equal(pipe.calls.at(-1).pre.body.model, "small");
+    assert.equal(report.underSummary, 2, "room was made on its way");
+  });
+
   test("a concurrent send and a manual model change stop a pending fallback before it writes", async () => {
     const pipe = fakePipeline();
     const cfg = { ...config.get(), sessions: { fallbackOrder: { rows: [{ upstream: "local", model: "other" }] } },

@@ -3246,6 +3246,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     }
     const walk = { send, aside: /** @type {((by: Send | null) => void) | null} */ (null), ahead: /** @type {Promise<void> | undefined} */ (undefined) };
     if (!preview) walking.set(chain.id, walk);
+    /** The person's yes to the row they were shown. It is used up as it moves the chat, and says nothing to another move on the same message's way. */
+    const yes = send?.moved ? null : input?.fallback;
     try {
       const view = await unless(fallback.choose(request), (end) => {
         if (unattended) walk.aside = (by) => end(Object.assign(fallbackChanged(true), { ahead: (walk.ahead = by?.ahead) }));
@@ -3295,8 +3297,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       const why = current.reason || "The next model needs approval.";
       if (!row || kind === "hold" || (unattended && kind === "ask"))
         throw refusal(409, why, unattended ? walledTurn([current, ...rows]) : { accountUnavailable: true, fallback: result.preview });
-      if (input?.fallback && !isDeepStrictEqual(input.fallback, check)) throw fallbackChanged(unattended);
-      if (row.paid && !row.allowed || ((kind === "ask" || carry) && !input?.fallback))
+      if (yes && !isDeepStrictEqual(yes, check)) throw fallbackChanged(unattended);
+      if (row.paid && !row.allowed || ((kind === "ask" || carry) && !yes))
         throw refusal(409, why, { fallbackQuestion: { ranOut: current, until: soonest(out) ?? current.until ?? null, out, next: row, carry, cost: result.preview.cost, confirm: check } });
       if (!change) return result;
       a.transaction(() => {
@@ -3313,6 +3315,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
           }
         }, ["fallback", "fallbackReturn"]);
       });
+      if (send) send.moved = true;
       return result;
     } finally {
       if (walking.get(chain.id) === walk) walking.delete(chain.id);
@@ -4896,10 +4899,11 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * `send.carried`: what it carries into a switch nobody attends (`carryUnattended`), kept where it starts over.
    * `send.stopped`: the person's Stop came before it held the chat, `send.stop` ends the wait it is in.
    * `send.ahead`: done once it holds the chat or is over (`send.arrived`), for what waits behind it.
+   * `send.moved`: the Fallback order moved the chat for it already, by the person's yes where that was asked.
    * `send.name`: its sender's own name for it (`sendId`); `send.known`: done once its turn is kept and its reply's head
    * goes, or it is over (`send.tell`), for the same message asked again (`sentOnce`).
    * `since`: when it came.
-   * @typedef {{ id: string, since?: number, stopped?: boolean, stop?: () => void, ahead?: Promise<void>, arrived?: () => void, name?: string, known?: Promise<void>, tell?: () => void, account?: string, transfer?: Transfer, carriedBy?: CarriedBy, roomMade?: boolean, round?: boolean, carried?: { input: any, made: boolean, attempted: boolean } }} Send
+   * @typedef {{ id: string, since?: number, stopped?: boolean, stop?: () => void, ahead?: Promise<void>, arrived?: () => void, name?: string, known?: Promise<void>, tell?: () => void, account?: string, transfer?: Transfer, carriedBy?: CarriedBy, roomMade?: boolean, round?: boolean, moved?: boolean, carried?: { input: any, made: boolean, attempted: boolean } }} Send
    * @param {{ commands?: boolean, lent?: boolean, unpressed?: string | null, unheld?: (() => import("../../services/session-writers.js").Refused | null) | null, chose?: string[], send?: Send, answered?: boolean }} [o]
    */
   async function turnOnce(id, input, req, res, arrival = null, { commands = true, lent = false, unpressed = null, unheld = null, chose = [], send = { id: "" }, answered = false } = {}) {
