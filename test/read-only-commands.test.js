@@ -173,13 +173,14 @@ describe("readOnlyCommand (HarnessV3-Launch LD-D11)", () => {
   test("anything outside the syntax it reads: no, with the reason", () => {
     for (const [c, why] of /** @type {[string, RegExp][]} */ ([
       ["rm a.txt", /^`rm` is not one of the programs known to only read$/],
-      ["git push", /^git push is not one of git's reading forms: status, log, .*, branch --list, tag --list, worktree list$/],
-      ["awk 1 a.txt", /^`awk` is not one/],
+      ["git push", /^git push is not one of git's reading forms: status, log, .*, branch --list, tag --list, worktree list, stash list$/],
+      ["xargs cat", /^`xargs` is not one/],
       ["l? a.txt", /^`l\?` is not one/],
       ["ls $HOME", /a `\$`/],
       ["ls `pwd`", /a backtick/],
       ["(ls)", /a parenthesis/],
-      ["{ ls; }", /a brace/],
+      ["{ rm a.txt; }", /^`rm` is not one/],
+      ["{ ls }", /^a `}` is missing$/],
       ["cat < a.txt", /a `<`/],
       ["ls ~", /a `~`/],
       // (fails before: no — HarnessV3-FailurePoints S5-7 let a tilde inside a word read: where bash still expands one)
@@ -228,7 +229,9 @@ describe("readOnlyCommand (HarnessV3-Launch LD-D11)", () => {
       ['echo "$?$HOME"', /inside double quotes/],
       ["echo ${?}", /a `\$`/],
       ["echo $(pwd)", /a `\$`/],
-      ["cat $?/../../x", /`\.\.` after a name in 0\/\.\.\/\.\.\/x/],
+      ["cat $?/../../x", /^a `\$\?` in the words of a program that may take it for a file/],
+      ["cat ./$?/x", /^a `\$\?` in the words of a program/],
+      ["n=$?; head -$n a.txt", /^a `\$\?` in the words of a program/],
     ]))
       no(c, why);
   });
@@ -380,7 +383,7 @@ describe("readOnlyCommand (HarnessV3-Launch LD-D11)", () => {
     ["sed 'w out.txt' a.txt -e 1p", /^BSD's sed \(macOS\) reads no option after its first operand: sed's script `w out\.txt` does more than pick lines to print/],
     ["wc -l a.txt --total ../outside/secret.txt", /^BSD's wc \(macOS\) reads no option after its first operand: \.\.\/outside\/secret\.txt is outside the working folder$/],
     // A glob after an option's `=` expands into names BSD's reads as files: with a folder `--lines=..` here, ../outside's.
-    ["head a.txt --lines=../../../outside/*", /^BSD's head \(macOS\) reads no option after its first operand: `\.\.` after a name in --lines=\.\.\/\.\.\/\.\.\/outside: the system resolves it through links$/],
+    ["head a.txt --lines=../../../outside/*", /^BSD's head \(macOS\) reads no option after its first operand: `\.\.` after a name in --lines=\.\.\/\.\.\/\.\.\/outside\/\*: the system resolves it through links$/],
   ];
 
   // (fails before: yes — BSD's programs (macOS) read no option after their first operand, and their first operand ends
@@ -451,7 +454,6 @@ describe("readOnlyCommand (HarnessV3-Launch LD-D11)", () => {
       ["sed -n '1,5W out.txt' a.txt", /does more than pick lines to print/],
       ["sed '1r ../outside/secret.txt' a.txt", /does more than pick lines to print/],
       ["sed '1e ls' a.txt", /does more than pick lines to print/],
-      ["sed 's/a/b/' a.txt", /does more than pick lines to print/],
       ["sed -n '1{p}' a.txt", /does more than pick lines to print/],
       ["sed -n 'pw out' a.txt", /does more than pick lines to print/],
       ["sed -n '/x' a.txt", /does more than pick lines to print/],
@@ -461,6 +463,160 @@ describe("readOnlyCommand (HarnessV3-Launch LD-D11)", () => {
       ["sed -n", /^sed with no script$/],
     ]))
       no(c, why);
+  });
+
+  // (fails before: yes — the reviewers' of 12-30: `git show … | sed 's/^/x: /'`, refused in a run that only reads)
+  test("sed replacing text in what it prints: yes, with g, p, I, M or a number; with w or e, or a regex one sed ends elsewhere than another: no", () => {
+    for (const c of [
+      "sed 's/a/b/' a.txt",
+      "sed -E 's#(src|test)/#\\1:#g;s/x$//' a.txt",
+      "sed -n 's/^a/b/Ip' a.txt",
+      "sed '1,3s|/|:|2' a.txt",
+      "sed 's/a\\/b/c\\/d/;5q' a.txt",
+      "sed 's,.*[^/]/,,' a.txt",
+      "sed 's/[[:space:]]*$//;s/[]x]//;s/[^]]//' a.txt",
+      "sed 's,[\\/],:,g' a.txt",
+      "ls src | sed 's/^/  /'",
+    ])
+      yes(c);
+    for (const [c, why] of /** @type {[string, RegExp][]} */ ([
+      ["sed 's/a/b/w out.txt' a.txt", /does more than pick lines/],
+      ["sed 's/a/b/gw out.txt' a.txt", /does more than pick lines/],
+      ["sed 's/a/id/e' a.txt", /does more than pick lines/],
+      ["sed 's/a/b/;w out.txt' a.txt", /does more than pick lines/],
+      ["sed 's/a/b' a.txt", /does more than pick lines/],
+      ["sed 's' a.txt", /does more than pick lines/],
+      ["sed 's/a/b\nw out.txt' a.txt", /does more than pick lines/],
+      ["sed 'sxaxbxw out.txt' a.txt", /does more than pick lines/],
+      ["sed 'y/a/b/' a.txt", /does more than pick lines/],
+      // The delimiter in a `[…]`: GNU's sed ends the regex there, BSD's reads on. The first two wrote a file on a Mac.
+      ["sed -n '/[/p;s,],/w out' a.txt", /does more than pick lines/],
+      ["sed -n '/[]/p;s,],/w out' a.txt", /does more than pick lines/],
+      ["sed 's/[/]/x/' a.txt", /does more than pick lines/],
+      ["sed 's/[a\\]/p;s,],/w out,' a.txt", /does more than pick lines/],
+      ["sed 's/[[:]/x/' a.txt", /does more than pick lines/],
+      // A `\]` in one, which some BSD seds read as its end and others as a `]` of its.
+      ["sed 's,[/\\\\],:,g' a.txt", /does more than pick lines/],
+    ]))
+      no(c, why);
+  });
+
+  // (fails before: yes — the same: awk was no program known to read)
+  test("awk printing from the files it is given: yes; one that runs a program, writes, reads another file or the environment: no", () => {
+    for (const c of [
+      "awk 1 a.txt",
+      "awk '{ print $1 }' a.txt",
+      "awk -F: -v n=3 '$1 >= n || NR > 5 { printf \"%s\\n\", $2; exit }' a.txt b.md",
+      "awk 'length($0) > 120 { print FILENAME \": \" FNR }' src/*.js",
+      "ls | awk 'NR<3'",
+      "awk 'BEGIN { print 0.99^16 }'",
+      "gawk '/a/,/b/' a.txt",
+    ])
+      yes(c);
+    for (const [c, why] of /** @type {[string, RegExp][]} */ ([
+      ["awk 'BEGIN { system(\"rm a.txt\") }'", /uses `system`/],
+      ["awk 'BEGIN { \"id\" | getline x; print x }'", /uses `getline`/],
+      ["awk '{ print > \"out.txt\" }' a.txt", /after a print/],
+      ["awk '{ print $1 | \"sh\" }' a.txt", /after a print/],
+      ["awk '{ printf(\"%s\", $1) >> \"out.txt\" }' a.txt", /after a print/],
+      ["awk 'BEGIN { print ENVIRON[\"TOKEN\"] }'", /uses `ENVIRON`/],
+      ["awk 'BEGIN { ARGV[1] = \"../outside/secret.txt\"; ARGC = 2 } 1'", /uses `ARGV`/],
+      ["gawk 'BEGIN { f = \"system\"; @f(\"id\") }'", /uses `system`/],
+      ["gawk '@load \"filefuncs\"'", /uses `@`/],
+      ["awk -f prog.awk a.txt", /^awk -f is not an option/],
+      ["awk 1 ../outside/secret.txt", /is outside the working folder/],
+      ["awk 1 /inet/tcp/0/example.com/80", /a name of awk's own/],
+      // (fails before: no — the outside read of 12-30: awk ends a number where a letter comes)
+      ["awk 'BEGIN{x=1system(\"id\")}'", /uses `system`/],
+      ["awk 'BEGIN{print 1ENVIRON[\"TOKEN\"]}'", /uses `ENVIRON`/],
+      ["awk 'BEGIN{1getline; print}'", /uses `getline`/],
+      ["awk 'BEGIN{extension(\"./x.so\", \"dlload\")}'", /uses `extension`/],
+      ["awk -F '['{1..$?}']' 'BEGIN{system(\"id\")}'", /a brace/],
+      ["awk", /^awk with no program$/],
+      ["awk *.txt", /unquoted glob|can expand into an option/],
+    ]))
+      no(c, why);
+  });
+
+  // (fails before: yes — the same: `paste`, `od`, `printf` and `which` were no programs known to read)
+  test("paste, od, printf and which read what they are given or nothing: yes; an option that sets something, a path to look up: no", () => {
+    for (const c of ["paste -d, a.txt b.md", "paste -s a.txt", "od -c a.txt", "od -An -tx1 -N 16 a.txt", "printf '%s\\n' a b", "printf '%-12s %s %%' a b", "printf done", "which node", "which -a rg git"]) yes(c);
+    no("paste a.txt ../outside/secret.txt", /is outside the working folder/);
+    no("od ../outside/secret.txt", /is outside the working folder/);
+    // -v and %n set a name; zsh reads a number's word as arithmetic, which runs what it names. The outside read of 12-30.
+    for (const c of ["printf -v x a", "printf '%n' PATH", "printf '%d' 'path[$(id)]'", "printf '%*s' 'path[$(id)]' x", "printf '%(%F)T' 1", "printf * x", "printf ./* x"]) no(c, /^printf is read here only with a format of text and `%s`$/);
+    no("printf '%s' linked/*", /holds a link/);
+    no("which ../outside/x", /takes names here, never a path or a glob$/);
+  });
+
+  // (fails before: yes — the same: a brace, a loop and a name of the command's own were each refused)
+  test("a brace expansion, a loop, a group and a name the command sets: read as what each comes to", () => {
+    for (const c of [
+      "cat src/{x,y}.js",
+      "wc -l {a.txt,src/x.js}",
+      "for f in a.txt src/x.js; do echo \"== $f\"; head -5 $f; done",
+      "for f in src/*.js; do wc -l \"$f\"; done | sort",
+      "for i in {1..3}; do sed -n \"${i}p\" a.txt; done",
+      "D=src; grep -n x $D/x.js; ls \"$D\"",
+      "{ ls; cat a.txt; } | wc -l",
+      "cd src && for f in x y; do cat $f.js; done",
+      "F=x.js; cd src && cat $F",
+      "ls\n\ncat a.txt\n",
+    ])
+      yes(c);
+    for (const [c, why] of /** @type {[string, RegExp][]} */ ([
+      ["cat {a.txt,../outside/secret.txt}", /is outside the working folder/],
+      ["rg {--pre=x,foo} a.txt", /^rg --pre is not an option/],
+      ["for f in a.txt ../outside/secret.txt; do cat $f; done", /is outside the working folder/],
+      ["for f in a.txt; do rm $f; done", /^`rm` is not one/],
+      ["for f in linked/*; do cat \"$f\"; done", /holds a link/],
+      ["for f in *.js; do rg x \"$f\"; done", /can expand into an option/],
+      ["for d in linked; do cat $d/out/secret.txt; done", /through a link/],
+      ["D=../outside; cat $D/secret.txt", /is outside the working folder/],
+      ["P=rm; $P a.txt", /^`rm` is not one/],
+      ["ls && D=src; cat $D/x.js", /set only if a command before it succeeds/],
+      // Where the cd fails, D is as it was: nothing, and the path another one.
+      ["cd src && D=..; cat $D/../outside/secret.txt", /outside the working folder|set only if/],
+      ["{ ls; rm a.txt; }", /^`rm` is not one/],
+      ["PATH=tools; rg x a.txt", /^`PATH` is not a name/],
+      ["for f in a; do cd src; done; cat ../x", /^`cd` only first/],
+    ]))
+      no(c, why);
+    // (fails before: no — the outside read of 12-30, each of which ran a program or read past the folder)
+    for (const [c, why] of /** @type {[string, RegExp][]} */ ([
+      ["p=echo; for f in src/*; do \"$p\" -c 'id'; p=bash; done", /by a loop over a wildcard$/],
+      ["d=src; for f in src/*; do cat $d/passwd; d=/etc; done", /by a loop over a wildcard$/],
+      ["F=x || cd src && cat ../../outside/secret.txt", /^`cd` only first/],
+      ["F=x || cd src && cat ../b.md", /^`cd` only first/],
+      ["F=x | cd src && cat ../b.md", /^`cd` only first/],
+      ["f$?=src; cat $f0/etc/passwd", /a `\$`/],
+      ["rg x zz*/../../outside/secret.txt", /`\.\.` after a name/],
+      ["cat zz*/a/../../../outside/secret.txt", /`\.\.` after a name/],
+      ["e=; cat $e~/.ssh/id_rsa", /a `~`/],
+      ["uniq ./*.md", /a glob may pick two files, and uniq writes the second$/],
+      ["for f in src/*.js; do uniq ./*.md; done", /a glob may pick two files/],
+      // The second one: a loop whose wildcard picks nothing hands on the wildcard, which picks again beside other text.
+      ["for f in *.nosuch; do uniq src/$f; done", /a glob may pick two files/],
+      ["for f in *.nosuch; do uniq ./$f$f; done", /a glob may pick two files/],
+      ["for f in passw*; do echo /etc/$f; done", /outside the working folder|cannot be read/],
+      ["for f in passw*; do printf %s ../outside/$f; done", /is outside the working folder/],
+      ["for f in secret*; do g=../outside/$f; cat $g; done", /is outside the working folder/],
+    ]))
+      no(c, why);
+    yes("for f in src/*.js; do uniq \"$f\"; done");
+    yes("for f in src/*.js; do uniq $f; done");
+    yes("for f in x*; do cat src/$f; done");
+    if (WIN) no("rg x D:[id].tsx", /\bD:/);
+    if (WIN) no("cat zz*\\\\..\\\\..\\\\outside\\\\secret.txt", /`\.\.` after a name/);
+    // A name with a space in it, read by one that stands unquoted, comes to be options and paths of its own.
+    writeFileSync(join(root, "src", "a --pre=sh b.js"), "x\n");
+    try {
+      for (const c of ["for f in src/*.js; do cat $f; done", "for f in src/*.js; do rg --glob=$f x a.txt; done", "for f in src/x*; do rg x ./${f}h; done", "for f in src/*; do for g in $f; do cat \"./$g/x\"; done; done", "for f in src/*; do g=$f; cat $g; done", "for f in *.nosuch; do for g in src/$f; do rg x -- $g; done; done", "for f in *.nosuch; do g=src/$f; for h in $g; do cat $h; done; done"]) no(c, /stands unquoted: quote it$/);
+      yes("for f in src/*.js; do cat \"$f\"; done");
+    } finally {
+      rmSync(join(root, "src", "a --pre=sh b.js"));
+    }
+    no("cat {a.txt,b.md}", /^a brace/, { shell: { kind: "sh", name: "sh", file: "/bin/sh" } });
   });
 
   // (fails before: no — L4's mutation pass: nothing held `-NUM` to the programs that take a count)
@@ -517,9 +673,29 @@ describe("readOnlyCommand (HarnessV3-Launch LD-D11)", () => {
     yes("cat ../added/note.txt", { reads: [join(base, "missing"), added] }); // a folder that is gone is passed over
   });
 
-  test("a glob only in a path's last part, not able to match `..`, from a folder with no link, never at a word's start before `--`", () => {
+  // (fails before: yes — the reviewers' of 12-30: a wildcard before a path's last part, `src/*/index.js`, was refused)
+  test("a glob in a path's folders is followed into each it may pick: a link among them, or what it leads to outside, asks", () => {
+    mkdirSync(join(root, "deep", "one", "two"), { recursive: true });
+    mkdirSync(join(root, "deep", "with space"), { recursive: true });
+    writeFileSync(join(root, "deep", "one", "two", "z.js"), "z\n");
+    for (const c of ["cat s*/x.js", "cat -- */x.js", "wc -l deep/*/*/*.js", "ls deep/o*/two", "ls ./d*/one", "for d in deep/*; do ls \"$d\"; done", "for d in deep/one/*; do ls $d/z.js; done"]) yes(c);
     for (const [c, why] of /** @type {[string, RegExp][]} */ ([
-      ["cat s*/x.js", /a glob before the last part/],
+      ["cat -- */out/secret.txt", /reaches outside the working folder through a link/],
+      ["cat -- */*/x.js", /holds a link/],
+      ["cat deep/*/../x", /`\.\.` after a name/],
+      ["cat deep/*/.*", /starts with `\.` or `\[`/],
+      ["cat nosuch/*/x.js", /cannot be read/],
+      ["for d in deep/*; do ls $d; done", /holds a name with a space or a wildcard in it.*: quote it$/],
+    ]))
+      no(c, why);
+    for (let i = 0; i < 46; i++) for (let j = 0; j < 46; j++) mkdirSync(join(root, "many", `a${i}`, `b${j}`), { recursive: true });
+    no("ls many/*/*/x", /more folders than are looked through here/);
+    removeTreeSync(join(root, "many"));
+    removeTreeSync(join(root, "deep"));
+  });
+
+  test("a glob not able to match `..`, from a folder with no link, never at a word's start before `--`", () => {
+    for (const [c, why] of /** @type {[string, RegExp][]} */ ([
       ["cat src/.*", /starts with `\.` or `\[`/],
       ["cat src/[xy].js", /starts with `\.` or `\[`/],
       ["ls src/**", /`\*\*`/],
@@ -925,6 +1101,12 @@ describe("readOnlyCommand (HarnessV3-Launch LD-D11)", () => {
         "git rev-parse --abbrev-ref HEAD",
         "git rev-parse --show-toplevel",
         "git branch --list",
+        "git branch",
+        "git branch -a",
+        "git branch -a --contains HEAD",
+        "git --no-optional-locks status --short",
+        "git stash list",
+        "git log -1 --format='%h %s' --date=format:%G-%V",
         "git branch -a --list 'feat*'",
         "git branch -al",
         "git --no-pager log --oneline -3",
@@ -953,7 +1135,7 @@ describe("readOnlyCommand (HarnessV3-Launch LD-D11)", () => {
         ["git push", /^git push is not one of git's reading forms/],
         ["git checkout -- src/x.js", /^git checkout is not one of git's reading forms/],
         ["git", /^git with no form$/],
-        ["git -c core.fsmonitor=x status", /^git -c before its form: only --no-pager is read here/],
+        ["git -c core.fsmonitor=x status", /^git -c before its form: only --no-pager and --no-optional-locks are read here/],
         ["git -C ../outside status", /^git -C before its form/],
         ["git --git-dir=x status", /^git --git-dir=x before its form/],
         ["git -p log", /^git -p before its form/],
@@ -965,7 +1147,15 @@ describe("readOnlyCommand (HarnessV3-Launch LD-D11)", () => {
         ["git log -L 1,2:src/x.js", /^git log -L is not an option known to only read$/],
         ["git status -n", /^git status -n is not an option known to only read$/],
         ["git branch feature", /^git branch lists only with --list: with a name, it makes a branch$/],
-        ["git branch -a", /^git branch lists only with --list/],
+        ["git branch -v feature", /^git branch lists only with --list/],
+        ["git stash", /^git stash is read only as `git stash list`$/],
+        ["git stash drop", /^git stash is read only as/],
+        ["git stash push list", /^git stash is read only as/],
+        ["git log -1 --format=%G?", /by running a program$/],
+        ["git log -1 --pretty='%h %+GS'", /by running a program$/],
+        ["git stash list --format=%GK", /by running a program$/],
+        ["git branch --list --format '%(signature:grade)'", /by running a program$/],
+        ["git tag --list --sort=signature", /by running a program$/],
         ["git branch --list -D main", /^git branch -D is not an option known to only read$/],
         ["git branch --list -m a b", /^git branch -m is not an option known to only read$/],
         ["git branch --list feat*", /^git branch feat\*: a pattern with an unquoted glob — quote it$/],
@@ -1153,7 +1343,7 @@ describe("readOnlyCommand (HarnessV3-Launch LD-D11)", () => {
         [`git -C ${S}/sub status`, /^git runs here only in the working folder itself: in another folder, files the agent wrote could pass for a repository/],
         [`cd ${S}/sub && git status`, /^git runs here only in the working folder itself: in another folder, files the agent wrote could pass for a repository/],
         [`git -C ${S} -C ${H} status`, /^git -C twice before its form: one is read here$/],
-        [`git -C ${S} -c core.fsmonitor=x status`, /^git -c before its form: only --no-pager is read here, and one -C to the working folder or a worktree of its repository that the run reads/],
+        [`git -C ${S} -c core.fsmonitor=x status`, /^git -c before its form: only --no-pager and --no-optional-locks are read here, and one -C to the working folder or a worktree of its repository that the run reads/],
         [`git -C ${S} commit -m x`, /^git commit is not one of git's reading forms/],
         [`git -C ${S} checkout -- a.txt`, /^git checkout is not one of git's reading forms/],
         [`git -C ${S} branch gone`, /^git branch lists only with --list: with a name, it makes a branch$/],

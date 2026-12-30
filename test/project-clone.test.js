@@ -63,3 +63,54 @@ test("a file from another drive that a stop left whole beside its place has its 
   assert.deepEqual(["art/big.bin", "theirs.txt", "waits.txt"].map((p) => readFileSync(join(to, p), "utf8")), ["whole", "the person's", "waits"]);
   assert.deepEqual([existsSync(join(to, "gone.txt")), existsSync(join(to, "art", "big.bin.filament-tmp"))], [false, false]);
 });
+
+// (fails before: yes — of 12-30: a drive that was full as the first word of it was written, and had room again a moment
+// later, sent the chat's work beside the clone the person had said yes to)
+test("a drive that is full as the chat's work is put in the clone's own folder is waited for: the work still goes there", async () => {
+  const folder = scratchDir("clone-full");
+  mkdirSync(join(folder, ".git"));
+  const full = () => Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" });
+  for (const where of ["the word that it begins", "a file git writes"]) {
+    /** @type {any} */
+    const arrival = { folder, roots: [{ key: "project", at: folder, final: folder, kind: "project" }], clone: { folder, main: folder, by: { project: "in" }, names: {} } };
+    let room = false;
+    /** @type {string[]} */
+    const done = [];
+    const clones = createClones(/** @type {any} */ ({
+      dataDir: folder, atWork: () => "", now: () => 0,
+      arrivals: {
+        turned: (/** @type {string} */ _, /** @type {(a: any) => void} */ change) => {
+          const next = structuredClone(arrival);
+          change(next);
+          if (!room && next.roots[0].begun && where === "the word that it begins") {
+            room = true;
+            throw full();
+          }
+          return Object.assign(arrival, next);
+        },
+        freeName: () => join(folder, "beside"), others: () => [],
+      },
+      copiers: { folderOf: () => folder },
+      git: {
+        cloneAt: async () => ({ folder, branch: "refs/heads/main", commit: "a" }),
+        takeWork: async () => ({ trees: [{ key: "project", branch: "refs/heads/main", commit: "b" }] }),
+        inTheWay: async () => "", branchThere: async () => "refs/heads/main", tipOf: async () => "a",
+        treeMade: async () => done.push("beside"), takenBack: async () => (done.push("taken back"), false),
+        putInPlace: async (/** @type {any} */ o) => {
+          o.begins();
+          if (!room) {
+            room = true;
+            throw full();
+          }
+          done.push("in");
+          throw new Error("far enough");
+        },
+      },
+    }));
+    const put = () => clones.put("t", { from: "Laptop" }).then(() => "", (e) => e.code ?? e.message);
+    assert.equal(await put(), "ENOSPC", where);
+    assert.deepEqual([arrival.clone.by.project, done.includes("beside")], ["in", false], where);
+    await put();
+    assert.ok(done.includes("in"), where);
+  }
+});

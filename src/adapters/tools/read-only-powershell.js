@@ -470,7 +470,7 @@ function gitRead(args, at, env) {
   if (args.some(({ text, quoted }) => !/^[\p{L}\p{M}\p{N}_ .:=+@%/\\~^-]+$/u.test(text) || /^(?:--%|[\\/~])|\\$/.test(text)
     || (!quoted && /^-[^-]/.test(text) && !/^-[a-z0-9]+$/i.test(text))))
     return no("Git needs literal arguments in PowerShell");
-  return readOnlyGit(args.map((w) => ({ ...w, globs: [] })), { ...at, gitBash: true, bsd: false }, env);
+  return readOnlyGit(args.map((w) => ({ ...w, globs: [] })), { ...at, gitBash: true, bsd: false, looks: { left: 0 } }, env);
 }
 
 /**

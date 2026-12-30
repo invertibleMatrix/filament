@@ -6763,14 +6763,17 @@ but its screenshots are files in the temp folder, outside the project, which the
   chat's own mode, which it has once you pick another agent there, or **Standard agent**. In every
   mode a command that only reads runs without asking, such as `ls`, `grep`, `wc` or `diff` on the project's files, after a `cd` into
   one of its folders too, piped through `cut`, `sort`, `uniq` or `tr` as well (never `sort -o`, nor `uniq` with a second
-  file or an option after its file, either of which it writes), and with a glob in an option's value
-  (`grep -rn --include=*.js`) — a `$` variable still asks (not the `$` that ends a pattern, `grep "end$"`),
-  as one you pass to commands may hold a secret — and so do a toolchain asked its version (`node -v`, `python --version`, `gcc --version`),
+  file or an option after its file, either of which it writes), `sed` picking lines or replacing text in what it prints
+  (never `sed -i`), `awk` printing from the files it is given (never into a file or a program), and with a glob in an option's value
+  (`grep -rn --include=*.js`) or in a path's folders (`src/*/index.js`). Braces (`src/{a,b}.js`), a `for` loop and a name the
+  command sets itself (`F=src/x.js; wc -l $F`) are read as every command they come to, and all of those must only read. Any
+  other `$` variable still asks (not the `$` that ends a pattern, `grep "end$"`),
+  as one you pass to commands may hold a secret. So run too a toolchain asked its version (`node -v`, `python --version`, `gcc --version`),
   the programs that say what the machine is with their flags that print (`uname -sm`, `sw_vers -productVersion`, `arch`,
   `hostname -s`, `date +%F`, `date -d @1700000000` where date is GNU's (not macOS's, whose -d sets the clock's summer
   time), `nproc`, `whoami`, `id -un`; never `hostname <name>` or `date <time>`, which set them, nor
   `arch -arm64 <program>`, which runs one), and
-  git's reading forms (`git status`, `log`, `diff`, `show`, `grep`, `ls-files`, `blame`, `branch --list` and their like) with the options that only
+  git's reading forms (`git status`, `log`, `diff`, `show`, `grep`, `ls-files`, `blame`, `branch -a`, `stash list` and their like) with the options that only
   read, run in the project's folder itself when it holds its own `.git`. On Windows the same Git commands work
   from PowerShell when Filament can verify `git.exe` on PATH and every argument is literal. Try `git diff --stat`
   or `git log -5 --oneline`. PowerShell can also read files and shape a pipeline with `Get-Content`, `Get-ChildItem`,
