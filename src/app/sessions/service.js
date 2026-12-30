@@ -224,10 +224,7 @@ const PAGE_KINDS = Object.freeze(["note", "error", "status"]);
 /** A send's own name, as the page makes it (`sendId`): letters, digits, `-` and `_`. */
 export const SEND_ID = /^[A-Za-z0-9_-]{8,64}$/;
 export const SEND_ID_WORDS = "sendId is your own name for what you send, 8 to 64 letters, digits, - and _: asked again by it, it goes once";
-/** The name of a send that carries on a message its run never read: every window that followed the run sends it by the
- *  same one (ui/harness/lib/api.js `noteSendId`). */
-const NOTE_SEND = /^note-/;
-/** The row of the send menu a turn's message went by, as the page's `x-filament-via` head says it (api.js `viaHeader`). */
+/** The row of the send menu a turn's message went by, as the page's `x-filament-via` head says it (queue-rules.js `viaHeader`). */
 const VIA = /^row=([a-z][a-z-]{0,39}); by=(key|click|auto)$/;
 /**
  * The send menu's row a turn's message went by, for its row to keep (the owner's of 11-09: so the rows' use can be
@@ -4528,7 +4525,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    *   `by: "guide"`: a watcher's guidance to the chat it watches (app/watchers/guidance.js): `content` must read as one
    *   (core/watchers.js `isGuidance`); a turn of Filament's own, in the chat's own mode, refused (`extra.guide`) on a
    *   wake's conditions ("room", "asking", "stopped") — its sender keeps it and sends it as the chat lets go
-   *   The `x-filament-via` head (api.js `viaHeader`): the send menu's row the message went by, kept on the turn's row
+   *   The `x-filament-via` head (queue-rules.js `viaHeader`): the send menu's row the message went by, kept on the turn's row
    * @param {import("node:http").IncomingMessage} req @param {import("node:http").ServerResponse} res
    * @param {{ receivedAt?: number, bodyAt?: number, sentAt?: number | null } | null} [arrival] the route's stamps (turnClock)
    * @param {{ commands?: boolean, lent?: boolean, unpressed?: string | null, unheld?: () => import("../../services/session-writers.js").Refused | null }} [o]  `unheld`: what
@@ -4652,7 +4649,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
 
   /**
    * Refuses a message the chat took already, by its sender's own name for it (`sendId`): one asked again as its answer
-   * was never heard, or one another window sent (`NOTE_SEND`). It hears what the first became (`sent`), however late.
+   * was never heard, or one another window sent (queue-rules.js `noteSendId`). It hears what the first became (`sent`), however late.
    * While the first is still on its way this one waits until it has a turn, or ended with none, where this one goes.
    * @param {string} id @param {Send} send @param {Set<Send>} pending  the chat's sends on their way, in the order they came
    */
@@ -4660,15 +4657,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const name = send.name;
     if (!name) return;
     const chainId = chainOf(id).id;
-    const became = () => {
-      const kept = archive().sentAs(chainId, name);
-      if (kept || !NOTE_SEND.test(name)) return kept;
-      // A note a turn took before the archive kept names apart is on that turn alone.
-      const took = archive().getTurns(chainId, { last: NEXT_LOOKED }).find((t) => t.meta?.sends?.includes(name));
-      return took ? { turn: took.n, requestId: took.requestIds?.at(-1) ?? null } : null;
-    };
     for (;;) {
-      const was = became();
+      const was = archive().sentAs(chainId, name);
       if (was) throw refusal(409, "this message went already", { sent: true, ...was });
       const first = [...pending].find((s) => s === send || s.name === name);
       if (!first || first === send) return;

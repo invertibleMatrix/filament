@@ -255,6 +255,8 @@ const PLACES_KEPT = 256;
 export const LEGS_KEPT = 4096;
 // How many of the page's sends a turn keeps the names of (`beginTurn`'s `send`): each try of its message is one.
 const SENDS_KEPT = 20;
+// How many of a chat's newest turns are read for a name the archive's own table has not got (`sentAs`).
+const SENT_LOOKED = 20;
 
 const sha1 = (s) => createHash("sha1").update(s).digest("hex");
 const parseJson = (s, dflt) => {
@@ -6000,16 +6002,31 @@ export class Archive {
   /**
    * What came of something sent by its sender's own name for it (`sendId`), kept with the chat it went to: a message's
    * turn, a note's run. A new chat's is kept under no chat (""), so its start is known once the chat is deleted. The
-   * first word on a name stands.
+   * first word on a name stands. A chat that goes to another machine takes its turns along and not this table, so each
+   * name is on its turn too: a message's in `meta.sends` (`beginTurn`), a note's on the turn it went into, in `meta.noted`.
    * @param {string} chainId @param {string} name @param {Record<string, unknown>} made
    */
   keepSent(chainId, name, made) {
     this.#q("INSERT OR IGNORE INTO sent (chain_id, name, at, made_json) VALUES (?, ?, ?, ?)").run(String(chainId), String(name), this.now(), JSON.stringify(made));
+    if (!made.run) return;
+    const turn = this.#q("SELECT id, meta_json FROM turns WHERE chain_id = ? ORDER BY n DESC LIMIT 1").get(String(chainId));
+    if (turn) this.mergeTurnMeta(turn.id, { noted: [...(parseJson(turn.meta_json, null)?.noted ?? []), [String(name), made]].slice(-SENDS_KEPT) });
   }
-  /** What came of it, or null where nothing by that name went there (`keepSent`). @param {string} chainId @param {string} name @returns {Record<string, any> | null} */
+  /**
+   * What came of it, or null where nothing by that name went there (`keepSent`): the table's word, else that of the
+   * chat's newest turns, for one sent before the chat came to this machine.
+   * @param {string} chainId @param {string} name @returns {Record<string, any> | null}
+   */
   sentAs(chainId, name) {
     const row = this.#q("SELECT made_json FROM sent WHERE chain_id = ? AND name = ?").get(String(chainId), String(name));
-    return row ? parseJson(row.made_json, null) : null;
+    if (row) return parseJson(row.made_json, null);
+    for (const t of this.#q("SELECT n, request_ids_json, meta_json FROM turns WHERE chain_id = ? ORDER BY n DESC LIMIT ?").all(String(chainId), SENT_LOOKED)) {
+      const meta = parseJson(t.meta_json, null);
+      const note = meta?.noted?.find((/** @type {[string, Record<string, any>]} */ one) => one[0] === name);
+      if (note) return note[1];
+      if (meta?.sends?.includes(name)) return { turn: Number(t.n), requestId: parseJson(t.request_ids_json, []).at(-1) ?? null };
+    }
+    return null;
   }
 
   // ---- letters between a thread and its lead ---------------------------------------------------------------------

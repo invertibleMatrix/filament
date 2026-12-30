@@ -288,6 +288,25 @@ describe("a chat's package", () => {
     assert.deepEqual(await here.chats.settle({ ...o, back: true }), { put: false, apart: [] }, "done once");
   });
 
+  test("a message and a note the chat took are known there by the names they were sent by", async () => {
+    const here = machine("names"), there = machine("names-there");
+    const { id } = here.archive.chainForKey("n:names", { cwd: HOME, client: "harness", model: "m" });
+    const asked = { requestId: "r-1", model: "m", upstream: "u", userMessage: user("build it"), send: "phone-message" };
+    const { turnId } = here.archive.beginTurn(id, asked);
+    here.archive.keepSent(id, "phone-note", { run: "run-1", message: { id: "m1" } });
+    here.archive.finishTurn(turnId, { finalMessage: says("built"), requestId: "r-1" });
+    const { pack, at } = steps("names");
+    await here.chats.pack([id], { out: pack, seal });
+    await there.chats.stage({ from: pack, seal, at });
+    await there.chats.settle({ at, ids: [id], transfer: "t1", projects: [there.archive.ensureProject(THERE).id], homes: [{ was: HOME, now: THERE }] });
+    for (const { archive } of [here, there]) {
+      assert.deepEqual(archive.sentAs(id, "phone-message"), { turn: 1, requestId: "r-1" });
+      assert.deepEqual(archive.sentAs(id, "phone-note"), { run: "run-1", message: { id: "m1" } });
+      assert.equal(archive.sentAs(id, "phone-other"), null);
+    }
+    assert.deepEqual(there.archive.getTurns(id)[0].meta.sends, ["phone-message"], "the note is no message the turn began with");
+  });
+
   test("a turn with no mark of who began it is read as it was where the chat came from, in its forks too", async () => {
     const here = machine("since"), there = machine("since-there", { others: 1 });
     here.archive.schemaMetaSet("bySince", 12_345);

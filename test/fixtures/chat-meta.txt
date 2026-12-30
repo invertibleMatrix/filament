@@ -166,6 +166,7 @@ turn keptMarks: as it is
 turn letters: as it is
 turn moveOffer: stays
 turn moved: as it is
+turn noted: as it is
 turn notice: as it is
 turn opening: as it is
 turn openings: as it is
