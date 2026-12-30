@@ -34,6 +34,7 @@ export function farOf({ view: { settings }, cache, spent, live }: Pick<Figures, 
   const sum = parts.reduce((n, { usd }) => n + usd, 0);
   const { rows } = byModelRows(usage);
   const agents = usage?.agents;
+  const saved = Number(usage?.savedUsd) || 0;
   const share = (paid: unknown, list: unknown) => usd(Math.max(0, (atList ? Number(list) : Number(paid)) || 0));
   const unlisted = Number(usage?.listUnpriced) || Number(usage?.unpriced) || 0;
   return {
@@ -50,7 +51,8 @@ export function farOf({ view: { settings }, cache, spent, live }: Pick<Figures, 
       { icon: "messageSquare" as const, tone: "blue" as const, name: "This chat’s agent", sub: "Its own turns", figure: share(Number(usage.usd) - Number(agents.usd), Number(usage.listUsd) - Number(agents.listUsd)) },
       { icon: "bot" as const, tone: "purple" as const, name: "Sub-agents", sub: many(Number(agents.requests), "request"), figure: share(agents.usd, agents.listUsd) },
     ] : [],
-    saved: cache.saved(),
+    /** What the cache saved, or cost while more was written to it than was read back. */
+    saved: cache.saved() ? { good: saved >= 0, label: saved < 0 ? "Cost of the cache" : "Saved by the cache", words: usd(Math.abs(saved)) } : null,
     left: unlisted && !unknown ? `${many(unlisted, "request")} had no list price when ${unlisted === 1 ? "it" : "they"} ran, so the figures leave ${unlisted === 1 ? "it" : "them"} out.` : "",
   };
 }

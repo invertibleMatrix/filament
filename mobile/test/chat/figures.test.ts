@@ -51,7 +51,13 @@ describe("the context it holds", () => {
     await weighing.look(state, 1);
     await weighing.look(state, 1);
     expect(asked).toEqual(["/compose?dry=1"]);
-    expect(of(setup, turns, { weighed: weighing.now.get() }).face.tokens).toBe(12_000);
+    const figures = of(setup, turns, { weighed: weighing.now.get() });
+    expect(figures.face.tokens).toBe(12_000);
+    // What the request before it was made of is not what the chat holds now.
+    expect(figures.newest).toBe("");
+    // Another try of the same turn counts for itself.
+    const [last] = turns;
+    expect(of(setup, [{ ...last!, requestIds: ["r1", "r1b"], facts: held(80_000, OWN) } as Turn], { weighed: weighing.now.get() }).face.tokens).toBe(80_000);
     expect(of(setup, [...turns, { ...turns[0]!, n: 2, turnId: 2 } as Turn], { weighed: weighing.now.get() }).face.tokens).toBe(150_000);
   });
 
@@ -70,10 +76,12 @@ describe("the context it holds", () => {
     const [setup, turns] = [set(OWN), await turnsOf({ facts: held(90_000, CODER), settingsHash: CODER })];
     // Before its machine said where it moves: a figure of the side that answered last.
     expect(of(setup, turns).live.move).toMatchObject({ pending: true });
-    const weighing = createWeighing(async (path) => (path === "/switch/next" ? { move: { from: "Claude Code", fromAgent: true, to: OWN, loop: true, window: 400_000, usable: 400_000, starts: 30_000 } } : { moving: { fromAgent: true } }));
+    const weighing = createWeighing(async (path) => (path === "/switch/next" ? { move: { from: "Claude Code", fromAgent: true, to: OWN, loop: true, window: 400_000, usable: 400_000, starts: 30_000 } } : { moving: { fromAgent: true }, current: { compactedSince: true, whole: 30_000, window: 400_000 } }));
     await weighing.look(stateOf(setup.settings, turns), 1);
     const figures = of(setup, turns, { weighed: weighing.now.get() });
     expect(figures.agent).toBe(true);
+    // Not what the next reader starts with.
+    expect(figures.face.tokens).toBe(90_000);
     expect(figures.face.next).toMatchObject({ window: 400_000, line: { tokens: 340_000 } });
     const said = contextOf(figures, { setup, book, inside, record: null, asks: false });
     expect(said.parts).toHaveLength(2);
@@ -83,6 +91,17 @@ describe("the context it holds", () => {
 });
 
 describe("a turn that runs", () => {
+  it("has just used its cache as it begins", async () => {
+    const gauge = createGauge();
+    const turns = await turnsOf({ facts: held(90_000, OWN), settingsHash: OWN });
+    const setup = set(OWN);
+    setup.settings!.usage!.last!.at = Date.now() - 3_600_000;
+    const cold = () => of(setup, turns, { gauge: gauge.now.get() }).cache.coldNow();
+    expect(cold()).toBe(true);
+    gauge.begin(Date.now());
+    expect(cold()).toBe(false);
+  });
+
   it("says what it holds as it goes, a second at the soonest, and what stood last once it is over", () => {
     const gauge = createGauge();
     const saw: number[] = [];
@@ -154,6 +173,17 @@ describe("what it has cost", () => {
     expect(far.went.parts.reduce((sum, part) => sum + part.far, 0)).toBeCloseTo(1);
     expect(far.models.map(({ figure }) => figure)).toEqual(["$2.50", "$0.62"]);
     expect(far.who.map(({ name, figure }) => [name, figure])).toEqual([["This chat’s agent", "$2.50"], ["Sub-agents", "$0.62"]]);
+  });
+
+  it("says what the cache cost while more was written to it than was read back", async () => {
+    const turns = await turnsOf({ facts: held(90_000, CODER), settingsHash: CODER });
+    const saved = (usd: number) => {
+      const setup = set(CODER);
+      Object.assign(setup.settings!.usage!, { savedUsd: usd, savedRequests: 3 });
+      return farOf(of(setup, turns), { turns, earlier: 0 }).saved;
+    };
+    expect(saved(0.5)).toEqual({ good: true, label: "Saved by the cache", words: "$0.50" });
+    expect(saved(-0.08)).toEqual({ good: false, label: "Cost of the cache", words: "$0.08" });
   });
 
   it("knows its cache cold once the time its machine gave is over", async () => {

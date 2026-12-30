@@ -102,6 +102,23 @@ describe("the Context sheet", () => {
     expect(page.did()).toEqual([]);
   });
 
+  it("reads again what fills its agent's window as its count moves, five seconds apart at the soonest", async () => {
+    let read = 0;
+    page = await show({ ...given, beside: { ...given.beside, window: () => (read++, WINDOW) } });
+    const it = await context();
+    expect(it.getByLabelText("45%, 90K of 200K")).toBeTruthy();
+    expect(read).toBe(1);
+    for (let i = 1; i <= 8; i++) {
+      page.beside.transcript = talked(104_000 + i * 2000, { version: `v.${i + 1}` });
+      await act(async () => { page.mine.chats.at("m:mac/chat:store")!.again(); });
+      await pass(1000);
+    }
+    expect(it.getByLabelText("60%, 120K of 200K")).toBeTruthy();
+    expect(read).toBe(2);
+    for (let i = 0; i < 20; i++) await pass(1000);
+    expect(read).toBe(3);
+  });
+
   it("starts its agent's session afresh", async () => {
     page = await show({ ...given, answers: { [`POST ${AT}/reset`]: { note: "its next turn starts a fresh session" } } });
     await press((await context()).getByRole("button", { name: "Reset" }));
@@ -123,6 +140,21 @@ describe("the Status sheet", () => {
     page = await show({ beside: beside() });
     const says = texts(await status());
     expect(says).toEqual(expect.arrayContaining(["Working", "1 agent · 1 command", "The turn is over; what it started goes on", "Agent a1", "npm run dev", "Play it with two thumbs", "1 message from agents opens your next turn"]));
+  });
+
+  it("says where a turn runs that this phone does not follow", async () => {
+    page = await show({ beside: { transcript: talked(90_000, { live: { window: "claude", requestId: "r9", startedAt: 1 }, windows: [{ window: "claude", clientLabel: "Claude Code" }] }) } });
+    const it = await sheet(/^What runs now|^Working/);
+    expect(it.getByText("Working")).toBeTruthy();
+    expect(it.getByText("Its turn runs in Claude Code: what it does is shown there.")).toBeTruthy();
+    expect(it.queryByRole("button", { name: "Stop" })).toBeNull();
+  });
+
+  it("stops a compaction by itself, where no turn makes it", async () => {
+    page = await show({ beside: { transcript: talked(90_000, { compacting: { since: Date.now(), stoppable: true } }) }, answers: { [`POST ${AT}/compact/stop`]: { ok: true } } });
+    await press((await sheet(/^A compaction makes room/)).getByRole("button", { name: "Stop" }));
+    await settle();
+    expect(page.did()).toEqual([[`POST ${AT}/compact/stop`, undefined]]);
   });
 
   it("ends a command once the person is sure, and an agent at once", async () => {
@@ -181,6 +213,28 @@ describe("a turn that runs", () => {
     await settle();
     expect(used).toBe(at + 1);
     expect(button("Context, 60 percent used")).toBeTruthy();
+  });
+
+  it("is stopped with the compaction it makes", async () => {
+    const { beside: { transcript }, ...more } = running("r1");
+    page = await show({ ...more, beside: { transcript: { ...transcript, compacting: { since: Date.now() } } } });
+    await press((await sheet(/^A compaction makes room/)).getByRole("button", { name: "Stop" }));
+    await settle();
+    expect(page.did()).toEqual([[`POST ${AT}/stop`, expect.anything()]]);
+  });
+
+  it("has room made at once where it ended before the person chose", async () => {
+    const OWN = "openrouter/z-ai/glm-5.3";
+    page = await show({ ...running("r1"), run: { kind: "harness" }, ranOn: { model: OWN, upstream: "openrouter" }, answers: { [`GET ${AT}/settings`]: { flat: { "model.name": OWN }, effective: { model: { name: OWN } }, sources: {}, hash: "h" }, [`POST ${AT}/compact`]: { compaction: { method: "fold", fromTurn: 1, toTurn: 1 } } } });
+    const it = await sheet(/^Context/);
+    await press(it.getByRole("button", { name: "Compact now…" }));
+    await settle();
+    page.beside.transcript = talked(90_000, { version: "v.2" });
+    await act(async () => { page.mine.chats.at("m:mac/chat:store")!.again(); });
+    await settle();
+    await press(it.getByRole("button", { name: /^Compact/ }));
+    await settle();
+    expect(page.did().map(([ask]) => ask)).toEqual([`POST ${AT}/compact`]);
   });
 
   it("is ended from the Status sheet, which says for how long it has run", async () => {

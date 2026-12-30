@@ -24,7 +24,8 @@ export function figuresOf({ turns, setup, book, gauge, weighed, cache }: { turns
   const move = streaming ? null : stands ? weighed.move : unsure ? { pending: true, ...moveKnown(weighed, turns.length) } : null;
   // The side whose count it is: what runs the turn, or answered last where the next message goes elsewhere.
   const agent = streaming && gauge.kind ? gauge.kind === "coding-agent" : typeof move?.fromAgent === "boolean" ? move.fromAgent : family ? !!family.codingAgent : !!settings?.engine?.coder;
-  const facts = (stands && !streaming ? weighed.after : null) ?? factsAfterBoundary(meterCompactionOf(turns as any[], newest), view) ?? newest?.facts ?? null;
+  const after = (stands && !streaming ? weighed.after : null) ?? factsAfterBoundary(meterCompactionOf(turns as any[], newest), view);
+  const facts = after ?? newest?.facts ?? null;
   const live = { ...gauge, rec: null, usage: null, facts, estimate: 0, agent, move };
   const login = book.accounts.find(({ upstream }) => upstream === ((streaming && gauge.upstream) || family?.upstream));
   const state = () => {
@@ -34,8 +35,8 @@ export function figuresOf({ turns, setup, book, gauge, weighed, cache }: { turns
   };
   return {
     view, live, agent,
-    /** The request that counted it last, "" for none. */
-    newest: String(newest?.requestIds.at(-1) ?? ""),
+    /** The request that counted it last, "" for none, and where room was made since. */
+    newest: after ? "" : String(newest?.requestIds.at(-1) ?? ""),
     /** The coding agent whose count it is, by its name. */
     who: (agent && login?.agentName) || "The agent",
     face: windowFace(view, live),

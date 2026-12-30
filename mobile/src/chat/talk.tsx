@@ -37,7 +37,8 @@ export type TalkActs = {
   set: (change: Change) => void;
   /** Room in what it holds: at the next step of a turn of Filament's own agent, once the turn that runs was stopped, or now. */
   compact: (how?: How) => void;
-  compactAtStep: () => void;
+  /** As its running turn's next step begins; at once, and how, where that turn is over by now. */
+  compactAtStep: (how: How) => void;
   stopAndCompact: () => void;
   uncompact: (compaction: number) => void;
   /** Its coding agent starts a new session. */

@@ -46,7 +46,7 @@ export function createOpenChats({ wire, kept, feeds }: { wire: Pick<Wire, "at" |
   let shown = "";
   let stops: (() => void)[] = [];
 
-  function make({ machine, chain }: Place) {
+  function make(key: string, { machine, chain }: Place) {
     const unfolded = createStore<Unfolded>({ keys: new Set(), mine: false });
     /** The work of the turn that ran last: it stands open as it comes, and until the next turn begins, unless the person folds it. */
     let work = "";
@@ -59,7 +59,9 @@ export function createOpenChats({ wire, kept, feeds }: { wire: Pick<Wire, "at" |
     const rows = derive([reading.now, unfolded], createLaying(reading.now, unfolded));
     const folder = () => String(rowIn(feeds.get().by[machine]?.rows ?? {}, chain)?.cwd ?? "");
     return {
-      ...reading, rows, unfolded, folder, place: { machine, chain }, behind: createBehind({ at: () => wire.at(machine), chain }),
+      ...reading, rows, unfolded, folder,
+      /** What moved in a chat that was left is read as it is looked at again. */
+      again: () => { if (shown === key) reading.again(); }, place: { machine, chain }, behind: createBehind({ at: () => wire.at(machine), chain }),
       beside: createBeside({ ask: reading.ask, chain, folder }), weighing: createWeighing((path) => reading.ask(`/api/sessions/${encodeURIComponent(chain)}${path}`)),
       turn(key: string) {
         if (key === work) work = "";
@@ -79,7 +81,7 @@ export function createOpenChats({ wire, kept, feeds }: { wire: Pick<Wire, "at" |
   function at(key: string): OpenChat | null {
     const place = chainIn(key);
     if (!place) return null;
-    const chat = held.get(key) ?? make(place);
+    const chat = held.get(key) ?? make(key, place);
     held.delete(key);
     held.set(key, chat);
     for (const [old, one] of held) {

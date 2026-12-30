@@ -7,9 +7,9 @@ import type { Turn } from "./reading";
 /** Which state that was, and at how many turns. `after`: what it holds since its newest turn, null where that turn's own count stands. `move`: null for none. */
 export type Weighed = { state: string; turns: number; after: any; move: any };
 
-/** The state a chat is in: its settings, its turns and what was compacted of them. */
+/** The state a chat is in: its settings, its turns with the newest's last request, which another try of it moves, and what was compacted of them. */
 export const stateOf = (settings: any, turns: readonly Turn[]) =>
-  [settings?.hash ?? "", turns.at(-1)?.n ?? 0, Math.max(0, ...turns.flatMap((turn) => [...turn.boundaries, ...turn.boundariesAfter]).map((row) => Number(row.id) || 0))].join(" ");
+  [settings?.hash ?? "", turns.at(-1)?.n ?? 0, turns.at(-1)?.requestIds.at(-1) ?? "", Math.max(0, ...turns.flatMap((turn) => [...turn.boundaries, ...turn.boundariesAfter]).map((row) => Number(row.id) || 0))].join(" ");
 
 /** What the last weighing knew of a move that a change of its settings leaves as it was: who answered last, and the window its next reader weighs it in. */
 export function moveKnown({ turns, move }: Weighed, now: number) {
@@ -30,7 +30,8 @@ export function createWeighing(ask: (path: string) => Promise<any>) {
         const { moving, current } = (await ask("/compose?dry=1")) ?? {};
         if (asked !== state) return;
         const known = moveKnown(now.get(), turns);
-        now.set({ state, turns, after: factsAfterCompaction(current) ?? factsOfFreshStart(current), move: moving ? { ...known, fromAgent: !!moving.fromAgent } : null });
+        // Where it moves, that is what its next reader starts with: the figure stays the one's that answered last.
+        now.set({ state, turns, after: moving ? null : factsAfterCompaction(current) ?? factsOfFreshStart(current), move: moving ? { ...known, fromAgent: !!moving.fromAgent } : null });
         if (!moving) return;
         const { move } = (await ask("/switch/next")) ?? {};
         if (asked === state && move) now.set({ move });

@@ -69,7 +69,9 @@ function Reach() {
 
 /** `run`: what is known of the turn that works there. `answers`: what the machine says of these, by the beginning of `<method> <path>`. `beside`: what it says of the chat itself, by the beginning of what is asked of it. */
 type Given = { run?: Record<string, unknown> | null; ranOn?: object; answers?: Record<string, unknown>; beside?: Record<string, unknown> };
-export async function show({ run = null, ranOn, answers = {}, beside = {} }: Given = {}) {
+export async function show({ run = null, ranOn, answers = {}, beside: says = {} }: Given = {}) {
+  // Its own, which a test may change as it goes.
+  const beside = { ...says };
   const made = given({ view: { chat: "m:mac/chat:store" } });
   if (ranOn) made.say("mac", [{ id: "chat:store", ranOn }]);
   if (run) made.say("mac", [{ ...WORKS, at: Date.now() }]);

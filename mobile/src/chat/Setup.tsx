@@ -127,9 +127,12 @@ export function ChatSetup({ children }: { children: ReactNode }) {
       run,
       set: change,
       compact: (how) => void run(does.compact(place, how)),
-      compactAtStep() {
-        const turn = reads?.now.get().turns.findLast(({ status }) => status === "streaming");
-        if (turn?.runId) void run(does.compactAtStep(place, turn.runId, sessionMethod({ settings: setup().settings }) === "fold"));
+      compactAtStep(how) {
+        const { turns = [], live = null } = reads?.now.get() ?? {};
+        const turn = turns.findLast(({ status }) => status === "streaming");
+        // It ended while the person chose: room is made between turns then.
+        if (!turn && !live) void run(does.compact(place, how));
+        else if (turn?.runId) void run(does.compactAtStep(place, turn.runId, sessionMethod({ settings: setup().settings }) === "fold"));
         else say("The turn hasn’t opened its run yet: try again in a few seconds.");
       },
       stopAndCompact() {

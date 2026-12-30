@@ -9,8 +9,10 @@ import { cancelTitle, comeBackRow, DROP_AGAIN_TITLE, idleWakeRow, wakeAgainLeft,
 import { commandRows } from "../../../src/ui/harness/lib/commands.js";
 import { compactingParts } from "../../../src/ui/harness/lib/compacting-words.js";
 import { agentRow, askingRows, elapsed, nowWords, planAround, stillOpenRows, type StatusModel } from "../../../src/ui/harness/lib/status-words.js";
+import { chatKey } from "../../../src/ui/rules/family.js";
 import type { Done } from "../acts/acts";
 import { SureSheet } from "../acts/sheets";
+import { useDesk } from "../chats/desk";
 import { Icon } from "../look/Icon";
 import { useColors } from "../look/Look";
 import { Arc } from "../look/Mark";
@@ -42,7 +44,15 @@ function useSecond() {
   return now;
 }
 
-function Its({ chat: { beside } }: { chat: OpenChat }) {
+/** Where its turn runs that this phone does not follow, "" for one that has only begun; null where none does. */
+function useElsewhere({ now, place }: OpenChat) {
+  const works = useDesk((desk) => !!desk.chats[chatKey(place.machine, place.chain)]?.running);
+  const at = useStore(now, ({ rest }) => (rest.live?.window && rest.live.window !== "harness" ? String(rest.windows?.find((one: any) => one.window === rest.live.window)?.clientLabel || "another program") : ""));
+  return works || at ? at : null;
+}
+
+function Its({ chat }: { chat: OpenChat }) {
+  const { beside } = chat;
   const { place } = useTalk();
   const { box } = useMine();
   const say = useToast();
@@ -57,14 +67,17 @@ function Its({ chat: { beside } }: { chat: OpenChat }) {
   const { lead, more } = capsuleOf(runs, now);
   const { turn, compacting } = runs;
   const live = turn?.phase === "running" || turn?.phase === "asks";
-  const stop = () => void (compacting ? box.stopRoom(place) : box.stop(place)).catch((why: Error) => say(why.message));
+  const elsewhere = useElsewhere(chat);
+  // One that a turn makes stops with that turn.
+  const alone = !!compacting?.stoppable;
+  const stop = () => void (alone ? box.stopRoom(place) : box.stop(place)).catch((why: Error) => say(why.message));
   const parts = partsOf(runs, now);
   return (
     <Sheet
-      title={lead || "Nothing runs now"} sub={live && turn.startedAt ? `This turn, ${elapsed(now - turn.startedAt)} so far` : more || undefined}
-      end={live || compacting ? <Button small icon="square" disabled={stopping} onPress={stop}>{stopping ? "Stopping…" : "Stop"}</Button> : undefined}
+      title={lead || (elsewhere === null ? "Nothing runs now" : "Working")} sub={live && turn.startedAt ? `This turn, ${elapsed(now - turn.startedAt)} so far` : more || undefined}
+      end={live || alone ? <Button small icon="square" disabled={stopping} onPress={stop}>{stopping ? "Stopping…" : "Stop"}</Button> : undefined}
     >
-      <SheetScroll>{parts.length ? parts : <Note>Nothing else runs for this chat now.</Note>}</SheetScroll>
+      <SheetScroll>{parts.length ? parts : <Note>{!elsewhere ? "Nothing else runs for this chat now." : `Its turn runs in ${elsewhere}: what it does is shown there.`}</Note>}</SheetScroll>
     </Sheet>
   );
 }

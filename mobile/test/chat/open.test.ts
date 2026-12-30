@@ -134,9 +134,21 @@ describe("the chat before the person", () => {
     made.moved(5);
     await settle();
     expect(transcripts()).toEqual([]);
+    // Nor for something done in it whose answer came late.
+    made.chat.again();
+    await settle();
+    expect(transcripts()).toEqual([]);
     made.chats.show(KEY);
     await settle();
     expect(transcripts()).toHaveLength(1);
+  });
+
+  it("keeps nothing of what ran in it, or was to come, for when its machine is away", async () => {
+    const made = there({ rest: { compacting: { since: 1 }, agentTasks: [{ id: "t" }], commands: [{ id: "c" }], comeBack: { at: 1 }, idleWake: { at: 1 }, wakeAgain: { at: 1 }, windows: [] } });
+    made.chats.show(KEY);
+    await settle();
+    expect(made.chat.now.get().rest.compacting).toBeTruthy();
+    expect((made.pages.at(-1) as { rest: object }).rest).toEqual({ windows: [] });
   });
 
   it("is told to its machine once its words are there, and that it was left", async () => {

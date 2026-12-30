@@ -55,6 +55,8 @@ const revs = new WeakMap<Turn, number>();
 export const revOf = (turn: Turn) => revs.get(turn) ?? 0;
 const over = (turn: Turn) => turn.status !== "streaming" && (turn.status !== "open" || !!turn.cutOff);
 const answerOf = (turn: Turn) => splitNote(turn.held?.tail.blocks ?? turn.blocks, turn.note);
+/** What a machine says goes on in a chat beside its turns, or comes later. */
+const GOES_ON = new Set(["live", "compacting", "agentTasks", "commands", "comeBack", "idleWake", "wakeAgain"]);
 const isHeld = (page: any): page is Held => typeof page?.version === "string" && Array.isArray(page.turns) && Array.isArray(page.bounds);
 
 export function createReading({ at, chain, page, began }: {
@@ -142,9 +144,9 @@ export function createReading({ at, chain, page, began }: {
     take(whole);
     page.keep(kept(whole));
   }
-  /** What the phone keeps: the newest turns alone, with what stands among them. What ran then is no word of what runs. */
-  const kept = ({ rest: { live: _, ...rest }, ...read }: Held): Held => {
-    const all = { ...read, rest };
+  /** What the phone keeps: the newest turns alone, with what stands among them. What ran then, or was to come, is no word of what does. */
+  const kept = (read: Held): Held => {
+    const all = { ...read, rest: Object.fromEntries(Object.entries(read.rest).filter(([name]) => !GOES_ON.has(name))) };
     if (all.turns.length <= FIRST) return all;
     const turns = all.turns.slice(-FIRST);
     const first = turns[0].n;

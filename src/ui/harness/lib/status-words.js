@@ -16,7 +16,7 @@ import { drawnView, pageOf } from "./plan-state.js";
  * @typedef {{ plan?: any[], graph?: any, planned?: "plan" | "graph" | null, subagents?: any[], subagentsQueued?: number, agentTasks?: { who: string, tasks: any[] } | null,
  *   goal?: any, git?: any, terminals?: any[],
  *   turn?: { phase: string, startedAt: number | null, round: number, error: string, doing?: string, state?: string | null, asks?: string } | null,
- *   compacting?: { since?: number, percent?: number | null } | null,
+ *   compacting?: { since?: number, percent?: number | null, stoppable?: boolean } | null,
  *   coder?: { name: string, sentAt: number | null } | null,
  *   commands?: import("./commands.js").CommandRow[], cwd?: string, nameOf?: (agent: string) => string,
  *   comeBack?: import("./come-back.js").ComeBack | null, idleWake?: import("./come-back.js").IdleWake | null,
@@ -56,7 +56,7 @@ const counted = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
  * runs or waits. A come-back beside any other state keeps that state's capsule, and its title says when it comes back;
  * so does the try again beside work still running. `lead` and `more` are its two parts, a rule between them.
  * @param {{ turn: { phase: string, startedAt: number | null, round: number, error: string } | null,
- *   compacting: { since?: number, percent?: number | null } | null, working: number, asking: number, tasks: number, commands?: number,
+ *   compacting: { since?: number, percent?: number | null, stoppable?: boolean } | null, working: number, asking: number, tasks: number, commands?: number,
  *   comeBack?: import("./come-back.js").ComeBack | null, idleWake?: import("./come-back.js").IdleWake | null,
  *   wakeAgain?: import("./come-back.js").WakeAgain | null, open?: { waits: number, failed: number }, now: number }} s
  *   `working`, `asking`: the chat's agents at work and those of them that ask you; `tasks`: its coding agent's own

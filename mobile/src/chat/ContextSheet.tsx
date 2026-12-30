@@ -1,6 +1,6 @@
 // What the open chat holds of its model's window, where it counts as full, and how room is made in it. A step of it opens
 // in its place, with the way back.
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import { foldOfferWords, isClientView } from "../../../src/ui/harness/lib/room-ways.js";
 import { lineFromWords, windowTokensOf } from "../../../src/ui/harness/lib/context-figures.js";
@@ -22,6 +22,8 @@ import { RoomWays, roomOf, useRoomCard } from "./Room";
 import { useStands, useTalk, useTalks } from "./talk";
 import { useStore } from "../store/store";
 
+/** How long what fills an agent's window is let stand while its count moves. */
+const INSIDE_MS = 5000;
 type Step = "line" | "way" | "window" | "compact" | null;
 
 export function ContextSheet() {
@@ -34,8 +36,17 @@ function Its({ chat }: { chat: OpenChat }) {
   const { setup, book } = useTalks((now) => now);
   const now = useStands((state) => state);
   const windows = useStore(chat.now, ({ rest }) => rest.windows);
-  const { newest, agent } = now;
-  const { said: inside } = useAskedOf(chat.behind, agent ? chat.behind.window() : null);
+  const { newest, agent, face: { tokens: held } } = now;
+  const { said: inside, again } = useAskedOf(chat.behind, agent ? chat.behind.window() : null);
+  const read = useRef({ held, at: Date.now() });
+  useEffect(() => {
+    if (!agent || held === read.current.held) return;
+    const due = setTimeout(() => {
+      read.current = { held, at: Date.now() };
+      again();
+    }, Math.max(0, read.current.at + INSIDE_MS - Date.now()));
+    return () => clearTimeout(due);
+  }, [agent, held]);
   const { said: record } = useAskedOf(chat.behind, !agent && newest ? chat.behind.record(newest) : null);
   const context = contextOf(now, { setup, book, windows, inside, record, asks: now.runs.turn?.phase === "asks" });
   const back = <Button icon="chevronLeft" small label="Back to the context" onPress={() => go(null)} />;
@@ -211,8 +222,7 @@ function CompactStep({ chat }: { chat: OpenChat }) {
   const room = useRoomCard({ words: "", ask, can: CAN, behind: chat.behind, who: now.who });
   const act = () => {
     close();
-    if (ask.midTurn) acts.compactAtStep();
-    else acts.compact(roomOf(room.card));
+    (ask.midTurn ? acts.compactAtStep : acts.compact)(roomOf(room.card));
   };
   return (
     <SheetScroll key="compact">

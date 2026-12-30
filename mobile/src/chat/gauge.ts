@@ -47,10 +47,11 @@ export function createGauge() {
   return {
     now: now as Reads<Gauge>,
     begin(since: number) {
-      live = {};
+      // What it sends as it begins is written to its cache.
+      live = { usedAt: since };
       clearTimeout(wait);
       wait = undefined;
-      now.set({ ...STILL, streaming: true, since, model: "", upstream: "", tps: 0 });
+      now.set({ ...STILL, streaming: true, since, usedAt: since, model: "", upstream: "", tps: 0 });
     },
     /** What its machine calls the run. */
     met({ kind, meta }: { kind?: string; meta?: any }) {

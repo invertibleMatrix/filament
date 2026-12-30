@@ -42,7 +42,7 @@ function Its({ chat }: { chat: OpenChat }) {
             {went.guessed ? <Note>Estimated at the price of the chat’s model now.</Note> : null}
           </>
         ) : null}
-        {saved ? <View style={styles.apart}><Well><Item lead={<Tile icon="zap" tone="green" size={30} />} title="Saved by the cache" value={saved} /></Well></View> : null}
+        {saved ? <View style={styles.apart}><Well><Item lead={<Tile icon="zap" tone={saved.good ? "green" : "gray"} size={30} />} title={saved.label} value={saved.words} /></Well></View> : null}
         {models.length ? (
           <>
             <Label>By model</Label>
