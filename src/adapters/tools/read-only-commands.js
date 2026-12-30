@@ -1386,6 +1386,8 @@ const PROGRAMS = {
     if (!("operands" in p)) return p;
     const signed = p.given.find(([o, v]) => (/^--(?:format|pretty)$/.test(o) && /%[-+ ]?G|%\(\*?signature/.test(v)) || (o === "--sort" && v.includes("signature")));
     if (signed) return no(`git ${form} ${signed[0]}=${signed[1]}: git checks a signature by running a program`);
+    const shaped = rest.find((w) => w.globs.length && /^--(?:format|pretty|sort)=/.test(w.text));
+    if (shaped) return no(`git ${form} ${shaped.text}: a value with an unquoted glob — quote it`);
     if (form === "branch") {
       // Listing only: with a name and no --list, git branch makes one. Its operands are patterns, never paths.
       if (p.operands.length && !rest.some((w) => w.text === "--list" || /^-[a-z]*l[a-z]*$/.test(w.text))) return no("git branch lists only with --list: with a name, it makes a branch");
