@@ -99,7 +99,8 @@ const freePort = () =>
 /** @returns {{ pid: number, parent: number, name: string, line: string }[]} */
 function processes() {
   const out = execFileSync("powershell.exe", ["-NoProfile", "-Command", "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine | ConvertTo-Json -Compress"], { encoding: "utf8", windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
-  return JSON.parse(out).map((/** @type {any} */ p) => ({ pid: p.ProcessId, parent: p.ParentProcessId, name: String(p.Name || ""), line: String(p.CommandLine || "") }));
+  // Windows PowerShell writes a control character of a command line as it is, which no JSON may hold.
+  return JSON.parse(out.replace(/[\u0000-\u001f]/g, " ")).map((/** @type {any} */ p) => ({ pid: p.ProcessId, parent: p.ParentProcessId, name: String(p.Name || ""), line: String(p.CommandLine || "") }));
 }
 /** Every process under `pid`, it included where it still runs. @param {number} pid */
 function treeOf(pid, all = processes()) {
@@ -1410,11 +1411,18 @@ async function driveBrowser(portA, originA, debugA, dataA) {
             "its Browser pane",
           ).catch(() => false)
         : false;
-      /** The cast as the plain page draws it: its line, and the picture's box and source. */
-      const liveOf = () => evalIn(/** @type {any} */ (plain34), `(() => { const p = document.querySelector(".brw-picture"); const r = p?.getBoundingClientRect(); return { line: document.querySelector(".brw-line")?.textContent || "", jpeg: !!p && !p.classList.contains("hidden") && (p.src || "").startsWith("data:image/jpeg"), w: p?.naturalWidth || 0, h: p?.naturalHeight || 0, box: r ? { x: r.left, y: r.top, width: r.width, height: r.height } : null }; })()`);
-      // A cast's frame is drawn from its data; the 2 s picture is read from its address.
-      const live34 = pane34 === true ? await until(async () => { const l = await liveOf(); return l?.jpeg && l.w > 0 ? l : null; }, 20000, "the page live in the plain window").catch(() => null) : null;
+      // A red mark in the page's top right corner: where the video shows it, the video is the whole page.
+      if (view26) await evalIn(view26, `(() => { const b = document.createElement("div"); b.id = "mark34"; b.style.cssText = "position:fixed;right:0;top:0;width:60px;height:60px;background:red;pointer-events:none"; document.body.append(b); })()`).catch(() => null);
+      /** The cast as the plain page draws it: its line, and the video's box, size and whether the mark is at its place. */
+      const liveOf = () => evalIn(/** @type {any} */ (plain34), `(() => { const p = document.querySelector("canvas.brw-picture"); const r = p?.getBoundingClientRect(); const film = !!p && !p.classList.contains("hidden") && r.width > 0; const at = film ? [...p.getContext("2d").getImageData(Math.round(p.width * (1 - 30 / 1280)), Math.round((p.height * 30) / 800), 1, 1).data] : []; return { line: document.querySelector(".brw-line")?.textContent || "", film, placed: at[0] > 180 && at[1] < 90 && at[2] < 90, w: p?.width || 0, h: p?.height || 0, box: r ? { x: r.left, y: r.top, width: r.width, height: r.height } : null }; })()`);
+      // Pictures alone, or a video of a part of the page, are no pass here.
+      const live34 = pane34 === true ? await until(async () => { const l = await liveOf(); return l?.film && l.placed ? l : null; }, 20000, "the page live in the plain window").catch(() => null) : null;
       const said34 = live34 ? String((await liveOf())?.line || "") : "";
+      // How often it is drawn while the page moves: each piece draws on the canvas once.
+      if (view26) await evalIn(view26, `(() => { const b = document.createElement("div"); b.id = "moving34"; b.style.cssText = "position:fixed;right:0;bottom:0;width:120px;height:120px;background:teal;pointer-events:none"; document.body.append(b); let n = 0; const turn = () => { b.style.transform = "translateX(" + -(n++ % 300) + "px)"; if (b.isConnected) requestAnimationFrame(turn); }; turn(); })()`).catch(() => null);
+      const rate34 = live34 ? Number(await evalIn(/** @type {any} */ (plain34), `(async () => { const g = document.querySelector("canvas.brw-picture").getContext("2d"); const own = g.drawImage; let n = 0; g.drawImage = function (...a) { n++; return own.apply(this, a); }; await new Promise((r) => setTimeout(r, 1000)); n = 0; const from = performance.now(); await new Promise((r) => setTimeout(r, 3000)); delete g.drawImage; return Math.round((n * 1000) / (performance.now() - from)); })()`).catch(() => 0)) : 0;
+      await picture(plain34, "34-plain-window-moving");
+      if (view26) await evalIn(view26, `document.getElementById("moving34")?.remove()`).catch(() => null);
       await picture(plain34, "34-plain-window-live");
       // Take over, as a person: the pane's button. The Count button's point on the cast, as the page lays it out.
       const before34 = await countOf();
@@ -1443,9 +1451,9 @@ async function driveBrowser(portA, originA, debugA, dataA) {
       const back34 = gave34 === true ? await until(async () => (await (await call(portA, `/api/sessions/${encodeURIComponent(sid26)}/browser`)).json())?.taken === false, 10000, "the browser given back").catch(() => false) : false;
       const want34 = `Count ${Number(String(before34).replace(/\D/g, "") || 0) + 1}`;
       check(
-        "34. a window with no app of its own: the page live in its Browser pane by the app's cast; taken over there, a press on the cast lands on the page; given back",
-        bridgeless34 === true && !!live34 && live34.w === 1280 && live34.h === 800 && said34.startsWith("The page, live") && yours34 === true && pressed34 === want34 && back34 === true,
-        `${live34 ? `live, ${live34.w}×${live34.h} frames, "${said34.slice(0, 40)}"` : bridgeless34 === true ? `never live (${pane34 === true ? "its pane open" : "no pane"})` : code34.status === 200 ? "no plain window" : `its link refused: HTTP ${code34.status} ${String(code34.json?.error || "").slice(0, 120)}`}; ${yours34 === true ? "taken" : "not taken"}; the button ${before34 || "?"} → ${pressed34 || "unchanged"}; ${back34 === true ? "given back" : "not given back"}`,
+        "34. a window with no app of its own: the page live in its Browser pane as the app's video of it, 20 pictures a second or more while it moves; taken over there, a press on the cast lands on the page; given back",
+        bridgeless34 === true && !!live34 && Math.abs(live34.w / live34.h - 1.6) < 0.01 && rate34 >= 20 && said34.startsWith("The page, live") && yours34 === true && pressed34 === want34 && back34 === true,
+        `${live34 ? `live, ${live34.w}×${live34.h} video, ${rate34} a second, "${said34.slice(0, 40)}"` : bridgeless34 === true ? `never live (${pane34 === true ? "its pane open" : "no pane"}; the app: ${appLog(dataA).match(/browser: a page's video.*/)?.[0] || "no word of its video"}; ${JSON.stringify(await evalIn(/** @type {any} */ (plain34), `(async () => ({ secure: isSecureContext, at: location.host, dec: typeof VideoDecoder, h264: typeof VideoDecoder === "function" ? (await VideoDecoder.isConfigSupported({ codec: "avc1.640033" })).supported : null, hidden: document.hidden }))()`).catch((e) => String(e)))})` : code34.status === 200 ? "no plain window" : `its link refused: HTTP ${code34.status} ${String(code34.json?.error || "").slice(0, 120)}`}; ${yours34 === true ? "taken" : "not taken"}; the button ${before34 || "?"} → ${pressed34 || "unchanged"}; ${back34 === true ? "given back" : "not given back"}`,
       );
     } finally {
       if (P.pid) endTree(P.pid);

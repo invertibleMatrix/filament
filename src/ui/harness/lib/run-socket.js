@@ -22,8 +22,8 @@ import { VISIT_QUERY } from "./visit.js";
  */
 
 /**
- * A cast's frame: the page as the app paints it, a JPEG in base64, at the page's own size — the space its points are in.
- * @typedef {{ tab: string, seq: number, data: string, width: number, height: number, way?: string }} CastFrame
+ * A cast's frame: the page as the app paints it, a JPEG in base64, or the next piece of its video (`way` "video"), at the page's own size — the space its points are in.
+ * @typedef {{ tab: string, seq: number, data: string, width: number, height: number, way?: string, key?: boolean, codec?: string }} CastFrame
  */
 
 /**
@@ -215,14 +215,18 @@ export function createRunSocket({ open = () => new WebSocket(address()), hereMs 
     /**
      * Watch a chat's browser live on the page's socket: where its cast stands, then each frame of the tab its pane
      * shows. → its stop, and `input`: the person's click, key or paste, sent to the page while the socket is open
-     * (http/admin/run-socket.js; nothing is kept for a socket not open — a click late is no click).
-     * @param {string} chain @param {CastTap} cast
-     * @returns {{ stop: () => void, input: (ev: Record<string, unknown>) => void }}
+     * (http/admin/run-socket.js; nothing is kept for a socket not open — a click late is no click); `seen`: the piece
+     * of its video drawn last, so no more come than the page takes.
+     * @param {string} chain @param {CastTap} cast @param {readonly string[]} [video]  the codecs the page decodes a video in
+     * @returns {{ stop: () => void, input: (ev: Record<string, unknown>) => void, seen: (seq: number) => void }}
      */
-    cast(chain, cast) {
-      const { key, link: l, stop } = start((k) => ({ cast, ask: JSON.stringify({ op: "cast", key: k, chain }) }));
+    cast(chain, cast, video = []) {
+      const { key, link: l, stop } = start((k) => ({ cast, ask: JSON.stringify({ op: "cast", key: k, chain, ...(video.length ? { video } : {}) }) }));
       return {
         stop,
+        seen: (seq) => {
+          if (l && taps.has(key)) say(l, JSON.stringify({ op: "seen", key, seq }));
+        },
         input: (ev) => {
           // Its own fields apart from the message's: a key's `key` is the key pressed, not the follow's.
           if (l && taps.has(key)) say(l, JSON.stringify({ op: "input", key, input: ev }));

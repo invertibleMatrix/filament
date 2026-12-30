@@ -18,17 +18,22 @@
 // machine's harness, a browser's tab (the owner's remote Filament of 11-06, Part 4): the tab its Browser pane shows, as
 // the app casts it (app/browser/registry.js `watch`), and the person's clicks and keys back while they have taken it.
 //
-//   page → server   { op: "cast", key, chain }    { op: "stop", key }    { op: "input", key, input: { kind, … } }
-//                                          (registry.js `inputCommand`: a mouse's, a key's, text put in)
+//   page → server   { op: "cast", key, chain, video? }    { op: "stop", key }    { op: "input", key, input: { kind, … } }
+//                                          (registry.js `inputCommand`: a mouse's, a key's, text put in); `video`: the
+//                                          codecs the page decodes a video in
+//                   { op: "seen", key, seq }   the piece of a video the page drew last
 //   server → page   { key, cast: { on, tab, why? } }   where the cast stands: on, or off and why (no tab, no app, an
 //                                          app that casts nothing) — the page reads a picture of the page then
-//                   { key, frame: { tab, seq, data, width, height, way } }   the page as the app paints it, a JPEG in
-//                                          base64, at its own size (`width` × `height`, the space its points are in)
+//                   { key, frame: { tab, seq, data, width, height, way, key?, codec? } }   the page as the app paints it, a
+//                                          JPEG in base64, or, its `way` "video", the next piece of its video (`key`: one that
+//                                          stands by itself), at its own size (`width` × `height`, the space its points are in)
 //                   { key, refused }       an input not taken, and why: the browser is not the person's, or the
 //                                          page is a view-only device's (whose cast is off, VIEW_CAST_WORDS)
 //
 // A frame the socket cannot take yet waits as the newest alone: one that comes meanwhile takes its place, so a slow
-// network shows the page as it is now, never a backlog of how it was.
+// network shows the page as it is now, never a backlog of how it was. A video's pieces each build on the one before:
+// where the page is behind — the socket takes no more, or what it was sent is not drawn after a while (`FILM_LATE_MS`) —
+// they are left out, fewer bits a second are asked for, and it goes on from a piece that stands by itself.
 //
 // And it carries the page's calls that may take long (ui/harness/lib/carried.js), which would hold one of the six until
 // their answer ends: a message's turn, a compaction, an install (http/carried-calls.js).
@@ -63,6 +68,7 @@
 // the follow that would take the queue past half its cap, which resumes from its own cursor, and keeps the rest, the
 // calls under way among them; one whose queue goes past the cap even so is cut off, and all it followed resumes on its
 // next socket.
+import { CAST_CODECS } from "../../core/browser.js";
 import { lowerHeaders } from "../../core/headers.js";
 import { artifactNameOfHost, isArtifactOrigin, nearOf } from "../../core/artifacts.js";
 import { agentsDevice, atVisitorsDoor, countOwnerless, drives, endsWithDevice, hostAllowed, hostNameOf, ownOrigin, safeEq, whoIs } from "../guards.js";
@@ -101,6 +107,16 @@ const GUEST_FOLLOWS = 64;
 const GUEST_MESSAGE_BYTES = 16 * 1024;
 /** What a cast says where this Filament was handed no chats' browsers. */
 const NO_CASTS = "this Filament casts no browser";
+/** A piece of a video not drawn this long past the line's own way there and back, the shortest it was: its page is behind. */
+const FILM_LATE_MS = 600;
+/** The way there and back, until the page first says what it drew. */
+const FILM_ROUND_MS = 1500;
+/** A piece never told drawn is taken for lost after this long. */
+const FILM_LOST_MS = 4000;
+/** And so is one whose socket holds this much not gone yet: a piece that stands by itself may be a good part of it. */
+const FILM_QUEUED = 512 * 1024;
+/** A piece that stands by itself is asked for this far apart at the least. */
+const FILM_AGAIN_MS = 400;
 /** What a view-only device's input is refused with. */
 export const VIEW_INPUT_WORDS = "This device is paired view-only: it uses no chat's browser.";
 /**
@@ -110,7 +126,7 @@ export const VIEW_INPUT_WORDS = "This device is paired view-only: it uses no cha
 export const VIEW_CAST_WORDS = "A view-only device does not see the chat's browser.";
 
 /**
- * @typedef {{ watch: (chain: string, w: { frame: (f: any) => void, state: (s: any) => void }) => () => void, input: (chain: string, ev: any, by?: unknown) => Promise<void> }} Casts
+ * @typedef {{ watch: (chain: string, w: { frame: (f: any) => void, state: (s: any) => void, video?: readonly string[] }) => () => void, input: (chain: string, ev: any, by?: unknown) => Promise<void>, again?: (chain: string, how: { key?: boolean, slower?: boolean }) => void }} Casts
  *   the chats' browsers as a cast reaches them (app/browser/registry.js)
  * @typedef {Pick<import("../../services/session-writers.js").SessionWriters, "connect">} Writers
  * @typedef {(silentMs: number) => void} Leave  a window's count ends, last heard that long ago
@@ -186,6 +202,8 @@ function serve(socket, head, { runs, liveWords, sseClients, maxBytes, browsers, 
   const follows = new Map();
   /** The casts among them: each one's chat. @type {Map<string, string>} */
   const casts = new Map();
+  /** What each cast's page says it drew last. @type {Map<string, (seq: number) => void>} */
+  const drew = new Map();
   /** Each cast's watcher, which its input is sent as: a button it holds is let go as the cast stops. @type {Map<string, object>} */
   const watchers = new Map();
   /** The follows that count as a window, by key. @type {Set<string>} */
@@ -310,9 +328,9 @@ function serve(socket, head, { runs, liveWords, sseClients, maxBytes, browsers, 
    * A cast: the chat's browser, live — where the cast stands, then each frame of the tab its pane shows. A frame the
    * socket cannot take yet waits as the newest alone: one that comes meanwhile takes its place. A key the page asks
    * again starts over.
-   * @param {string} key @param {string} chain
+   * @param {string} key @param {string} chain @param {readonly string[]} video  the codecs the page decodes a video in
    */
-  const cast = (key, chain) => {
+  const cast = (key, chain, video) => {
     // A socket shut takes no new watch: none would ever be stopped (the review of p4-browser).
     if (closed) return;
     follows.get(key)?.();
@@ -328,9 +346,46 @@ function serve(socket, head, { runs, liveWords, sseClients, maxBytes, browsers, 
     let waiting = false;
     /** @type {() => void} */
     let unwatch = () => {};
+    /** The pieces of a video sent and not drawn yet: when each went, by its number. @type {Map<number, number>} */
+    const out = new Map();
+    /** Whether the page waits for a piece that stands by itself: it has none yet, or some were left out. */
+    let wants = true;
+    let round = FILM_ROUND_MS;
+    let askedAt = -Infinity;
+    /** @type {any} */
+    let asking = null;
+    /** Whether the page has more of a video than it takes now. */
+    const behind = () => {
+      const [first] = out.values();
+      if (first !== undefined && Date.now() - first > FILM_LOST_MS) out.clear();
+      return socket.writableLength > FILM_QUEUED || (out.size > 0 && Date.now() - first > FILM_LATE_MS + round);
+    };
+    /** It is asked for, once the page takes one: a page at rest makes no other piece to ask by. */
+    const askAgain = () => {
+      clearTimeout(asking);
+      if (over || !wants) return;
+      if (behind()) return void (asking = setTimeout(askAgain, FILM_AGAIN_MS));
+      const early = askedAt + FILM_AGAIN_MS - Date.now();
+      if (early > 0) return void (asking = setTimeout(askAgain, early));
+      askedAt = Date.now();
+      browsers?.again?.(chain, { key: true });
+    };
+    /** The next piece of a video, sent in its turn, or left out with those after it up to one that stands by itself. @param {any} f */
+    const piece = (f) => {
+      if (behind()) {
+        if (!wants) browsers?.again?.(chain, { slower: true });
+        wants = true;
+        return askAgain();
+      }
+      if (wants && !f.key) return askAgain();
+      wants = false;
+      out.set(f.seq, Date.now());
+      say({ frame: f });
+    };
     /** @param {any} f */
     const frame = (f) => {
       if (over) return;
+      if (f.way === "video") return piece(f);
       if (!socket.writableNeedDrain) return void say({ frame: f });
       held = f;
       if (waiting) return;
@@ -346,24 +401,41 @@ function serve(socket, head, { runs, liveWords, sseClients, maxBytes, browsers, 
       if (over) return;
       over = true;
       held = null;
+      clearTimeout(asking);
       unwatch();
       if (follows.get(key) === stop) {
         follows.delete(key);
         casts.delete(key);
         watchers.delete(key);
+        drew.delete(key);
       }
     };
     const watcher = {
+      video,
       frame,
       state: (/** @type {any} */ s) => {
         if (over) return;
-        tab = s?.tab ?? null;
+        const next = s?.tab ?? null;
+        // Another tab's video begins anew, and one that was off.
+        if (next !== tab || !s?.on) {
+          wants = true;
+          out.clear();
+        }
+        tab = next;
         say({ cast: s });
+        // One that comes to a video under way has none of it.
+        if (s?.on && video.length) askAgain();
       },
     };
     follows.set(key, stop);
     casts.set(key, chain);
     watchers.set(key, watcher);
+    drew.set(key, (seq) => {
+      const went = out.get(seq);
+      if (went !== undefined) round = Math.min(round, Date.now() - went);
+      for (const n of out.keys()) if (n <= seq) out.delete(n);
+      askAgain();
+    });
     // What it says at once may find the socket gone: the watch it began then goes too.
     const off = browsers.watch(chain, watcher);
     if (over) off();
@@ -510,12 +582,13 @@ function serve(socket, head, { runs, liveWords, sseClients, maxBytes, browsers, 
         }
       } else if (msg.op === "cast" && typeof msg.chain === "string" && msg.chain) {
         try {
-          cast(key, msg.chain);
+          cast(key, msg.chain, Array.isArray(msg.video) ? CAST_CODECS.filter((c) => msg.video.includes(c)) : []);
         } catch (/** @type {any} */ e) {
           follows.get(key)?.();
           send(JSON.stringify({ key, failed: String(e?.message || e) }));
         }
-      } else if (msg.op === "input") input(key, msg.input);
+      } else if (msg.op === "seen") drew.get(key)?.(Number(msg.seq) || 0);
+      else if (msg.op === "input") input(key, msg.input);
       else if (msg.op === "feed") void feed(key, msg.since);
       else if (msg.op === "tab" && typeof msg.tab === "string" && msg.tab) countTab(key, msg.tab.slice(0, 80));
       else if (msg.op === "here") {

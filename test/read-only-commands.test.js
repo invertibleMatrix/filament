@@ -598,20 +598,22 @@ describe("readOnlyCommand (HarnessV3-Launch LD-D11)", () => {
       // The second one: a loop whose wildcard picks nothing hands on the wildcard, which picks again beside other text.
       ["for f in *.nosuch; do uniq src/$f; done", /a glob may pick two files/],
       ["for f in *.nosuch; do uniq ./$f$f; done", /a glob may pick two files/],
+      // The third: a loop within a loop, and what stands quoted before the name.
+      ["for f in *.nosuch; do for h in \"src/$f\"*; do uniq $h; done; done", /a glob may pick two files/],
+      ["for f in zz*; do echo 'zz*/x/../../../outside/'$f; done", /`\.\.` after a name/],
       ["for f in passw*; do echo /etc/$f; done", /outside the working folder|cannot be read/],
       ["for f in passw*; do printf %s ../outside/$f; done", /is outside the working folder/],
       ["for f in secret*; do g=../outside/$f; cat $g; done", /is outside the working folder/],
     ]))
       no(c, why);
     yes("for f in src/*.js; do uniq \"$f\"; done");
-    yes("for f in src/*.js; do uniq $f; done");
     yes("for f in x*; do cat src/$f; done");
     if (WIN) no("rg x D:[id].tsx", /\bD:/);
     if (WIN) no("cat zz*\\\\..\\\\..\\\\outside\\\\secret.txt", /`\.\.` after a name/);
     // A name with a space in it, read by one that stands unquoted, comes to be options and paths of its own.
     writeFileSync(join(root, "src", "a --pre=sh b.js"), "x\n");
     try {
-      for (const c of ["for f in src/*.js; do cat $f; done", "for f in src/*.js; do rg --glob=$f x a.txt; done", "for f in src/x*; do rg x ./${f}h; done", "for f in src/*; do for g in $f; do cat \"./$g/x\"; done; done", "for f in src/*; do g=$f; cat $g; done", "for f in *.nosuch; do for g in src/$f; do rg x -- $g; done; done", "for f in *.nosuch; do g=src/$f; for h in $g; do cat $h; done; done"]) no(c, /stands unquoted: quote it$/);
+      for (const c of ["for f in src/*.js; do cat $f; done", "for f in src/*.js; do rg --glob=$f x a.txt; done", "for f in src/x*; do rg x ./${f}h; done", "for f in src/*; do for g in $f; do cat \"./$g/x\"; done; done", "for f in src/*; do g=$f; cat $g; done", "for f in *.nosuch; do for g in src/$f; do rg x -- $g; done; done", "for f in src/*; do for h in \"$f\"/*; do rg x $h; done; done", "for f in *.nosuch; do g=src/$f; for h in $g; do cat $h; done; done"]) no(c, /stands unquoted: quote it$/);
       yes("for f in src/*.js; do cat \"$f\"; done");
     } finally {
       rmSync(join(root, "src", "a --pre=sh b.js"));
@@ -1155,6 +1157,9 @@ describe("readOnlyCommand (HarnessV3-Launch LD-D11)", () => {
         ["git log -1 --pretty='%h %+GS'", /by running a program$/],
         ["git stash list --format=%GK", /by running a program$/],
         ["git branch --list --format '%(signature:grade)'", /by running a program$/],
+        ["git log --format=* -1", /^git log --format=\*: a value with an unquoted glob/],
+        ["git log --pretty=x* -1", /a value with an unquoted glob/],
+        ["git tag --list --sort=x*", /a value with an unquoted glob/],
         ["git tag --list --sort=signature", /by running a program$/],
         ["git branch --list -D main", /^git branch -D is not an option known to only read$/],
         ["git branch --list -m a b", /^git branch -m is not an option known to only read$/],

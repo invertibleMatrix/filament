@@ -19,7 +19,7 @@
 //   word: those are refused.
 
 /** A word as the program receives it: where its wildcards stand, whether any of it was quoted; `settled`: its wildcards
- * came by a name whose loop the shell had them picked for already, and the word picks nothing itself; `status`: a `$?`
+ * came by names whose loops the shell had them picked for already, and the word picks nothing itself; `status`: a `$?`
  * stands in it, read as `0`. @typedef {{ text: string, globs: number[], quoted: boolean, settled?: true, status?: true }} Word */
 /** A piece of a word as written: text, a wildcard's character, a brace or comma that may expand, `$?`, or a name's value;
  * `open`: a name with no braces of its own, which ends where its letters do. @typedef {{ k: "text" | "glob" | "brace" | "status" | "name", s: string, q: boolean, open?: boolean }} Piece */
@@ -311,8 +311,6 @@ function wordOf(w, names, zsh, { whole = false, from = [], split = [] } = {}) {
   /** @type {Word} */
   const out = { text: "", globs: [], quoted: false };
   let own = false;
-  /** The whole word, as its names' values make it. */
-  const all = w.map((p) => (p.k === "name" ? (names.get(p.s)?.text ?? "") : p.s)).join("");
   for (const [i, p] of w.entries()) {
     // bash expands the braces first: of `$f{1,2}`, the names `$f1` and `$f2`; zsh, the names.
     if (p.open && w[i + 1]?.k === "text" && !w[i + 1].q && /^\w/.test(w[i + 1].s)) refuse(`\`$${p.s}\` with a brace expansion after it: write \`\${${p.s}}\``);
@@ -331,9 +329,8 @@ function wordOf(w, names, zsh, { whole = false, from = [], split = [] } = {}) {
     if (v === null) return refuse(`\`$${p.s}\`, which is set only if a command before it succeeds, in a pipe, or by a loop over a wildcard`);
     if (!p.q && !whole) {
       // A loop whose wildcard picks nothing hands on the wildcard itself, which bash picks names for again where it stands
-      // unquoted: none for the same one, nor below it (`$f/x`), but others beside other text (`src/$f`).
-      const same = v.from.length === 1 ? v.from[0].text : null;
-      if (v.globs.length && !zsh && (same === null || !(all === same || all.startsWith(`${same}/`)))) own = true;
+      // unquoted: others, beside other text (`src/$f`).
+      if (v.globs.length && !zsh) own = true;
       if (/[\s*?[\]{}\\]/.test(v.globs.length ? [...v.text].filter((_, n) => !v.globs.includes(n)).join("") : v.text)) return refuse(`\`$${p.s}\` unquoted, whose value holds a space or a wildcard: quote it`);
       if (!zsh) split.push(...v.from);
     }
@@ -441,7 +438,7 @@ export function stepsOf(list, { zsh = false, expands = true, env = {}, before = 
           const picks = w.globs.length && !w.settled;
           if (picks) steps.push({ picks: w, split: false });
           for (const name of again) here.set(name, null);
-          here.set(x.name, { text: w.text, globs: w.globs, from: picks ? [w] : from, ...(w.status ? { status: w.status } : {}) });
+          here.set(x.name, { text: w.text, globs: w.globs, from: picks ? [w, ...from] : from, ...(w.status ? { status: w.status } : {}) });
           run(x.body, here, "");
         }
         if (over.some(({ word }) => word.globs.length)) for (const name of [x.name, ...again]) here.set(name, null);

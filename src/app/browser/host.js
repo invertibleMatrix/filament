@@ -15,14 +15,17 @@
 // not answer in `ANSWER_MS` fails, said by name (a page that hangs the protocol, not a model's work: nothing of a
 // model's waits on it); a host that goes fails what was waiting on it, in words.
 //   Filament → app   { n, op: "open" | "cdp" | "capture" | "size" | "cast" | "close" | "clear", tab?, method?, params?,
-//                   width?, height?, fit?, on? }  — `open` and `size` carry the page's own size (HarnessV4_BrowserSize_Plan
-//                   BS1); `cast` starts (`on`) or stops a tab's frames, for a page that watches it with no app of its own
+//                   width?, height?, fit?, on?, video?, key?, slower? }  — `open` and `size` carry the page's own size (HarnessV4_BrowserSize_Plan
+//                   BS1); `cast` starts (`on`) or stops a tab's frames, for a page that watches it with no app of its own:
+//                   as video in one of the codecs `video` names, where the app makes one, else as pictures; `key`: the
+//                   video's next piece stands by itself; `slower`: fewer bits a second
 //                   ·  { n, op: "own", ports, names, origins }  — where Filament is reached now (core/browser.js
 //                   `filamentsOwn`'s), which no page reaches: sent before a call where it changed, and as its doors move
 //   app → Filament   { n, ok, result?, error? }  ·  { op: "hello", version? }  ·  { op: "event", tab, method, params }
 //                   ·  { op: "popup", tab, from, url, width?, height? }  ·  { op: "gone", tab, why? }
-//                   ·  { op: "note", tab, words }  ·  { op: "frame", tab, seq, data, width, height, way } — a cast's
-//                   frame: the page as the app paints it, a JPEG in base64, the page's own size its points are in
+//                   ·  { op: "note", tab, words }  ·  { op: "frame", tab, seq, data, width, height, way, key?, codec? } — a
+//                   cast's frame: the page as the app paints it, a JPEG in base64 — or, its `way` "video", the next piece
+//                   of its video, `key` where it stands by itself —, the page's own size its points are in
 
 export const ANSWER_MS = 60_000;
 /** What a call says when neither an app nor Chrome holds the browser now. */
@@ -39,7 +42,7 @@ export const deviceHost = (id) => `device:${id}`;
 
 /**
  * @typedef {{ send: (msg: any) => void, close: () => void }} Link  the socket, as the host link writes and ends it
- * @typedef {(e: { op: string, host?: string, tab?: string, method?: string, params?: any, from?: string, url?: string, width?: number, height?: number, why?: string, words?: string, seq?: number, data?: string, way?: string }) => void} Listener
+ * @typedef {(e: { op: string, host?: string, tab?: string, method?: string, params?: any, from?: string, url?: string, width?: number, height?: number, why?: string, words?: string, seq?: number, data?: string, way?: string, key?: boolean, codec?: string }) => void} Listener
  *   what the pages' holder says unasked: a page's `event`, a `popup` it made a tab (at its opener's size), a tab
  *   `gone`, a `note` of what it refused a page, a cast's `frame`; and `lost` as its pages all go — from the host set,
  *   each with the key of the host it came from (`host`)

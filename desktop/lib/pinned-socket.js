@@ -55,7 +55,7 @@ export function clientFrame(opcode, payload) {
  * once, however it ends.
  * @param {{ url: string, headers?: Record<string, string>, pin?: string, onOpen?: () => void, onMessage?: (text: string) => void,
  *   onBinary?: (data: Buffer) => void, onClose?: (c: Closed) => void, dialMs?: number, quietMs?: number }} o
- * @returns {{ send: (text: string) => void, sendBinary: (data: Buffer) => void, close: () => void }}
+ * @returns {{ send: (text: string) => void, sendBinary: (data: Buffer) => void, queued: () => number, close: () => void }}
  */
 export function dialSocket({ url, headers = {}, pin = "", onOpen = () => {}, onMessage = () => {}, onBinary = () => {}, onClose = () => {}, dialMs = DIAL_MS, quietMs = QUIET_MS }) {
   const u = new URL(url);
@@ -162,6 +162,8 @@ export function dialSocket({ url, headers = {}, pin = "", onOpen = () => {}, onM
     sendBinary(data) {
       if (!ended && sock) sock.write(clientFrame(2, data));
     },
+    /** The bytes sent that have not gone yet. */
+    queued: () => (!ended && sock ? sock.writableLength : 0),
     close: () => end(0, "closed here"),
   };
 }

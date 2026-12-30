@@ -111,7 +111,7 @@ function answering(t, never) {
         asked.push(b.readUInt16BE(5));
         queueMicrotask(() => onBinary?.(frameOf(OPENED, b.readUInt32BE(1))));
       };
-      return { send: () => {}, sendBinary, close: () => {} };
+      return { send: () => {}, sendBinary, queued: () => 0, close: () => {} };
     },
   });
   t.after(() => near.destroy());

@@ -12,6 +12,8 @@ export const ACTIONS = Object.freeze(["navigate", "back", "forward", "reload", "
 export const ACTING = Object.freeze(["click", "type", "press", "select", "evaluate"]);
 /** What a batch may hold: every action but another batch, and tabs (which moves the batch to another page). */
 export const BATCHABLE = Object.freeze(ACTIONS.filter((a) => a !== "batch" && a !== "tabs"));
+/** The codecs a page's live video may come in, the best first: what a page that watches says it decodes, and the app makes. */
+export const CAST_CODECS = Object.freeze(["avc1.640033", "avc1.42e033", "vp8"]);
 export const TABS_MAX = 8;
 export const BATCH_MAX = 20;
 /** The page's words, at the most, in a `text` result; a snapshot's lines. */
