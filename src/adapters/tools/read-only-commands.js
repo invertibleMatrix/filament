@@ -8,16 +8,19 @@
 // - Only a real bash reads the command this way (Git Bash, bash, sh), or zsh, which reads this syntax as bash does but
 //   for a word that starts with `=`: cmd.exe's and PowerShell's quoting is another language, and a reader that guessed at
 //   it would not be conservative. PowerShell has a reader of its own (read-only-powershell.js, HarnessV4_Tasks C10).
-// - The syntax: words; single quotes; double quotes holding no backtick and no `$` that expands (one before a `"`, a
+// - The syntax (shell-words.js): words; single quotes; double quotes holding no backtick and no `$` that expands (one before a `"`, a
 //   space or another character that starts no expansion in bash or zsh is itself, as in `grep "end$"`); `$?`, the last command's exit status,
 //   which expands to digits alone and reads as `0` (`echo "exit: $?"`, HarnessV3-TaskGraph-v2 TG2-D44's drive), quoted
-//   or not — every other `$` is a variable or a substitution; a backslash escaping one character;
+//   or not; a name the command itself sets to words written in it (`F=src/x.js; cat $F`) — every other `$` is a variable of
+//   the environment or a substitution; a backslash escaping one character; brace expansions (`src/{a,b}.js`), groups and
+//   `for` loops over words or a wildcard, each read as every command it comes to;
 //   `;`, `&&`, `||`, `|` and line breaks between commands; output only to /dev/null (`>`, `>>`, `1>`, `2>`), `2>&1`,
 //   `>&2`. A `~` inside a word is a letter (`HEAD~3`); one that starts it, or follows a `=` or `:`, is a home folder.
-// - The programs: ls, cat, head, tail, wc, du, grep, rg, sed, find, cut, sort, uniq, tr, diff, cmp, fold, nl, file, the
-//   checksums, pwd and echo, each with only the options known to read — none that follows links, runs or writes something, reads names or patterns from a
-//   file, or never ends (`tail -f`) —, sed only with a script that picks lines to print (`sed -n '1,80p'`), and uniq
-//   with one operand at most (a second is the file it writes). A `$` stays refused, `$?` aside: a variable the person
+// - The programs: ls, cat, head, tail, wc, du, grep, rg, sed, awk, find, cut, paste, sort, uniq, tr, od, diff, cmp, fold, nl,
+//   file, the checksums, which, pwd, echo and printf, each with only the options known to read — none that follows links, runs or writes something, reads names or patterns from a
+//   file, or never ends (`tail -f`) —, sed only with a script that picks lines to print (`sed -n '1,80p'`) or replaces text
+//   in what it prints (`s/a/b/g`), awk with a program that opens and runs nothing (`awkReads`), and uniq
+//   with one operand at most (a second is the file it writes). A variable of the environment stays refused: one the person
 //   passes to commands may hold a secret. Each option is read as its program reads it — a value from the next word,
 //   one only joined (`-U5`, `--color=auto`), or none; where programs of one name differ (GNU's and BSD's), as the one
 //   that takes no next word — and a next word that starts with `-` is a value only where its program takes one so
@@ -49,8 +52,9 @@
 //   the fence reads it by its letters. Read for a run whose reads land anywhere (`anywhere`: one held to reading — a
 //   Reviewer — in a chat whose agent reads anywhere, the owner's of 11-26), a path and a `cd` may be outside too, and
 //   reached through links; the rest stands as written here, git's folder and the programs' with it.
-// - The globs: only in a path's last part, not starting with `.` or `[` (either could match `..`), no `**`, from a
-//   folder that holds no link, since the shell picks the names. A glob that starts a word comes after `--`: the
+// - The globs: none in a part that starts with `.` or `[` (either could match `..`), no `**`, from
+//   folders that hold no link, since the shell picks the names; one before a path's last part (`src/*/index.js`) is
+//   followed into each folder it may pick, `LOOKS_MOST` of them a command. A glob that starts a word comes after `--`: the
 //   agent can name a file `--pre=x`, and `rg foo *` would hand it to rg as an option. In a long option's value after
 //   its `=` (`grep --include=*.js`) a glob stays that option, whatever names it expands into — never in the option
 //   that gives the pattern.
@@ -66,16 +70,18 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PAST_KEPT_WORDS, holdsKept, keptPast, keptWords, landsAt, resolveInside, walksIntoPast } from "./fs-fence.js";
 import { RUNTIME } from "../../core/runtime.js";
+import { readShell, setBy, setsFirst, stepsOf } from "./shell-words.js";
 
 /** @typedef {{ ok: true } | { ok: false, why: string }} Verdict */
 /** @typedef {import("../../core/runtime.js").Runtime} Runtime */
-/** A word as the program receives it, and where its unquoted glob characters stand. @typedef {{ text: string, globs: number[], quoted: boolean }} Word */
+/** A word as the program receives it, and where its unquoted glob characters stand. @typedef {import("./shell-words.js").Word} Word */
 /** Where the command stands: the working folder (and its real path), the folder a command runs in, the shell's kind,
  * the folders added to it that a read may also land in (`readsAt`), and whether it runs for another machine's agents
  * (`theirs`: fs-fence.js `keptFromAgents`), whether its reads land anywhere (`anywhere`) but where fs-fence.js
  * `keptPast` keeps a read past the working folder (`past`: the person's own agent outside Full access), whether its
- * programs are BSD's (`bsd`: macOS's), and the runtime Filament runs on (`runtime`, core/runtime.js).
- * @typedef {{ root: string, realRoot: string, cwd: string, gitBash: boolean, reads: readonly Added[], theirs: boolean, anywhere: boolean, past: boolean, bsd: boolean, runtime?: Runtime }} Place */
+ * programs are BSD's (`bsd`: macOS's), the runtime Filament runs on (`runtime`, core/runtime.js), and how many folders
+ * its wildcards may still have looked at (`looks`).
+ * @typedef {{ root: string, realRoot: string, cwd: string, gitBash: boolean, reads: readonly Added[], theirs: boolean, anywhere: boolean, past: boolean, bsd: boolean, runtime?: Runtime, looks: { left: number } }} Place */
 /** A folder added to the working folder (`loop.addedFolders`, and a run that only reads its repository's worktrees), by
  * its letters and by its real path. @typedef {{ dir: string, real: string }} Added */
 /** A folder the shell searches for a program; `note` when no program may be looked for past it. @typedef {{ dir: string, note?: string }} Searched */
@@ -87,141 +93,11 @@ const no = (why) => ({ ok: false, why });
 
 const BASHES = new Set(["git-bash", "bash", "sh", "zsh"]);
 /** Bash's own: no PATH lookup finds these. */
-const BUILTINS = new Set(["echo", "pwd"]);
+const BUILTINS = new Set(["echo", "printf", "pwd"]);
 /** bash's PATH when the environment has none: the folder a command runs in (".") is its last entry. */
 const BASH_DEFAULT_PATH = "/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin:.";
 /** A name Windows opens as a device in any folder (the part before its first dot): `rg x CON` reads the console. */
 export const DEVICE = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|conin\$|conout\$)$/i;
-/** What an unquoted character outside the syntax above means — each asks. @type {Record<string, string>} */
-const OUTSIDE = {
-  $: "a `$` (a variable or a substitution)",
-  "`": "a backtick (a substitution)",
-  "(": "a parenthesis (a subshell)",
-  ")": "a parenthesis (a subshell)",
-  "{": "a brace (a group or an expansion)",
-  "}": "a brace (a group or an expansion)",
-  "<": "a `<` (input from a file, or a substitution)",
-  "~": "a `~` (a home folder)",
-  "\r": "a carriage return",
-};
-
-/**
- * The command as bash splits it: its simple commands, each a list of words, and what joins each to the next ("" after
- * the last). Redirections to /dev/null are read and dropped; anything else outside the syntax is a refusal. `zsh`: zsh
- * splits it.
- * @param {string} src @param {boolean} [zsh]
- * @returns {{ commands: Word[][], seps: string[] } | { ok: false, why: string }}
- */
-function lex(src, zsh = false) {
-  /** @type {Word[][]} */
-  const commands = [];
-  /** @type {string[]} */
-  const seps = [];
-  /** @type {Word[]} */
-  let words = [];
-  /** @type {Word | null} */
-  let w = null;
-  const word = () => (w ||= { text: "", globs: [], quoted: false });
-  const endWord = () => {
-    if (w) words.push(w);
-    w = null;
-  };
-  const endCommand = (/** @type {string} */ sep) => {
-    endWord();
-    commands.push(words);
-    seps.push(sep);
-    words = [];
-  };
-  for (let i = 0; i < src.length; i++) {
-    const c = src[i];
-    if (c === " " || c === "\t") endWord();
-    else if (c === "\n" || c === ";") endCommand(";");
-    else if (c === "&") {
-      if (src[i + 1] !== "&") return no(src[i + 1] === ">" ? "`&>` sends output to a file" : "a lone `&` runs a command in the background");
-      endCommand("&&");
-      i++;
-    } else if (c === "|") {
-      if (src[i + 1] === "&") return no("`|&` is a redirection this check does not read");
-      const or = src[i + 1] === "|";
-      endCommand(or ? "||" : "|");
-      if (or) i++;
-    } else if (c === ">") {
-      // The descriptor is a word of digits alone before the `>` (bash's own rule): 1 or 2, else standard output.
-      let fd = 1;
-      const before = /** @type {Word | null} */ (w); // `word()` sets it, where the checker's flow analysis cannot see
-      if (before && !before.quoted && /^\d+$/.test(before.text)) {
-        if (before.text !== "1" && before.text !== "2") return no(`a redirection of descriptor ${before.text}`);
-        fd = Number(before.text);
-        w = null;
-      } else endWord();
-      if (src[i + 1] === "&") {
-        // The two outputs joined, nothing written: `2>&1` and `>&2` only.
-        const to = src[i + 2];
-        if (!((fd === 2 && to === "1") || (fd === 1 && to === "2")) || !/^$|^[\s;&|]/.test(src.slice(i + 3, i + 4))) return no("a redirection other than `2>&1` and `>&2`");
-        i += 2;
-        continue;
-      }
-      if (src[i + 1] === "|") return no("`>|` writes a file");
-      if (src[i + 1] === ">") i++;
-      let j = i + 1;
-      while (src[j] === " " || src[j] === "\t") j++;
-      const m = /^\/dev\/null(?=$|[\s;&|])/.exec(src.slice(j));
-      if (!m) return no("output into a file: only /dev/null reads nothing back");
-      i = j + m[0].length - 1;
-    } else if (c === "'") {
-      const j = src.indexOf("'", i + 1);
-      if (j < 0) return no("an unclosed quote");
-      const t = word();
-      t.text += src.slice(i + 1, j);
-      t.quoted = true;
-      i = j;
-    } else if (c === '"') {
-      const t = word();
-      t.quoted = true;
-      let j = i + 1;
-      for (; j < src.length && src[j] !== '"'; j++) {
-        const d = src[j];
-        if (d === "$" && src[j + 1] === "?") {
-          t.text += "0";
-          j++;
-          continue;
-        }
-        if (d === "`" || (d === "$" && /[\w*@#$!{([=~^+-]/.test(src[j + 1] ?? ""))) return no("a `$` or a backtick inside double quotes");
-        if (d === "\\" && src[j + 1] === "\n") return no("a line continuation");
-        // Inside double quotes a backslash escapes only `"`, `\`, `$` and a backtick; before anything else it stays.
-        if (d === "\\" && (src[j + 1] === '"' || src[j + 1] === "\\")) j++;
-        t.text += src[j];
-      }
-      if (j >= src.length) return no("an unclosed quote");
-      i = j;
-    } else if (c === "\\") {
-      const d = src[i + 1];
-      if (d === undefined || d === "\n" || d === "\r") return no("a line continuation");
-      const t = word();
-      t.text += d;
-      t.quoted = true;
-      i++;
-    } else if (c === "#" && !w) return no("a comment");
-    else if (c === "=" && !w && zsh) return no("a word that starts with `=`, which zsh makes the path of a program");
-    else if (c === "~") {
-      // bash expands a tilde that starts a word, or follows a `=` or `:` in one that reads as an assignment.
-      const t = /** @type {Word | null} */ (w);
-      if (!t || !t.text || /[=:]/.test(t.text)) return no(OUTSIDE[c]);
-      t.text += c;
-    } else if (c === "$" && src[i + 1] === "?") {
-      word().text += "0";
-      i++;
-    } else if (Object.hasOwn(OUTSIDE, c)) return no(OUTSIDE[c]);
-    else {
-      const t = word();
-      if (c === "*" || c === "?" || c === "[") t.globs.push(t.text.length);
-      t.text += c;
-    }
-  }
-  endCommand("");
-  return { commands, seps };
-}
-
 const normCase = (/** @type {string} */ p) => (process.platform === "win32" ? p.toLowerCase() : p);
 
 /**
@@ -320,58 +196,103 @@ function place(text, at) {
   return { ok: true, abs };
 }
 
+/** The most folders a command's wildcards have looked at. */
+const LOOKS_MOST = 2000;
+
+/** A path's parts, each where it stands in it and whether a wildcard stands in it. @param {Word} w @param {Place} at */
+function partsOf(w, at) {
+  /** @type {{ from: number, text: string, picks: boolean }[]} */
+  const parts = [];
+  for (let i = 0, from = 0; i <= w.text.length; i++)
+    if (i === w.text.length || w.text[i] === "/" || (at.gitBash && w.text[i] === "\\")) {
+      parts.push({ from, text: w.text.slice(from, i), picks: w.globs.some((g) => g >= from && g < i) });
+      from = i + 1;
+    }
+  return parts;
+}
+
+/** The folder a word's first wildcard is picked in, as the word names it. @param {Word} w @param {Place} at */
+const pickedIn = (w, at) => {
+  const { from } = partsOf(w, at).find((p) => p.picks) ?? { from: 0 };
+  return from ? w.text.slice(0, from - 1) || "/" : ".";
+};
+
 /**
- * A word the shell expands against a folder: the glob in its last part only, never `**`, never a last part that could
- * match `..`, and a folder inside that holds no link, since the shell picks the names.
- * @param {Word} w @param {Place} at @returns {Verdict}
+ * A word the shell expands against folders: never `**`, never a part that could match `..`, and each folder a wildcard
+ * is picked in there, inside, holding no link, since the shell picks the names. A wildcard before the last part
+ * (`src/*\/*.js`) is followed into each folder it may pick; one that picks nothing goes to the program as it is written,
+ * so the whole of it is read as a path too. `split`: a name it picks stands unquoted, which bash splits at each space —
+ * nothing in those folders may have one in its name, or a wildcard's character.
+ * @param {Word} w @param {Place} at @param {boolean} [split] @returns {Verdict}
  */
-function glob(w, at) {
+function glob(w, at, split = false) {
   const t = w.text;
   if (t.includes("**")) return no(`\`**\` in ${t}`);
-  const cut = Math.max(t.lastIndexOf("/"), at.gitBash ? t.lastIndexOf("\\") : -1);
-  if (w.globs.some((g) => g < cut)) return no(`a glob before the last part of ${t}`);
-  if (/^[.[]/.test(t.slice(cut + 1))) return no(`${t}: a glob part that starts with \`.\` or \`[\` can match \`..\``);
-  const folder = place(cut < 0 ? "." : t.slice(0, cut) || "/", at);
-  if (!folder.ok) return folder;
-  try {
-    if (readdirSync(realpathSync(folder.abs), { withFileTypes: true }).some((d) => d.isSymbolicLink())) return no(`${t}: its folder holds a link, and the shell may pick it`);
-  } catch {
-    return no(`${t}: its folder cannot be read`);
+  const parts = partsOf(w, at);
+  const written = parts.map((p) => p.text.replace(/[^]/g, (c, n) => (w.globs.includes(p.from + n) ? "x" : c))).join("/");
+  const lands = place(written, at);
+  if (!lands.ok) return no(lands.why.replaceAll(written, t));
+  const first = parts.findIndex((p) => p.picks);
+  let folders = [pickedIn(w, at)];
+  for (let i = first; i < parts.length; i++) {
+    const { text: part, picks } = parts[i];
+    const last = i === parts.length - 1;
+    if (!picks) {
+      if (part) folders = folders.map((f) => `${f}/${part}`);
+      for (const f of last ? folders : []) {
+        const p = place(f, at);
+        if (!p.ok) return p;
+      }
+      continue;
+    }
+    if (/^[.[]/.test(part)) return no(`${t}: a glob part that starts with \`.\` or \`[\` can match \`..\``);
+    const may = wildcardOf(part, false);
+    /** @type {string[]} */
+    const next = [];
+    for (const f of folders) {
+      const folder = place(f, at);
+      if (!folder.ok) return folder;
+      if (--at.looks.left < 0) return no(`${t}: more folders than are looked through here`);
+      let names;
+      try {
+        names = readdirSync(realpathSync(folder.abs), { withFileTypes: true });
+      } catch (/** @type {any} */ e) {
+        // What a wildcard before it picked and that has no such folder is passed over, as the shell passes it.
+        if (i > first && (e?.code === "ENOENT" || e?.code === "ENOTDIR")) continue;
+        return no(`${t}: its folder cannot be read`);
+      }
+      // A name whose bytes are no text comes with this in their place: the path made of it is another's, or nobody's.
+      if (names.some((d) => d.name.includes("\uFFFD"))) return no(`${t}: its folder holds a name that is no text`);
+      if (names.some((d) => d.isSymbolicLink())) return no(`${t}: its folder holds a link, and the shell may pick it`);
+      if (split && names.some((d) => /[\s*?[\]\\]/.test(d.name))) return no(`${t}: its folder holds a name with a space or a wildcard in it, and the name it is read by stands unquoted: quote it`);
+      if (last) {
+        const picked = pickedPast(folder.abs, part, at, false);
+        if (picked) return no(`${t} picks ${picked.at}, in ${keptWords(picked.kept)}, ${PAST_KEPT_WORDS}`);
+      } else for (const d of names) if (d.isDirectory() && !d.name.startsWith(".") && (!may || may.test(d.name.normalize()))) next.push(f === "." ? d.name : `${f === "/" ? "" : f}/${d.name}`);
+    }
+    if (!last && next.length > at.looks.left) return no(`${t}: more folders than are looked through here`);
+    folders = next;
   }
-  const picked = pickedPast(folder.abs, t.slice(cut + 1), at, false);
-  return picked ? no(`${t} picks ${picked.at}, in ${keptWords(picked.kept)}, ${PAST_KEPT_WORDS}`) : YES;
+  return YES;
 }
 
 /**
- * A wildcard's last part as a pattern of names: `*`, `?` and a `[…]` class (`[!…]` its negation). `dots`: whether `*`
- * and `?` pick a name that starts with `.` (PowerShell's do; bash's do not). Null for one this cannot read.
+ * A wildcard's part as a pattern of names, that lets no name out the shell may pick: `*` and `?` — a byte of a letter to a
+ * shell of no language — any characters; names as `normalize` has them. `dots`: whether `*` and `?` pick a name that
+ * starts with `.` (PowerShell's do; bash's do not). Null, which is any name, for one with a class (`[a-z]`): each shell
+ * ends one by rules of its own.
  * @param {string} part @param {boolean} dots
  */
 function wildcardOf(part, dots) {
-  let re = "";
-  for (let i = 0; i < part.length; i++) {
-    const c = part[i];
-    if (c === "*") re += ".*";
-    else if (c === "?") re += ".";
-    else if (c === "[") {
-      const end = part.indexOf("]", i + 2);
-      if (end < 0) return null;
-      const set = part.slice(i + 1, end);
-      re += `[${set[0] === "!" ? `^${set.slice(1)}` : set}]`.replace(/\\/g, "\\\\");
-      i = end;
-    } else re += c.replace(/[.+^${}()|\\\]]/g, "\\$&");
-  }
-  try {
-    return new RegExp(`^${dots ? "" : "(?!\\.)"}${re}$`, "i");
-  } catch {
-    return null;
-  }
+  if (part.includes("[")) return null;
+  const re = part.normalize().replace(/[.+^${}()|\\\]*?]/g, (c) => (c === "*" || c === "?" ? ".*" : `\\${c}`));
+  return new RegExp(`^${dots ? "" : "(?!\\.)"}${re}$`, "is");
 }
 
 /**
  * What a wildcard's last part picks in `dir` that a read past the working folder keeps (`past`: fs-fence.js
  * `keptPast`) — a key, a secret's file, a credentials folder —: the first such name's path and what keeps it, or null.
- * A pattern `wildcardOf` cannot read picks every name. `dots`: `wildcardOf`'s.
+ * A pattern `wildcardOf` does not read picks every name. `dots`: `wildcardOf`'s.
  * @param {string} dir @param {string} part @param {{ past: boolean, root: string, reads: readonly Added[] }} at @param {boolean} dots
  * @returns {{ at: string, kept: string } | null}
  */
@@ -381,7 +302,7 @@ export function pickedPast(dir, part, at, dots) {
   const bases = [at.root, ...at.reads.map((r) => r.dir)];
   try {
     for (const name of readdirSync(dir)) {
-      if (picks && !picks.test(name)) continue;
+      if (picks && !picks.test(name.normalize())) continue;
       const kept = keptPast(join(dir, name), bases);
       if (kept) return { at: join(dir, name), kept };
     }
@@ -592,6 +513,9 @@ const SED = {
   stops: true,
 };
 
+/** @type {Spec} awk without -f (its program from a file); its program is `awkReads`'s. Every awk reads no option after it. */
+const AWK = { flags: "", values: "Fv", stops: true };
+
 /** @type {Spec} cut: every form of it only prints */
 const CUT = { flags: "nsz", values: "bcdf", long: set("complement", "only-delimited", "zero-terminated"), longValues: set("bytes", "characters", "delimiter", "fields", "output-delimiter"), stops: true };
 /** @type {Spec} sort without -o / --output (it writes the file), -T (where its scratch goes), --compress-program (runs one),
@@ -749,8 +673,7 @@ function walksIntoKept(prog, paths, at, globs) {
   const starts = paths
     .filter((w) => w.text !== "-")
     .map((w) => {
-      const slash = Math.max(w.text.lastIndexOf("/"), at.gitBash ? w.text.lastIndexOf("\\") : -1);
-      const from = place(!w.globs.length ? w.text : slash < 0 ? "." : w.text.slice(0, slash) || "/", at);
+      const from = place(w.globs.length ? pickedIn(w, at) : w.text, at);
       return from.ok ? from.abs : null;
     });
   for (const dir of starts.length ? starts : [at.cwd]) {
@@ -774,8 +697,7 @@ function walksPast(prog, paths, at, globs) {
   const starts = paths
     .filter((w) => w.text !== "-")
     .map((w) => {
-      const slash = Math.max(w.text.lastIndexOf("/"), at.gitBash ? w.text.lastIndexOf("\\") : -1);
-      const from = place(!w.globs.length ? w.text : slash < 0 ? "." : w.text.slice(0, slash) || "/", at);
+      const from = place(w.globs.length ? pickedIn(w, at) : w.text, at);
       return from.ok ? from.abs : null;
     });
   for (const dir of starts.length ? starts : [at.cwd]) {
@@ -814,6 +736,23 @@ const DIFF = {
   longJoined: set("context", "unified", "color"),
 };
 
+/** awk: its program, then the files it reads, or `name=value`. gawk opens the network and its own files by names under /inet and /dev. @param {string} prog */
+const awk = (prog) => (/** @type {Word[]} */ args, /** @type {Place} */ at) => {
+  const p = parse(prog, args, AWK, true);
+  if (!("operands" in p)) return p;
+  const [script, ...files] = p.operands;
+  if (!script) return no(`${prog} with no program`);
+  if (script.globs.length) return no(`${prog}'s program has an unquoted glob — quote it`);
+  const v = awkReads(script.text);
+  if (!v.ok) return v;
+  for (const w of files) {
+    if (/^\/(?:inet|dev)/.test(w.text)) return no(`${prog} ${w.text}: a name of awk's own`);
+    const read = operand(w, at);
+    if (!read.ok) return read;
+  }
+  return YES;
+};
+
 /** diff reads its two operands; of a folder, every file in it (with -r, below it), the hidden ones and those behind
  * links too. @param {Word[]} args @param {Place} at */
 function differ(args, at) {
@@ -841,17 +780,63 @@ function committed(w, at) {
   return p && !p.ok ? p : YES;
 }
 
+/**
+ * Whether an awk program only reads the files it is given: it runs no program and opens no other file (`system`, an old
+ * gawk's `extension`, `getline`, a pipe, output into a file), names none (`ARGV`), prints no variable of the environment, which may hold a
+ * secret, and takes nothing in by `@`. A `>` or a `|` sends output somewhere only in a print: before the first one it
+ * compares, or stands in a pattern; `>=` and `||` always do.
+ * @param {string} s @returns {Verdict}
+ */
+function awkReads(s) {
+  // Anywhere in it: awk ends a number where a letter comes, so `1system("id")` is a call.
+  const word = /system|extension|getline|ENVIRON|ARGV|ARGC|SYMTAB|FUNCTAB|PROCINFO|@/.exec(s)?.[0];
+  if (word) return no(`awk's program uses \`${word}\`, which may run a program, read another file or the environment`);
+  if (/\\\r?\n|\r/.test(s)) return no("awk's program continues a line with a backslash, or holds a carriage return");
+  const print = s.indexOf("print");
+  if (print >= 0 && /[>|]/.test(s.slice(print).replace(/>=|\|\|/g, ""))) return no("awk's program has a `>` or a `|` after a print, which may send output into a file or a program: write the comparison before it, or turned round (`3 < x`)");
+  return YES;
+}
+
 /** sed's commands that only pick what it prints: print, the line's number, print unambiguously, delete, quit. */
 const SED_PRINTS = "p=ldqQ";
 /**
- * Whether a sed script only picks lines to print (`sed -n '1,80p'`): commands of `SED_PRINTS`, alone, each after an
- * address or a range — a line number, `$`, `first~step`, `/regex/` with I or M, a range's end `+N` or `~N` — and a
- * `!`, one to a `;` or a line. Never w, W, r, R, e or s (they write, read another file, run something), braces, a
- * comment, nor a command's own words.
+ * Whether no `[…]` of a sed regex is open at its end: GNU's sed ends the regex at the first delimiter, in one too, where
+ * BSD's reads on, and would run what follows as other commands. Nor one with a `\]` in it, which some BSD seds end there
+ * and others do not.
+ * @param {string} regex
+ */
+function endsInNoClass(regex) {
+  for (let i = 0; i < regex.length; i++) {
+    if (regex[i] === "\\") {
+      i++;
+      continue;
+    }
+    if (regex[i] !== "[") continue;
+    if (regex[++i] === "^") i++;
+    // A `]` that comes first is a character of it.
+    if (regex[i] === "]") i++;
+    for (; regex[i] !== "]"; i++) {
+      if (i >= regex.length || regex.startsWith("\\]", i)) return false;
+      const named = /^\[([:.=])/.exec(regex.slice(i, i + 2))?.[1];
+      if (named) {
+        i = regex.indexOf(`${named}]`, i + 2) + 1;
+        if (!i) return false;
+      }
+    }
+  }
+  return true;
+}
+
+/**
+ * Whether a sed script only picks lines to print (`sed -n '1,80p'`), or prints them with text replaced: commands of
+ * `SED_PRINTS`, alone, or `s/…/…/` with no flag but g, p, I, M and a number, each after an address or a range — a line
+ * number, `$`, `first~step`, `/regex/` with I or M, a range's end `+N` or `~N` — and a `!`, one to a `;` or a line.
+ * Never w, W, r, R or e, nor s with w or e (they write, read another file, run something), braces, a comment, nor a
+ * command's own words.
  * @param {string} s @returns {Verdict}
  */
 function printOnly(s) {
-  const bad = no(`sed's script \`${s.length > 60 ? `${s.slice(0, 60)}…` : s}\` does more than pick lines to print: only line numbers, \`$\` and /regex/, their ranges, and p, =, l, d or q are known to only read`);
+  const bad = no(`sed's script \`${s.length > 60 ? `${s.slice(0, 60)}…` : s}\` does more than pick lines to print or replace text in them: only line numbers, \`$\` and /regex/, their ranges, p, =, l, d or q, and s/…/…/ with g, p, I, M or a number are known to only read`);
   let i = 0;
   const space = () => {
     while (s[i] === " " || s[i] === "\t") i++;
@@ -872,12 +857,8 @@ function printOnly(s) {
       return true;
     }
     if (s[i] === "/") {
-      for (i++; i < s.length && s[i] !== "/"; i++) {
-        if (s[i] === "\n") return false;
-        if (s[i] === "\\") i++;
-      }
-      if (i >= s.length) return false;
       i++;
+      if (!upTo("/", true)) return false;
       while (s[i] === "I" || s[i] === "M") i++;
       return true;
     }
@@ -886,6 +867,26 @@ function printOnly(s) {
       i++;
       return digits();
     }
+    return true;
+  };
+  /** Past the next of `end` not escaped, on one line, after a text or a regex both seds end there (`endsInNoClass`). @param {string} end @param {boolean} regex */
+  const upTo = (end, regex) => {
+    const from = i;
+    for (; i < s.length && s[i] !== end; i++) {
+      if (s[i] === "\\") i++;
+      if (s[i] === "\n") return false;
+    }
+    if (i >= s.length) return false;
+    const passed = s.slice(from, i++);
+    return !regex || endsInNoClass(passed);
+  };
+  /** `s/regex/text/flags`, any character but a letter, a digit, a space or a backslash in the slash's place. */
+  const replaces = () => {
+    const mark = s[++i] ?? "";
+    if (!/[!-~]/.test(mark) || /[\w\\[\];]/.test(mark)) return false;
+    i++;
+    if (!upTo(mark, true) || !upTo(mark, false)) return false;
+    while (i < s.length && /[gpIiMm\d]/.test(s[i])) i++;
     return true;
   };
   let commands = 0;
@@ -910,8 +911,10 @@ function printOnly(s) {
       i++;
       space();
     }
-    if (i >= s.length || !SED_PRINTS.includes(s[i])) return bad;
-    i++;
+    if (s[i] === "s") {
+      if (!replaces()) return bad;
+    } else if (i >= s.length || !SED_PRINTS.includes(s[i])) return bad;
+    else i++;
     commands++;
     space();
     if (i < s.length && s[i] !== ";" && s[i] !== "\n") return bad;
@@ -1112,9 +1115,9 @@ const GIT_FORMS = Object.freeze({
   "rev-list": { ...GIT_LOG, long: set(...GIT_DIFF_LONG, ...GIT_LOG_LONG, "count") },
   grep: GIT_GREP, "ls-files": GIT_LS_FILES, blame: GIT_BLAME, "ls-tree": GIT_LS_TREE, "cat-file": GIT_CAT_FILE,
   "check-ignore": GIT_CHECK_IGNORE, "merge-base": GIT_MERGE_BASE, describe: GIT_DESCRIBE,
-  branch: GIT_BRANCH, tag: GIT_TAG, worktree: GIT_WORKTREE,
+  branch: GIT_BRANCH, tag: GIT_TAG, worktree: GIT_WORKTREE, stash: GIT_LOG,
 });
-const GIT_FORM_NAMES = Object.keys(GIT_FORMS).map((f) => (f === "branch" || f === "tag" ? `${f} --list` : f === "worktree" ? "worktree list" : f)).join(", ");
+const GIT_FORM_NAMES = Object.keys(GIT_FORMS).map((f) => (f === "branch" || f === "tag" ? `${f} --list` : f === "worktree" || f === "stash" ? `${f} list` : f)).join(", ");
 
 /** The git folder a worktree's `.git` file names, as written; "" where it names none. @param {string} file */
 const gitdirIn = (file) => /^gitdir:[ \t]*(.+?)[ \t]*$/m.exec(readFileSync(file, "utf8"))?.[1] || "";
@@ -1193,7 +1196,7 @@ function ownWorktree(dir, at) {
 /** find's words that stand alone: operators, tests and actions that print. */
 const FIND_PLAIN = set("(", ")", "!", ",", "-not", "-a", "-and", "-o", "-or", "-print", "-print0", "-prune", "-quit", "-ls", "-empty", "-true", "-false", "-readable", "-writable", "-executable", "-nouser", "-nogroup", "-depth", "-xdev", "-mount", "-noleaf", "-daystart");
 /** find's words that take one value (a pattern, a number, a format; `-newer`'s is a path). Never -exec, -ok, -delete, -fprint, -fls, -L, -follow. */
-const FIND_VALUE = set("-name", "-iname", "-path", "-ipath", "-wholename", "-iwholename", "-regex", "-iregex", "-regextype", "-type", "-size", "-mtime", "-mmin", "-atime", "-amin", "-ctime", "-cmin", "-perm", "-user", "-group", "-uid", "-gid", "-links", "-inum", "-maxdepth", "-mindepth", "-printf", "-newer");
+const FIND_VALUE = set("-name", "-iname", "-path", "-ipath", "-wholename", "-iwholename", "-regex", "-iregex", "-regextype", "-type", "-size", "-mtime", "-mmin", "-atime", "-amin", "-ctime", "-cmin", "-perm", "-user", "-group", "-uid", "-gid", "-links", "-inum", "-maxdepth", "-mindepth", "-printf", "-newer", "-newermt");
 
 /**
  * Filament's own command line (src/cli): the forms that only ask the Filament that runs what it is — over this machine's
@@ -1279,6 +1282,10 @@ const PROGRAMS = {
   grep: searcher("grep", GREP),
   rg: searcher("rg", RG),
   cut: reader("cut", CUT),
+  paste: reader("paste", { flags: "sz", values: "d", long: set("serial", "zero-terminated"), longValues: set("delimiters"), stops: true }),
+  // -S and -w with a value only joined: BSD's od has neither.
+  od: reader("od", { flags: "abBcdDeFfhHiIlLOosvxX", values: "AjNt", joined: "Sw", long: set("output-duplicates", "traditional"), longValues: set("address-radix", "skip-bytes", "read-bytes", "format"), longJoined: set("strings", "width"), stops: true }),
+  ...Object.fromEntries(["awk", "gawk", "mawk"].map((prog) => [prog, awk(prog)])),
   diff: differ,
   cmp: reader("cmp", { flags: "bls", values: "in", long: set("print-bytes", "verbose", "quiet", "silent") }),
   fold: reader("fold", { flags: "bs", values: "w", long: set("bytes", "spaces"), longValues: set("width") }),
@@ -1296,6 +1303,7 @@ const PROGRAMS = {
     const p = parse("uniq", args, UNIQ);
     if (!("operands" in p)) return p;
     if (p.operands.length > 1) return no(`uniq ${p.operands[1].text}: uniq's second operand is a file it writes`);
+    if (p.operands[0]?.globs.length && !p.operands[0].settled) return no(`uniq ${p.operands[0].text}: a glob may pick two files, and uniq writes the second`);
     return p.operands.length ? operand(p.operands[0], at) : YES;
   },
   // Its sets are characters, never paths; a glob in one is the shell reading a folder: quoted, it is a set.
@@ -1359,7 +1367,7 @@ const PROGRAMS = {
     let there = at;
     for (; ; i++) {
       const t = args[i]?.text;
-      if (t === "--no-pager") continue;
+      if (t === "--no-pager" || t === "--no-optional-locks") continue;
       if (t !== "-C") break;
       if (there !== at) return no("git -C twice before its form: one is read here");
       const w = args[++i];
@@ -1369,16 +1377,18 @@ const PROGRAMS = {
       there = { ...at, cwd: p.abs };
     }
     const form = args[i]?.text ?? "";
-    if (form.startsWith("-")) return no(`git ${form} before its form: only --no-pager is read here, and one -C to the working folder or a worktree of its repository that the run reads — -c, --git-dir and their like change the repository or the config it runs with`);
+    if (form.startsWith("-")) return no(`git ${form} before its form: only --no-pager and --no-optional-locks are read here, and one -C to the working folder or a worktree of its repository that the run reads — -c, --git-dir and their like change the repository or the config it runs with`);
     if (!Object.hasOwn(GIT_FORMS, form)) return no(form ? `git ${form} is not one of git's reading forms: ${GIT_FORM_NAMES}` : "git with no form");
     const repo = repository(there);
     if (!repo.ok) return repo;
     const rest = args.slice(i + 1);
     const p = parse(`git ${form}`, rest, GIT_FORMS[form]);
     if (!("operands" in p)) return p;
+    const signed = p.given.find(([o, v]) => (/^--(?:format|pretty)$/.test(o) && /%[-+ ]?G|%\(\*?signature/.test(v)) || (o === "--sort" && v.includes("signature")));
+    if (signed) return no(`git ${form} ${signed[0]}=${signed[1]}: git checks a signature by running a program`);
     if (form === "branch") {
       // Listing only: with a name and no --list, git branch makes one. Its operands are patterns, never paths.
-      if (!rest.some((w) => w.text === "--list" || /^-[a-z]*l[a-z]*$/.test(w.text))) return no("git branch lists only with --list: with a name, it makes a branch");
+      if (p.operands.length && !rest.some((w) => w.text === "--list" || /^-[a-z]*l[a-z]*$/.test(w.text))) return no("git branch lists only with --list: with a name, it makes a branch");
       const glob = p.operands.find((w) => w.globs.length);
       return glob ? no(`git branch ${glob.text}: a pattern with an unquoted glob — quote it`) : YES;
     }
@@ -1387,6 +1397,7 @@ const PROGRAMS = {
       const glob = p.operands.find((w) => w.globs.length);
       return glob ? no(`git tag ${glob.text}: a pattern with an unquoted glob — quote it`) : YES;
     }
+    if (form === "stash") return p.operands.length === 1 && rest[0].text === "list" ? YES : no("git stash is read only as `git stash list`");
     if (form === "worktree") return p.operands.length === 1 && p.operands[0].text === "list" ? YES : no("git worktree is read only as `git worktree list`");
     if (form === "grep") {
       if (there.theirs) return no(`git grep reads every file of the repository, ${NOT_READ_BY_THEM}`);
@@ -1412,11 +1423,25 @@ const PROGRAMS = {
     let i = 0;
     while (i < args.length && /^-[neE]+$/.test(args[i].text)) i++;
     for (const w of args.slice(i))
-      if (w.globs.length) {
+      if (w.globs.length && !w.settled) {
         const v = glob(w, at);
         if (!v.ok) return v;
       }
     return YES;
+  },
+  // printf prints its words by a format of `%s` alone: `%n` and -v set a name, and zsh reads a number's word (`%d`, a
+  // width of `*`) as arithmetic, which runs what it names.
+  printf(args, at) {
+    const [format, ...words] = args;
+    if (!format || format.globs.length || format.status || !/^(?!-)(?:[^%]|%%|%-?\d*s)*$/.test(format.text)) return no("printf is read here only with a format of text and `%s`");
+    return PROGRAMS.echo([{ text: "", globs: [], quoted: true }, ...words], at);
+  },
+  // Names looked for on the PATH, none run; as zsh's own, which says its own words for them too.
+  which(args) {
+    const p = parse("which", args, { flags: "as" });
+    if (!("operands" in p)) return p;
+    const path = p.operands.find((w) => w.globs.length || /[\\/]/.test(w.text));
+    return path ? no(`which ${path.text}: it takes names here, never a path or a glob`) : YES;
   },
   filament: filamentCli,
 };
@@ -1434,16 +1459,17 @@ export function readOnlyGit(args, at, env) {
   return PROGRAMS.git(args, at);
 }
 
+const CD_FIRST = "`cd` only first, before the commands it runs in: `cd <folder> && …`";
 /**
  * `cd <folder>`, first and before the commands it runs in: one folder, inside the working folder or a folder added to
  * it, with no link on the way (a later path's leading `..` is read by its letters from it). A pipe runs it apart from what follows, which stays in the working
  * folder. A CDPATH could land it elsewhere.
- * @param {Word[]} args @param {number} k @param {string[]} seps @param {Record<string, string | undefined>} env @param {Place} at
+ * @param {Word[]} args @param {string} sep  what joins it to the next command @param {Record<string, string | undefined>} env @param {Place} at
  * @returns {Verdict}
  */
-function cd(args, k, seps, env, at) {
-  if (k !== 0 || !seps[0]) return no("`cd` only first, before the commands it runs in: `cd <folder> && …`");
-  if (seps[0] === "|") return no("a `cd` piped into a command does not move it");
+function cd(args, sep, env, at) {
+  if (!sep) return no(CD_FIRST);
+  if (sep === "|") return no("a `cd` piped into a command does not move it");
   if (Object.keys(env).some((x) => (at.gitBash ? x.toUpperCase() : x) === "CDPATH")) return no("a CDPATH is set, and `cd` could land elsewhere");
   if (args.length !== 1 || args[0].globs.length || args[0].text.startsWith("-")) return no("`cd` takes one folder, named");
   const p = place(args[0].text, at);
@@ -1610,59 +1636,83 @@ export function readOnlyCommand(command, { root, shell, program = null, env = {}
   } catch {
     return no("the working folder does not exist");
   }
-  const lexed = lex(String(command ?? ""), shell.kind === "zsh");
-  if (!("commands" in lexed)) return lexed;
-  const { commands, seps } = lexed;
-  // A trailing `;` or line break ends the last command; it starts none.
-  if (commands.length > 1 && !commands[commands.length - 1].length && seps[seps.length - 2] === ";") {
-    commands.pop();
-    seps.pop();
-    seps[seps.length - 1] = "";
-  }
+  const zsh = shell.kind === "zsh";
+  const as = { zsh, expands: shell.kind !== "sh", env };
+  const read = readShell(String(command ?? ""), zsh);
+  if (!("list" in read)) return read;
+  const { list } = read;
   /** @type {Place} */
-  const at = { root, realRoot, cwd: resolve(root), gitBash: shell.kind === "git-bash", reads: readsAt(reads), theirs: agentsDevice, anywhere: anywhere && !agentsDevice, past: past && anywhere && !agentsDevice, bsd: platform === "darwin", runtime };
+  const at = { root, realRoot, cwd: resolve(root), gitBash: shell.kind === "git-bash", reads: readsAt(reads), theirs: agentsDevice, anywhere: anywhere && !agentsDevice, past: past && anywhere && !agentsDevice, bsd: platform === "darwin", runtime, looks: { left: LOOKS_MOST } };
   const why = program ? shellOutside(program, at) : null;
   if (why) return no(why);
   if (cwd) {
     const v = runsIn(cwd, at);
     if (!v.ok) return v;
   }
-  /** Where the command starts: a `cd` that fails leaves the rest there. */
-  const start = at.cwd;
-  /** Where the rest runs too when a `cd` it is not tied to fails, and that cd's folder as written. @type {{ at: Place, folder: string } | null} */
-  let failed = null;
+  /** Each way the commands may run: from where, and as what: all of them from the folder a `cd` moves to, and what still
+   * runs where that fails. @type {{ at: Place, steps: import("./shell-words.js").Step[], fails: string }[]} */
+  const ways = [];
+  // The first command that does more than set names, where it is a `cd`.
+  const n = setsFirst(list);
+  const head = list[n] && "words" in list[n] ? stepsOf(list.slice(0, n + 1), as) : null;
+  if (head && !("steps" in head)) return head;
+  const step = head?.steps[0];
+  const moves = step && "words" in step && step.words[0]?.text === "cd" ? step.words.slice(1) : null;
+  // One that runs only where setting a name fails never does, and in a pipe it moves nothing.
+  if (moves && list.slice(0, n).some((x) => x.sep !== ";" && x.sep !== "&&")) return no(CD_FIRST);
+  if (moves) {
+    /** Where the command starts: a `cd` that fails leaves the rest there. */
+    const start = at.cwd;
+    const { sep } = list[n];
+    const v = cd(moves, sep, env, at);
+    if (!v.ok) return v;
+    /** What follows, with the names set before the cd. @param {import("./shell-words.js").Item[]} items @param {import("./shell-words.js").Sep} before */
+    const after = (items, before) => (n ? [...list.slice(0, n - 1), { ...list[n - 1], sep: before }, ...items] : items);
+    const all = stepsOf(after(list.slice(n + 1), sep), { ...as, before: n ? "" : sep });
+    if (!("steps" in all)) return all;
+    ways.push({ at, steps: all.steps, fails: "" });
+    // Tied by `&&` and then only `&&` and `|`, nothing runs if the cd fails; else what stands after the first other.
+    const tied = n + 1 + list.slice(n).findIndex((x) => x.sep !== "&&" && x.sep !== "|");
+    if (tied < list.length) {
+      const rest = stepsOf(after(list.slice(tied), ";"), { ...as, unset: setBy(list.slice(n + 1, tied)) });
+      const fails = `if \`cd ${moves[0].text}\` fails, the rest runs in ${cwd ? "the folder its call names" : "the working folder"}, and there `;
+      if (!("steps" in rest)) return no(fails + rest.why);
+      ways.push({ at: { ...at, cwd: start }, steps: rest.steps, fails });
+    }
+  } else {
+    const all = stepsOf(list, as);
+    if (!("steps" in all)) return all;
+    ways.push({ at, steps: all.steps, fails: "" });
+  }
   /** @type {Set<string>} */
   const looked = new Set();
-  for (const [k, words] of commands.entries()) {
-    if (!words.length) return no(commands.length === 1 ? "no command" : "an empty command");
-    const [prog, ...args] = words;
+  /** @param {import("./shell-words.js").Step} step @param {Place} at @returns {Verdict} */
+  const judge = (step, at) => {
+    if ("picks" in step) return glob(step.picks, at, step.split);
+    const [prog, ...args] = step.words;
+    if (!prog) return no("a command whose words are all empty");
     if (prog.text.includes("=")) return no("a variable set before the program");
-    if (prog.text === "cd") {
-      const v = cd(args, k, seps, env, at);
-      if (!v.ok) return v;
-      // Tied by `&&` and then only `&&` and `|`, nothing runs if the cd fails.
-      if (seps[0] !== "&&" || seps.slice(1, -1).some((s) => s !== "&&" && s !== "|")) failed = { at: { ...at, cwd: start }, folder: args[0].text };
-      continue;
-    }
+    if (prog.text === "cd") return no(CD_FIRST);
+    if (step.words.some((w) => w.status) && (prog.status || !BUILTINS.has(prog.text))) return no("a `$?` in the words of a program that may take it for a file or an option: only echo and printf print it");
     // Filament's own command line, as the agent's Environment names it: by its path.
     const cli = filamentByPath(prog, args, at);
     if (agentsDevice && (cli || prog.text === "filament")) return no(NOT_THEIRS);
     if (cli) {
       const v = filamentCli(cli.args);
-      if (!v.ok) return v;
-      if (cli.node) looked.add("node");
-      continue;
+      if (v.ok && cli.node) looked.add("node");
+      return v;
     }
     // A word with a glob keeps the glob's characters, which no program's name holds: it is refused here too.
     if (!Object.hasOwn(PROGRAMS, prog.text)) return no(`\`${prog.text}\` is not one of the programs known to only read`);
     const v = prog.text === "git" ? readOnlyGit(args, at, env) : PROGRAMS[prog.text](args, at);
-    if (!v.ok) return v;
-    if (failed) {
-      const there = PROGRAMS[prog.text](args, failed.at);
-      if (!there.ok) return no(`if \`cd ${failed.folder}\` fails, the rest runs in ${cwd ? "the folder its call names" : "the working folder"}, and there ${there.why}`);
+    if (v.ok && !BUILTINS.has(prog.text)) looked.add(prog.text);
+    return v;
+  };
+  for (const way of ways)
+    for (const step of way.steps) {
+      const v = judge(step, way.at);
+      if (!v.ok) return way.fails ? no(way.fails + v.why) : v;
     }
-    if (!BUILTINS.has(prog.text)) looked.add(prog.text);
-  }
   const dirs = looked.size ? searchPath(env, shell) : [];
   for (const prog of looked) {
     const why = lookUp(prog, dirs, at, prog === "git" || prog === "filament" || Object.hasOwn(VERSIONS, prog));
