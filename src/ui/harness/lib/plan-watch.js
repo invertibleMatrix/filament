@@ -22,7 +22,7 @@
 /**
  * The graph the page shows, as the feedback reads it: its tasks, the dropped left out; none where the page shows the
  * checklist, or nothing.
- * @param {{ graph: any }} d  plan.js `planOf`'s @param {"graph" | "checklist" | ""} shows  plan.js `pageOf`'s
+ * @param {{ graph: any }} d  plan.js `planOf`'s @param {"graph" | "checklist" | ""} shows  plan-state.js `pageOf`'s
  * @returns {PlanFacts}
  */
 export function planFacts(d, shows) {

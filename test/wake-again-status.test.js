@@ -9,7 +9,8 @@
 // source, and its paint run from there.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { capsuleWords, createStatusCapsule, createStatusPanel } from "../src/ui/harness/conversation/status-panel.js";
+import { createStatusCapsule, createStatusPanel } from "../src/ui/harness/conversation/status-panel.js";
+import { capsuleWords } from "../src/ui/harness/lib/status-words.js";
 import { DROP_AGAIN_TITLE, cancelTitle, comeBackClock, wakeAgainClock, wakeAgainFact, wakeAgainLeft, wakeAgainTitle, wakeAgainWhen } from "../src/ui/harness/lib/come-back.js";
 import { messageTimeLabel } from "../src/ui/harness/lib/labels.js";
 import { prefs } from "../src/ui/harness/prefs.js";

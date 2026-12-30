@@ -9,7 +9,7 @@ import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fakeUpstream, anthropicReply, startApp, FAKE_ACP_AGENT } from "./helpers/app.js";
-import { shownName } from "../src/ui/harness/composer/model.js";
+import { shownName } from "../src/ui/harness/lib/model-picks.js";
 import { NODE } from "./helpers/runtime.js";
 import { removeDirs } from "./helpers/wait.js";
 

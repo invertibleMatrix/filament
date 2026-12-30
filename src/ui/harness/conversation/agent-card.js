@@ -25,7 +25,7 @@
 // a resting pointer (the owner's of 11-01: "buttons … start blinking … sometimes the clicks even don't pass through").
 import { h, morphChildren, setHtml } from "../../lib/dom.js";
 import { fmt } from "../../lib/format.js";
-import { waitLine } from "../lib/agent-words.js";
+import { liveLine, waitLine } from "../lib/agent-words.js";
 import { ICONS } from "../lib/icons.js";
 import { copyText } from "../lib/clipboard.js";
 import { prettyModel } from "../lib/families.js";
@@ -60,16 +60,6 @@ export function firstLine(text) {
 export function reachedAgent(row, exchange) {
   const x = row?.exchanges?.[Number(exchange) || 0];
   return !!x && x.status !== "running" && (x.delivery === "auto" || x.delivery === "sent") && x.unread !== true;
-}
-
-/**
- * What a running agent is doing, in a line. @param {import("../lib/subagents.js").SubagentProgress | null | undefined} p
- */
-export function liveLine(p) {
-  if (p?.asking) return `Waits for your answer: ${p.asking.question || p.asking.tool}`;
-  if (p?.tool) return `${p.tool.name}${p.tool.args ? ` ${p.tool.args}` : ""}`;
-  const said = String(p?.words || "").trim().split("\n").filter(Boolean).at(-1);
-  return said || "Thinking…";
 }
 
 /**

@@ -12,38 +12,14 @@ import { h, morphChildren, standing } from "../../lib/dom.js";
 import { store } from "../../lib/store.js";
 import { ICONS } from "../lib/icons.js";
 import { popover } from "../lib/ui.js";
-import { LEVELS as WORDS, levelWords, familyName, windowWords, tuningFace, codexSpeedName, codexSpeedReport, speedCaption, windowAgainst, priceLine, needsThinking, locate } from "../lib/families.js";
+import { LEVELS as WORDS, levelWords, familyName, tuningFace, codexSpeedName, priceLine } from "../lib/families.js";
+import { NO_TUNING, autoOffered, codexSpeedOffer, codexSpeedWarning, footWords, isCapped, levelCaption, levelShort, speedOptions, speedWords, thinkingWords, wantLevel, wantThinking, wantWindow, windowOffer } from "../lib/tuning.js";
 import { makerOf } from "../lib/makers.js";
-import { familyOn, modelTile } from "./model.js";
+import { modelTile } from "./model.js";
+import { familyOn } from "../lib/model-picks.js";
 
 const KEY = "harness.lastEffort";
 const TUNING_KEY = "harness.lastTuning";
-export const LEVELS = [
-  { id: "", label: "Default", bars: 0 },
-  { id: "low", label: "Low", bars: 1 },
-  { id: "medium", label: "Medium", bars: 2 },
-  { id: "high", label: "High", bars: 3 },
-  { id: "xhigh", label: "Extra high", bars: 4 },
-  { id: "max", label: "Max", bars: 5 },
-];
-
-/**
- * A stored model name that ends in an effort level (`model-high`, as `/set model.name` may hold it): its base and
- * level, or null. A trailing level is a lane only when the catalogue doesn't know the name
- * whole without knowing its base — `qwen-max` is a model whose id merely ends like one — and never when a family
- * holds the name as one of its own ids (a provider's `qwen3-max` beside its `qwen3`, Cursor's `grok-4.7-high`).
- * @param {string} name @param {(id: string) => boolean} known  whether the model catalogue has this id
- * @param {import("../lib/families.js").Family[]} [families]  the catalogue's families, once the page has them
- * @returns {{ base: string, effort: string } | null}
- */
-export function splitEffortLane(name, known, families = []) {
-  const at = families.length ? locate(families, name) : null;
-  if (at && !Object.keys(at.fromName).length) return null;
-  const level = LEVELS.find((l) => l.id && String(name).toLowerCase().endsWith(`-${l.id}`));
-  if (!level) return null;
-  const base = String(name).slice(0, -(level.id.length + 1));
-  return base && !(known(name) && !known(base)) ? { base, effort: level.id } : null;
-}
 
 /** @typedef {import("../lib/families.js").Tuning} Tuning */
 /** @typedef {import("../lib/families.js").Family} Family */
@@ -74,18 +50,6 @@ const remember = (t) => {
 export const rememberEffort = (level, thinkingOn = false) =>
   remember({ ...lastTuning(), effort: level && level in WORDS ? level : null, ...(thinkingOn ? { thinking: /** @type {const} */ ("on") } : {}) });
 
-/** What each level means, under the meter. */
-const CAPTIONS = /** @type {Record<string, string>} */ ({
-  none: "Answers straight away, without reasoning first.",
-  minimal: "The lightest reasoning: the quickest replies.",
-  low: "Quick reasoning: fast and inexpensive.",
-  medium: "Balanced reasoning for everyday work.",
-  high: "Deep reasoning for hard problems.",
-  xhigh: "Extended reasoning for the hardest problems.",
-  max: "Reasons as long as it needs: the slowest and most thorough.",
-});
-const SPEED_WORDS = /** @type {Record<string, string>} */ ({ standard: "Standard", fast: "Fast", flex: "Flex" });
-
 /**
  * The chip's meter: one bar per level the model takes, rising left to right, lit up to the one in force. Drawn around
  * the box's middle so its mass sits on the label's optical centre.
@@ -102,10 +66,6 @@ const meterGlyph = (lit, of) => {
   }
   return `<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">${bars}</svg>`;
 };
-
-/** The popover's foot: where the level in force comes from, in words. @param {string | null} note */
-const footWords = (note) => (!note ? "This session" : note === "the new chat" ? "Held for the new chat" : /^from /i.test(note) ? `F${note.slice(1)}` : `From ${note}`);
-
 
 /**
  * A segmented control in the Instruments look whose buttons may carry a glyph. Arrow keys move the choice.
@@ -149,7 +109,7 @@ export function createEffortControl(cb = {}, o = {}) {
   /** @type {Family | null} */
   let family = null;
   /** @type {Tuning} */
-  let tuning = o.keeps === false ? { effort: null, speed: "standard", thinking: "off", window: 0 } : lastTuning();
+  let tuning = o.keeps === false ? NO_TUNING : lastTuning();
   /** The tuning kept as what a new chat starts from, unless it is chosen for something else. @param {Tuning} t */
   const keep = (t) => void (o.keeps !== false && remember(t));
   /** @type {string | null} */
@@ -170,14 +130,6 @@ export function createEffortControl(cb = {}, o = {}) {
     glyphEl, labelEl, badges);
   const el = h("span", { class: "effort" }, btn);
 
-  const speedWarning = () => {
-    const offer = family?.codexSpeed;
-    const speed = tuning.codexSpeed;
-    if (!offer || (speed !== "fast" && speed !== "standard")) return "";
-    if (!offer.supported) return `${codexSpeedName(speed)} is unverified. Choose Inherit or refresh models.`;
-    return speed === "fast" && !offer.fast ? "Fast is unavailable. Choose Standard or Inherit." : "";
-  };
-
   // Painted at every view of the chat: the chip's parts drawn in place, the elements under a resting pointer the ones
   // that stood (the owner's of 11-01: buttons blinking under a resting pointer, clicks lost).
   const paint = () => {
@@ -185,7 +137,7 @@ export function createEffortControl(cb = {}, o = {}) {
     el.classList.toggle("hidden", !face.show);
     morphChildren(glyphEl, [h("span", { class: "tune-glyph-art", html: family?.effort ? meterGlyph(face.lit, face.of) : family?.speed ? ICONS.zap : family?.window ? ICONS.maximize2 : ICONS.sparkles })]);
     labelEl.textContent = face.label;
-    const warning = speedWarning();
+    const warning = codexSpeedWarning(family, tuning);
     btn.setAttribute("aria-label", warning ? `${label}. ${warning}` : label);
     morphChildren(badges, [
       warning ? h("span", { class: "tune-badge is-unavailable", "data-key": "unavailable", title: warning }, "!") : null,
@@ -209,26 +161,14 @@ export function createEffortControl(cb = {}, o = {}) {
     cb.onTune?.(tuning, changed);
   };
 
-  /** Pick a level: a level that runs capped without thinking turns thinking on with it. @param {string | null} level */
-  const pickLevel = (level) => {
-    const want = { ...tuning, effort: level };
-    if (level && tuning.thinking !== "on" && needsThinking(family, level)) want.thinking = "on";
-    tune(want, "effort");
-  };
-
-  /** The meter's words for a level (or Auto). @param {string | null} level */
-  const captionFor = (level) => {
-    const f = family;
-    if (!level) return f?.effort?.default ? `The model decides how hard to think: its own default is ${levelWords(f.effort.default)}.` : "The model decides how hard to think.";
-    const base = CAPTIONS[level] || levelWords(level);
-    if (tuning.thinking !== "on" && needsThinking(f, level)) return `${base} Needs extended thinking: choosing it turns thinking on.`;
-    return base;
-  };
+  /** @param {string | null} level */
+  const pickLevel = (level) => tune(wantLevel(family, tuning, level), "effort");
 
   const effortSection = () => {
     const f = /** @type {Family} */ (family);
     const levels = /** @type {string[]} */ (f.effort.levels || []);
-    const autoOk = f.effort.via === "setting" || !!f.effort.plain;
+    const autoOk = autoOffered(f);
+    const captionFor = (/** @type {string | null} */ level) => levelCaption(f, tuning, level);
     const at = tuning.effort ? levels.indexOf(tuning.effort) : -1;
     /** The level a caption says: the one the pointer rests on, or the one in force. @param {number | null} i */
     const said = (i) => (i === null ? tuning.effort : i < 0 ? null : levels[i]);
@@ -248,7 +188,7 @@ export function createEffortControl(cb = {}, o = {}) {
       onpointerenter: () => preview(-1), onpointerleave: () => preview(null),
     }, h("span", { class: "tp-auto-ic", html: ICONS.sparkles }), h("span", { class: "tp-level-name" }, "Auto")) : null;
     levels.forEach((l, i) => {
-      const capped = tuning.thinking !== "on" && needsThinking(f, l);
+      const capped = isCapped(f, tuning, l);
       levelEls.push(h("button", {
         class: `tp-level${at >= 0 && i <= at ? " is-lit" : ""}${i === at ? " is-on" : ""}${capped ? " is-capped" : ""}${lit !== null && i <= lit ? " is-preview" : ""}`,
         type: "button", role: "radio", "aria-checked": i === at ? "true" : "false", tabindex: i === at ? "0" : "-1",
@@ -257,7 +197,7 @@ export function createEffortControl(cb = {}, o = {}) {
         "aria-label": `${levelWords(l)}${capped ? ", needs extended thinking" : ""}`,
         onclick: () => pickLevel(l),
         onpointerenter: () => preview(i), onpointerleave: () => preview(null),
-      }, h("span", { class: "tp-bar" }, capped ? h("span", { class: "tp-bar-mark", html: ICONS.sparkles }) : null), h("span", { class: "tp-level-name" }, /** @type {any} */ (WORDS)[l]?.short || l)));
+      }, h("span", { class: "tp-bar" }, capped ? h("span", { class: "tp-bar-mark", html: ICONS.sparkles }) : null), h("span", { class: "tp-level-name" }, levelShort(l))));
     });
     // ←/→ walk Auto and the levels; the focus follows the choice.
     const order = [...(autoOk ? [null] : []), ...levels];
@@ -281,16 +221,8 @@ export function createEffortControl(cb = {}, o = {}) {
   const thinkingSection = () => {
     const f = /** @type {Family} */ (family);
     const on = tuning.thinking === "on";
-    const cap = f.effort?.capWithoutThinking;
-    const above = (f.effort?.levels || []).filter((/** @type {string} */ l) => needsThinking(f, l)).map((/** @type {string} */ l) => levelWords(l));
-    const sub = above.length ? `${above.join(" and ")} need${above.length === 1 ? "s" : ""} it` : "Reasons step by step before it answers";
     /** @param {boolean} next */
-    const set = (next) => {
-      const want = { ...tuning, thinking: next ? "on" : "off" };
-      // Off with a level it caps: the wire would send the cap anyway, so the meter says the level that runs.
-      if (!next && cap && needsThinking(f, tuning.effort)) want.effort = cap;
-      tune(want, "thinking");
-    };
+    const set = (next) => tune(wantThinking(f, tuning, next), "thinking");
     if (f.thinking.via === "name") {
       return h("div", { class: "inst-section tp-section", "data-key": "thinking" },
         h("div", { class: "tp-section-head" }, h("span", { class: "inst-section-title" }, "Thinking")),
@@ -301,68 +233,43 @@ export function createEffortControl(cb = {}, o = {}) {
     return h("div", { class: "inst-group", "data-key": "thinking" },
       h("label", { class: "inst-row has-ic tp-think-row" },
         h("span", { class: "inst-row-ic", style: "background:var(--color-sys-purple)", html: ICONS.sparkles }),
-        h("span", { class: "inst-row-text" }, h("span", { class: "inst-row-label" }, "Extended thinking"), h("span", { class: "inst-row-sub" }, sub)),
+        h("span", { class: "inst-row-text" }, h("span", { class: "inst-row-label" }, "Extended thinking"), h("span", { class: "inst-row-sub" }, thinkingWords(f))),
         input));
   };
 
   /** @param {Family} f */
   const codexSection = (f) => {
-    const offer = f.codexSpeed;
+    const offer = codexSpeedOffer(f, tuning, cb.lastSpeed?.(f));
     if (!offer) return null;
-    const last = codexSpeedReport(cb.lastSpeed?.(f));
-    const unavailable = !offer.supported
-      ? "Speed overrides are unverified. Refresh models in Settings › Coding agents or update Codex."
-      : !offer.fast ? "Codex hasn’t offered Fast for this model on this account. Refresh models in Settings › Coding agents." : "";
-    const remote = tuning.codexSpeed === "";
-    const hint = remote ? "This chat will use the other machine’s default unless you pick a speed." : offer.default ? `Codex lists ${codexSpeedName(offer.default)} as the model default.` : "";
     return h("div", { class: "inst-section tp-section", "data-key": "codexSpeed" },
-      h("div", { class: "tp-section-head" }, h("span", { class: "inst-section-title" }, "Speed"),
-        h("span", { class: "tp-section-value" }, remote ? "Machine’s default" : "From next turn")),
+      h("div", { class: "tp-section-head" }, h("span", { class: "inst-section-title" }, "Speed"), h("span", { class: "tp-section-value" }, offer.when)),
       seg({
-        options: ["inherit", "standard", "fast"].map((id) => {
-          const disabled = id === "fast" ? !offer.fast : id === "standard" && !offer.supported;
-          return { id, label: codexSpeedName(id), disabled, title: disabled ? unavailable : "" };
-        }),
-        value: tuning.codexSpeed ?? "inherit", ariaLabel: "Codex speed",
+        options: offer.options, value: offer.value, ariaLabel: "Codex speed",
         onChange: (id) => tune({ ...tuning, codexSpeed: id }, "codexSpeed"),
       }),
-      h("p", { class: "tp-caption" }, [speedWarning(), "This choice stays on for the chat. Inherit lets Codex choose.", hint, unavailable || "Fast can use more of your plan or credits. The exact rate is unknown."].filter(Boolean).join(" ")),
-      last ? h("p", { class: "tp-caption" }, `Last turn · ${last.title}`) : null);
+      h("p", { class: "tp-caption" }, offer.caption),
+      offer.last ? h("p", { class: "tp-caption" }, offer.last) : null);
   };
 
   const speedSection = () => {
     const f = /** @type {Family} */ (family);
-    const opts = /** @type {string[]} */ (f.speed.options || []);
-    const caption = speedCaption(f, tuning.speed);
     return h("div", { class: "inst-section tp-section", "data-key": "speed" },
       h("div", { class: "tp-section-head" }, h("span", { class: "inst-section-title" }, "Speed")),
-      seg({ options: opts.map((id) => ({ id, label: SPEED_WORDS[id] || id, ...(id === "fast" ? { icon: "zap" } : {}) })), value: tuning.speed, ariaLabel: "Speed", onChange: (id) => tune({ ...tuning, speed: id }, "speed") }),
-      h("p", { class: "tp-caption" }, caption));
+      seg({ options: speedOptions(f).map((x) => ({ ...x, ...(x.id === "fast" ? { icon: "zap" } : {}) })), value: tuning.speed, ariaLabel: "Speed", onChange: (id) => tune({ ...tuning, speed: id }, "speed") }),
+      h("p", { class: "tp-caption" }, speedWords(f, tuning)));
   };
 
   const windowSection = () => {
     const f = /** @type {Family} */ (family);
-    const std = Number(f.window.standard) || 0;
-    const opts = /** @type {number[]} */ (f.window.options || []);
-    const now = tuning.window || (f.window.via === "setting" ? std : 0);
-    const shown = now || std;
-    // What a window sold as a name of its own costs against the family's cheapest (Kimi's 1M at 2×): said beside it.
-    const x = (/** @type {number} */ n) => Number(f.window.multipliers?.[String(n)]) || 0;
-    const against = windowAgainst(f);
-    const dearer = x(now) > 1 ? ` It costs ${x(now)}× ${against}.` : "";
-    const caption = !shown ? "" : (shown > std && std ? `Room to ${windowWords(shown)} tokens before the session compacts.` : `The standard window: the session compacts as it nears ${windowWords(shown)} tokens.`) + dearer;
+    const offer = windowOffer(f, tuning);
     return h("div", { class: "inst-section tp-section", "data-key": "window" },
       h("div", { class: "tp-section-head" }, h("span", { class: "inst-section-title" }, "Context window")),
       seg({
-        options: opts.map((n) => ({
-          id: String(n),
-          label: `${n ? windowWords(n) : std ? windowWords(std) : "Standard"}${x(n) > 1 ? ` · ${x(n)}×` : ""}`,
-          title: `${n && n !== std ? `${n.toLocaleString("en-US")} tokens` : "The standard window"}${x(n) > 1 ? `, costing ${x(n)}× ${against}` : ""}`,
-        })),
-        value: String(now), ariaLabel: "Context window",
-        onChange: (id) => tune({ ...tuning, window: Number(id) === std && f.window.via === "setting" ? 0 : Number(id) }, "window"),
+        options: offer.options.map((x) => ({ ...x, id: String(x.id) })),
+        value: String(offer.value), ariaLabel: "Context window",
+        onChange: (id) => tune(wantWindow(f, tuning, Number(id)), "window"),
       }),
-      caption ? h("p", { class: "tp-caption" }, caption) : null);
+      offer.caption ? h("p", { class: "tp-caption" }, offer.caption) : null);
   };
 
   const content = () => {
@@ -381,7 +288,7 @@ export function createEffortControl(cb = {}, o = {}) {
         h("span", { class: "tp-foot-note", title: "Where the reasoning level in force comes from" }, footWords(note)),
         h("button", {
           class: "tp-reset", type: "button", title: "Unset this session's own tuning: your project or global settings apply again",
-          onclick: () => { tuning = { effort: null, speed: "standard", thinking: "off", window: 0 }; keep(tuning); paint(); pop?.draw(); cb.onReset?.(); },
+          onclick: () => { tuning = NO_TUNING; keep(tuning); paint(); pop?.draw(); cb.onReset?.(); },
         }, h("span", { class: "tp-reset-ic", html: ICONS.rotateCcw }), "Use the defaults")),
     ].filter(Boolean);
   };
@@ -442,14 +349,13 @@ export function createEffortControl(cb = {}, o = {}) {
       const f = family;
       if (key === "effort") {
         if (!f?.effort) return false;
-        const ok = value === null ? f.effort.via === "setting" || !!f.effort.plain : (f.effort.levels || []).includes(String(value));
+        const ok = value === null ? autoOffered(f) : (f.effort.levels || []).includes(String(value));
         if (ok) pickLevel(value === null ? null : String(value));
         return ok;
       }
       const n = Number(value);
       if (!f?.window || !(f.window.options || []).includes(n)) return false;
-      const std = Number(f.window.standard) || 0;
-      tune({ ...tuning, window: n === std && f.window.via === "setting" ? 0 : n }, "window");
+      tune(wantWindow(f, tuning, n), "window");
       return true;
     },
   };

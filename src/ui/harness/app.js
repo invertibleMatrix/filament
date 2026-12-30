@@ -31,7 +31,8 @@ import { awayBack } from "./lib/queue-rules.js";
 import { switchAnswer } from "./lib/modes.js";
 import { mountWidgets } from "./widgets/host.js";
 import { choiceCompaction, roomOptions, sessionKind } from "./lib/room-ways.js";
-import { createModelSelect, machinesOf } from "./composer/model.js";
+import { createModelSelect } from "./composer/model.js";
+import { machinesOf } from "./lib/model-picks.js";
 import { createSidebar } from "./sidebar.js";
 import { createAlerts } from "./alerts.js";
 import { createPaneHost } from "./panes/pane-host.js";
@@ -2622,7 +2623,7 @@ const { forkHere, chatTitle, forkModal, undoFiles, redoFiles, openFork } = creat
  *  name (HarnessV4_Tasks U1). The capsule's words read what the turn does now (`turnNow`), the compaction running and
  *  when the running turn reached its coding agent.
  *  @param {any} chat */
-/** The open chat's status as last painted, which Overview's This turn reads. @type {import("./conversation/status-panel.js").StatusModel | null} */
+/** The open chat's status as last painted, which Overview's This turn reads. @type {import("./lib/status-words.js").StatusModel | null} */
 let statusShown = null;
 
 const { paintStatus, goalAction, holdGoalNow, refreshStatus, storesFollow, loadTerminals } = createStatus(page);

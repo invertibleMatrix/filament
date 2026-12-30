@@ -16,7 +16,7 @@ const read = (p) => readFileSync(join(ROOT, p), "utf8");
 import { applySessionView, onSessionView, ledgerOnly } from "../src/ui/harness/state.js";
 import { holderFromView } from "../src/ui/harness/waiting.js";
 import { sessionStartBody } from "../src/ui/harness/session-start.js";
-import { LEVELS } from "../src/ui/harness/composer/effort.js";
+import { LEVELS } from "../src/ui/harness/lib/tuning.js";
 import { MODES } from "../src/ui/harness/lib/modes.js";
 import { createModeSwitch } from "../src/ui/harness/composer/mode.js";
 import { sourceOfKnob, sourceWords, workingWords } from "../src/ui/harness/lib/labels.js";
@@ -580,7 +580,7 @@ test("the meter reads the newest finished model turn — never a command's answe
 });
 
 test("a suffixed model name (`/set model.name x-high`) splits into base and effort, unless the catalogue knows it whole", async () => {
-  const { splitEffortLane } = await import("../src/ui/harness/composer/effort.js");
+  const { splitEffortLane } = await import("../src/ui/harness/lib/tuning.js");
   const catalogue = new Set(["claude-x", "qwen-max", "both", "both-high"]);
   const known = (/** @type {string} */ id) => catalogue.has(id);
   assert.deepEqual(splitEffortLane("claude-x-high", known), { base: "claude-x", effort: "high" });

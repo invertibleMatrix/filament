@@ -9,7 +9,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { prettyModel, vendorOf, windowWords, fitLevel, needsThinking, locate, tuningOf, memberFor, planWrite, planReset, tuningFace, fastWords, priceLine, windowAgainst, TUNING_PATHS } from "../src/ui/harness/lib/families.js";
 import { sessionStartBody } from "../src/ui/harness/session-start.js";
-import { lastTuning, LEVELS, splitEffortLane } from "../src/ui/harness/composer/effort.js";
+import { lastTuning } from "../src/ui/harness/composer/effort.js";
+import { LEVELS, splitEffortLane } from "../src/ui/harness/lib/tuning.js";
 import { harnessCss } from "./helpers/page-source.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");

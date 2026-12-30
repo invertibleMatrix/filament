@@ -15,7 +15,8 @@ import * as tg from "../src/core/task-graph.js";
 import { createAgentTools } from "../src/app/agent-tools.js";
 import { createAgentTurns } from "../src/app/agent-inbox.js";
 import { createGraphRunner } from "../src/app/agent/graph-runner.js";
-import { pageOf, planCount } from "../src/ui/harness/views/plan.js";
+import { planCount } from "../src/ui/harness/views/plan.js";
+import { pageOf } from "../src/ui/harness/lib/plan-state.js";
 
 const T1 = 1000;
 /** @param {string} text @param {string} [status] */

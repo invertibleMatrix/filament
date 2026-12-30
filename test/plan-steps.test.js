@@ -16,7 +16,8 @@ import { createGraphRunner } from "../src/app/agent/graph-runner.js";
 import { CODER_GRAPH_TEXT } from "../src/app/agent-context.js";
 import { PROMPT, PROMPT_VERSION } from "../src/app/agent/prompt.js";
 import { CODER_CHECKLIST_TOOL, PLAN_TOOL } from "../src/app/agent/tools.js";
-import { pageOf, planCount } from "../src/ui/harness/views/plan.js";
+import { planCount } from "../src/ui/harness/views/plan.js";
+import { pageOf } from "../src/ui/harness/lib/plan-state.js";
 import { drawGraph } from "../src/ui/harness/views/task-graph.js";
 import { fakeH, textOf } from "./helpers/fake-dom.js";
 

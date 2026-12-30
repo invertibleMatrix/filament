@@ -16,6 +16,7 @@ import { alignEvents } from "../src/ui/harness/lib/labels.js";
 import { graphSteps, drawGraph, stateChanges, chosenTask, minutesWords } from "../src/ui/harness/views/task-graph.js";
 import { renderPlan, planOf } from "../src/ui/harness/views/plan.js";
 import * as tgv from "../src/ui/harness/views/task-graph.js";
+import { betweenTurns, pageOf } from "../src/ui/harness/lib/plan-state.js";
 import * as planView from "../src/ui/harness/views/plan.js";
 import { taskNote } from "../src/ui/harness/lib/agent-words.js";
 import { reportSaid } from "../src/ui/harness/lib/turn-notes.js";
@@ -221,15 +222,14 @@ describe("TaskGraph G1: the Plan view", () => {
   test("one page: the graph where the agent planned on it last or there is no checklist; else the checklist it keeps now, an older graph a press away", () => {
     const g = { tasks: [] };
     const items = [{ text: "Read", status: "doing" }];
-    const page = planView.pageOf;
-    assert.deepEqual(page({ plan: [], graph: null, planned: null }, false), { shows: "", other: false }, "no plan yet");
-    assert.deepEqual(page({ plan: items, graph: null, planned: "plan" }, false), { shows: "checklist", other: false });
-    assert.deepEqual(page({ plan: [], graph: g, planned: null }, false), { shows: "graph", other: false }, "a graph and no checklist: a reload's graph, its run not read");
-    assert.deepEqual(page({ plan: items, graph: g, planned: "graph" }, false), { shows: "graph", other: false }, "the graph was its newest plan");
+    assert.deepEqual(pageOf({ plan: [], graph: null, planned: null }, false), { shows: "", other: false }, "no plan yet");
+    assert.deepEqual(pageOf({ plan: items, graph: null, planned: "plan" }, false), { shows: "checklist", other: false });
+    assert.deepEqual(pageOf({ plan: [], graph: g, planned: null }, false), { shows: "graph", other: false }, "a graph and no checklist: a reload's graph, its run not read");
+    assert.deepEqual(pageOf({ plan: items, graph: g, planned: "graph" }, false), { shows: "graph", other: false }, "the graph was its newest plan");
     // (fails before: yes — the Hunter of p4c: the page drew a closed graph from before over the checklist the agent keeps
     // now, while the tab's badge counted that checklist)
-    assert.deepEqual(page({ plan: items, graph: g, planned: "plan" }, false), { shows: "checklist", other: true }, "the checklist is its newest plan: the graph from before a press away");
-    assert.deepEqual(page({ plan: items, graph: g, planned: "plan" }, true), { shows: "graph", other: true }, "pressed: the older graph");
+    assert.deepEqual(pageOf({ plan: items, graph: g, planned: "plan" }, false), { shows: "checklist", other: true }, "the checklist is its newest plan: the graph from before a press away");
+    assert.deepEqual(pageOf({ plan: items, graph: g, planned: "plan" }, true), { shows: "graph", other: true }, "pressed: the older graph");
     // The page and the tab's badge read the same plan.
     assert.deepEqual(planView.planCount({ plan: [...items, { text: "Fix", status: "done" }], graph: { counts: { done: 7, total: 7, dropped: 0 } }, planned: "plan" }), { done: 1, all: 2 });
   });
@@ -1502,10 +1502,10 @@ describe("TaskGraph: the agent's own task between its turns", () => {
     }
     // The view itself is left as it was: the core's graph keeps the task running.
     const view = viewAfter(RUN);
-    const between = tgv.betweenTurns(view);
+    const between = betweenTurns(view);
     assert.deepEqual([view.tasks[1].state, between.tasks[1].state, between.tasks[1].between, view.tasks[1].between, between.tasks[0]], ["running", "running", true, undefined, view.tasks[0]]);
     const none = viewAfter(RUN.slice(0, 1));
-    assert.equal(tgv.betweenTurns(none), none, "nothing of its own running: the same view");
+    assert.equal(betweenTurns(none), none, "nothing of its own running: the same view");
   });
 
   // (fails before: no — a guard: what runs without the agent's turn stays running)

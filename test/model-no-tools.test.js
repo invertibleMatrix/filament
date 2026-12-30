@@ -19,7 +19,7 @@ import { defaultsOf, RULES } from "../src/core/schema.js";
 import { normalizeConfig, validateConfig } from "../src/services/config/store.js";
 import { defaultConfig } from "../src/services/config/store.js";
 import { systemPromptFor, PROMPT_VERSION } from "../src/app/agent/prompt.js";
-import { familyFacts } from "../src/ui/harness/composer/model.js";
+import { familyFacts } from "../src/ui/harness/lib/model-picks.js";
 import { capChips } from "../src/ui/lib/model-caps.js";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { removeDirs } from "./helpers/wait.js";

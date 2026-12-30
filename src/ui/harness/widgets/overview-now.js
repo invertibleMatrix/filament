@@ -4,10 +4,10 @@
 // around where it stands, with Stop, the one act a face holds, which never starts or spends; two cells wide, the running
 // turn's round, its time, the loop's state and the call running now — and Agents for this chat — how many work and how
 // many ended, the newest one's line, and the seats for agents on the side as a bar. Their figures are lib/overview.js's,
-// what goes on now and the plan's place the status popover's (conversation/working.js); a widget never fetches.
+// what goes on now and the plan's place the status popover's (lib/status-words.js); a widget never fetches.
 import { h } from "../../lib/dom.js";
 import { menu } from "../lib/ui.js";
-import { askingRows, elapsed, nowWords, planAround } from "../conversation/working.js";
+import { askingRows, elapsed, nowWords, planAround } from "../lib/status-words.js";
 import { agentsNow, lastSaid, turnNow, TURN_STATES } from "../lib/overview.js";
 import { rowWords, statusWord, statusTone } from "../lib/subagents.js";
 import { listOf, poolLine, poolRows } from "../lib/pool.js";

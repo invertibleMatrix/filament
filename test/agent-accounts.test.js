@@ -35,7 +35,7 @@ import { accountWidget } from "../src/ui/harness/widgets/account.js";
 import { againOf, sentOnce } from "../src/ui/harness/lib/labels.js";
 import { footerEl } from "../src/ui/harness/conversation/turn.js";
 import { limitCard } from "../src/ui/harness/conversation/interaction.js";
-import { sourcePlan } from "../src/ui/harness/composer/model.js";
+import { pickerOf, sourcePlan } from "../src/ui/harness/lib/model-picks.js";
 import { runDoctor } from "../src/cli/doctor.js";
 import { defaultConfig } from "../src/config.js";
 import { startApp, FAKE_ACP_AGENT, FIXTURES } from "./helpers/app.js";
@@ -871,9 +871,10 @@ describe("the words every page says an account in (ui/lib/accounts.js)", () => {
     assert.deepEqual(out.chip, { tone: "error", figure: "Signed out" });
     const keyed = sourcePlan(row([{ source: "s", identity: KEY, noWindows: "billed by the token" }]), NOW);
     assert.equal(keyed.chip, null, "no plan windows: nothing to draw");
-    const picker = read("src/ui/harness/composer/model.js");
-    assert.match(picker, /const p = sourcePlan\(accounts\.find\(\(x\) => x\.upstream === key\)\);/, "the picker draws its tabs from it");
-    assert.match(picker, /p\.chip \? h\("span", \{ class: `mp-source-chip is-\$\{p\.chip\.tone\}` \}, p\.chip\.figure\)/);
+    const account = row([{ source: "s", identity: MAX, windows: [five(100)] }]);
+    const tabs = pickerOf({ accounts: [account], families: [{ id: "m", upstream: account.upstream, kind: "model", members: [{ id: "m" }] }] }).tabs();
+    assert.deepEqual(tabs.map((t) => [t.kind, t.chip]), [["login", { tone: "error", figure: "spent" }]], "a picker's tab says it");
+    assert.match(read("src/ui/harness/composer/model.js"), /t\.chip \? h\("span", \{ class: `mp-source-chip is-\$\{t\.chip\.tone\}` \}, t\.chip\.figure\)/, "and the page's picker draws it");
   });
 
   test("followed off the feed: read on each (re)connect, change and save of the configuration, never two at once, again past the soonest reset", async (t) => {

@@ -1,16 +1,116 @@
 // @ts-check
-// What the chat's status popover says, in words (conversation/status-panel.js): what goes on now and since when, what
-// waits for the person, the plan around where it stands, and the agents at work with what each does. Pure: drawn by
-// conversation/status-sections.js.
-import { agentFailure } from "../lib/now.js";
-import { machineWords, waitLine, yourAsk } from "../lib/agent-words.js";
-import { TURN_STATES } from "../lib/overview.js";
-import { prettyModel } from "../lib/families.js";
+// What the chat's status says, in words, pure, for the page (conversation/status-panel.js, status-sections.js) and the
+// phone's app: the capsule's few words (`capsuleWords`), and its popover's: what goes on now and since when, what waits
+// for the person, the plan around where it stands, and the agents at work with what each does.
 import { agoShort } from "../../lib/format.js";
-import { contextGauge, rowWords, statusWord } from "../lib/subagents.js";
-import { pageOf } from "../views/plan.js";
-import { drawnView } from "../views/task-graph.js";
-import { liveLine } from "./agent-card.js";
+import { contextGauge, liveLine, machineWords, rowWords, waitLine, yourAsk } from "./agent-words.js";
+import { comeBackClock, comeBackFact, comeBackTitle, idleWakeFact, wakeAgainClock, wakeAgainFact, wakeAgainTitle } from "./come-back.js";
+import { ranFor } from "./compacting-words.js";
+import { prettyModel } from "./families.js";
+import { agentFailure } from "./now.js";
+import { TURN_STATES } from "./overview.js";
+import { drawnView, pageOf } from "./plan-state.js";
+
+/**
+ * What the status reads of the chat, as the page hands it: the floating panel's model, and the capsule's facts.
+ * @typedef {{ plan?: any[], graph?: any, planned?: "plan" | "graph" | null, subagents?: any[], subagentsQueued?: number, agentTasks?: { who: string, tasks: any[] } | null,
+ *   goal?: any, git?: any, terminals?: any[],
+ *   turn?: { phase: string, startedAt: number | null, round: number, error: string, doing?: string, state?: string | null, asks?: string } | null,
+ *   compacting?: { since?: number, percent?: number | null } | null,
+ *   coder?: { name: string, sentAt: number | null } | null,
+ *   commands?: import("./commands.js").CommandRow[], cwd?: string, nameOf?: (agent: string) => string,
+ *   comeBack?: import("./come-back.js").ComeBack | null, idleWake?: import("./come-back.js").IdleWake | null,
+ *   wakeAgain?: import("./come-back.js").WakeAgain | null }} StatusModel
+ *   `plan`, `graph`, `planned`: its checklist, its task graph and which it planned on last (views/plan.js `planOf`);
+ *   `turn`: what the chat's turn does now (lib/overview.js `turnNow`); `compacting`: the compaction running for it, as
+ *   the server last said; `coder`: the coding agent that runs it, and when the running turn reached it; `commands`: the
+ *   commands its agents run in the background (HarnessV4_Background_Plan E38), `cwd` the chat's folder and `nameOf` a
+ *   sub-agent's name, for their rows; `comeBack`: the come-back its agent set, while it waits (the Designer's of 10-27);
+ *   `idleWake`: Filament's check-in on its agent idle while its command runs (app/sessions/idle-wake.js, 11-08);
+ *   `wakeAgain`: when Filament tries again a turn of its own in the chat that failed before its agent did anything
+ *   (app/sessions/wake.js).
+ */
+
+/** A span of time in a capsule's few words: "45s", "17m", "1h 05m". @param {number} ms */
+const spanWords = (ms) => {
+  const s = Math.max(0, Math.round(ms / 1000));
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
+};
+
+/** An error's first words, as the capsule has room for: its first line, cut at 40. @param {string} text */
+const errorWords = (text) => {
+  const line = String(text || "").split("\n")[0].replace(/^(error|upstream error)\s*:\s*/i, "").trim();
+  return line.length > 40 ? `${line.slice(0, 39)}…` : line;
+};
+
+/** @param {number} n @param {string} one */
+const counted = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+/**
+ * What the capsule says (proposal_ux §4.2): what waits for you first — the turn's question and the agents' — then a
+ * compaction making room, the work, Filament's try again at a turn of its own that failed (Tries again | 15:40, grey,
+ * its error and what carries the try on hover), an error the newest turn stopped on, the come-back its agent set (the
+ * Designer's of 10-27: Comes back | 14:32, grey), and what is still open (Still open | 2, grey); hidden while nothing
+ * runs or waits. A come-back beside any other state keeps that state's capsule, and its title says when it comes back;
+ * so does the try again beside work still running. `lead` and `more` are its two parts, a rule between them.
+ * @param {{ turn: { phase: string, startedAt: number | null, round: number, error: string } | null,
+ *   compacting: { since?: number, percent?: number | null } | null, working: number, asking: number, tasks: number, commands?: number,
+ *   comeBack?: import("./come-back.js").ComeBack | null, idleWake?: import("./come-back.js").IdleWake | null,
+ *   wakeAgain?: import("./come-back.js").WakeAgain | null, open?: { waits: number, failed: number }, now: number }} s
+ *   `working`, `asking`: the chat's agents at work and those of them that ask you; `tasks`: its coding agent's own
+ *   tasks running; `commands`: the commands its agents run in the background (HarnessV4_Background_Plan E38-D1);
+ *   `comeBack`: the come-back its agent set, while it waits; `idleWake`: Filament's check-in on the idle agent, said on
+ *   the title while its commands run; `wakeAgain`: when Filament tries again its turn that failed (app/sessions/wake.js);
+ *   `open`: its sub-agents' changes that wait for its agent, and its failed ones you have not opened (`openCounts`)
+ * @returns {{ state: "idle" | "working" | "asks" | "room" | "stopped" | "later", lead: string, more: string, title: string }}
+ */
+export function capsuleWords(s) {
+  const phase = s.turn?.phase || "none";
+  const commands = s.commands || 0;
+  const busy = s.working + s.tasks + commands;
+  const asks = (phase === "asks" ? 1 : 0) + s.asking;
+  const back = s.comeBack ? ` · ${comeBackFact(s.comeBack)}` : "";
+  if (asks)
+    return { state: "asks", lead: `Needs you · ${asks}`, more: busy ? `${busy} working` : "", title: `${counted(asks, "question")} for you${busy ? `, ${busy} at work` : ""}${back}` };
+  if (s.compacting) {
+    const p = s.compacting.percent;
+    const how = p != null && Number.isFinite(Number(p)) ? `${Math.round(Number(p))}%` : ranFor(s.now - (Number(s.compacting.since) || s.now));
+    return { state: "room", lead: "Making room", more: how, title: `A compaction makes room in the context window${back}` };
+  }
+  // The turn's clock is the live line's under it, alone (the Designer's review of 10-24: four "Working"s, their clocks
+  // a second apart): the capsule says its step, and how long on hover.
+  if (phase === "running") {
+    const took = s.turn?.startedAt ? spanWords(s.now - s.turn.startedAt) : "";
+    const step = s.turn?.round ? `step ${s.turn.round}` : "";
+    return { state: "working", lead: "Working", more: step, title: `${["The agent works on your message", step, took ? `${took} so far` : "", busy ? `${busy} at work beside it` : ""].filter(Boolean).join(" · ")}${back}` };
+  }
+  if (busy) {
+    const more = [s.working ? counted(s.working, "agent") : "", s.tasks ? counted(s.tasks, "task") : "", commands ? counted(commands, "command") : ""].filter(Boolean).join(" · ");
+    const idle = s.idleWake ? ` · Filament ${idleWakeFact(s.idleWake)} if nothing else comes` : "";
+    const again = s.wakeAgain ? ` · Filament ${wakeAgainFact(s.wakeAgain, s.now)}` : "";
+    return { state: "working", lead: "Working", more, title: `The turn is over; ${more} still at work${idle}${again}${back}` };
+  }
+  if (s.wakeAgain) {
+    const failed = phase === "failed" && s.turn?.error ? `The turn failed: ${String(s.turn.error).trim().replace(/\.+$/, "")}. ` : "";
+    return { state: "later", lead: "Tries again", more: wakeAgainClock(s.wakeAgain, s.now), title: `${failed}${wakeAgainTitle(s.wakeAgain, s.now)}${back}` };
+  }
+  if (phase === "failed") return { state: "stopped", lead: "Stopped", more: errorWords(s.turn?.error || ""), title: `${s.turn?.error || "The newest turn stopped with an error"}${back}` };
+  if (s.comeBack) return { state: "later", lead: "Comes back", more: comeBackClock(s.comeBack), title: comeBackTitle(s.comeBack) };
+  const open = (s.open?.waits || 0) + (s.open?.failed || 0);
+  if (open) {
+    const w = s.open?.waits || 0;
+    const f = s.open?.failed || 0;
+    const said = [
+      w ? (w === 1 ? "A sub-agent's change waits for the agent to apply it" : `${w} sub-agents' changes wait for the agent to apply them`) : "",
+      f ? (f === 1 ? "a sub-agent failed, and you have not opened its thread yet" : `${f} sub-agents failed, and you have not opened their threads yet`) : "",
+    ].filter(Boolean);
+    const title = said.join("; ");
+    return { state: "later", lead: "Still open", more: String(open), title: `${title.charAt(0).toUpperCase()}${title.slice(1)}` };
+  }
+  return { state: "idle", lead: "", more: "", title: "" };
+}
 
 /** How long something has run: whole seconds, minutes with their seconds at first, minutes alone once it is long. @param {number} ms */
 export function elapsed(ms) {
@@ -28,7 +128,7 @@ const opened = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
  * What goes on in the chat now, the popover's first lines: the running call in words, else the turn's state; how long
  * the turn has run; its step and its coding agent. A compaction says itself; a turn that is over says what goes on
  * without it. Null where there is nothing of the turn to say.
- * @param {import("./status-panel.js").StatusModel} m @param {number} now
+ * @param {StatusModel} m @param {number} now
  * @returns {{ title: string, since: number | null, facts: string, tone: "" | "warn" | "error" | "room", still: boolean } | null}  `still`:
  *   nothing of it moves
  */

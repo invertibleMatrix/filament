@@ -18,7 +18,8 @@ import { makerGlyph, makerMark, makerNamed, makerOf, makerTile, makerWords, onKe
 import { readDesk, readDeskChats } from "../src/ui/harness/lib/desk.js";
 import { nowRows } from "../src/ui/harness/lib/now.js";
 import { ICONS } from "../src/ui/harness/lib/icons.js";
-import { createModelSelect, familyOn, modelTile } from "../src/ui/harness/composer/model.js";
+import { createModelSelect, modelTile } from "../src/ui/harness/composer/model.js";
+import { familyOn } from "../src/ui/harness/lib/model-picks.js";
 import { fakeH } from "./helpers/fake-dom.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";

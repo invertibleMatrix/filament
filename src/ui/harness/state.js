@@ -52,7 +52,7 @@ import { WHO } from "./lib/visit.js";
  * @property {ReturnType<typeof setTimeout>} [forceTimer]  the Force stop offer after a stop sent through the session, where no turn of this page's carries it
  * @property {Set<string>} [subagentSent]  the kept sub-agent reports the developer sent on (`<id>:<exchange>`), as the session records them — what an arrival row reads once the registry has forgotten the sub-agent
  * @property {any} [graphLive]  the session's task graph as the page's feed last brought it (HarnessV3-TaskGraph G2-10): the newest by its rev
- * @property {Map<string, import("./views/task-graph.js").TaskProgress>} [taskProgress]  each running graph task's newest step, from its sub-agent's run
+ * @property {Map<string, import("./lib/plan-state.js").TaskProgress>} [taskProgress]  each running graph task's newest step, from its sub-agent's run
  * @property {string} [viewTab]  the session's view on screen, Chat or Plan (HarnessV3-Views VW-D1): views/host.js; the address carries it
  * @property {Set<string>} [cardsOpen]  the saved agents' answers whose card stands open in the chat (`<id>:<exchange>`): one the page opened itself — Catch me up's — or the person did (HarnessV4_Tasks E15 step 7)
  * @property {number} [shownAt]  when the page last showed it: the chats shown last are kept, older ones let go (lib/release.js)

@@ -66,7 +66,7 @@ import { changesWidget, forkWidget, howKeptWidget, mayWidget, rulesWidget, toldW
  *
  * Overview's doors (proposal_ux §4.6) — each opens something, none starts or spends but Stop:
  * @property {() => any} [chat]  the open chat as the page holds it: its turns, its live turn, its goal, its folder's git
- * @property {() => import("../conversation/status-panel.js").StatusModel | null} [status]  the open chat's status as the status popover last had it
+ * @property {() => import("../lib/status-words.js").StatusModel | null} [status]  the open chat's status as the status popover last had it
  * @property {() => void} [openUsage]  Settings › Usage stats
  * @property {() => { text: string, status: string }[]} [checklist]  the agent's checklist, as the Plan view reads it
  * @property {(id: string) => void} [openView]  one of the chat's views: chat, overview, side, plan

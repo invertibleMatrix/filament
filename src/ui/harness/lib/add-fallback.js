@@ -11,7 +11,7 @@ import { routeFor } from "./router.js";
 import { dialog, popover } from "./ui.js";
 
 /** @typedef {import("../../lib/accounts.js").AgentRow} AgentRow */
-/** @typedef {import("./account-order.js").Row} Row */
+/** @typedef {import("./fallback-chat.js").Row} Row */
 /** @typedef {import("./account-order.js").Order} Order */
 
 /** The tab of the providers' keys, beside the coding agents' by their key. */

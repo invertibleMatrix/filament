@@ -350,7 +350,7 @@ test("/api/models marks another machine's rows with their machine, and while it 
   // machine's keys)
   const fam = (j.families || []).find((/** @type {any} */ f) => f.members.some((/** @type {any} */ x) => x.id === "asleep/m-1"));
   assert.deepEqual([fam?.onMachine, fam?.billing], ["Asleep", undefined]);
-  const { familyFacts } = await import("../src/ui/harness/composer/model.js");
+  const { familyFacts } = await import("../src/ui/harness/lib/model-picks.js");
   const { priceLine } = await import("../src/ui/harness/lib/families.js");
   assert.equal(familyFacts(fam).some((f) => f.text === "On Asleep"), true);
   assert.equal(familyFacts(fam).some((f) => /plan/i.test(f.text)), false);
@@ -361,7 +361,8 @@ test("/api/models marks another machine's rows with their machine, and while it 
 test("the picker: another machine's tab is named for it, with a dot — green while it answers, amber offline with why on its title and under its list —; its models by their own names; a pick is the routed id", async () => {
   const doc = stubDocument();
   try {
-    const { createModelSelect, sourceMachine } = await import("../src/ui/harness/composer/model.js");
+    const { createModelSelect } = await import("../src/ui/harness/composer/model.js");
+    const { sourceMachine } = await import("../src/ui/harness/lib/model-picks.js");
     const rows = [
       { id: "claude-opus-5-5", upstream: "anthropic", upstreamName: "Anthropic" },
       { id: "workstation/glm-5.3", upstream: "workstation", upstreamName: "Workstation", machine: "m-1" },
@@ -408,7 +409,8 @@ test("the picker: another machine's tab is named for it, with a dot — green wh
 test("the picker: a machine whose models this Filament keeps and whose listing has none yet has its tab all the same, saying why it lists nothing", async () => {
   const doc = stubDocument();
   try {
-    const { createModelSelect, machinesOf, sourceMachine } = await import("../src/ui/harness/composer/model.js");
+    const { createModelSelect } = await import("../src/ui/harness/composer/model.js");
+    const { machinesOf, sourceMachine } = await import("../src/ui/harness/lib/model-picks.js");
     const ups = [
       { id: "anthropic", name: "Anthropic", type: "anthropic" },
       { id: "mac-mini", name: "Mac mini", type: "filament", machine: "m-mac", enabled: true },

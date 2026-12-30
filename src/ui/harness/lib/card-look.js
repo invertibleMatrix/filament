@@ -1,6 +1,19 @@
 // @ts-check
 // A saved agent's look, wherever its card, its row or its tile shows: its glyph and its tile's tone, by its tag, else by
-// the one it was copied from. Pure, for the phone's app too.
+// the one it was copied from; its tag as one written anywhere reads, and how its workers write. Pure, for the phone's app
+// too.
+
+/** A card's tag as the server reads one written anywhere (`@BugHunter` is `bughunter`). @param {unknown} t */
+export const tagOf = (t) => String(t ?? "").trim().replace(/^@/, "").toLowerCase();
+
+/**
+ * How a card's file-editing workers start with no card to accept: side by side (true), one at a time ("one"), or each on
+ * the chat's card (false). The page's copy of core/meta-words.js `cardWriters`, which test/orchestrator-runtime.test.js
+ * holds equal.
+ * @param {{ meta?: boolean, may?: string, workers?: { parallelize?: boolean, oneWriter?: boolean } | null } | null | undefined} card
+ * @returns {boolean | "one"}
+ */
+export const cardWriters = (card) => (card?.meta !== true ? false : card.workers?.oneWriter === true ? "one" : card.workers?.parallelize === true);
 
 /** Each shipped agent's glyph (lib/icons.js), by its tag (HarnessV4_Tasks U12-D4). @type {Readonly<Record<string, string>>} */
 const CARD_ICONS = Object.freeze({

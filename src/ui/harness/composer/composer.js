@@ -22,8 +22,10 @@ import { ICONS } from "../lib/icons.js";
 import { menu } from "../lib/ui.js";
 import { repositoryRefusal } from "../session-start.js";
 import { createModeSwitch } from "./mode.js";
-import { createModelSelect, shownName } from "./model.js";
-import { createEffortControl, splitEffortLane, lastTuning } from "./effort.js";
+import { createModelSelect } from "./model.js";
+import { shownName } from "../lib/model-picks.js";
+import { createEffortControl, lastTuning } from "./effort.js";
+import { NO_TUNING, carried, splitEffortLane, tuningSet } from "../lib/tuning.js";
 import { locate, tuningOf, planWrite, planReset, heldFlat, fitLevel, fitToStandard, memberFor, familyName, prettyModel, levelWords } from "../lib/families.js";
 import { createAttachments } from "./attachments.js";
 import { foldToFit, STRIP_FOLDS } from "./bar-fit.js";
@@ -40,6 +42,7 @@ import { CRAFT_USAGE, craftOf } from "../lib/craft.js";
 import { viewCommandOf } from "../lib/page-view.js";
 import { sourceWords, sourceOfKnob, agentTakesWords, compactionCardOf, steerForkOf } from "../lib/labels.js";
 import { approveFallback } from "../lib/account-order.js";
+import { orderPatch, rowTuning } from "../lib/fallback-chat.js";
 import { goOnWords, noneWords, rowNames, stopWords } from "../lib/fallback-words.js";
 import { changePaidUse } from "../lib/paid-use.js";
 import { pill } from "../lib/parts.js";
@@ -67,7 +70,6 @@ const VISITOR_HINTS = Object.freeze({ first: "Write a message", next: "Ask for c
 /** The commands of a box whose pack shows no `commands` (core/pack.js): the window's view alone. */
 const VIEW_COMMANDS = Object.freeze([{ command: "/full", summary: "Open the whole of Filament" }, { command: "/chat", summary: "Show the chat alone" }]);
 /** A tuning that asks for nothing: Auto, the standard speed and window, no thinking. */
-const NO_TUNING = Object.freeze({ effort: null, speed: "standard", thinking: "off", window: 0 });
 
 /**
  * @param {HTMLElement} host
@@ -335,8 +337,7 @@ export function createComposer(host, cb) {
     if (viewSettings) {
       const eff = effModel();
       if (!eff) return undefined;
-      const lane = effortLane(String(eff.name || ""));
-      return { at, tuning: tuningOf(at, { effort: eff.effort || lane?.effort || null, codexSpeed: eff.codexSpeed, fast: eff.fast === true, flex: eff.flex === true, window: Number(eff.window) || null, thinkingBudget: Number(eff.thinking?.budget) || null }) };
+      return { at, tuning: tuningSet(at, eff, effortLane(String(eff.name || ""))) };
     }
     const last = lastTuning();
     const chat = currentChat();
@@ -374,7 +375,7 @@ export function createComposer(host, cb) {
     }
     return accounts.find((r) => r.upstream === model.family()?.upstream && r.priority?.policy)?.agent ?? null;
   };
-  /** @returns {import("./model.js").AccountChoice | null} */
+  /** @returns {import("../lib/fallback-chat.js").AccountChoice | null} */
   const accountChoice = () => {
     const chat = currentChat();
     if (!chat || chat.runOn || chat.agentWorker || chat.agentDevice || shut() || readOnly) return null;
@@ -410,13 +411,11 @@ export function createComposer(host, cb) {
         // A row's model is taken as one picked by hand is: the chat's own effort, speed and window go with it as far as
         // that model has them, but for those the row names.
         const f = target && locate(families, shownName(target.model))?.family;
-        const want = f && { ...carriedTo(f), ...(target.effort && f.effort && { effort: target.effort === "model" ? null : fitLevel(f.effort.levels, target.effort) }), ...(target.window && { window: target.window }) };
+        const want = f && rowTuning(f, tuningBefore(), target);
         if (session) {
           const eff = effModel() || {};
           const plan = f ? planWrite(f, want, { eff: { ...eff, name: eff.name || name }, thinkingBudget: Number(eff.thinking?.budget) || undefined }).patch?.model : target && { name: target.model };
-          const had = effModel()?.fallbackPreset || null;
-          const unset = [...(agent ? [] : ["model.accountRecovery"]), ...(had && !(agent && to) ? ["model.fallbackPreset"] : [])];
-          return await cb.onSettingsWrite?.({ patch: { model: { fallbackOrder: !!agent, ...(agent && to && to !== had && { fallbackPreset: to }), ...plan } }, ...(unset.length && { unset }) }) !== false;
+          return await cb.onSettingsWrite?.(orderPatch({ agent, to, had: effModel()?.fallbackPreset || null, model: plan })) !== false;
         }
         const pin = target && (target.model !== name || target.effort != null || !!target.window);
         chat.held ??= {};
@@ -488,18 +487,11 @@ export function createComposer(host, cb) {
   /** A model picked: the tuning in force carries over where the new model takes it (a level fitted to its levels).
    *  While the session's document loads, the painted tuning carries — none while nothing is painted, so the pick
    *  names the model only. @param {any} f */
-  const pickFamily = (f) => writeTuning(f, carriedTo(f), null);
-  /** The tuning in force as another model takes it. @param {any} f */
-  const carriedTo = (f) => {
+  const pickFamily = (f) => writeTuning(f, carried(f, tuningBefore()), null);
+  /** The tuning in force, which another model takes on. From a model no family knows: this browser's last tuning, at the new chat's own effort where the chat is new. */
+  const tuningBefore = () => {
     const now = tuningNow();
-    // From a model no family knows: this browser's last tuning, at the new chat's own effort where the chat is new.
-    const before = now ? now.tuning : now === null ? (viewSettings ? lastTuning() : { ...lastTuning(), effort: newChatEffort() }) : effort.family() ? effort.tuning() : NO_TUNING;
-    return {
-      effort: f.effort ? fitLevel(f.effort.levels, before.effort) : null,
-      speed: f.speed?.options?.includes(before.speed) ? before.speed : "standard",
-      thinking: f.thinking ? before.thinking : "off",
-      window: f.window?.options?.includes(before.window) ? before.window : 0,
-    };
+    return now ? now.tuning : now === null ? (viewSettings ? lastTuning() : { ...lastTuning(), effort: newChatEffort() }) : effort.family() ? effort.tuning() : NO_TUNING;
   };
   /** "Use the defaults": the session's own tuning unset, a family of variant ids back on its plain member. */
   const resetTuning = () => {
@@ -1853,7 +1845,7 @@ export function createComposer(host, cb) {
     },
     /** The coding agents' accounts (HarnessV3-ACP AC3-6): the picker's agents' tabs carry their plans. @param {import("../../lib/accounts.js").AgentRow[]} rows */
     setAccounts(rows) { accounts = Array.isArray(rows) ? rows : []; model.setAccounts(rows); paintFallback(); paintAccountStop(); },
-    /** The machines whose models this Filament keeps (model.js `machinesOf`): the picker's tab for each, listed or not yet. @param {ReturnType<typeof import("./model.js").machinesOf>} list */
+    /** The machines whose models this Filament keeps (lib/model-picks.js `machinesOf`): the picker's tab for each, listed or not yet. @param {ReturnType<typeof import("../lib/model-picks.js").machinesOf>} list */
     setMachines(list) { model.setMachines(list); },
     /** The plan's notice over the box, or none (`noticeOf` in lib/accounts.js): shown unless put away in this browser. @param {{ key: string, tone: "warn" | "error", text: string } | null} n */
     setPlanNotice(n) {

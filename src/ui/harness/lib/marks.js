@@ -17,7 +17,7 @@ export const MARKS = Object.freeze({
   merging: SPIN,
   // The developer's side run (10-28): its launch on its way turns as work does; its change waiting for their Apply asks.
   starting: SPIN,
-  // A step under way at rest (task-graph.js `restingSteps`): the arc, which its sheet never turns.
+  // A step under way at rest (plan-state.js `restingSteps`): the arc, which its sheet never turns.
   underway: SPIN,
   asking: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" class="tg-m-fill"/><path d="M8 4.3v4.4" class="tg-m-line"/><circle cx="8" cy="11.4" r="1.1" class="tg-m-dot"/></svg>',
   yours: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" class="tg-m-fill"/><path d="M8 4.3v4.4" class="tg-m-line"/><circle cx="8" cy="11.4" r="1.1" class="tg-m-dot"/></svg>',

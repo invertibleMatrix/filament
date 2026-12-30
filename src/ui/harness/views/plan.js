@@ -22,7 +22,8 @@ import { keepingFocus } from "../lib/keep-focus.js";
 import { MARKS } from "../lib/marks.js";
 import { atWork, state } from "../state.js";
 import { groupsOf } from "../lib/graph-boxes.js";
-import { PLANNER_WORDS, drawGraph, drawnView, huntBusyWords, huntGoTitle, huntGoWords, hunterLine, huntWhat, planText, runningNow, stateChanges } from "./task-graph.js";
+import { drawnView, pageOf, stepsOnGraph } from "../lib/plan-state.js";
+import { PLANNER_WORDS, drawGraph, huntBusyWords, huntGoTitle, huntGoWords, hunterLine, huntWhat, planText, runningNow, stateChanges } from "./task-graph.js";
 import { createModelSelect } from "../composer/model.js";
 import { askSentence, openSideRunSheet, sideStartedWords } from "./side-run-sheet.js";
 import { planFacts } from "../lib/plan-watch.js";
@@ -129,8 +130,8 @@ export function revealSideways(port, el) {
  * The task in progress that started last (the owner's of 11-11: the Plan, shown, goes to "the last task that was
  * started and is in progres"): of the running ones, the newest start — at the same start a task with work of its own
  * before a step with sub-tasks, which starts as its first sub-task does (core/task-graph.js), else the first as the
- * plan lists them — never a step none of whose sub-tasks works on (task-graph.js `restingSteps`); null where none runs.
- * @param {any} graph  the graph as the view draws it (task-graph.js `drawnView`)
+ * plan lists them — never a step none of whose sub-tasks works on (plan-state.js `restingSteps`); null where none runs.
+ * @param {any} graph  the graph as the view draws it (plan-state.js `drawnView`)
  */
 const startedLast = (graph) => {
   const own = (/** @type {any} */ t) => (t.subtasks?.length ? 0 : 1);
@@ -366,16 +367,6 @@ export function planOf(chat, answer) {
 }
 
 /**
- * Whether the agent's checklist is the steps of a task on the open graph (the owner's of 11-11), as the graph says it
- * (core/task-graph.js `graphView`): a task of it holds the steps (`stepsOf`), and the checklist as last sent is those
- * steps (`stepsListed`) — not a later list that named the graph's tasks or became tasks of its own. Where a list goes is
- * the graph's to say (`applyPlan`): the page matches no text of its own, which a day of fixes could not keep in step
- * with the graph's rule. The graph is the plan then, its checklist inside it.
- * @param {any} graph
- */
-const stepsOnGraph = (graph) => !!graph && !graph.closed && !!graph.stepsOf && graph.stepsListed === true;
-
-/**
  * What the Plan tab counts (HarnessV3-Views VW-D1): done of all while something is open — the graph's tasks, the
  * dropped ones left out, when the agent last planned on the graph, there is no checklist, or the checklist is a task's
  * steps (`stepsOnGraph`); else the checklist's items. Null once nothing is open: every item done, or every task done or dropped,
@@ -388,21 +379,6 @@ export function planCount({ plan, graph, planned }) {
     ? { done: graph.counts.done, all: graph.counts.total - graph.counts.dropped }
     : { done: plan.filter((p) => p.status === "done").length, all: plan.length };
   return n.done < n.all ? n : null;
-}
-
-/**
- * What the Plan page shows (D19), by the tab badge's own rule (`planCount`): the graph while the agent planned on it
- * last, there is no checklist, or the checklist is the steps of a task on it (the owner's of 11-11: its box says them,
- * `stepsOnGraph`); else the checklist the agent keeps now, the session's older graph — closed, or left for the checklist — a
- * press away (`older`: the person's Show the graph). `other`: the page shows one of the two, and the other is there to
- * show.
- * @param {{ plan: any[], graph: any, planned: "plan" | "graph" | null }} d @param {boolean} older
- * @returns {{ shows: "graph" | "checklist" | "", other: boolean }}
- */
-export function pageOf({ plan, graph, planned }, older) {
-  if (graph && (planned !== "plan" || !plan.length || stepsOnGraph(graph))) return { shows: "graph", other: false };
-  if (!plan.length) return { shows: "", other: false };
-  return graph ? { shows: older ? "graph" : "checklist", other: true } : { shows: "checklist", other: false };
 }
 
 /**
@@ -612,7 +588,7 @@ export function renderPlan(body, ctx, o = {}) {
     };
   };
   let d = read();
-  /** How the graph is drawn now (task-graph.js `drawnView`): what the pops and the task the view goes to read it as. */
+  /** How the graph is drawn now (plan-state.js `drawnView`): what the pops and the task the view goes to read it as. */
   const drawnAs = () => ({ atWork: d.atWork, progress: c?.taskProgress || null });
   /** The tasks whose state changed since the last draw: each pops, once. @type {Set<string>} */
   let popped = new Set();
@@ -1449,7 +1425,7 @@ export function renderPlan(body, ctx, o = {}) {
   const checklistEl = () => {
     const done = d.plan.filter((/** @type {any} */ p) => p.status === "done").length;
     // Between the agent's turns nothing works on its item in progress: its arc still, said so, as the graph draws its own
-    // task (task-graph.js `betweenTurns`; the review of 67038d835).
+    // task (plan-state.js `betweenTurns`; the review of 67038d835).
     const still = !d.atWork;
     const goal = d.goal?.slice || d.goal?.text || "";
     // Each item by its words — the same words again counted —: one added or ticked off above moves no other's mark.

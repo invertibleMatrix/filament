@@ -4,7 +4,7 @@
 // the agents at work, the coding agent's own tasks, the commands and terminals that run, Filament's check-in, its try
 // again and the agent's come-back, the folders. Each is drawn only when it has something to say, one row like another:
 // a dot, a name on a line of its own, how long, its buttons; what it does under it. Their words are
-// conversation/working.js'.
+// lib/status-words.js'.
 //
 // Each press that acts on the chat — a Stop, Run in background, Cancel, Don't try again, the goal's — carries
 // `data-writes`, which a view-only device's page hides (harness.css); a window that follows the chat has them all, its
@@ -18,10 +18,10 @@ import { commandRows } from "../lib/commands.js";
 import { DROP_AGAIN_TITLE, cancelTitle, comeBackIn, comeBackRow, idleWakeRow, wakeAgainLeft, wakeAgainTitle, wakeAgainWhen } from "../lib/come-back.js";
 import { branchWords, placeName } from "../lib/labels.js";
 import { yourAsk } from "../lib/agent-words.js";
-import { agentRow, elapsed } from "./working.js";
+import { agentRow, elapsed } from "../lib/status-words.js";
 
 /** @typedef {import("./status-panel.js").StatusIO} StatusIO */
-/** @typedef {import("./status-panel.js").StatusModel} StatusModel */
+/** @typedef {import("../lib/status-words.js").StatusModel} StatusModel */
 
 /** Sub-agent rows the floating panel lists: every running one, then the newest ended ones up to this many in all. */
 const SUBAGENT_ROWS = 5;
@@ -90,7 +90,7 @@ const agentEnd = (cb, id, since) => (cb.stopping?.has(id) ? [stopping()] : [cloc
 
 // ---- now ------------------------------------------------------------------------------------------------------
 
-/** What goes on now, the popover's first lines (`nowWords`). @param {StatusIO} cb @param {NonNullable<ReturnType<typeof import("./working.js").nowWords>>} w */
+/** What goes on now, the popover's first lines (`nowWords`). @param {StatusIO} cb @param {NonNullable<ReturnType<typeof import("../lib/status-words.js").nowWords>>} w */
 export function nowSection(cb, w) {
   return h("section", { class: `sp-section sp-now${w.tone ? ` is-${w.tone}` : ""}`, "data-key": "now" },
     h("div", { class: "sp-now-line" },
@@ -171,7 +171,7 @@ function strip(marks) {
  * The plan around where it stands (`planAround`): its count, its strip, and the items about the one in progress, whose
  * mark turns while the turn runs (`live`, the owner's of 11-10). Its head opens the Plan; a task of the graph, the Plan
  * on it.
- * @param {StatusIO} cb @param {NonNullable<ReturnType<typeof import("./working.js").planAround>>} p @param {boolean} live
+ * @param {StatusIO} cb @param {NonNullable<ReturnType<typeof import("../lib/status-words.js").planAround>>} p @param {boolean} live
  */
 export function planSection(cb, p, live) {
   return h("section", { class: "sp-section", "data-key": "plan" },

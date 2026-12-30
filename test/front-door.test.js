@@ -502,7 +502,7 @@ describe("the harness never strands a newcomer (LD-D4)", () => {
     const picker = readFileSync("src/ui/harness/composer/model.js", "utf8");
     const wired = [
       "    const back = defaultButton({",
-      "      none: !sources().length,",
+      "      none: !picks().sources().length,",
       "      title: cb.defaultDesc || (meta?.models?.length",
       "        ? `Unset this session's own model: ${meta.name}'s backing models apply`",
       "        : \"Use the model new chats start on, or keep this chat’s model if no default is available\"),",

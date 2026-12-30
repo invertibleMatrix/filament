@@ -104,7 +104,7 @@ describe("the core: a model that is not for chat", () => {
   test("the harness picker lists every family but the other ones", () => {
     const f = (/** @type {string} */ id, /** @type {any} */ kind) => /** @type {any} */ ({ id, kind, upstream: "z", members: [] });
     assert.deepEqual(pickable([f("a", "model"), f("e", "other"), f("v", "variants"), f("t", "team")]).map((x) => x.id), ["a", "v", "t"]);
-    assert.match(readFileSync("src/ui/harness/composer/model.js", "utf8"), /families\.length \? \/\*\* @type \{any\[\]\} \*\/ \(pickable\(families\)\)/, "and the picker lists through it");
+    assert.match(readFileSync("src/ui/harness/lib/model-picks.js", "utf8"), /families\.length \? \/\*\* @type \{any\[\]\} \*\/ \(pickable\(families\)\)/, "and the picker lists through it");
   });
 });
 

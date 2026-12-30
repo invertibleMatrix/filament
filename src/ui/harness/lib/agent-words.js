@@ -1,6 +1,7 @@
 // @ts-check
 // Shared UI wording and state helpers for sub-agents, permission asks, task-graph nodes, compactions and live turns,
 // and the words an older chat's team rows still read (Teams became orchestrators, the plan's p8). Pure.
+import { fmt } from "../../lib/format.js";
 import { unsent } from "../conversation/history.js";
 
 /** A team by its name in a line, as an older chat's rows name one: "BugHunters team"; a name that says "team" stays. @param {string} name */
@@ -356,3 +357,87 @@ export function tokWords(n) {
  * @param {{ machine?: { name?: string } | null } | null | undefined} sa
  */
 export const machineWords = (sa) => (sa?.machine?.name ? `on ${sa.machine.name}` : "");
+
+/** How an exchange ended, in the words every surface uses. @type {Readonly<Record<string, string>>} */
+const STATUS_WORDS = Object.freeze({
+  running: "Running",
+  done: "Finished",
+  "budget-stopped": "Budget stop",
+  stopped: "Stopped",
+  aborted: "Cut off",
+  failed: "Failed",
+});
+/** @param {string} status */
+export const statusWord = (status) => STATUS_WORDS[status] || status;
+
+/**
+ * A sub-agent's row in words (HarnessV3-Launch RD-D5): named by its newest exchange, so a follow-up's own task shows
+ * (the launch's line hid it), with "follow-up" beside its status and, in the title, the task it began with. Every row
+ * says first which card it runs as (HarnessV4_Tasks E15): "Product: should this queue or fail?", "Reviewer: find the retry" —
+ * but a team's worker, whose card on every surface says its role already.
+ * @param {import("./subagents.js").SubagentRow} r @returns {{ name: string, followUp: boolean, title: string }}
+ */
+export function rowWords(r) {
+  const followUp = r.exchanges.length > 1;
+  const said = followUp ? r.exchanges[r.exchanges.length - 1].description : r.description;
+  return {
+    name: r.card && !r.team ? `${r.card.name}: ${said}` : said,
+    followUp,
+    title: followUp ? `Open its conversation — it began as “${r.description}”` : "Open its conversation",
+  };
+}
+
+/**
+ * What a running agent is doing, in a line. @param {import("./subagents.js").SubagentProgress | null | undefined} p
+ */
+export function liveLine(p) {
+  if (p?.asking) return `Waits for your answer: ${p.asking.question || p.asking.tool}`;
+  if (p?.tool) return `${p.tool.name}${p.tool.args ? ` ${p.tool.args}` : ""}`;
+  const said = String(p?.words || "").trim().split("\n").filter(Boolean).at(-1);
+  return said || "Thinking…";
+}
+
+/**
+ * What a running agent's context holds, as its gauge says it (the owner's of 11-12: "it's token count as well and also
+ * at what percentage the compaction will start out of it's context window"): its count — a coding agent's own, or
+ * Filament's estimate ("≈") where the agent says none — the share of its window where one is known (`fill`), and where
+ * room is made in the middle of its work (`line`: the tokens its progress says, as a share of the window), with the
+ * tone the chat's own Context gauge takes: `warn` from 85% of the way to the line, `error` past it. Its words, part
+ * by part: `share` ("14%"), `count` ("136k of 1M"; "41k tokens" with no window known), `at` ("compacts at 40%",
+ * "past its line at 40%") and `folds` ("compacted twice"); `held`, the count and the share in a tile's few words;
+ * `title`, the whole of it. A line is said only inside the window: one made for a larger window than its agent runs
+ * in is none, and with none its agent makes room at a point of its own. Null where nothing is counted yet.
+ * @param {import("./subagents.js").SubagentProgress | null | undefined} p
+ * @returns {{ tokens: number, window: number | null, fill: number | null, line: { tokens: number, f: number, percent: number } | null,
+ *   tone: "" | "warn" | "error", share: string, count: string, at: string, folds: string, held: string, title: string } | null}
+ */
+export function contextGauge(p) {
+  const c = p?.context;
+  const tokens = Number(c?.tokens) || 0;
+  if (!c || !(tokens > 0)) return null;
+  const window = Number(c.window) > 0 ? Number(c.window) : null;
+  const usable = Number(c.usable) > 0 ? Number(c.usable) : null;
+  const line = window && usable && usable < window ? { tokens: usable, f: usable / window, percent: Math.round((usable / window) * 100) } : null;
+  const fill = window ? Math.min(1, tokens / window) : null;
+  /** @type {"" | "warn" | "error"} */
+  const tone = fill != null && line ? (fill >= line.f ? "error" : fill >= line.f * 0.85 ? "warn" : "") : "";
+  const approx = c.estimated ? "≈" : "";
+  const share = fill == null ? "" : fill < 0.01 ? "<1%" : `${Math.round(fill * 100)}%`;
+  const n = (/** @type {number} */ v) => Math.round(v).toLocaleString("en-US");
+  const times = Array.isArray(p?.compactions) ? p.compactions.length : 0;
+  const count = window ? `${approx}${fmt.k(tokens)} of ${fmt.k(window)}` : `${approx}${fmt.k(tokens)} tokens`;
+  const at = line ? (tone === "error" ? `past its line at ${line.percent}%` : `compacts at ${line.percent}%`) : "";
+  const folds = times ? `compacted ${timesWords(times)}` : "";
+  const title = [
+    `Its context holds ${approx}${n(tokens)} tokens${window ? ` of its ${n(window)}-token window (${share})` : ""}${c.estimated ? ", as Filament estimates it: its agent says no count" : ""}.`,
+    !window
+      ? "Its window is not known yet."
+      : !line
+        ? "Nothing says where it compacts: its agent makes room at a point of its own."
+        : tone === "error"
+          ? `It is past its compaction line, ${n(line.tokens)} tokens (${line.percent}% of the window): room is made at its next step.`
+          : `It compacts at ${n(line.tokens)} tokens, ${line.percent}% of the window: ${approx}${n(line.tokens - tokens)} to go.`,
+    times ? `Compacted ${timesWords(times)} so far.` : "",
+  ].filter(Boolean).join(" ");
+  return { tokens, window, fill, line, tone, share, count, at, folds, held: [count, share].filter(Boolean).join(" · "), title };
+}

@@ -28,7 +28,7 @@ export function createStatus(page) {
     // left them (the setting may have moved off it since, the owner's of 12-05).
     const agentTasks = chat?.agentTasks?.length ? { who: (chat.live?.runKind === "coding-agent" ? coderNameOf(chat) : agentOf(chat.model)?.agentName) || "The agent", tasks: chat.agentTasks } : null;
     const coder = coderNameOf(chat);
-    /** @type {import("../conversation/status-panel.js").StatusModel} */
+    /** @type {import("../lib/status-words.js").StatusModel} */
     const model = {
       ...(chat ? planRead(chat) : {}), subagents: subagentStore.rows(), subagentsQueued: subagentStore.queued(), agentTasks, goal: chat?.goal || null, git: chat?.git || null, terminals: (state.terminals || []).filter((t) => !chat?.cwd || inFolder(t.cwd, chat.cwd)),
       turn: chat ? turnNow(chat) : null,

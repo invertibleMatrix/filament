@@ -11,7 +11,8 @@ import { onBus } from "./bus.js";
 import { CHAT_LINK } from "./labels.js";
 import { listed } from "../../lib/format.js";
 import { listOf } from "../../lib/lists.js";
-export { cardIcon, cardTone } from "./card-look.js";
+import { tagOf } from "./card-look.js";
+export { cardIcon, cardTone, cardWriters, tagOf } from "./card-look.js";
 export { attachedWords, handedWords } from "./agent-words.js";
 
 /**
@@ -26,14 +27,6 @@ export { attachedWords, handedWords } from "./agent-words.js";
  *   orchestrator selectable under the model picker's Orchestrators tab rather than asked as a worker
  */
 
-/**
- * How a card's file-editing workers start with no card to accept: side by side (true), one at a time ("one"), or each on
- * the chat's card (false). The page's copy of core/meta-words.js `cardWriters`, which test/orchestrator-runtime.test.js
- * holds equal.
- * @param {{ meta?: boolean, may?: string, workers?: { parallelize?: boolean, oneWriter?: boolean } | null } | null | undefined} card
- * @returns {boolean | "one"}
- */
-export const cardWriters = (card) => (card?.meta !== true ? false : card.workers?.oneWriter === true ? "one" : card.workers?.parallelize === true);
 /**
  * The cards with the two the main agent always has marked so (`always`: their tags, as the server's list says).
  * @param {readonly AgentCard[]} cards @param {readonly string[] | null | undefined} always @returns {AgentCard[]}
@@ -352,9 +345,6 @@ export function cardMarksKept(chat) {
   }
   return (id, exchange) => pairs.get(`${id}\u0000${exchange}`) || {};
 }
-
-/** A card's tag as the server reads one written anywhere (`@BugHunter` is `bughunter`). @param {unknown} t */
-export const tagOf = (t) => String(t ?? "").trim().replace(/^@/, "").toLowerCase();
 
 /**
  * Whom a list of tags names (a session's `subagents.ask`, or the default): the cards that exist, each once, in the

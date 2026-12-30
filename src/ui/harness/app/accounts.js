@@ -4,7 +4,7 @@
 import { api, VIEW_ONLY_REFUSED } from "../lib/api.js";
 import { state, chatOf, rememberModel, startPickNow } from "../state.js";
 import { switchRunsLine } from "../lib/switch-ask.js";
-import { firstModel } from "../composer/model.js";
+import { firstModel } from "../lib/model-picks.js";
 import { locate } from "../lib/families.js";
 import { onBus } from "../lib/bus.js";
 import { accountName, followAccounts, noticeOf, othersOf } from "../../lib/accounts.js";

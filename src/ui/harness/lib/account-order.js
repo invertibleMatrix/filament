@@ -9,6 +9,7 @@ import { state as page } from "../state.js";
 import { addFallback } from "./add-fallback.js";
 import { modelChip } from "./fallback-model.js";
 import { api } from "./api.js";
+import { whereNext } from "./fallback-chat.js";
 import { briefCarry, carryLines, dollars, identityWords, leftWords, ordersOf, rowNames, sameRow, usageOf, waitsFor } from "./fallback-words.js";
 import { ICONS } from "./icons.js";
 import { makerGlyph } from "./makers.js";
@@ -17,41 +18,9 @@ import { kbd, pill, segments, switchRow, tile, words } from "./parts.js";
 import { dialog, toast as pageToast } from "./ui.js";
 
 /** @typedef {import("../../lib/accounts.js").AgentRow} AgentRow */
-/** @typedef {import("../../lib/accounts.js").AccountOrder} AccountOrder */
-/** @typedef {import("../composer/model.js").AccountChoice} AccountChoice */
-/** @typedef {{ upstream: string, model?: string | null, effort?: string | null, window?: number | null }} Row */
+/** @typedef {import("./fallback-chat.js").AccountChoice} AccountChoice */
+/** @typedef {import("./fallback-chat.js").Row} Row */
 /** @typedef {{ rows: Row[], then: "ask" | "next", goOn: boolean, goBack: boolean, paid: Record<string, "ask" | "skip"> }} Order */
-
-/** @param {AgentRow} row @param {AccountChoice} choice @param {AccountOrder | null} was @param {typeof api} [call] */
-export function previewAccounts(row, choice, was, call = api) {
-  const { session, model, effort, codexSpeed, preset } = choice;
-  // The accounts carry their place in the default order alone: a preset is previewed as it stands.
-  return call(`/account-priorities/${encodeURIComponent(row.agent)}/preview`, {
-    method: "POST", body: session ? { session, model, preset: preset || null, ...(!preset && { was }) } : { model, effort, codexSpeed, ...(preset ? { preset } : { was }) },
-  });
-}
-
-/**
- * Where a chat on the order runs now and where its next turn would go, by the preview its send uses. `stays`: the next
- * turn runs where the last did, and `to` is the row after it; else `to` is where it goes, null with nowhere left.
- * @param {AgentRow[]} group @param {AccountChoice} choice @param {typeof api} [call] @param {boolean} [each]  with how every row would take the chat over
- * @returns {Promise<{ now: Row | null, to: Row | null, stays: boolean, view: any } | null>}
- */
-export async function whereNext(group, choice, call = api, each = false) {
-  const view = choice.session ? await call(`/sessions/${encodeURIComponent(choice.session)}/fallback${each ? "?each=1" : ""}`) : null;
-  if (view?.current) {
-    const stays = view.kind === "stay";
-    return { now: view.current, stays, view, to: stays ? view.rows.find((/** @type {any} */ r) => !r.reason && !r.unknown && !sameRow(r, view.current)) || null : view.row };
-  }
-  const account = group.find((r) => r.agent === choice.automatic && (choice.preset || r.priority?.policy));
-  if (!account) return null;
-  const result = await previewAccounts(account, choice, account.priority?.policy || null, call);
-  if (result.error) throw new Error(result.error);
-  const row = (/** @type {string | null | undefined} */ id) => (id ? { upstream: id, model: null } : null);
-  const next = result.chosen?.upstream;
-  const now = result.current || next;
-  return { now: row(now), stays: !!next && next === now, to: row(next === now ? result.backup : next), view: result };
-}
 
 /** Approves an hour of paid use for the row a send stopped at (`fallbackQuestion.next`). @param {any} q @param {ReturnType<typeof rowNames>} names @param {any} [io] */
 export async function approveFallback(q, names, io = {}) {

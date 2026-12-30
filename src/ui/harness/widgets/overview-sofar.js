@@ -6,7 +6,7 @@
 // lib/overview.js's, the chat's changes the page's read (`chatChanges`); a widget never fetches.
 import { h } from "../../lib/dom.js";
 import { goalPreviewEl } from "../conversation/cards.js";
-import { planAround } from "../conversation/working.js";
+import { planAround } from "../lib/status-words.js";
 import { activityOf, compactionsOf, foldColumns, modelsOf, storyOf, tokensOf } from "../lib/overview.js";
 import { compactionFacts, compactionWords } from "../lib/labels.js";
 import { prettyModel } from "../lib/families.js";

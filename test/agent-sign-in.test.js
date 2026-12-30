@@ -18,7 +18,8 @@ import * as detect from "../src/adapters/agents/acp/detect.js";
 import * as failures from "../src/adapters/agents/acp/failures.js";
 import * as logins from "../src/app/agent-logins.js";
 import * as lib from "../src/ui/lib/accounts.js";
-import * as picker from "../src/ui/harness/composer/model.js";
+import { createModelSelect } from "../src/ui/harness/composer/model.js";
+import { firstModel } from "../src/ui/harness/lib/model-picks.js";
 import { KNOWN_AGENTS } from "../src/core/catalogues.js";
 import { createAgentAccounts } from "../src/services/agent-accounts.js";
 import { startApp, FAKE_ACP_AGENT } from "./helpers/app.js";
@@ -565,7 +566,7 @@ describe("the picker offers no agent nobody is signed in to (ui/lib/accounts.js 
     const body = /** @type {any} */ (doc.document.body);
     /** @param {string} id @param {string} upstream @returns {any} */
     const fam = (id, upstream) => ({ id, upstream, kind: "model", members: [{ id, effort: null, speed: null, thinking: null, window: null }], effort: null, speed: null, thinking: null, window: null, ...(upstream === "api" ? {} : { codingAgent: true }) });
-    const s = picker.createModelSelect({ onPick: () => {} });
+    const s = createModelSelect({ onPick: () => {} });
     s.setFamilies([fam("api/glm", "api"), fam("cur/auto", "cur"), fam("gem/flash", "gem"), fam("gone/x", "gone"), fam("fresh/y", "fresh")]);
     s.setAccounts(ROWS);
     /** The tabs an open shows; a row picked closes it again. */
@@ -591,10 +592,10 @@ describe("the picker offers no agent nobody is signed in to (ui/lib/accounts.js 
       { id: "cur/auto", upstream: "cur" },
       { id: "api/glm", upstream: "api" },
     ];
-    assert.equal(picker.firstModel(models, []), "gem/flash", "accounts not read: nothing is hidden");
-    assert.equal(picker.firstModel(models, ROWS), "cur/auto");
-    assert.equal(picker.firstModel(models, [...ROWS.filter((r) => r.upstream !== "cur"), row("cur", account(NONE))]), "api/glm");
-    assert.equal(picker.firstModel([], ROWS), "");
+    assert.equal(firstModel(models, []), "gem/flash", "accounts not read: nothing is hidden");
+    assert.equal(firstModel(models, ROWS), "cur/auto");
+    assert.equal(firstModel(models, [...ROWS.filter((r) => r.upstream !== "cur"), row("cur", account(NONE))]), "api/glm");
+    assert.equal(firstModel([], ROWS), "");
   });
 
   // (fails before: yes — the catalogue's paint chose at once, before the accounts were read; the page needs a browser,

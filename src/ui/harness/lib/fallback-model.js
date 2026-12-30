@@ -8,7 +8,7 @@ import { ICONS } from "./icons.js";
 import { segments } from "./parts.js";
 import { popover } from "./ui.js";
 
-/** @typedef {import("./account-order.js").Row} Row */
+/** @typedef {import("./fallback-chat.js").Row} Row */
 /** @typedef {{ name: string, model: string, ids: string[] }} Offer */
 
 /** The most models the menu lists at once; past it, the search finds the rest. */

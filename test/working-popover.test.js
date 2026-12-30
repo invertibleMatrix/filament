@@ -8,11 +8,11 @@ import { stubDocument } from "./helpers/dom-stub.js";
 
 /** @type {any} */
 let doc;
-/** @type {typeof import("../src/ui/harness/conversation/working.js")} */
+/** @type {typeof import("../src/ui/harness/lib/status-words.js")} */
 let w;
 before(async () => {
   doc = stubDocument();
-  w = await import("../src/ui/harness/conversation/working.js");
+  w = await import("../src/ui/harness/lib/status-words.js");
 });
 after(() => doc.restore());
 
