@@ -60,6 +60,7 @@ export function WorkerBody({ offer, said, where, does, onOpen }: Pick<BodyProps,
   const signs = shown && next?.does === "sign-in";
   useEffect(() => {
     if (!signs) return;
+    void store.ask(machine, ACCOUNTS);
     const each = setInterval(() => void store.ask(machine, ACCOUNTS), SIGNS_MS);
     return () => clearInterval(each);
   }, [machine, signs, store]);

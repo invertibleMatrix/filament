@@ -1,5 +1,5 @@
 // Every kind of card over a chat's composer: what it says, the ways to answer it, and the call each of them makes.
-import { act, fireEvent, screen, within } from "@testing-library/react-native";
+import { act, fireEvent, screen } from "@testing-library/react-native";
 import { Linking } from "react-native";
 import { Refused } from "../../src/acts/send";
 import * as pages from "../../src/move/Pages";
@@ -528,7 +528,7 @@ describe("a sub-agent that needs an answer about its account", () => {
     expect(has(dock(), "Start")).toBe(false);
     shown.mockReturnValue(true);
     await made.say([{ ...all.w1!, card: { ...all.w1!.card, at: 2 } }]);
-    await settle(11_000);
+    await settle();
     expect(has(dock(), "Start")).toBe(true);
     shown.mockRestore();
   });
@@ -606,10 +606,7 @@ describe("a sub-agent that needs an answer about its account", () => {
     const answers = asked("separate", { [`GET ${AT}`]: target("claude/claude-opus-5-6", null), "GET /sessions/c/worker-choices/w2": target("claude/claude-opus-5-6", null) });
     made = await show([all.w1!], answers);
     await press(dock(), /^Use another model/);
-    await press(dock(), "More ways");
-    expect((await laid("menu")).getByText("Use this answer for every sub-agent on Codex · you@work")).toBeTruthy();
-    await fireEvent(within(screen.getByTestId("menu")).getByText("Start, and remember it"), "buttonPress", { nativeEvent: {} });
-    await settle();
+    await pick("Use this answer for every sub-agent on Codex · you@work");
     expect(made.did()).toEqual([[`POST ${AT}`, { answer: "start", model: "claude/claude-opus-5-6", version: "v claude/claude-opus-5-6" }]]);
     expect(made.prefs.get().workers).toEqual({ "pc/codex": { account: "you@work", way: "other", model: "claude/claude-opus-5-6" } });
     const next = (id: string, account: string) => ({ ...all.w1!, id: `card:${id}`, card: { ...all.w1!.card, worker: { ...all.w1!.card.worker, id, account } } });
@@ -620,6 +617,16 @@ describe("a sub-agent that needs an answer about its account", () => {
     await made.say([next("w3", "you@home")], ["card:w2"]);
     await settle();
     expect(dock().getByRole("button", { name: /^Keep it out of the Codex app/ }).props.accessibilityState).toMatchObject({ checked: true });
+  });
+
+  it.each([
+    ["The chat, worker or account changed. Request this worker again.", "failed", "The chat, worker or account changed. Request this worker again."],
+    ["This worker choice is no longer waiting.", "cancelled", "It waits no more: it was answered already, or what asked it ended"],
+  ])("remembers no start that came to nothing: %s", async (refusal, state, says) => {
+    made = await show([all.w1!], asked("separate", { [`GET ${AT}`]: target(CODEX, "separate"), [`POST ${AT}`]: new Refused(refusal, 409), "GET /sessions/c/worker-choices": { choices: [{ id: "w1", state }] }, [`GET ${AT}?`]: target(CODEX, "separate") }));
+    await pick("Start, and remember it");
+    expect(toast()!.getByText(says)).toBeTruthy();
+    expect(made.prefs.get().workers).toEqual({});
   });
 
   it("says why its computer did not say what it could run on, and asks it anew", async () => {

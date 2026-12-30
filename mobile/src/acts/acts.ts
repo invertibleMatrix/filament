@@ -34,7 +34,7 @@ import { createRuns } from "./runs";
 import { Refused, type Send } from "./send";
 
 /** What was done, for the person to read, and how it is taken back where it can be. */
-export type Done = { words: string; undo?: () => Promise<Done>; /** What that is called, where it is not Undo. */ back?: string };
+export type Done = { words: string; undo?: () => Promise<Done>; /** What that is called, where it is not Undo. */ back?: string; /** Nothing waited for it any more. */ over?: boolean };
 export type Plan = NonNullable<Parameters<typeof archiveAsk>[1]>;
 /** What archiving a chat asks first, where it has threads. */
 export type ArchiveAsk = NonNullable<ReturnType<typeof archiveAsk>> & { plan: Plan };
@@ -196,7 +196,8 @@ export function createActs({ send, changes, desk, machines, library, lists, box 
     const list = LISTS[one.kind === "held" || one.kind === "worker" || one.kind === "side" ? one.kind : "ask"];
     if (!list || !(why instanceof Refused) || (why.status !== 404 && why.status !== 409)) return false;
     return read(one, `/sessions/${at(one.chain)}/${list.path}`)
-      .then((said) => !said[list.of].some((left: { id: string; state?: string }) => left.id === one.id && (left.state ?? "waiting") === "waiting"), () => false);
+      // One that failed at this very answer was answered nowhere else: its refusal says why.
+      .then((said) => !said[list.of].some((left: { id: string; state?: string }) => left.id === one.id && ["waiting", "failed"].includes(left.state ?? "waiting")), () => false);
   }
   /** Something that waits is answered: its card goes at once, and stands again where that came to nothing. One that was answered on another screen meanwhile is as good as done; `still` says what holds all the same. */
   async function settle(one: Waits, run: () => Promise<string>, still = () => ""): Promise<Done> {
@@ -208,7 +209,7 @@ export function createActs({ send, changes, desk, machines, library, lists, box 
     } catch (why) {
       if (await wentBy(one, why)) {
         laid.done();
-        return { words: [OVER, still()].filter(Boolean).join(". ") };
+        return { words: [OVER, still()].filter(Boolean).join(". "), over: true };
       }
       laid.undone();
       throw why;

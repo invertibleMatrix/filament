@@ -28,6 +28,7 @@ export type Acts = {
   always: (ask: Permission) => void;
   /** Fails with why where it was not kept. */
   keep: (ask: Secret, value: string) => Promise<void>;
+  /** Why that came to nothing, null where it did not. */
   offer: (offer: Offer, how: OfferAnswer) => Promise<Error | null>;
   /** How long it waits yet, in ms: null for one that waits for the person alone. */
   left: (offer: Offer) => Promise<number | null>;

@@ -15,7 +15,7 @@ import { createInbox, type Inbox } from "../inbox/gather";
 import { createOutcomes, type Outcomes } from "../inbox/outcomes";
 import type { Desk, View } from "../chats/types";
 import { keptView } from "../chats/view";
-import { keptPrefs } from "../look/prefs";
+import { keptPrefs, prefsOnly } from "../look/prefs";
 import type { Files } from "../store/disk";
 import { createKept, type Kept } from "../store/kept";
 import { createOpened } from "../store/opened";
@@ -43,14 +43,20 @@ export function start(transport: Transport, files: Files): Mine {
   const { desk, clear } = createDesk({ machines: machines.now, feeds: changes.now, library: kept.library, view, phone, lacks: shelf.lacks });
   const send = createSend({ wire, machines: machines.now });
   const said = createSaid(send);
-  machines.now.subscribe(() => { const { all } = machines.now.get(); if (all) said.only(all.map(({ id }) => id)); });
+  const prefs = keptPrefs(kept);
+  machines.now.subscribe(() => {
+    const paired = machines.now.get().all?.map(({ id }) => id);
+    if (!paired) return;
+    said.only(paired);
+    prefsOnly(prefs, paired);
+  });
   const docs = docsOf({ send, said });
   const box = createOutbox({ written: kept.written, send, feeds: changes.now, moved: movedBy });
   const acts = createActs({ send, changes, box, desk: { clear }, machines: machines.now, library: kept.library, lists: { again(machine) { shelf.again(machine); opened.again(machine); } } });
   const chats = createOpenChats({ wire, kept, feeds: opened.now });
   tidyDrafts(changes.now);
   void machines.load().catch(() => {});
-  return { machines, wire, kept, desk, view, acts, chats, box, inbox: createInbox({ feeds: changes.now, desk, view }), waits: createWaits(changes.now), outcomes: createOutcomes(acts.outcome), opened, said, send, docs, knobs: knobsOf(docs), prefs: keptPrefs(kept) };
+  return { machines, wire, kept, desk, view, acts, chats, box, inbox: createInbox({ feeds: changes.now, desk, view }), waits: createWaits(changes.now), outcomes: createOutcomes(acts.outcome), opened, said, send, docs, knobs: knobsOf(docs), prefs };
 }
 
 export function useMine() {

@@ -147,7 +147,7 @@ export function Lists({ children }: { children: ReactNode }) {
       answer: (ask, answer, lifts) => run(doing.answer(ask, answer, lifts)),
       always: (ask) => run(doing.always(ask)),
       keep: (ask, value) => doing.keep(ask, value).then(told),
-      offer: (offer, how) => doing.offer(offer, how).then((done) => { told(done); return null; }, (why: Error) => { say(why.message); return why; }),
+      offer: (offer, how) => doing.offer(offer, how).then((done) => { told(done); return done.over ? new Error(done.words) : null; }, (why: Error) => { say(why.message); return why; }),
       left: (offer) => doing.left(offer),
       worker: (offer, model) => doing.worker(offer, model),
       again: (chat, turn) => over(doing.again(chat, turn)),

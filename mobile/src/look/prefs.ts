@@ -3,7 +3,7 @@
 import type { WorkerWay } from "../../../src/ui/harness/lib/worker-ways.js";
 import { feelsLike } from "../parts/feel";
 import type { Kept } from "../store/kept";
-import { createStore } from "../store/store";
+import { createStore, type Store } from "../store/store";
 
 export type Prefs = {
   /** As the phone is, where neither. */
@@ -24,4 +24,10 @@ export function keptPrefs({ settings, set }: Pick<Kept, "settings" | "set">) {
   });
   tell();
   return prefs;
+}
+/** What was set for a machine goes with its pairing. */
+export function prefsOnly(prefs: Store<Prefs>, machines: readonly string[]) {
+  const all = Object.entries(prefs.get().workers);
+  const left = all.filter(([account]) => machines.includes(account.slice(0, account.indexOf("/"))));
+  if (left.length < all.length) prefs.set({ workers: Object.fromEntries(left) });
 }
