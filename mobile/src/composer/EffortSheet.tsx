@@ -16,6 +16,7 @@ import { Item, Label, Note, Segments, Well } from "../parts/Group";
 import { Press } from "../parts/Press";
 import { Sheet, SheetScroll } from "../parts/Sheet";
 import { SetupTile } from "./SetupTile";
+import { RunsLine } from "./RunsLine";
 import type { Family, Tuning } from "./setup";
 import { Unread } from "./Unread";
 
@@ -37,6 +38,7 @@ export function EffortSheet() {
       <SheetScroll>
         {of ? (
           <>
+            <RunsLine />
             {of.family.effort ? <Reasoning {...of} /> : null}
             {of.family.thinking ? <Thinking {...of} /> : null}
             {of.family.codexSpeed ? <CodexSpeed {...of} last={last} /> : of.family.speed ? <Speed {...of} /> : null}

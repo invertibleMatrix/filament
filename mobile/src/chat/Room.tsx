@@ -4,7 +4,7 @@ import { useEffect, useReducer, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { roomCard, type Ask, type AskKept, type RoomRow } from "../../../src/ui/harness/lib/room-ask.js";
 import { choiceCompaction, roomOptions } from "../../../src/ui/harness/lib/room-ways.js";
-import { carryChoices } from "../../../src/ui/harness/lib/switch-ask.js";
+import { carryChoices, type SwitchChoice } from "../../../src/ui/harness/lib/switch-ask.js";
 import type { How } from "../acts/room";
 import { Option, Options, Small } from "../asks/parts";
 import { useColors } from "../look/Look";
@@ -32,6 +32,17 @@ export function useRoomCard({ words, ask, can, kept, behind, who }: { words: str
   return { card, face: card.face(), draw, said, failed, again };
 }
 
+/** What a side model or a new session is handed, one of a few; the one that is chosen says more of itself. */
+export const Forms = ({ ways, onPick }: { ways: readonly (SwitchChoice & { on: boolean })[]; onPick: (id: string) => void }) => (
+  <Options>{ways.map((way) => <Option key={way.id} choice={{ label: way.label, line: way.on ? way.sub : way.sub.split(" · ")[0]!, best: way.recommended }} on={way.on} off={way.disabled} onPress={() => onPick(way.id)} />)}</Options>
+);
+
+/** While its machine weighs the ways. */
+export function Weighs({ children }: { children: string }) {
+  const c = useColors();
+  return <View style={styles.weighs}><Arc size={14} color={c.l3} /><Words accessibilityLiveRegion="polite" size={13} tone="l2" line={18} style={styles.fill}>{children}</Words></View>;
+}
+
 /** The compaction it asks for, as its machine takes it. */
 export function roomOf(card: ReturnType<typeof roomCard>): How {
   const { way: chosen, once: by } = card.compacts();
@@ -46,7 +57,6 @@ const Way = ({ row: { label, tag, line, title, figures, on, off }, onPress }: { 
 };
 
 export function RoomWays({ card, face, draw, said, failed, again }: ReturnType<typeof useRoomCard>) {
-  const c = useColors();
   const [more, setMore] = useState(false);
   const pick = (id: string) => { card.pick(id); draw(); };
   return (
@@ -55,7 +65,7 @@ export function RoomWays({ card, face, draw, said, failed, again }: ReturnType<t
       {face.forms.length ? <Options>{face.forms.map((form) => <Option key={form.id} choice={{ label: form.label, line: form.sub, best: false, tag: form.tag }} on={form.on} onPress={() => { card.pickForm(form.id); draw(); }} />)}</Options> : null}
       <Options>{[...face.ways, ...(more ? face.rest : [])].map((row) => <Way key={row.id} row={row} onPress={() => pick(row.id)} />)}</Options>
       {said || !card.listed ? null : failed ? <View style={styles.line}><Small>What each way leaves and costs could not be read.</Small><Link onPress={again}>Try again</Link></View>
-        : <View style={styles.weighs}><Arc size={14} color={c.l3} /><Words accessibilityLiveRegion="polite" size={13} tone="l2" line={18} style={styles.fill}>{card.weighing()}</Words></View>}
+        : <Weighs>{card.weighing()}</Weighs>}
       {face.rest.length ? <View style={styles.line}><Link onPress={() => setMore(!more)}>{more ? "Fewer ways" : face.more!}</Link></View> : null}
       {face.facts.length ? <Small>{face.facts.join(" · ")}</Small> : null}
     </>

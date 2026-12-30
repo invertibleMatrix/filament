@@ -83,7 +83,7 @@ export async function show({ run = null, ranOn, answers = {}, beside = {} }: Giv
   // What is said in it is another test's (test/chat): this one's machine says of it what the test gives.
   const lines = Object.fromEntries(["pc", "mac", "srv"].map((id) => [id, { machine: () => ({ scope: "full" }), standing: createStore(LIVE), follow: () => () => {}, request: async (path: string) => {
     const key = Object.keys(beside).find((one) => path.startsWith(`/api/sessions/store/${one}`) || path.startsWith(one));
-    return key === undefined ? { status: 404, body: "{}" } : { status: 200, body: JSON.stringify(typeof beside[key] === "function" ? (beside[key] as () => unknown)() : beside[key]) };
+    return key === undefined ? { status: 404, body: "{}" } : { status: 200, body: JSON.stringify(typeof beside[key] === "function" ? await (beside[key] as () => unknown)() : beside[key]) };
   } }]));
   const wire = { at: (id: string) => (looked.push(id), lines[id]), show: async () => null };
   const kept = { page: async () => null, keepPage: async () => {} };

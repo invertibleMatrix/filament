@@ -98,7 +98,7 @@ export function ChatSetup({ children }: { children: ReactNode }) {
         return false;
       } finally {
         reads?.again();
-        reads?.beside.look("agents", "commands", "goal");
+        reads?.beside.look("agents", "commands", "goal", "switching");
         void doc.ask();
       }
     };

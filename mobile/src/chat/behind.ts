@@ -3,6 +3,7 @@
 import { callChangePath, callChangeSaid, holdsRound, snapshotPath, snapshotSaid, type ChangeSaid } from "../../../src/ui/harness/lib/call-change.js";
 import { ordersOf, rowNames, sameRow } from "../../../src/ui/harness/lib/fallback-words.js";
 import { sessionKind } from "../../../src/ui/harness/lib/room-ways.js";
+import type { SwitchWeightsView } from "../../../src/ui/harness/lib/switch-ask.js";
 import type { AgentRow } from "../../../src/ui/lib/accounts.js";
 import { Lost, type Line } from "../wire/line";
 import type { Turn } from "./reading";
@@ -161,6 +162,15 @@ export function createBehind({ at, chain }: { at: () => Pick<Line, "request"> | 
         const { ok, status, json } = await ask(`/api/sessions/${encodeURIComponent(chain)}/window`);
         if (!ok) throw new Error(`It answered ${status}`);
         return { said: json?.window ?? null, kept: false };
+      },
+    }),
+    /** What a change of its model costs the turn that runs, null where its machine weighed a newer one. */
+    weights: (id: number): Asked<SwitchWeightsView | null> => ({
+      key: `weights ${id}`,
+      async read() {
+        const { ok, status, json } = await ask(`/api/sessions/${encodeURIComponent(chain)}/switch/weights`);
+        if (!ok) throw new Error(`It answered ${status}`);
+        return { said: json?.weights && Number(json.weights.id) === id ? json.weights : null, kept: false };
       },
     }),
     /** What a request was made of, null for one whose machine keeps no record of it any more. */

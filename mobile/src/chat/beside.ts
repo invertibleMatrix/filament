@@ -1,5 +1,7 @@
 // What stands beside an open chat's words and is asked of its machine while the chat is looked at: the agents at work for
-// it, the commands they left running, its goal, and where it works in git. What cannot be read stands as it last did.
+// it, the commands they left running, its goal, where it works in git, and a change of its model that its turn may follow.
+// What cannot be read stands as it last did.
+import type { SwitchState } from "../../../src/ui/harness/lib/switch-ask.js";
 import { createStore, steady, type Reads } from "../store/store";
 
 export type Beside = {
@@ -9,16 +11,25 @@ export type Beside = {
   goal: any;
   /** Its folder's place as `/git/place` says it. */
   place: any;
+  /** What its turn runs on, the change it may follow, and the move to another agent that it ends for; null where no turn runs and none is owed. */
+  switching: SwitchState | null;
 };
-export type Part = "agents" | "commands" | "goal" | "place";
+export type Part = "agents" | "commands" | "goal" | "place" | "switching";
+
+/** The machine's word for it as the desktop's page keeps it. A move stands from the step its turn ends at until the next one began there. */
+const switchingOf = (said: any): SwitchState | null => said && {
+  on: said.on ?? null, takes: said.takes ?? null, pending: said.pending ?? null, switchFrom: said.switchFrom ?? said.owed?.switchFrom ?? null,
+  move: said.moving ? { ...said.moving, phase: "moving" } : said.owed ? { ...said.owed, phase: "owed" } : null,
+};
 
 export function createBeside({ ask, chain, folder }: { ask: (path: string) => Promise<any>; chain: string; folder: () => string }) {
-  const now = createStore<Beside>({ agents: null, agentsAt: 0, commands: null, goal: null, place: null });
+  const now = createStore<Beside>({ agents: null, agentsAt: 0, commands: null, goal: null, place: null, switching: null });
   const root = `/api/sessions/${encodeURIComponent(chain)}`;
   const reads: Record<Part, () => Promise<Partial<Beside>>> = {
     agents: async () => ({ agents: await ask(`${root}/subagents`), agentsAt: Date.now() }),
     commands: async () => ({ commands: (await ask(`${root}/commands`))?.commands ?? [] }),
     goal: async () => ({ goal: (await ask(`${root}/goal`))?.goal ?? null }),
+    switching: async () => ({ switching: switchingOf((await ask(`${root}/switch`))?.switch) }),
     place: async () => ({ place: folder() ? await ask(`/api/git/place?cwd=${encodeURIComponent(folder())}&chain=${encodeURIComponent(chain)}`) : null }),
   };
   /** What is being read, and whether it moved since. */
@@ -31,5 +42,10 @@ export function createBeside({ ask, chain, folder }: { ask: (path: string) => Pr
     going.delete(part);
     if (again) await read(part);
   }
-  return { now: now as Reads<Beside>, look: (...parts: readonly Part[]) => { for (const part of parts) void read(part); } };
+  return {
+    now: now as Reads<Beside>,
+    look: (...parts: readonly Part[]) => { for (const part of parts) void read(part); },
+    /** Its machine said how that stands now. */
+    switched: (said: unknown) => now.set({ switching: switchingOf(said) }),
+  };
 }

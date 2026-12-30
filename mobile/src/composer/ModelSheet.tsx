@@ -17,6 +17,7 @@ import { Press } from "../parts/Press";
 import { Sheet, SheetScroll, useSheet } from "../parts/Sheet";
 import { Falls } from "./Falls";
 import { CardTile } from "./SetupTile";
+import { RunsLine } from "./RunsLine";
 import type { Card, Family } from "./setup";
 import { Unread } from "./Unread";
 
@@ -63,6 +64,7 @@ export function ModelSheet() {
   return (
     <Sheet tall>
       <Field value={asked} onChange={setAsked} placeholder="Models, orchestrators, agents, or fast, 1M…" />
+      <RunsLine />
       {card ? (
         <View style={[styles.card, { backgroundColor: c.card }]}>
           <CardTile card={card} size={30} />

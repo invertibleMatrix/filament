@@ -4,16 +4,21 @@
 const HOUR = 60 * 60_000;
 const forms = Object.fromEntries([["plain", 121_000], ["fold+2", 64_000], ["fold", 38_000], ["words", 9_000]].map(([id, tokens]) => [id, { tokens, whole: Number(tokens) + 9_000, fixed: 9_000 }]));
 const CLAUDE = { upstream: "claude", model: null, spent: true };
+/** What a move of the chat to another agent asks, and each form it can be carried in. */
+export const SAMPLE_MOVE = {
+  forms,
+  question: {
+    from: { upstream: "anthropic", name: "claude-opus-5-6", model: "claude-opus-5-6" }, to: { upstream: "codex", name: "Codex", model: "gpt-6.3-astra" }, account: false, sameModel: false, resumes: false, compacted: false,
+    suggested: "fold", session: "plain", window: 200_000, usable: 120_000, own: 9_000, handoff: { way: "summary", by: "claude-opus-5-6", cache: { state: "warm", idleMs: 60_000, ttlMs: HOUR, leftMs: 41 * 60_000 } }, side: { way: "side", by: "glm-5.3", cache: null },
+  },
+};
 const HELD: Record<string, () => { error: string } & Record<string, unknown>> = {
   cold: () => ({ error: "The chat's cache has gone cold.", resumeQuestion: { why: "cold", reads: { kind: "model", name: "Claude Opus 5.6", from: "copy" }, cache: { state: "cold", idleMs: 3 * HOUR, ttlMs: HOUR, leftMs: 0 }, tokens: 131_000, usable: 170_000, window: 200_000 } }),
   full: () => ({ error: "The chat is past its line.", needsCompaction: true, reads: { kind: "model", name: "Claude Opus 5.6", from: "copy" }, cache: { state: "warm", idleMs: 60_000, ttlMs: HOUR, leftMs: 52 * 60_000 }, sentTokens: 178_000, estimated: true, usable: 170_000, window: 200_000 }),
   lost: () => ({ error: "Claude Code no longer has a session of this chat.", forms, resumeQuestion: { why: "lost", reads: { kind: "agent", name: "Claude Code", from: "copy" }, cache: null, tokens: 130_000, usable: 170_000, window: 200_000, carry: "plain" } }),
   switch: () => ({
     error: "You switched to GPT-6.3 Astra from Claude Opus 5.6. It starts a new session from Filament's copy of the chat.", forms,
-    switchQuestion: {
-      from: { upstream: "anthropic", name: "claude-opus-5-6", model: "claude-opus-5-6" }, to: { upstream: "codex", name: "Codex", model: "gpt-6.3-astra" }, account: false, sameModel: false, resumes: false, compacted: false,
-      suggested: "fold", session: "plain", window: 200_000, usable: 120_000, own: 9_000, handoff: { way: "summary", by: "claude-opus-5-6", cache: { state: "warm", idleMs: 60_000, ttlMs: HOUR, leftMs: 41 * 60_000 } }, side: { way: "side", by: "glm-5.3", cache: null },
-    },
+    switchQuestion: SAMPLE_MOVE.question,
   }),
   order: () => ({ error: "Work is out of room.", fallbackQuestion: { ranOut: CLAUDE, until: Date.now() + 2 * HOUR, out: [{ ...CLAUDE, until: Date.now() + 2 * HOUR }], next: { upstream: "codex", model: "codex/gpt-6.3-astra" }, carry: { way: "form", form: "fold", tokens: 38_000 }, confirm: "sample" } }),
   paid: () => ({ error: "Work is out of room.", fallbackQuestion: { ranOut: CLAUDE, until: Date.now() + 2 * HOUR, out: [{ ...CLAUDE, until: Date.now() + 2 * HOUR }], next: { upstream: "openrouter", model: "openrouter/z-ai/glm-5.3", paid: true }, carry: { way: "form", form: "fold", tokens: 38_000 }, cost: 0.08, confirm: "sample" } }),

@@ -25,6 +25,7 @@ import { ChatRow, gapAfter } from "./ChatRow";
 import type { Row } from "./rows";
 import type { LiveLine } from "./running";
 import { Sent } from "./Sent";
+import { Switching } from "./Switching";
 
 const same = <T,>(now: T) => now;
 const keyOf = (row: Row) => row.key;
@@ -176,6 +177,7 @@ function Now({ written, gap, after }: { written: readonly Row[]; gap: number; af
       {written.map((row, i) => <View key={row.key} style={{ marginTop: i ? gapAfter(written[i - 1]!, row) : gap }}><ChatRow row={row} /></View>)}
       <View style={styles.now}>
         {live ? <Works live={live} /> : null}
+        <Switching />
         {after.map((m, i) => <Sent key={m.id} m={m} held={after.slice(0, i).some((one) => one.state === "stopped")} />)}
         {!live && (running || after.some((m) => m.state === "taken" && !m.over)) ? (
           <View style={styles.works}><Arc size={15} color={c.blue} /><Words size={14.5} weight={500}>Working</Words><Words size={14.5} tone="l3" style={digits}>{told?.running ? told.fact : ""}</Words></View>

@@ -1,9 +1,12 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
+import { movesTo } from "../../../src/ui/harness/lib/switch-ask.js";
 import { settingsAt } from "../acts/settings";
 import { useDesk } from "../chats/desk";
 import { useMine } from "../machines/mine";
+import { useToast } from "../parts/Toast";
 import { useStore } from "../store/store";
 import { useHere } from "./here";
+import type { OpenChat } from "./open";
 import { useStands } from "./talk";
 import { stateOf } from "./weigh";
 
@@ -23,17 +26,45 @@ export function Watch() {
   useEffect(() => { if (!runs) void docs(machine, settingsAt(chain)).ask(); }, [chain, docs, machine, runs]);
   useEffect(() => {
     const each = setInterval(() => {
-      const { agents, commands } = beside.now.get();
+      const { agents, commands, switching } = beside.now.get();
       const { rest } = now.get();
       if (agents?.subagents?.some((row: any) => row.status === "running")) beside.look("agents");
       if (gauge.get().streaming || commands?.length) beside.look("commands");
+      if (switching?.pending || switching?.move) beside.look("switching");
       if (rest.compacting || rest.agentTasks?.length) chat.again();
     }, EVERY_MS);
     return () => clearInterval(each);
   }, [beside, chat, gauge, now]);
+  const hash = useStands(({ view }) => view.settings?.hash);
+  // A turn that runs may follow a change of what the chat runs on, and one that ended may have done so to go on elsewhere.
+  useEffect(() => beside.look("switching"), [at, beside, hash, runs]);
+  useLost(chat);
   const read = useStore(now, ({ state }) => state === "there");
   const settings = useStands(({ view }) => view.settings);
   const state = useStore(now, ({ turns }) => stateOf(settings, turns));
   useEffect(() => { if (read && settings && !runs) void weighing.look(state, now.get().turns.length); }, [now, read, runs, settings, state, weighing]);
   return null;
+}
+
+/** A turn that ended for a move to another agent, where no turn went on there: only the machine's own log says so. */
+function useLost(chat: OpenChat) {
+  const say = useToast();
+  const switching = useStore(chat.beside.now, (now) => now.switching);
+  const moved = useStore(chat.now, (now) => now.moved);
+  const left = useRef<{ to: string; turn: number; /** The reading it is judged after. */ read: number | null } | null>(null);
+  useEffect(() => {
+    const { turns, live } = chat.now.get();
+    const newest = turns.at(-1)?.n ?? 0;
+    const was = left.current;
+    if (switching?.move) left.current = { to: movesTo(switching.move), turn: newest, read: null };
+    else if (!was) return;
+    else if (switching || live || newest > was.turn) left.current = null;
+    else if (was.read === null) {
+      was.read = moved;
+      chat.again();
+    } else if (moved > was.read) {
+      left.current = null;
+      say(`No turn went on on ${was.to}. Your next message runs there`);
+    }
+  }, [chat, moved, say, switching]);
 }

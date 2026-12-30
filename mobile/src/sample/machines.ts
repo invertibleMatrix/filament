@@ -10,6 +10,7 @@ import { createBeside } from "./beside";
 import { SAMPLE_WEIGHED, sampleHeld, sampleOffer } from "./held";
 import { answerTo, RUNNING, sampleRun, type SampleRun } from "./run";
 import { samplePicture, sampleSaid, turnsOf, type Said } from "./said";
+import { createSwitches } from "./switch";
 
 const PRINT = "4c1f9ae077b25d08a36ef129c48b10de53970abc621df845e9307ec1842b96af";
 const LAN = "https://192.168.1.24:20343";
@@ -39,6 +40,7 @@ export function sampleTransport(paired = true, asks = false): Transport {
   for (const id of Object.keys(rows)) rows[id]!.push(sampleLoad(id));
   if (asks) rows.pc!.push(...sampleAsks("touch"));
   const beside = createBeside();
+  const switches = createSwitches();
   /** The turns that ran in each chat since the app began. The last may go on. */
   const runs = new Map<string, SampleRun[]>();
   const runsOf = (chain: string) => runs.get(chain) ?? [];
@@ -59,9 +61,14 @@ export function sampleTransport(paired = true, asks = false): Transport {
     if (path === "/api/spaces") return sampleSpaces(machine);
     if (asks && machine === "srv" && path === "/api/agent-accounts") return { agents: SPENT };
     if (path.endsWith("/reset-credit")) return { outcome: "reset" };
+    const [, chain, more = ""] = /^\/api\/sessions\/([^/]+)\/switch(\/\w+)?$/.exec(path) ?? [];
+    if (chain) {
+      const run = runsOf(chain).at(-1);
+      return switches(chain, run && !run.over() ? run.id : "", sampleAround(machine, "GET", `/api/sessions/${chain}/settings`, null, rows[machine] ?? []), method, more, body);
+    }
     if (path.includes("/compose?")) return path.includes("compaction=1") ? SAMPLE_WEIGHED : {};
-    const more = beside(method, path, body, rows[machine] ?? []);
-    if (more) return more;
+    const stands = beside(method, path, body, rows[machine] ?? []);
+    if (stands) return stands;
     if (asks && path === "/api/models?all=1") return { models: SPENT.map(({ upstream }: any) => ({ id: `${upstream}/sample`, upstream, codingAgent: true })) };
     return sampleAround(machine, method, path, body, rows[machine] ?? []);
   }

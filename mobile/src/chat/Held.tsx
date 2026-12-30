@@ -5,7 +5,7 @@ import { useMemo, useReducer, useState } from "react";
 import { goOnWords, noneWords, rowNames, stopWords } from "../../../src/ui/harness/lib/fallback-words.js";
 import { askNever, askOf, askQuestion, type Ask, type AskKept } from "../../../src/ui/harness/lib/room-ask.js";
 import { switchAsked, switchChoices, switchSends, type SwitchKept } from "../../../src/ui/harness/lib/switch-ask.js";
-import { Buttons, More, Option, Options, Question, Small } from "../asks/parts";
+import { Buttons, More, Question, Small } from "../asks/parts";
 import { useNow } from "../chats/desk";
 import type { Going, With } from "../composer/outbox";
 import { useMine } from "../machines/mine";
@@ -15,7 +15,7 @@ import { useSheet } from "../parts/Sheet";
 import { useToast } from "../parts/Toast";
 import { useAsked, useHere } from "./here";
 import { PaidSheet } from "./PaidSheet";
-import { RoomWays, roomOf, useRoomCard } from "./Room";
+import { Forms, RoomWays, roomOf, useRoomCard } from "./Room";
 
 const CAN = { options: true, sendAsIs: true, neverAsk: true, carryOptions: true };
 /** What the person chose on a card, by the question it was asked with: a card that comes back with why it could not be done stands as it was left. */
@@ -86,7 +86,7 @@ function Switch({ m, ask, go, leave, notNow }: Shown & { ask: Ask }) {
   return (
     <Question icon="arrowRightLeft" title={askQuestion(ask)} words={words} note={m.why === words ? "" : m.why}>
       <Small>{card.lead}</Small>
-      <Options>{ways.map((way) => <Option key={way.id} choice={{ label: way.label, line: way.on ? way.sub : way.sub.split(" · ")[0]!, best: way.recommended }} on={way.on} off={way.disabled} onPress={() => { card.pick(way.id); draw(); }} />)}</Options>
+      <Forms ways={ways} onPick={(id) => { card.pick(id); draw(); }} />
       <Buttons>
         <Button onPress={notNow}>Not now</Button>
         <Button main grow disabled={!card.answers()} onPress={act}>{card.act(true).label}</Button>
