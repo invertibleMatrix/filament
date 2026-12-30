@@ -54,10 +54,13 @@ const CUT_MOST = 64 * 1024 * 1024;
  * @typedef {{ trees: Work[], packs: { file: string, came: string[] }[], had: string[], lfs: string[], lines?: import("../../core/line-ends.js").Machine | null }} Said  `lines`: what git is told of line ends there
  */
 
+/** What git passes on where a drive has no room, or the person's share of it is used up. */
+const FULL = /no space left on device|dis[ck] quota exceeded/i;
 /** What changes a repository, with no hook of the project's run for it. @param {string[]} args @param {string} cwd @param {{ env?: Record<string, string>, signal?: AbortSignal, input?: string }} [o] */
 async function change(args, cwd, o = {}) {
-  const r = await gitWithoutHooks(args, { cwd, ...o, timeoutMs: LONG_MS });
-  if (r.code !== 0) throw copyFailure(`git failed in ${cwd}: ${r.error || firstLine(r.err)}`, "GIT");
+  // The system's own words for a full drive, in the one language they are known by.
+  const r = await gitWithoutHooks(args, { cwd, ...o, env: { ...o.env, LC_MESSAGES: "C" }, timeoutMs: LONG_MS });
+  if (r.code !== 0) throw copyFailure(`git failed in ${cwd}: ${r.error || firstLine(r.err)}`, FULL.test(r.err) ? "ENOSPC" : "GIT");
   return r.out;
 }
 /** What git keeps of a repository that another clone of it could not be given all of by a pack; "" where nothing is. @param {string} top @param {string} whose */

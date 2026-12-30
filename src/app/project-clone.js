@@ -12,7 +12,7 @@ import { chmod, link, lstat, mkdir, readFile, readdir, rename, utimes, writeFile
 import { basename, dirname, join } from "node:path";
 import { pathsThere } from "../core/chat-rows.js";
 import { inEnds, sameEnds } from "../core/line-ends.js";
-import { copyFailure } from "../core/move-wire.js";
+import { copyFailure, noRoom } from "../core/move-wire.js";
 import { removeFile, removeTree } from "../files/remove-tree.js";
 import { ignoredOf } from "../adapters/git/by-git.js";
 import { ATTRIBUTES, TEXT_MOST, linesHeard, linesIn, linesOf, saysWith } from "../adapters/git/line-ends.js";
@@ -204,7 +204,8 @@ export function createClones({ dataDir, copiers, arrivals, atWork, git, now = Da
             } catch (/** @type {any} */ e) {
               // Nothing is left of it in the person's folder, and the chat's work stands beside that.
               const on = whole || (rootOf(a, work.key).begun ? e?.code !== "WORKED" && (await git.takenBack({ top, work, was, branch: to.name, transfer })) : e?.code === "HELD");
-              if (on) throw unpicked(e);
+              // A drive that is full takes nothing beside it either: it waits for room, and goes where the person said.
+              if (on || noRoom(e)) throw unpicked(e);
               no = e?.code === "WORKED" ? e.message : `it could not be put there: ${e?.message || e}`;
             }
           }
