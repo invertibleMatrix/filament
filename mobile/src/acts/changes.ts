@@ -8,7 +8,7 @@ type By = Readonly<Record<string, Feed>>;
 type Rows = Feed["rows"];
 /**
  * `row`: what its row says now, and `beside` it the rows of it that had gone and are back. `seen`: finished or failed, and read.
- * `gone`: it left the lists. `back`: it is in them again, as it was. `answered`: an ask of its, which waits no more. `agent`:
+ * `gone`: it left the lists. `back`: it is in them again, as it was. `answered`: what waited in it and waits no more, by its row. `agent`:
  * one of its that failed, and was seen.
  * `project`: one, by its id in the chat's place, was archived with its chats, or stands in the lists again, or went with them.
  */
@@ -39,7 +39,6 @@ export function chainIn(key: string): Place | null {
 }
 const nowId = (chain: string) => `now:chat:${chain}`;
 const agentId = (agent: string) => `now:thread:${agent}`;
-const askId = (ask: string) => `ask:${ask}`;
 /** A chat's row in Now that goes once the person has read what it says. */
 const isRead = (row: Row | undefined) => row?.group === "done" || (row?.group === "needs" && row.tone === "error");
 /** What of a chat goes and comes back with its unread mark: its row in Now, and its last words. */
@@ -50,7 +49,7 @@ const is = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.string
 /** Whether the feed itself says it. */
 function said(rows: Rows, { chain, change }: Laid) {
   if ("project" in change) return !rows[projectId(chain)] || (change.project !== "gone" && !!rows[projectId(chain)]!.archived === (change.project === "shelved"));
-  if ("answered" in change) return !rows[askId(change.answered)];
+  if ("answered" in change) return !rows[change.answered];
   if ("agent" in change) return !rows[agentId(change.agent)];
   const row = rowIn(rows, chain);
   if ("gone" in change) return !row;
@@ -61,7 +60,7 @@ function said(rows: Rows, { chain, change }: Laid) {
 
 /** What of a chat's row a change is about: a newer word on it stands alone. */
 const about = (change: Change) =>
-  "row" in change ? Object.keys(change.row) : "seen" in change ? ["unread"] : "project" in change ? ["project"] : "answered" in change ? [askId(change.answered)] : "agent" in change ? [agentId(change.agent)] : ["listed"];
+  "row" in change ? Object.keys(change.row) : "seen" in change ? ["unread"] : "project" in change ? ["project"] : "answered" in change ? [change.answered] : "agent" in change ? [agentId(change.agent)] : ["listed"];
 
 function laidOver(rows: Rows, all: readonly Laid[], was: Rows | undefined): Rows {
   const next = { ...rows };
@@ -96,7 +95,7 @@ function laidOver(rows: Rows, all: readonly Laid[], was: Rows | undefined): Rows
       if (isRead(next[nowId(chain)])) delete next[nowId(chain)];
     }
     // Kept, and said to be answered: its chat's row in Now still says that it asks, and would stand for another ask.
-    else if ("answered" in change) put(askId(change.answered), { answered: true });
+    else if ("answered" in change) put(change.answered, { answered: true });
     else if ("agent" in change) delete next[agentId(change.agent)];
     else {
       for (const row of change.beside ?? []) next[row.id] ??= row;

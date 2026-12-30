@@ -5,7 +5,8 @@ import { comeBackInShort, type ComeBack } from "../../../src/ui/harness/lib/come
 import { sessionAge } from "../../../src/ui/harness/lib/labels.js";
 import type { About, ProjectAt } from "../acts/acts";
 import type { Place } from "../acts/changes";
-import type { Answer, Ask } from "../asks/ask";
+import type { Answer, Ask, Permission, Secret } from "../asks/ask";
+import type { Offer } from "../asks/offer";
 import { derive, useStore, type Reads, type Store } from "../store/store";
 import { barLines, keepLines, type Line } from "./lines";
 import type { Desk, View } from "./types";
@@ -20,9 +21,21 @@ export type Acts = {
   clearDone: (chats?: readonly Place[]) => void;
   /** Something that failed, a chat or an agent of one, waits for nobody any more. */
   seen: (chat: Place, agent: string | null) => void;
-  answer: (ask: Ask, answer: Answer) => void;
+  /** `lifts`: its chat, which only read, may change files from here on. */
+  answer: (ask: Ask, answer: Answer, lifts?: boolean) => void;
+  /** A yes, and one to every call like it. */
+  always: (ask: Permission) => void;
+  /** Fails with why where it was not kept. */
+  keep: (ask: Secret, value: string) => Promise<void>;
+  offer: (offer: Offer, how: "accept" | "decline" | "always") => void;
+  /** How long it waits yet, in ms: null for one that waits for the person alone. */
+  left: (offer: Offer) => Promise<number | null>;
   /** The message whose turn failed, sent again: over once that is done, or came to nothing. */
   again: (chat: Place, turn: number) => Promise<void>;
+  /** …on another account of its machine's, which the chat is on from here. `went`: what that is called once it did. */
+  goOn: (chat: Place, turn: number, to: { upstream: string; name: string; went: string }) => Promise<void>;
+  /** Spends a credit of an account's on its plan. Whether the plan has room again. */
+  reset: (machine: string, upstream: string) => Promise<boolean>;
   /** A second chat from the end of one of its turns: asks how, first. */
   forkAt: (chat: string, turn: number) => void;
   /** Puts words on the phone's clipboard, and says what they were. */
@@ -113,6 +126,11 @@ function onTick(tick: () => void) {
     clearInterval(timer);
     timer = undefined;
   };
+}
+/** The time by that clock. */
+export function useNow() {
+  const read = () => Math.floor(Date.now() / EVERY) * EVERY;
+  return useSyncExternalStore(onTick, read, read);
 }
 /** "now", "12m", "3d", or "in 18m" for one whose agent comes back by itself: as the desktop's left bar says it. */
 export function useAge(at: number, due?: ComeBack) {

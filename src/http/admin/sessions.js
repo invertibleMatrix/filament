@@ -1270,6 +1270,7 @@ export function sessionRoutes(a) {
           const [status, error] = noAsk(chainId, askId);
           return sendJson(r.res, status, { error });
         }
+        if (ask.loopOnly) return sendJson(r.res, 409, { error: "it waits for Filament's agent, and a coding agent is the chat's model now: switch the chat back to answer it" });
         const guest = r.who?.kind === "guest";
         if (guest && !r.who.visit.approve && !onlyAsks(ask))
           return sendJson(r.res, 403, { error: "a visitor answers this chat's questions; this one asks for more than an answer" });

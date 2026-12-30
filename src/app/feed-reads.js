@@ -52,11 +52,11 @@ const NO_ROW = new Set(["subagent-read", "subagent-envelopes", "subagent-carried
  * @param {{
  *   memory: any, runs: import("../services/runs.js").RunLog, sessions: any, subagents: any,
  *   listed: ReturnType<typeof import("./chats-listed.js").createChatsListed>, atWork: () => import("./at-work.js").AtWork,
- *   asksIn: (chain: string) => import("./asks-waiting.js").Ask[], place: (folder: string, apart: boolean, fresh: boolean) => Promise<any>,
+ *   asksIn: (chain: string) => import("./asks-waiting.js").Ask[], cardsIn?: (chain: string) => ({ id: string } & Record<string, any>)[], cardChats?: () => string[], place: (folder: string, apart: boolean, fresh: boolean) => Promise<any>,
  *   load: () => Promise<any>, rules: FeedRules, now?: () => number,
  * }} o  `place`: a folder as git last read it, `fresh` as it reads it now; null for one it may not or cannot read
  */
-export function createFeedReads({ memory, runs, sessions, subagents, listed, atWork, asksIn, place, load, rules, now = Date.now }) {
+export function createFeedReads({ memory, runs, sessions, subagents, listed, atWork, asksIn, cardsIn = () => [], cardChats = () => [], place, load, rules, now = Date.now }) {
   /** The chats' list, by id. @type {Map<string, any>} */
   let chats = new Map();
   /** @type {any[]} */
@@ -73,7 +73,7 @@ export function createFeedReads({ memory, runs, sessions, subagents, listed, atW
   const crews = new Map();
   /** @type {import("./at-work.js").AtWork | null} */
   let work = null;
-  /** The asks that wait in each chat, as rows. @type {Map<string, import("../services/chat-feed.js").FeedRow[]>} */
+  /** The asks and the cards that wait in each chat, as rows. @type {Map<string, import("../services/chat-feed.js").FeedRow[]>} */
   const asks = new Map();
   /** Each folder as git last read it. @type {Map<string, any>} */
   let places = new Map();
@@ -162,8 +162,15 @@ export function createFeedReads({ memory, runs, sessions, subagents, listed, atW
       }
       return [`crew:${p.chainId}`, `ask:${p.chainId}`];
     }
-    // A chat's settings written: its pin, its unread mark, its place in the archive.
-    if (topic === "settings") return type === "settings" ? chainsOf(p).map((c) => `chat:${c}`) : [];
+    // A chat's graph: only its card that offers tasks side by side is a row, and it moves with nothing else.
+    if (topic === "graph") {
+      const had = asks.get(String(p.chainId))?.find((r) => r.card?.side)?.id;
+      const has = p.graph?.offer ? `card:side.${p.chainId}.${p.graph.offer.at}` : undefined;
+      return had === has ? [] : [`ask:${p.chainId}`];
+    }
+    // A chat's settings written: its pin, its unread mark, its place in the archive; and the model and the mode it goes on
+    // with, which what waits in it says too.
+    if (topic === "settings") return type === "settings" ? chainsOf(p).flatMap((c) => (asks.has(c) ? [`chat:${c}`, `ask:${c}`] : [`chat:${c}`])) : [];
     // A Space's button that starts or ends is said by its dashboard's name; a version published or an artifact deleted
     // may be a Space's app.
     if (topic === "space" && p.dashboard) return ["spaces", "work"];
@@ -233,19 +240,23 @@ export function createFeedReads({ memory, runs, sessions, subagents, listed, atW
     // Work brought into the folder since no longer waits: its row moves as that is found.
     subagents.settleWaiting?.(chain, { person: true });
   }
-  /** Every ask that waits in these chats, every chat that may have one where none is named. @param {string[]} [chains] */
-  function readAsks(chains) {
-    if (!chains) asks.clear();
-    const waits = chains || new Set([
+  /** Every ask and card that waits in these chats; `all`, in every other that may have one too. @param {string[]} chains @param {boolean} all */
+  function readAsks(chains, all) {
+    const waits = !all ? chains : new Set([
+      ...chains,
+      ...asks.keys(),
+      ...cardChats(),
       ...(memory.archive?.pausedChats?.() || []),
       ...list.filter((r) => r.endedAt == null && r.meta?.chain).map((r) => String(r.meta.chain)),
       ...(subagents.atWork?.() || []).map(String),
     ]);
     for (const chain of waits) {
-      const rows = alone(() => asksIn(chain), []).map(({ form, ...ask }) => {
-        const whole = form && JSON.stringify(form).length <= FORM_CHARS;
-        return maskAnswer({ id: `ask:${ask.id}`, chain, ask: { ...ask, ...(whole ? { form } : form ? { formApart: true } : {}) } });
+      const rows = alone(() => asksIn(chain), []).map(({ form, judged, ...ask }) => {
+        const more = form || judged ? { ...(form ? { form } : {}), ...(judged ? { judged } : {}) } : null;
+        const whole = more && JSON.stringify(more).length <= FORM_CHARS;
+        return maskAnswer({ id: `ask:${ask.id}`, chain, ask: { ...ask, ...(whole ? more : more ? { formApart: true } : {}) } });
       });
+      for (const { id, ...card } of alone(() => cardsIn(chain), [])) rows.push(maskAnswer({ id: `card:${id}`, chain, card }));
       if (rows.length) asks.set(chain, rows);
       else asks.delete(chain);
     }
@@ -348,8 +359,7 @@ export function createFeedReads({ memory, runs, sessions, subagents, listed, atW
     if (listMoved || stale.all || stale.folders.size) readPlaces(poke);
     if (is("clock") || !loaded) readLoad(poke);
     const asked = named("ask");
-    if (is("asks")) readAsks();
-    else if (asked.length) readAsks(asked);
+    if (is("asks") || asked.length) readAsks(asked, is("asks"));
     if (is("spaces")) spaces++;
 
     const placeOf = (/** @type {string} */ folder) => places.get(folder) || null;

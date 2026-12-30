@@ -27,7 +27,8 @@ const ALLOW = [{ id: "allow", label: "Allow" }, { id: "deny", label: "Deny" }];
 
 const CHATS: Record<string, Given> = {
   touch: { t: "Touch controls on phones", p: "orbit-drift", m: "anthropic", w: "pc", ago: 0, now: ["needs", "Asks to run a command", "asks"],
-    ask: { id: "touch-1", kind: "permission", from: "chat", tool: "bash", question: "May it run this command?", command: "npx playwright test touch.spec.js", options: ALLOW, words: true } },
+    ask: { id: "touch-1", kind: "permission", from: "chat", tool: "bash", question: "May it run this command?", command: "npx playwright test touch.spec.js", options: ALLOW, words: true,
+      judged: { reason: "Edit automatically asks before commands that write", keeps: { hand: "bash", folder: "/w/orbit-drift", commands: ["npx playwright test touch.spec.js"] } } } },
   mob: { t: "Filament mobile apps", p: "filament", m: "anthropic", w: "mac", ago: 0, now: ["works", "step 4"] },
   night: { t: "Nightly builds for both stores", p: "filament", m: "anthropic", w: "srv", ago: 4 * MIN, of: "mob", now: ["needs", "asks which channel", "asks"],
     ask: { id: "night-1", kind: "question", from: "chat", tool: "ask", question: "Which channel should the nightly go to?", words: true, options: [

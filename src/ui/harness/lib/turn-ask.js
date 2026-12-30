@@ -1,7 +1,7 @@
 // @ts-check
 // What a turn stops to ask the person, in plain values, for the page (conversation/interaction.js) and for the phone's
-// app: a permission, with the command or the change it asks for and the answers it offers (`permissionSaid`), and a
-// question of the model's, with its choices (`questionSaid`).
+// app: a permission, with the command or the change it asks for and the answers it offers (`permissionSaid`), a question
+// of the model's, with its choices (`questionSaid`), and whether an answer is one an agent reads (`replyProblem`).
 import { keepsWords, offerWords } from "./labels.js";
 
 /** @typedef {import("./labels.js").Offer} Offer */
@@ -93,6 +93,18 @@ export function permissionSaid(turn, { inChat = false } = {}) {
     answers,
     hint: "Tell the model what to do instead (optional)",
   };
+}
+
+/**
+ * Whether the person's answer to one question of an agent's form is one its agent reads: a number where it wants one, an
+ * answer where it needs one. Returns why not, or "".
+ * @param {{ words?: string, required?: boolean }} q @param {number} chosen  how many of its choices are chosen @param {string} words
+ */
+export function replyProblem(q, chosen, words) {
+  if (words && q.words === "integer" && !/^-?\d+$/.test(words)) return "This one takes a whole number.";
+  if (words && q.words === "number" && !/^-?\d+(\.\d+)?$/.test(words)) return "This one takes a number.";
+  if (q.required && !chosen && !words) return "This one needs an answer.";
+  return "";
 }
 
 /**

@@ -1,5 +1,5 @@
 // The app in a browser: its look and its lists, tried on a computer, with made-up machines, or with `?alone` none that is
-// paired yet. A phone's build carries the fonts in itself.
+// paired yet; `?asks=all` has one chat wait for something of every kind. A phone's build carries the fonts in itself.
 import { registerRootComponent } from "expo";
 import { loadAsync } from "expo-font";
 import { createElement } from "react";
@@ -13,7 +13,7 @@ document.head.insertAdjacentHTML("beforeend", "<style>input:focus,textarea:focus
 const said = new URLSearchParams(location.search);
 const asked = said.get("theme");
 const theme = asked === "light" || asked === "dark" ? asked : undefined;
-const mine = start(sampleTransport(!said.has("alone")), noFiles);
+const mine = start(sampleTransport(!said.has("alone"), said.has("asks")), noFiles);
 
 loadAsync({
   "Inter-Regular": require("./assets/fonts/Inter-Regular.ttf"),

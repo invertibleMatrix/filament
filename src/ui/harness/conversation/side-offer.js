@@ -14,10 +14,11 @@
 import { h } from "../../lib/dom.js";
 import { ICONS } from "../lib/icons.js";
 import { prettyModel } from "../lib/families.js";
-import { roomWords, sideStartedWords, writesWords } from "../views/side-run-sheet.js";
-import { CARD_LIFE_WORDS, NO_MODEL_WORDS, acceptBody, sideFolderOf, sideFolderWords, slowCheckoutWords } from "../lib/side-offer.js";
+import { CARD_LIFE_WORDS, NO_MODEL_WORDS, acceptBody, roomWords, sideClockWords, sideFolderOf, sideFolderWords, sideStartedWords, slowCheckoutWords, writesWords } from "../lib/side-offer.js";
 import { followWhileDrawn } from "../lib/follow-drawn.js";
 import { releasesWithChat } from "../lib/release.js";
+
+export { sideClockWords } from "../lib/side-offer.js";
 
 /**
  * A card's row between turns, as the transcript's read carries it and the page places it. `until`: when the server
@@ -67,24 +68,6 @@ releasesWithChat((chain) => void roomRefused.delete(chain));
  * consent — and it waits for your press, its clock gone.
  */
 export const CLOCK_GRACE_MS = 10_000;
-
-/** A time left as the card's clock says it: minutes and seconds, a second begun counted whole ("0:42", "1:00"). @param {number} ms */
-const clockWords = (ms) => {
-  const s = Math.max(0, Math.ceil(ms / 1000));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-};
-
-/**
- * What the card says of its own answer, `left` ms before the server's deadline (the plan of 11-14): its tasks start by
- * themselves, or they stay with your agent, and why — "now" once the deadline is reached, until the graph the page
- * hears says what came of it. "" for a card that waits for your press alone.
- * @param {Pick<SideMark, "until" | "onTimeout" | "why">} m @param {number} left
- */
-export function sideClockWords(m, left) {
-  if (typeof m.until !== "number" || (m.onTimeout !== "accept" && m.onTimeout !== "decline")) return "";
-  const when = left > 0 ? `in ${clockWords(left)}` : "now";
-  return m.onTimeout === "accept" ? `Starts by itself ${when}.` : `Stays with your agent ${when}${m.why ? `: ${m.why}` : ""}.`;
-}
 
 /**
  * Whether the graph the page holds still offers this card: one heard since that offers another, or none, does not.

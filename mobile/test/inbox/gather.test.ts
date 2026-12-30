@@ -23,7 +23,7 @@ it("holds what waits on every machine, what failed under it, and what is done", 
   expect(cards()).toEqual(["ask pc touch", "ask srv night", "failed srv crab"]);
   const [touch, night, crab] = inbox().cards;
   expect(touch).toMatchObject({ title: "Touch controls on phones", project: "orbit-drift", of: "", folder: "/w/orbit-drift", ask: { command: "npx playwright test touch.spec.js" } });
-  expect(night).toMatchObject({ of: "Thread of Filament mobile apps", ask: { choices: [{ label: "Internal testers", best: true }, { label: "Closed track" }] } });
+  expect(night).toMatchObject({ of: "Thread of Filament mobile apps", ask: { questions: [{ choices: [{ label: "Internal testers", best: true }, { label: "Closed track" }] }] } });
   expect(crab).toMatchObject({ why: "DeepSeek stopped answering after 40 s. Its work up to then is kept.", turn: 3 });
   expect(inbox().done).toMatchObject([{ title: "Store page and screenshots", turn: 3, words: "Eight screenshots, two feature graphics and the copy are ready. I kept every line under the store's limit." }]);
   expect(words()).toBe("3 chats need you. 1 finished since you looked, and 5 are working on two machines.");
@@ -65,11 +65,11 @@ it("has a card too for what no card answers: a flow, a failed agent, an ask not 
 
 it("lets an answered ask go at once, with no other card for its chat meanwhile, and brings it back where the answer came to nothing", () => {
   made = given();
-  const laid = made.changes.lay([{ machine: "pc", chain: "touch" }], () => ({ answered: "touch-1" }));
+  const laid = made.changes.lay([{ machine: "pc", chain: "touch" }], () => ({ answered: "ask:touch-1" }));
   expect([cards(), inbox().needs]).toEqual([["ask srv night", "failed srv crab"], 2]);
   laid.undone();
   expect(cards()).toHaveLength(3);
-  made.changes.lay([{ machine: "pc", chain: "touch" }], () => ({ answered: "touch-1" })).done();
+  made.changes.lay([{ machine: "pc", chain: "touch" }], () => ({ answered: "ask:touch-1" })).done();
   // Its machine says so, and that the chat went on; then it asks once more.
   made.say("pc", [row("touch", { group: "works", tone: "" })], ["ask:touch-1"]);
   expect(cards()).toHaveLength(2);
@@ -91,8 +91,8 @@ it("keeps two asks of one chat apart as they are answered", () => {
   made = given();
   made.say("pc", [permit("sa_1.1", "touch", "sa_1")]);
   const place = [{ machine: "pc", chain: "touch" }];
-  const first = made.changes.lay(place, () => ({ answered: "touch-1" }));
-  made.changes.lay(place, () => ({ answered: "sa_1.1" }));
+  const first = made.changes.lay(place, () => ({ answered: "ask:touch-1" }));
+  made.changes.lay(place, () => ({ answered: "ask:sa_1.1" }));
   expect(cards()).toEqual(["ask srv night", "failed srv crab"]);
   first.undone();
   expect(cards()).toEqual(["ask pc touch", "ask srv night", "failed srv crab"]);

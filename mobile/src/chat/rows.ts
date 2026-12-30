@@ -1,6 +1,7 @@
 // A chat as its page draws it: a list of rows, each light until it is drawn. A turn is many of them, so that one of six
 // hundred calls is no longer to draw than one of six. A row that says what it said is the same object, by which the
 // list knows it stands.
+import type { PlanLimit } from "../../../src/ui/harness/lib/limit-ask.js";
 import type { CallRow } from "../../../src/ui/harness/lib/tool-row.js";
 import type { Capsule } from "../../../src/ui/harness/lib/turn-words.js";
 import type { footSaid, treeSaid } from "../../../src/ui/harness/lib/turn-foot.js";
@@ -54,7 +55,8 @@ type Kinds = {
   piece: { piece: { what: "drawing" | "page"; id: string; title: string } };
   sites: { sites: { url: string; title: string }[] };
   files: { said: NonNullable<ReturnType<typeof treeSaid>>; open: boolean };
-  fault: { said: ReturnType<typeof failureWords>; open: boolean };
+  /** `limit`: what of its agent's plan stopped it. `again`: its message is the person's to send again. */
+  fault: { said: ReturnType<typeof failureWords>; limit: PlanLimit | null; again: boolean; open: boolean };
   foot: { said: ReturnType<typeof footSaid> };
   /** Work that is not read yet: read as this row is drawn where `more`. */
   reading: { said: { words: string; action: string; more: boolean } };

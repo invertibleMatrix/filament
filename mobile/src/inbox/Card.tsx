@@ -1,11 +1,14 @@
 // A card of the Inbox: what waits for the person, whose it is, and what can be done about it here.
 import { memo, useRef, useState, type ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
-import { AskBody, Buttons, OnMachine } from "../asks/AskBody";
-import type { Answer } from "../asks/ask";
+import { AskBody } from "../asks/AskBody";
+import { OfferBody } from "../asks/OfferBody";
+import { Buttons, cardLook, isBlue, OnMachine } from "../asks/parts";
+import { isOffer } from "../asks/waiting";
+import { headOf } from "../asks/words";
 import { useAge, useDesk, useLists } from "../chats/desk";
 import { ChatMenu } from "../chats/menus";
-import { soft, type Colors } from "../look/colors";
+import { soft } from "../look/colors";
 import { useColors } from "../look/Look";
 import { makerOf, Tile } from "../look/Mark";
 import { digits, Words } from "../look/Words";
@@ -17,12 +20,6 @@ import type { Card } from "./gather";
 
 /** `sure`: whether what stands under the finger stood there long enough to be what was meant. `sent`: something was asked for. */
 export type Hand = { open: (chat: string) => void; sure: () => boolean; sent: () => void };
-
-const TONES: Record<"needs" | "asks" | "failed", (c: Colors) => { backgroundColor: string; borderColor: string }> = {
-  needs: (c) => ({ backgroundColor: c.askBg, borderColor: c.askLine }),
-  asks: (c) => ({ backgroundColor: c.panel, borderColor: soft(c.blue, 0.34) }),
-  failed: (c) => ({ backgroundColor: c.panel, borderColor: soft(c.red, 0.34) }),
-};
 
 export const CardOf = memo(function CardOf({ card, hand }: { card: Card; hand: Hand }) {
   const { acts } = useLists();
@@ -42,22 +39,22 @@ export const CardOf = memo(function CardOf({ card, hand }: { card: Card; hand: H
   const whose = card.of || card.project;
   if (card.kind === "ask") {
     const { ask } = card;
-    const says = ask.kind === "permission" ? (ask.command ? "asks to run a command" : "asks for your yes") : ask.kind === "question" ? "has a question" : "waits for you";
+    const body = { said: [], where: where(ask.kind === "permission" ? card.folder : ""), viewOnly, does: (act: () => void) => meant(act)(), onOpen: open };
     return (
-      <Frame card={card} tone={ask.kind === "question" ? "asks" : "needs"} whose={whose} says={says} onOpen={open}>
-        <AskBody ask={ask} where={where(ask.kind === "permission" ? card.folder : "")} viewOnly={viewOnly} onOpen={open} onAnswer={meant((answer: Answer) => acts.answer(ask, answer))} />
+      <Frame card={card} whose={whose} says={headOf(ask).says} onOpen={open}>
+        {isOffer(ask) ? <OfferBody offer={ask} {...body} /> : <AskBody ask={ask} {...body} />}
       </Frame>
     );
   }
   if (card.kind === "waits")
     return (
-      <Frame card={card} tone="needs" whose={whose} says={card.fact} onOpen={open}>
+      <Frame card={card} whose={whose} says={card.fact} onOpen={open}>
         {where("")}
         <Buttons><Button grow onPress={open}>Open the chat</Button></Buttons>
       </Frame>
     );
   return (
-    <Frame card={card} tone="failed" whose={whose} says={card.agent ? "its agent failed" : "the last run failed"} onOpen={open}>
+    <Frame card={card} whose={whose} says={card.agent ? "its agent failed" : "the last run failed"} onOpen={open}>
       <Words size={15} line={21.5} style={styles.why}>{card.why}</Words>
       {where("")}
       <Failed card={card} viewOnly={viewOnly} open={open} meant={meant} />
@@ -90,14 +87,16 @@ function Failed({ card, viewOnly, open, meant }: { card: Card & { kind: "failed"
 }
 
 /** Whose card it is, over what it says. Where there is little room, `whose` is cut before `says`. Its head opens the chat, and held it opens the chat's menu. */
-function Frame({ card, tone, whose, says, onOpen, children }: { card: Card; tone: keyof typeof TONES; whose: string; says: string; onOpen: () => void; children: ReactNode }) {
+function Frame({ card, whose, says, onOpen, children }: { card: Card; whose: string; says: string; onOpen: () => void; children: ReactNode }) {
   const c = useColors();
+  const look = card.kind === "ask" ? cardLook(card.ask, c) : card.kind === "failed" ? { backgroundColor: c.panel, borderColor: soft(c.red, 0.34) } : { backgroundColor: c.askBg, borderColor: c.askLine };
+  const tint = card.kind === "failed" ? c.red : card.kind === "ask" && isBlue(card.ask) ? c.blue : "";
   const { open } = useMenu();
   const head = useRef<View>(null);
   const age = useAge(card.at);
   return (
-    <View testID={`card-${card.id}`} style={[styles.card, TONES[tone](c), { boxShadow: c.lift }]}>
-      {tone === "needs" ? null : <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.tint, { backgroundColor: soft(tone === "asks" ? c.blue : c.red, 0.07) }]} />}
+    <View testID={`card-${card.id}`} style={[styles.card, look, { boxShadow: c.lift }]}>
+      {tint ? <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.tint, { backgroundColor: soft(tint, 0.07) }]} /> : null}
       <Press
         ref={head}
         label={[card.title, [whose, says].filter(Boolean).join(" · "), age].filter(Boolean).join(", ")}

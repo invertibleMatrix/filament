@@ -113,6 +113,41 @@ it("puts a failed chat's card back where its message was refused", async () => {
   expect(cards()).toContain("crab");
 });
 
+const TO = { upstream: "codex-work", name: "Codex · Work", went: "Switched to Codex · Work" };
+const MODELS = [
+  { id: "codex-work/gpt-6.3-astra-high", upstream: "codex-work", codingAgent: true, source: "effort-variant" }, { id: "codex/gpt-6.3-astra", upstream: "codex", codingAgent: true },
+  { id: "codex-work/gpt-6.3-mini", upstream: "codex-work", codingAgent: true }, { id: "codex-work/gpt-6.3-astra", upstream: "codex-work", codingAgent: true },
+];
+const wrote = () => asked.filter(({ ask }) => ask.method).map(({ path, ask }) => [ask.method, path, path.endsWith("/settings") ? ask.body : (ask.body as any).content]);
+
+it.each([["the model it ran", "codex/gpt-6.3-astra", "codex-work/gpt-6.3-astra"], ["the first there is, where that account has not that one", "codex/gpt-5", "codex-work/gpt-6.3-mini"]])("goes on with another account on %s, and sends the message that failed", async (_, was, to) => {
+  Object.assign(answers, { "/sessions/crab/transcript": failed(), "/sessions/crab/settings": { effective: { model: { name: was } } }, "/models": { models: MODELS } });
+  expect(await acts.goOn(crab, 3, TO)).toEqual({ words: "Switched to Codex · Work" });
+  expect(wrote()).toEqual([["PATCH", "/sessions/crab/settings", { patch: { model: { name: to } } }], ["POST", "/sessions/crab/turns", [{ type: "text", text: "Make it bigger" }]]]);
+  expect(cards()).toEqual(["touch", "night"]);
+});
+
+it("moves no chat that went on, or to an account that offers no model, and says where one moved but its message did not go", async () => {
+  Object.assign(answers, { "/sessions/crab/transcript": failed(), "/sessions/crab/settings": { effective: { model: { name: "codex/gpt-6.3-astra" } } }, "/models": { models: MODELS } });
+  await expect(acts.goOn(crab, 2, TO)).rejects.toThrow("The chat went on since");
+  await expect(acts.goOn(crab, 3, { ...TO, upstream: "claude", name: "Claude Code" })).rejects.toThrow("Claude Code offers no model right now");
+  // A watcher's own message is its machine's to send again.
+  answers["/sessions/crab/transcript"] = failed({ watched: { id: "w1" }, watch: { id: "w1", project: "game" } });
+  await expect(acts.goOn(crab, 3, TO)).rejects.toThrow("This message is not sent again from here");
+  expect(wrote()).toEqual([]);
+  answers["/sessions/crab/transcript"] = failed();
+  answers["/sessions/crab/turns"] = new Refused("A call waits there.", 409);
+  await expect(acts.goOn(crab, 3, TO)).rejects.toThrow("The chat runs on Codex · Work now, but its message did not go: A call waits there.");
+  expect(cards()).toContain("crab");
+});
+
+it.each([["reset", true, /windows are reset/], ["alreadyRedeemed", true, /already reset/], ["nothingToReset", false, /no credit was used/], ["noCredit", false, /no reset credit is left/]])("says what came of a reset credit: %s", async (outcome, free, words) => {
+  answers["/agent-accounts/codex/reset-credit"] = { outcome };
+  expect(await acts.reset("srv", "codex")).toEqual({ words: expect.stringMatching(words), free });
+  // One that is spent is spent: its answer lost, it is not asked for again.
+  expect(asked).toEqual([{ machine: "srv", path: "/agent-accounts/codex/reset-credit", ask: { method: "POST" } }]);
+});
+
 it("clears just the chats it is given, and Undo brings them back as they stood beside one that came meanwhile", async () => {
   const before = made.inbox.get().done;
   const over = acts.clear(before);

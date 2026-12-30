@@ -22,6 +22,11 @@ const CLAUDE = account("claude", "claude-code", "Claude Code", "acp", "you@examp
 ]);
 const CODEX = account("codex", "codex", "Codex", "codex", "you@example.com", "Pro", [window("5h", "5-hour", 18, 3.7 * HOUR, 300), window("week", "Weekly", 27, 5 * DAY, 10_080)], { resetCredits: { available: 1, nextExpiresAt: now + 20 * DAY } });
 const GROK = account("grok", "grok-build", "Grok Build", "acp", null, "", []);
+/** A plan that is spent, with a credit that frees it, and two others with room. */
+export const SPENT = [
+  { ...CODEX, account: { ...CODEX.account, spent: true, freeAt: now + 2 * HOUR, windows: [window("5h", "5-hour", 100, 2 * HOUR, 300, { state: "spent" })] } },
+  { ...account("codex-work", "codex", "Codex", "codex", "you@work.example", "Business", [window("5h", "5-hour", 12, 4 * HOUR, 300)]), name: "Codex · Work", label: "Work", added: true }, CLAUDE,
+];
 const AGENTS: Readonly<Record<string, readonly object[]>> = { pc: [CLAUDE, CODEX, GROK], mac: [CLAUDE], srv: [CODEX] };
 
 const LOADS: Readonly<Record<string, object>> = {

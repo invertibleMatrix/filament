@@ -17,11 +17,12 @@ import { dialog, menu } from "../lib/ui.js";
 import { api as apiDefault } from "../lib/api.js";
 import { kids } from "../widgets/kit.js";
 import { listWords } from "../lib/agent-words.js";
-import { leaf } from "../lib/apply-words.js";
 import { createModelSelect } from "../composer/model.js";
 import { prettyModel } from "../lib/families.js";
 import { effortChip } from "../lib/effort-chip.js";
 import { effortName } from "../lib/side.js";
+import { roomWords, writesWords } from "../lib/side-offer.js";
+export { roomWords, sideStartedWords, writesWords } from "../lib/side-offer.js";
 
 /** What the sheet says mid-turn of a task that writes in your folder. */
 export const YOURS_MID_WORDS = "Your agent is still working: a task in your folder writes beside it, in the files your agent may be editing now.";
@@ -44,9 +45,6 @@ export const YOURS_MID_WORDS = "Your agent is still working: a task in your fold
  * @property {boolean} [open]  its own Runs on, Works in and Brief are open
  */
 /** @typedef {{ max: number, running: number, turn: boolean, repo: boolean, worktree: boolean }} SideFacts  the side-run route's GET */
-
-/** Its files, short: "now.js, now-list.js" — the first three, then how many more. @param {readonly string[]} writes */
-export const writesWords = (writes) => (writes.length ? `${writes.slice(0, 3).map(leaf).join(", ")}${writes.length > 3 ? ` and ${writes.length - 3} more` : ""}` : "");
 
 /**
  * What its brief says, before an edit (the Designer's: a sub-agent's task needs goal, steps and done-when, the agent's
@@ -73,20 +71,6 @@ export function whenDoneWords(t, { folder }) {
 }
 
 /**
- * The room line (the Designer's): "4 at once here · 1 runs · both fit", or "only 1 fits — untick one"; with no limit
- * (`max` none, as the side-room route says it now) "1 runs · both start now". `fits`: Run may go.
- * @param {{ max?: number | null, running: number }} room @param {number} n
- */
-export function roomWords(room, n) {
-  // No number of the chat's own (the owner's of 11-05): how many are at work, as the Agents tab says it.
-  if (room.max == null) return { fits: true, words: `${room.running ? `${room.running} at work` : "None at work"} · ${n === 1 ? "it starts" : n === 2 ? "both start" : `all ${n} start`} now` };
-  const free = Math.max(0, room.max - room.running);
-  const head = `${room.max} at once here · ${room.running} ${room.running === 1 ? "runs" : "run"}`;
-  if (n <= free) return { fits: true, words: `${head} · ${n === 1 ? "it fits" : n === 2 ? "both fit" : `all ${n} fit`}` };
-  return { fits: false, words: `${head} · ${free === 0 ? "none fits now — wait for one to finish" : `only ${free} ${free === 1 ? "fits" : "fit"} — untick ${n - free}`}` };
-}
-
-/**
  * The run's body for the route, from the rows ticked.
  * @param {readonly SideRow[]} rows @param {{ starts: "now" | "turn" }} o
  */
@@ -107,18 +91,6 @@ export function sideBody(rows, { starts }) {
 
 /** The sentence the offer sent before, which "Ask your agent to run them instead" sends still. @param {readonly string[]} ids */
 export const askSentence = (ids) => `Run ${listWords([...ids])} in parallel on sub-agents.`;
-
-/**
- * The toast once the run went: what started, or waits for the turn's end — and each whose launch was refused, given back
- * to the agent (the Hunter's of 10-28).
- * @param {readonly string[]} ids @param {boolean} later @param {readonly { id: string, why: string }[]} refused
- */
-export function sideStartedWords(ids, later, refused) {
-  const went = later ? `${listWords([...ids])} start when your agent's turn ends` : `Started ${listWords([...ids])} on sub-agents`;
-  if (!refused.length) return went;
-  const back = refused.map((x) => `${x.id} did not start (${x.why})`).join("; ");
-  return `${went}. ${back} — ${refused.length === 1 ? "it is" : "they are"} your agent's again.`;
-}
 
 /**
  * Open the sheet for the tasks the offer named.

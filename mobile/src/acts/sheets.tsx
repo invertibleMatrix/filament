@@ -2,6 +2,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import type { Chat } from "../chats/types";
+import type { IconName } from "../look/shapes";
 import { Button } from "../parts/Button";
 import { Line, Note, Well, Wrong } from "../parts/Group";
 import { Sheet, SheetScroll, useSheet } from "../parts/Sheet";
@@ -33,7 +34,7 @@ export function RenameSheet({ chat, onName }: { chat: Chat; onName: (title: stri
 }
 
 /** What cannot be taken back, or takes more with it than its name says. `read`: what goes, in words. */
-export function SureSheet({ title, sub, read, yes, onYes }: { title: string; sub: string; read: () => Promise<string>; yes: string; onYes: () => void }) {
+export function SureSheet({ title, sub, read, yes, icon = "trash2", onYes }: { title: string; sub: string; read: () => Promise<string>; yes: string; icon?: IconName; onYes: () => void }) {
   const { close } = useSheet();
   const [words, setWords] = useState("");
   useEffect(() => {
@@ -48,7 +49,7 @@ export function SureSheet({ title, sub, read, yes, onYes }: { title: string; sub
         <Note>{words || "Reading what goes with it…"}</Note>
         <Foot>
           <Button grow onPress={() => close()}>Keep it</Button>
-          <Button grow bad disabled={!words} icon="trash2" onPress={() => { close(); onYes(); }}>{yes}</Button>
+          <Button grow bad disabled={!words} icon={icon} onPress={() => { close(); onYes(); }}>{yes}</Button>
         </Foot>
       </SheetScroll>
     </Sheet>

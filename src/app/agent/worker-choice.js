@@ -169,6 +169,8 @@ export function createWorkerChoices({ now, later, publish, tell }) {
     pause,
     drop,
     list: (/** @type {string} */ chainId, pending = false) => rows(chainId).filter((e) => !pending || e.spec).map((e) => ({ ...e.card })),
+    /** The chats a choice waits in. */
+    chats: () => [...chats.keys()].filter((chainId) => rows(chainId).some((e) => e.spec)),
     /** @param {string} chainId @param {string} runId */
     owed: (chainId, runId) => rows(chainId).find((e) => e.spec?.runId === runId)?.done ?? null,
     /** @param {string} chainId @param {string | null} runId */

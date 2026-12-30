@@ -51,7 +51,7 @@ import { plain } from "../agent/grants.js";
 import { SHELL } from "../../adapters/tools/shell.js";
 import { shapeText } from "../../services/memory/permissions.js";
 import { goalBlockText, goalDeliveryProblem, goalFitProblem } from "../../services/memory/goal.js";
-import { loopToolArgs, askOf, shownCommand, shownChange, madeChange } from "../agent/tools.js";
+import { loopToolArgs, askOf, madeChange, shownPause } from "../agent/tools.js";
 import { browserOffered } from "../agent/browser-tool.js";
 import { agentPrint, loopPrint, printChanges, printWithdraws } from "../agent/prefix.js";
 import { keptPrefix, personaPrint, relaidOf } from "../agent/warm-prefix.js";
@@ -388,22 +388,6 @@ function pausedReply(m) {
     : b?.type === "thinking" && b.thinking ? [{ type: "thinking", thinking: String(b.thinking) }]
     : []);
   return content.length ? { reply: { role: "assistant", content } } : {};
-}
-
-/**
- * What a card shows of a waiting permission beside its question (HarnessV3-Views V6-9): a command whole, from the call
- * that waits, and the reason it asks, as the loop parked it; a change to a file as its diff, against the file as it
- * stands now (HarnessV3-ACP, AC3's drive D5). Nothing for a call that does neither.
- * @param {any} p  the chain's pause
- */
-function shownPause(p) {
-  const name = String(p.pending?.name || "");
-  const command = shownCommand(name, p.pending?.input);
-  const change = shownChange(name, p.pending?.input, String(p.root || ""));
-  return {
-    ...(command ? { command, ...(p.reason ? { reason: String(p.reason) } : {}) } : {}),
-    ...(change ? { changes: [change] } : {}),
-  };
 }
 
 /**
@@ -12540,6 +12524,15 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     previewFallback,
     useOrderIn,
     effectiveOf,
+    /**
+     * What a chat's next turn runs on, for the cards that wait in it: its model, the coding agent that is (its login's id,
+     * null for Filament's own agent), and its permission mode. @param {string} id
+     */
+    nextOn: (id) => {
+      const [chain, eff] = [archive().getChain(id), effectiveOf(id)];
+      const name = String(eff?.model?.name || chain?.model || "").trim();
+      return { model: parseAgentModel(name)?.model || name, coder: engineOf(chain, eff).coder, mode: String(eff?.loop?.permissions || "") };
+    },
     leadListsOf,
     redactorFor,
     patchSettings,

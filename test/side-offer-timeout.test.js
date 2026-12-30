@@ -193,7 +193,7 @@ describe("the runner answers the card at its deadline", () => {
     r.turn("m-main");
     r.suggest();
     const card = /** @type {any} */ (r.runner.offered("c1"));
-    assert.deepEqual([card.onTimeout, card.until - card.at], ["accept", 60_000]);
+    assert.deepEqual([card.onTimeout, card.until - card.at, r.runner.offering()], ["accept", 60_000, ["c1"]]);
     r.pass(59_999);
     assert.deepEqual(r.launches, [], "not before its deadline");
     assert.deepEqual(r.runner.atWork(), [{ kind: "start", chat: "c1" }], "what it starts by itself is under way till then");
@@ -202,7 +202,7 @@ describe("the runner answers the card at its deadline", () => {
     await until(() => r.launches.length === 2, "the card's tasks start");
     // Read as recorded: the "nothing yet" assert above narrowed the list's type to an empty one.
     assert.deepEqual(/** @type {any[]} */ (r.launches).map((l) => [l.task.id, l.model, l.worktree, l.worker]), [["api", "m-main", true, "builder"], ["ui", "m-main", true, "builder"]]);
-    assert.deepEqual([r.runner.offered("c1"), "offer" in r.g()], [null, false], "answered: the card goes");
+    assert.deepEqual([r.runner.offered("c1"), "offer" in r.g(), r.runner.offering()], [null, false, []], "answered: the card goes");
     // (fails before: yes — the clock's start went as the person's own, past the agents its orchestrator's card names)
     assert.ok(/** @type {any[]} */ (r.launches).every((l) => l.byPerson !== true), "no person started them");
     assert.deepEqual(r.tells.map((d) => [d.text, d.wakes, d.about]), [[tg.sideTimedNote(["api", "ui"]), true, "card"]]);
@@ -368,6 +368,9 @@ describe("the runner answers the card at its deadline", () => {
       await quiet();
       const offer = /** @type {any} */ (again.runner.offered("c1"));
       assert.deepEqual([again.launches, offer?.at, offer?.until], [[], card.at, undefined], `cut: ${cut}`);
+      const third = rig({ cwd: dir, chains: again.chains, clock: { t: first.clock.t } });
+      third.runner.reconcile();
+      assert.deepEqual([again.runner.offering(), third.runner.offering()], [["c1"], ["c1"]], "whoever lists the cards that stand finds it, after every start");
       if (cut) assert.equal(again.g().tasks.find((/** @type {any} */ t) => t.id === "docs").state === "running", false, "the restart cut it");
     }
   });

@@ -2,9 +2,8 @@
 // are done and not read. Which chats those are is Now's own word (chats/gather.ts); what an ask says and a chat's last
 // words come with its machine's feed.
 import { chatKey } from "../../../src/ui/rules/family.js";
-import { askOf, type Ask } from "../asks/ask";
+import { isOffer, rowOf, waitsOn, type Waits } from "../asks/waiting";
 import type { Alone, Desk, View } from "../chats/types";
-import type { Row } from "../store/disk";
 import type { Feed } from "../store/feeds";
 import { derive, steady, type Reads } from "../store/store";
 import { plain } from "../words/plain";
@@ -13,7 +12,7 @@ import { plain } from "../words/plain";
 type Of = Omit<Alone, "key" | "fact" | "failed"> & { id: string };
 export type Card = Of &
   /** `folder`: where the chat works. */
-  (| { kind: "ask"; ask: Ask; folder: string }
+  (| { kind: "ask"; ask: Waits; folder: string }
   /** `turn`: the one that failed, 0 for an agent's. */
   | { kind: "failed"; why: string; turn: number }
   /** What waits there and no card answers. */
@@ -33,17 +32,10 @@ export type Inbox = {
   elsewhere: { chats: number; on: readonly string[] };
 };
 
-const isAsk = (row: Row) => row.id.startsWith("ask:");
 const count = (all: readonly { chat: string }[]) => new Set(all.map((one) => one.chat)).size;
 const newest = (a: Of, b: Of) => b.at - a.at;
 
 export function createInbox({ feeds, desk, view }: { feeds: Reads<{ by: Readonly<Record<string, Feed>> }>; desk: Reads<Desk>; view: Reads<View> }) {
-  /** A feed's rows are looked through once for its asks, however often another machine's move. */
-  const found = new WeakMap<Feed["rows"], Row[]>();
-  const asksOf = (rows: Feed["rows"]) => {
-    if (!found.has(rows)) found.set(rows, Object.values(rows).filter(isAsk));
-    return found.get(rows)!;
-  };
   /**
    * Whose asks were told, and when each came to ask. Answered, an ask goes from its feed before Now says that the chat
    * goes on: what Now still says of that time was told already.
@@ -61,17 +53,17 @@ export function createInbox({ feeds, desk, view }: { feeds: Reads<{ by: Readonly
 
     const cards: Card[] = [];
     for (const id of all)
-      for (const row of asksOf(rowsOf(id))) {
-        const ask = askOf(id, row);
-        if (!ask) continue;
+      for (const { one: ask, answered } of by[id] ? waitsOn(id, by[id]) : []) {
         const chat = chatKey(id, ask.chain);
-        const who = `${chat}/${ask.agent ?? ""}`;
+        const agent = isOffer(ask) ? null : ask.agent;
+        const who = `${chat}/${agent ?? ""}`;
         const [its, here] = [said.get(who), chats[chat]];
-        told.set(who, Math.max(ask.at, its?.at ?? 0));
-        if (row.answered) continue;
+        // Now says nothing of an offer: what it says of its chat is something else.
+        if (!isOffer(ask)) told.set(who, Math.max(ask.at, its?.at ?? 0));
+        if (answered) continue;
         cards.push({
-          ...(its ? of(its) : { chat, machine: id, chain: ask.chain, agent: ask.agent, title: here?.title ?? "A chat", project: here?.project ?? "", of: "", on: here?.on ?? {}, at: 0 }),
-          kind: "ask", id: `${id}/${row.id}`, ask, folder: String(rowsOf(id)[`chat:${ask.chain}`]?.cwd ?? ""), at: ask.at || its?.at || 0,
+          ...(its ? of(its) : { chat, machine: id, chain: ask.chain, agent, title: here?.title ?? "A chat", project: here?.project ?? "", of: "", on: here?.on ?? {}, at: 0 }),
+          kind: "ask", id: `${id}/${rowOf(ask)}`, ask, folder: String(rowsOf(id)[`chat:${ask.chain}`]?.cwd ?? ""), at: ask.at || its?.at || 0,
         });
       }
     for (const one of apart.needs) {

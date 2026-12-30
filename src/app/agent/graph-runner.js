@@ -300,6 +300,8 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
    * answers it at its deadline (`armCard`). @type {Map<string, { at: number, timer: ReturnType<typeof setTimeout> }>}
    */
   const cardTimers = new Map();
+  /** The sessions whose graph stands a card, its answer timed or not. @type {Set<string>} */
+  const offering = new Set();
   /** The sessions whose card answers itself now. @type {Set<string>} */
   const cardsStarting = new Set();
   /**
@@ -526,6 +528,8 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
     armCard(chainId, next);
     return next;
   };
+  /** Whether a session's graph stands a card: noted as it is kept, and as Filament starts. @param {string} chainId @param {Graph | null} graph */
+  const noteCard = (chainId, graph) => void (sideOfferOf(graph) ? offering.add(chainId) : offering.delete(chainId));
   /** Let go of a session's card timer, where one is set. @param {string} chainId */
   const disarmCard = (chainId) => {
     const had = cardTimers.get(chainId);
@@ -540,6 +544,7 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
    * @param {string} chainId @param {Graph | null} graph
    */
   const armCard = (chainId, graph) => {
+    noteCard(chainId, graph);
     const card = stopping ? null : sideOfferOf(graph);
     if (card && cardTimers.get(chainId)?.at === card.at) return;
     disarmCard(chainId);
@@ -561,6 +566,7 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
    */
   const letCardWait = (chainId, graph) => {
     disarmCard(chainId);
+    noteCard(chainId, graph);
     if (!graph.offer || typeof graph.offer.until !== "number") return;
     const { until: _until, onTimeout: _onTimeout, why: _why, ...offer } = graph.offer;
     keep(chainId, { ...graph, offer }, graph);
@@ -2049,6 +2055,8 @@ export function createGraphRunner({ archive, registry, events, log, now = Date.n
     },
     /** The side-by-side card that stands in the chat's transcript (Phase 5), as its row draws it, or null. @param {string} chainId */
     offered: (chainId) => sideOfferOf(get(chainId)),
+    /** The chats such a card stands in. */
+    offering: () => [...offering],
     /**
      * A planning turn runs in the session, or has ended (the owner's plan mode of 11-06): while it runs, its tasks calls
      * start nothing and what they change waits for the person's Approve. @param {string} chainId @param {boolean} on

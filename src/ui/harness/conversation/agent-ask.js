@@ -13,6 +13,7 @@ import { mdChat } from "../lib/md-stream.js";
 import { onCodeClick } from "../lib/markdown-actions.js";
 import { inlineMarks } from "../widgets/kit.js";
 import { planBody } from "../lib/labels.js";
+import { replyProblem } from "../lib/turn-ask.js";
 
 /**
  * @typedef {{ outcome: string, answers?: Record<string, { chosen: string[], words?: string }>, reason?: string }} AgentAnswer
@@ -32,18 +33,6 @@ const TODO_MARKS = Object.freeze({
   in_progress: { glyph: "loader", word: "doing" },
   pending: { glyph: "circle", word: "pending" },
 });
-
-/**
- * Whether the person's answer to one question is one its agent reads: a number where it wants one, an answer where it
- * needs one. Returns why not, or "".
- * @param {any} q @param {number} chosen  how many of its choices are chosen @param {string} words
- */
-function replyProblem(q, chosen, words) {
-  if (words && q.words === "integer" && !/^-?\d+$/.test(words)) return "This one takes a whole number.";
-  if (words && q.words === "number" && !/^-?\d+(\.\d+)?$/.test(words)) return "This one takes a number.";
-  if (q.required && !chosen && !words) return "This one needs an answer.";
-  return "";
-}
 
 /**
  * The dock's block for one of an agent's questions (the run's `ask` event), drawn by its form's kind. One answer at a

@@ -10068,6 +10068,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       return choice ? { choice } : launch(spec, blocked);
     },
     workerChoices: choices.list,
+    /** The chats a card waits in: launches held for a yes, or a worker's choice of account. */
+    cardChats: () => [...holds.chats(), ...choices.chats()],
     previewWorker: choices.preview,
     answerWorker: choices.answer,
     apply,

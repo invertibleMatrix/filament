@@ -3,6 +3,7 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import * as keyboard from "react-native-keyboard-controller";
 import { getAnimatedStyle, makeMutable } from "react-native-reanimated";
 import { SafeAreaProvider } from "react-native-safe-area-context";
+import { createWaits } from "../../src/asks/waiting";
 import { ChatPage } from "../../src/chat/ChatPage";
 import { createOpenChats } from "../../src/chat/open";
 import { TalkProvider, type Talk, type TalkActs } from "../../src/chat/talk";
@@ -44,7 +45,8 @@ const show = async (chat = "m:mac/chat:store") => {
   // What is said in it is another test's (test/chat): this one's machine answers nothing.
   const wire = { at: () => ({ machine: () => ({ scope: "full" }), standing: createStore({ state: "off" }) }), show: async () => null };
   const kept = { page: async () => null, keepPage: async () => {} };
-  const mine = { wire, chats: createOpenChats({ wire: wire as never, kept: kept as never, feeds: createStore({ by: {} }) }) } as unknown as Mine;
+  const feeds = createStore({ by: {} });
+  const mine = { wire, waits: createWaits(feeds), chats: createOpenChats({ wire: wire as never, kept: kept as never, feeds }) } as unknown as Mine;
   await render(
     <GestureHandlerRootView><SafeAreaProvider initialMetrics={metrics}><LookProvider theme="dark"><MineProvider mine={mine}>
       <ListsProvider desk={desk} view={view} acts={lists}><TalkProvider talk={talk} acts={acts}>

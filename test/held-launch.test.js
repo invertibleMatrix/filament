@@ -338,9 +338,11 @@ describe("the card", () => {
     let started = 0;
     holds.hold("c1", { runId: "r1", view: view("Fix the parser"), start: () => (started++, ["sa_1"]) });
     holds.hold("c2", { runId: "r9", view: view("Fix the docs"), start: () => ["sa_9"] });
+    assert.deepEqual(holds.chats(), ["c1", "c2"]);
     holds.drop("c1");
+    assert.deepEqual(holds.chats(), ["c2"]);
     await time.pass(HOLD_MS);
-    assert.deepEqual([started, holds.list("c1"), holds.waiting("c1")], [0, [], null]);
+    assert.deepEqual([started, holds.list("c1"), holds.waiting("c1"), holds.chats()], [0, [], null, []]);
     assert.equal(told.find(([c]) => c === "c1")?.[1], "The turn ended before the person answered the card: “Fix the parser” did not start.");
     assert.equal(holds.list("c2")[0].state, "accepted", "another chat's card is its own");
   });

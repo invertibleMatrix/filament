@@ -243,6 +243,8 @@ export function createHolds({ now = Date.now, later = (fn, ms) => setTimeout(fn,
       const h = waitingOf(chainId);
       return h ? viewOf(h) : null;
     },
+    /** The chats a card waits in. */
+    chats: () => [...byChat.keys()].filter((chainId) => waitingOf(chainId)),
     /** What the turn may not end before: its chat's card answered, and what its Accept starts started. @param {string} chainId */
     owed: (chainId) => (byChat.get(chainId) || []).find((h) => !h.done)?.settled || null,
     /** Whether the person chose One at a time on a card of this turn. @param {string} chainId @param {string} runId */

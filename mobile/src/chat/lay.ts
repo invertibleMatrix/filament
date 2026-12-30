@@ -4,7 +4,7 @@ import { cardStands, heldWords, isOwnDuring, ownRowOf } from "../../../src/ui/ha
 import { STATE_WORDS, waitWords } from "../../../src/ui/harness/lib/agent-words.js";
 import { failureWords } from "../../../src/ui/harness/lib/failure.js";
 import {
-  askWaitWords, boxSteers, callRev, chatTagWords, foldHeader, foldWords, isPicture, liveWords, openTurnWords, ownCompacted, pauseOf, picturesApart, replyTextOf, shimLineOf, splitNote, steerFromWords, steerWords,
+  askWaitWords, boxSteers, callRev, chatTagWords, foldHeader, foldWords, isPicture, liveWords, openTurnWords, ownCompacted, pauseOf, picturesApart, replyTextOf, canResumeLimit, sentOnce, shimLineOf, splitNote, steerFromWords, steerWords,
   tookStop, websiteCardsFrom,
 } from "../../../src/ui/harness/lib/labels.js";
 import { cardKey, leftAfter } from "../../../src/ui/harness/lib/thread-letters.js";
@@ -296,7 +296,7 @@ export function layTurn(turn: Turn, { open, divider, stands, paused }: Around, l
   };
   function shimRows(): Row[] {
     if (turn.status === "open" && turn.cutOff) return [note("shim", { icon: "scissors", tone: "warn", words: openTurnWords(turn as {}) })];
-    if (turn.status === "error" && turn.error) return [row("fault", "fault", { said: failureWords({ error: turn.error, failure: turn.failure, detail: turn.errorDetail }), open: isOpen("fault"), step: 0 })];
+    if (turn.status === "error" && turn.error) return [row("fault", "fault", { said: failureWords({ error: turn.error, failure: turn.failure, detail: turn.errorDetail }), limit: (canResumeLimit(turn) && turn.facts?.limit) || null, again: !sentOnce(turn), open: isOpen("fault"), step: 0 })];
     const line = over ? shimLineOf(turn) : null;
     if (line?.kind === "command") return [row("text", "answer", { words: String(turn.commandText ?? ""), by: "filament", step: 0 })];
     return line ? [note("shim", { icon: line.warn ? "warning" : "info", tone: line.warn ? "warn" : undefined, words: line.text })] : [];

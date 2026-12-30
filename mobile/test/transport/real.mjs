@@ -14,15 +14,17 @@ const scratch = realpathSync(mkdtempSync(join(tmpdir(), "filament-phone-")));
 for (const name of ["FILAMENT_TEST_TMP", "TEMP", "TMP", "TMPDIR"]) process.env[name] = scratch;
 // A project that comes to a machine goes under its home.
 for (const name of ["HOME", "USERPROFILE"]) process.env[name] = scratch;
-const { anthropicReply, fakeUpstream, startApp } = await import("../../../test/helpers/app.js");
+const { anthropicReply, FAKE_ACP_AGENT, fakeUpstream, FIXTURES, startApp } = await import("../../../test/helpers/app.js");
 const { connectTo } = await import("../../../src/services/machines/remotes.js");
 // What it says of itself as it starts is no line of ours.
 const say = console.log;
 console.log = console.info = console.warn = () => {};
 
 // Its model says one thing, once told to where the message asks it to wait. Told to RUN, it asks to run a command whose
-// result makes it wait; told to PICK, it asks a question; told to WRITE, it says so, writes a file and reads it again; told
-// to do so SLOWLY, its words come one by one; and one message has it fail for as long as it is broken.
+// result makes it wait, told to TRY one that says nothing; told to PICK, it asks a question; told to WRITE, it says so, writes a file and reads it again; told
+// to do so SLOWLY, its words come one by one; and one message has it fail for as long as it is broken. Told of a SECRET, it
+// asks for the key of its provider, which takes any but `k-bad`; told to SPLIT, it suggests two tasks side by side; told to
+// LAUNCH, it starts a sub-agent that waits for a yes.
 let answer = null;
 let broken = false;
 const uses = (name, input, { id = "c1", says = "" } = {}) => anthropicReply("", { model: "m-1", stop: "tool_use", blocks: [...(says ? [{ type: "text", text: says }] : []), { type: "tool_use", id, name, input }] });
@@ -48,7 +50,9 @@ const SLOWLY = [
   [{ type: "text", words: `It is done: ${LONG}` }],
 ];
 const NOTES = Array.from({ length: 500 }, (_, i) => `Line ${i + 1} of the notes`).join("\n");
+const TASKS = { action: "add", goal: "Ship it", tasks: [{ id: "api", name: "The route", goal: "Write the route", steps: ["Write it"], writes: ["src/api.js"] }, { id: "ui", name: "The card", goal: "Draw the card", steps: ["Draw it"], writes: ["src/ui.js"] }] };
 const model = await fakeUpstream(async (call) => {
+  if (call.headers["x-api-key"] === "k-bad") return { status: 401, json: { type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } } };
   if (call.kind !== "anthropic") return undefined;
   const said = JSON.stringify(call.body?.messages?.at(-1) ?? "");
   const all = JSON.stringify(call.body?.messages ?? "");
@@ -59,21 +63,43 @@ const model = await fakeUpstream(async (call) => {
   if (said.includes("BREAK") && broken) return { status: 400, json: { type: "error", error: { type: "invalid_request_error", message: "The model is broken" } } };
   if (!said.includes("tool_result")) {
     if (said.includes("RUN")) return uses("bash", { command: `node -e "console.log('wait')"` });
+    if (said.includes("TRY")) return uses("bash", { command: 'node -e "0"' });
     if (said.includes("WRITE")) return uses("write", { path: "notes.txt", content: NOTES }, { id: "w1", says: "I write it first." });
+    if (said.includes("SECRET")) return uses("secret", { for: "provider", id: "keyed", why: "To list its models." });
+    if (said.includes("SPLIT")) return uses("tasks", TASKS, { id: "t1" });
+    if (said.includes("LAUNCH")) return uses("agent", { prompt: "Say hello", description: "Say hello there", subagent_type: "builder" }, { id: "l1" });
     if (said.includes("PICK")) return uses("ask", { question: "Which colour?", options: [{ label: "Red (Recommended)", description: "Warm" }, { label: "Blue" }] });
   }
   if (said.includes('"w1"')) return uses("read", { path: "notes.txt" }, { id: "r1", says: "Then I read it." });
+  if (said.includes('"t1"')) return uses("tasks", { action: "parallel", ids: ["api", "ui"] }, { id: "t2" });
+  // What Filament says of these has a word in it that would have this one wait.
+  if (/"(l1|t2)"/.test(said)) return anthropicReply("It is offered.", { model: "m-1" });
   if (said.includes("wait")) await new Promise((done) => (answer = done));
-  return anthropicReply(said.includes("tool_result") ? `It said: ${/Blue|Red|wait|denied|Line \d+/i.exec(said)?.[0]}` : "Here it is.", { model: "m-1" });
+  return anthropicReply(said.includes("tool_result") ? `It said: ${(/Kept: |said Not now/.exec(said) ?? /Blue|Red|wait|denied|Line \d+/i.exec(said))?.[0]}` : "Here it is.", { model: "m-1" });
 });
+/** An account of Claude's agent, as the fake plays it. */
+const claude = (email, env = {}) => ({ command: process.execPath, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CLAUDE: "1", FAKE_ACP_AUTH: JSON.stringify({ kind: "account", label: "Claude Pro", account: { plan: "pro", email } }), ...env }, cwdDefault: scratch, permissions: "allow-all", hints: false });
 const app = await startApp({
   memory: true,
-  overrides: { lanHost: "127.0.0.1" },
+  overrides: { lanHost: "127.0.0.1", holdWriters: true },
   configure: (config, { dataDir }) => {
     writeFileSync(join(dataDir, "machine.json"), JSON.stringify({ version: 1, id: randomUUID(), name: process.argv[2] ?? "PC" }));
     config.server.lan = { enabled: true, port: 0 };
-    config.upstreams = [{ id: "m", name: "m", type: "anthropic", baseUrl: model.url, apiKey: "s", enabled: true }];
-    config.routes = [{ match: "m-1", upstream: "m", upstreamModel: "{model}", enabled: true }];
+    config.upstreams = [
+      { id: "m", name: "m", type: "anthropic", baseUrl: model.url, apiKey: "s", enabled: true },
+      { id: "keyed", name: "Keyed", type: "anthropic", baseUrl: model.url, apiKey: "old", enabled: true },
+      { id: "coder", name: "coder", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP_AGENT], env: {}, cwdDefault: scratch, permissions: "allow-all", hints: false } },
+      { id: "spent", name: "Claude", type: "acp", acp: claude("ops@example.com", { FAKE_ACP_SPENT: "1" }) },
+      { id: "fresh", name: "Claude · Work", type: "acp", acp: claude("dev@example.com") },
+      { id: "codex", name: "Codex", type: "codex", enabled: true, acp: { command: process.execPath, args: [join(FIXTURES, "fake-codex-app-server.mjs")], cwdDefault: scratch, env: { CODEX_HOME: join(scratch, "codex") } } },
+    ];
+    config.routes = [
+      { match: "m-1", upstream: "m", upstreamModel: "{model}", enabled: true },
+      { match: "coder/*", upstream: "coder", upstreamModel: "{1}", enabled: true },
+      { match: "spent/*", upstream: "spent", upstreamModel: "{1}", enabled: true },
+      { match: "fresh/*", upstream: "fresh", upstreamModel: "{1}", enabled: true },
+      { match: "codex/*", upstream: "codex", upstreamModel: "{1}", enabled: true },
+    ];
     config.agentLoop = { ...config.agentLoop, enabled: true, permissions: "edit", roots: [scratch], readerModel: "" };
   },
 });
@@ -86,6 +112,27 @@ const TELL = {
   "/code-view": async () => (await ask("POST", "/api/remote/pair", { scope: "view" })).code,
   "/links": async () => (await ask("POST", "/api/remote/pair", { scope: "full" })).links,
   "/chat": async () => (await ask("POST", "/api/sessions", { cwd: scratch, model: "m-1" })).id,
+  // A chat that asks before it changes anything, given that to do: of Filament's own agent, or of a coding agent.
+  "/asks": async (words) => {
+    const { id } = await ask("POST", "/api/sessions", { cwd: scratch, model: words.startsWith("~") ? "coder/fake-a" : "agent/m-1", preset: "plain", settings: { loop: { permissions: "ask" } } });
+    void ask("POST", "/api/sessions/" + id + "/turns", { content: words, stream: false }).catch(() => {});
+    return id;
+  },
+  // One with a sub-agent, given that to do; and one whose sub-agents run on an account of Codex.
+  "/sub": async (words) => {
+    const { id } = await ask("POST", "/api/sessions", { cwd: scratch, model: "agent/m-1", preset: "plain" });
+    await ask("POST", "/api/sessions/" + id + "/subagents", { prompt: words, description: "Do it" });
+    return id;
+  },
+  "/worker": async () => {
+    const { id } = await ask("POST", "/api/sessions", { cwd: scratch, model: "m-1", preset: "plain", settings: { subagents: { pool: [{ model: "codex/gpt-6-astra" }] } } });
+    await ask("POST", "/api/sessions/" + id + "/subagents", { prompt: "Review the build file", description: "Review it", workerChoices: true });
+    return id;
+  },
+  "/subagents": async (id) => (await ask("GET", "/api/sessions/" + id + "/subagents")).subagents.map(({ status, error }) => ({ status, error })),
+  "/mode": async (id) => (await ask("GET", "/api/sessions/" + id + "/settings")).effective.loop.permissions,
+  "/listed": async (id) => (await ask("GET", "/api/sessions/" + id + "/asks")).asks,
+  "/key": () => app.app.config.upstreams.find((one) => one.id === "keyed").apiKey,
   // A chat of Filament's own agent, given that to do.
   "/agent": async (words) => {
     const { id } = await ask("POST", "/api/sessions", { cwd: scratch, model: "agent/m-1", preset: "plain" });
@@ -112,6 +159,14 @@ const TELL = {
   },
   // Another effort for the turns to come.
   "/effort": (id) => ask("PATCH", "/api/sessions/" + id + "/settings", { model: { effort: "high" } }),
+  // One whose plan is spent, given that to do; another account of its agent has room.
+  "/spent": async (words) => {
+    await ask("POST", "/api/agent-accounts/fresh/check");
+    const { id } = await ask("POST", "/api/sessions", { cwd: scratch, model: "spent/fake-b", preset: "plain" });
+    void ask("POST", "/api/sessions/" + id + "/turns", { content: words, stream: false }).catch(() => {});
+    return id;
+  },
+  "/model": async (id) => (await ask("GET", "/api/sessions/" + id + "/settings")).effective.model.name,
   // One it was sent with a picture, which fails while the model is broken.
   "/pictured": async () => {
     const { id } = await ask("POST", "/api/sessions", { cwd: scratch, model: "agent/m-1", preset: "plain" });
@@ -171,7 +226,8 @@ await once(told, "listening");
 say(JSON.stringify({ origin: `https://127.0.0.1:${listening.port}`, print: fingerprint, told: `http://127.0.0.1:${told.address().port}` }));
 process.stdin
   .on("close", async () => {
-    await app.stop();
+    // A turn that waits still for somebody is over with it.
+    await app.stop({ drainMs: 200 });
     await model.close();
     // Not in one go: Windows lets go of a watched folder only once this process has had a turn to.
     await rm(scratch, { recursive: true, force: true, maxRetries: 20 });

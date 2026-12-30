@@ -31,7 +31,7 @@ const resultWords = (r) => (typeof r?.content === "string" ? r.content : (r?.con
 
 /**
  * The model behind the chats: `WRITE <file>` asks to write the file with a command — which a chat in Edit mode asks the
- * person about —, `PICK` asks the person to choose a colour, `SLOW` waits for `slow` to open; the call after a tool's
+ * person about —, `FILE <file>` with the file tool, `PICK` asks the person to choose a colour, `SLOW` waits for `slow` to open; the call after a tool's
  * result says `DONE: ` and what the result said.
  * @param {{ promise: Promise<unknown> }} slow
  * @returns {(call: any) => any}
@@ -44,6 +44,8 @@ const brain = (slow) => async (call) => {
   const said = wordsOf(last);
   const file = said.match(/WRITE (\S+)/)?.[1];
   if (file) return reply([toolUse("c1", "bash", { command: `node -e "require('fs').writeFileSync('${file}','1')"` })], "tool_use");
+  const made = said.match(/FILE (\S+)/)?.[1];
+  if (made) return reply([toolUse("c3", "write", { path: made, content: "one\ntwo\n" })], "tool_use");
   if (/PICK/.test(said)) return reply([toolUse("c2", "ask", { question: "Which colour?", options: ["red", "blue"] })], "tool_use");
   if (/SLOW/.test(said)) await slow.promise;
   return reply([{ type: "text", text: "MODEL ANSWER" }]);
@@ -89,6 +91,11 @@ const chats = (call, cwd) => {
       const j = await r.json();
       assert.equal(r.status, 200, JSON.stringify(j));
       return { runId: String(r.headers.get("x-filament-request-id")), reply: j };
+    },
+    /** The chat's own settings, changed. @param {string} id @param {any} patch */
+    async patch(id, patch) {
+      const r = await call(`${S(id)}/settings`, { method: "PATCH", body: { patch } });
+      assert.equal(r.status, 200, await r.text());
     },
     /** The asks the chat waits on. @param {string} id @returns {Promise<any[]>} */
     async asks(id) {
@@ -242,6 +249,45 @@ describe("the asks route, on one Filament", () => {
     assert.deepEqual(await answered, { text: "blue", modeSwitch: false, choice: "2" }, "the choice alone answered it");
     assert.equal(reg.stop(sid, { from: "filament" }).ok, true);
     await until(() => reg.get(sid)?.status !== "running", "the sub-agent's stop", { timeoutMs: 20_000 });
+  });
+
+  // (fails before: yes — the list named the tool alone, so a caller away from the page could show no diff, no reason and no rule)
+  test("a permission says all its card shows: a change to a file as its diff, a command's reason and the rule a yes may keep — the chat's own and a sub-agent's", async () => {
+    const id = await c.create();
+    await c.patch(id, { loop: { permissions: "ask" } });
+    await c.turn(id, "FILE judged.txt");
+    const [change] = await c.asks(id);
+    assert.deepEqual([change.kind, change.tool, change.command, change.judged.changes.length], ["permission", "write", undefined, 1]);
+    const [{ file, added, removed, created, patch }] = change.judged.changes;
+    assert.deepEqual([file, added, removed, created], ["judged.txt", 2, 0, true]);
+    assert.match(patch, /\+one\n\+two/);
+    assert.deepEqual(change.judged.offer, { itemId: null, tool: "write", shape: "*.txt" }, "what always would keep, whole");
+    assert.equal((await c.answer(id, change.id, { choice: "deny" })).status, 200);
+    await c.turn(id, "WRITE judged-command.txt");
+    const [command] = await c.asks(id);
+    assert.match(command.command, /judged-command\.txt/);
+    assert.ok(command.judged.offer?.shape || command.judged.keeps?.commands?.length, "a command says its rule too");
+    const spawn = await local(shim)(`${c.S(id)}/subagents`, { method: "POST", body: { prompt: "FILE judged-sub.txt", description: "Write the file" } });
+    const sid = String((await spawn.json()).subagent.id);
+    const its = await until(async () => (await c.asks(id)).find((x) => x.from === sid) || null, "the sub-agent's call to wait", { timeoutMs: 20_000 });
+    assert.deepEqual([its.tool, its.judged.changes[0].added], ["write", 2]);
+    assert.equal((await c.answer(id, its.id, { choice: "deny" })).status, 200);
+  });
+
+  // (fails before: yes — the answer went to the coding agent as a message of the person's, and the question stood)
+  test("a question of Filament's agent in a chat moved to a coding agent: listed as one only that agent hears, and an answer to it refused, nothing sent", async () => {
+    const id = await c.create();
+    await c.turn(id, "PICK one");
+    await c.patch(id, { model: { name: "coder/fake" } });
+    const [q] = await c.asks(id);
+    assert.deepEqual([q.kind, q.question, q.options, q.words, q.loopOnly], ["question", "Which colour?", [], false, true]);
+    const no = await c.answer(id, q.id, { words: "red" });
+    assert.equal(no.status, 409);
+    assert.match((await no.json()).error, /waits for Filament's agent/);
+    await c.patch(id, { model: { name: "agent/brain-model" } });
+    const [again] = await c.asks(id);
+    assert.deepEqual([again.id, again.options.length, again.words, again.loopOnly], [q.id, 2, true, undefined], "switched back, it is answered as ever");
+    assert.equal((await c.answer(id, q.id, { choice: "1" })).status, 200);
   });
 
   // (fails before: yes — a sub-agent's call was answered by its own route alone, by the sub-agent's id and a number)

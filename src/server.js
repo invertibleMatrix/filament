@@ -4917,7 +4917,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     memory, runs, sessions, subagents, rules: FEED_RULES,
     listed: createChatsListed({ memory, devices, chatOwners, remoteThreads, everything, remoteKeys: folderKeys }),
     atWork: createAtWork({ memory, sessions, sessionTurns, flows, dashboards, wakesAgain }),
-    asksIn: createAsksWaiting({ memory, usage, sessionTurns, runs, subagents }).asksIn,
+    ...createAsksWaiting({ memory, usage, sessionTurns, runs, subagents, sessions, graphs }),
     place: async (folder, apart, fresh) => {
       const f = await allowedFolderSoon(config.get(), folder);
       return f.ok ? { ...(await placeMarks.markAt(apart ? "apart" : "light", f.root, folder, fresh)), cwd: folder } : null;

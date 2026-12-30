@@ -1,6 +1,7 @@
 // What stands behind a chat's rows and is asked of its machine once the person comes to see it: what an edit changed, a
 // result whole, a picture. Each is asked for once while it is held; what came to nothing is asked again by the next look.
 import { callChangePath, callChangeSaid, holdsRound, snapshotPath, snapshotSaid, type ChangeSaid } from "../../../src/ui/harness/lib/call-change.js";
+import type { AgentRow } from "../../../src/ui/lib/accounts.js";
 import { Lost, type Line } from "../wire/line";
 import type { Turn } from "./reading";
 import type { Picture } from "./rows";
@@ -111,6 +112,25 @@ export function createBehind({ at, chain }: { at: () => Pick<Line, "request"> | 
         if (typeof json?.result !== "string") return { said: { text: "", words: json?.why === "later" ? "The rest is not in the turn's record yet." : "The rest is not in the turn's record: only its head was kept." }, kept: json?.why !== "later" };
         const chars = Number(json.chars) || json.result.length;
         return { said: { text: json.result.slice(0, MOST), words: chars > MOST ? `The first ${MOST.toLocaleString("en-US")} of ${chars.toLocaleString("en-US")} characters. The rest is on its computer.` : "" }, kept: true };
+      },
+    }),
+    /** What waits here, as the chat's own list says it: a machine's feed leaves out what is long. */
+    ask: (id: string): Asked<{ form?: unknown; judged?: unknown }> => ({
+      key: `ask ${id}`,
+      async read() {
+        const { ok, status, json } = await ask(`/api/sessions/${encodeURIComponent(chain)}/asks`);
+        const one = json?.asks?.find((waits: { id: string }) => waits.id === id);
+        if (!ok || !one) throw new Error(`It answered ${status}`);
+        return { said: one, kept: true };
+      },
+    }),
+    /** The accounts its machine's coding agents are signed in to, and how much room each has. */
+    accounts: (): Asked<AgentRow[]> => ({
+      key: "accounts",
+      async read() {
+        const { ok, status, json } = await ask("/api/agent-accounts");
+        if (!ok) throw new Error(`It answered ${status}`);
+        return { said: json?.agents ?? [], kept: false };
       },
     }),
     /** A picture as a file on this phone. */

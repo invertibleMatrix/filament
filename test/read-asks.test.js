@@ -35,7 +35,7 @@ describe("a chat's waiting asks, as a small card reads them (readAsks)", () => {
 
   // (fails before: yes — the review of s1g: a card showed a part of what Allow answered, or some of its answers)
   test("what a card would show a part of is answered in its chat alone: a plan, a link, a secret, a command too long, an answer that cannot be sent", () => {
-    const [plan, proposal, link, secret, long, odd, fits] = readAsks({
+    const [plan, proposal, link, secret, long, odd, fits, moved, change] = readAsks({
       asks: [
         { id: "sa_1.3", kind: "plan", from: "sa_1", question: "1. Read the parser…", options: [{ id: "go", label: "Go: let it start" }], words: true },
         { id: "r3.p1", kind: "proposal", from: "coding-agent", question: "Refactor the parser", options: [{ id: "exit-plan-accept", label: "Accept" }], words: false },
@@ -44,9 +44,11 @@ describe("a chat's waiting asks, as a small card reads them (readAsks)", () => {
         { ...PERMIT, id: "run9", command: `rm -rf build && ${"x".repeat(20001)}` },
         { ...WORKER, id: "sa_1.4", options: [{ id: "1", label: "main" }, { id: "line\nbreak", label: "dev" }] },
         { ...PERMIT, id: "run8", command: "x".repeat(20000) },
+        { id: "run7", kind: "question", from: "chat", question: "Which?", options: [], words: false, loopOnly: true },
+        { ...PERMIT, id: "run6", judged: { changes: [{ file: "a.js", patch: "+a" }] } },
       ],
     });
-    for (const [a, why] of /** @type {[any, string][]} */ ([[plan, "Its plan is read whole in its chat"], [proposal, "Its plan is read whole in its chat"], [link, "Answer it in its chat"], [secret, "It asks for a secret: answer it in its chat"], [long, "Its command is too long to show here"], [odd, "Answer it in its chat"]])) {
+    for (const [a, why] of /** @type {[any, string][]} */ ([[plan, "Its plan is read whole in its chat"], [proposal, "Its plan is read whole in its chat"], [link, "Answer it in its chat"], [secret, "It asks for a secret: answer it in its chat"], [long, "Its command is too long to show here"], [odd, "Answer it in its chat"], [moved, "It waits for Filament's agent: switch its chat back to answer it"], [change, "Its changes are shown in its chat"]])) {
       assert.deepEqual([a.apart, a.options], [why, []], a.id);
     }
     assert.equal(long.command.length, 20000);

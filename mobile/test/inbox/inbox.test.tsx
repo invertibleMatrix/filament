@@ -148,19 +148,18 @@ it("answers a question by the choice that is picked, or in words", async () => {
   expect(did()[1]).toEqual(["srv", "POST /sessions/night/asks/night-2/answer", { words: "Nightly", stream: true }]);
 });
 
-it("allows no command before all of it was shown, and none it can show only a part of", async () => {
+it("allows no command before all of it was read, and leads to the chat of one a list has only a part of", async () => {
   await show();
   const long = Array.from({ length: 40 }, (_, i) => `echo ${i}`).join("\n");
-  await say("pc", [permit("touch-1", "touch", { command: long }), permit("rel-1", "rel", { command: undefined, question: "May it write src/x.js?" })]);
+  await say("pc", [permit("touch-1", "touch", { command: long }), permit("rel-1", "rel", { command: undefined, tool: "write", question: "May it write src/x.js?", formApart: true })]);
   await settle();
   expect(card(TOUCH).queryByRole("button", { name: "Allow once" })).toBeNull();
-  await press(button(TOUCH, "Show all of it"), 100);
-  expect(card(TOUCH).getByLabelText(long).props.numberOfLines).toBeUndefined();
-  // The second tap of two is for what stood there.
-  await press(button(TOUCH, "Allow once"), 600);
-  expect(did()).toEqual([]);
+  await press(button(TOUCH, "See all of it"));
+  await laid("sheet");
+  expect(within(screen.getByTestId("sheet")).getByLabelText(long).props.numberOfLines).toBeUndefined();
+  await press(screen.getByRole("button", { name: /^Close / }));
   const edit = card("pc/ask:rel-1");
-  expect([edit.queryByText(/^Allow/), edit.getByText("May it write src/x.js?"), edit.getByText("Its changes are shown in its chat")]).toEqual([null, expect.anything(), expect.anything()]);
+  expect([edit.queryByText(/^Allow/), edit.getByText("May it write src/x.js?"), edit.getByText(/Read it and answer it in its chat/)]).toEqual([null, expect.anything(), expect.anything()]);
   await press(edit.getByRole("button", { name: "Open the chat" }));
   expect(onOpen).toHaveBeenCalledWith("m:pc/chat:rel");
   await press(button(TOUCH, "Allow once"));

@@ -144,8 +144,18 @@ export function Lists({ children }: { children: ReactNode }) {
       archive: on(archive),
       clearDone: (chats) => run(doing.clear(chats)),
       seen: (chat, agent) => run(agent ? doing.seeAgent(chat, agent) : doing.clear([chat])),
-      answer: (ask, answer) => run(doing.answer(ask, answer)),
+      answer: (ask, answer, lifts) => run(doing.answer(ask, answer, lifts)),
+      always: (ask) => run(doing.always(ask)),
+      keep: (ask, value) => doing.keep(ask, value).then(told),
+      offer: (offer, how) => run(doing.offer(offer, how)),
+      left: (offer) => doing.left(offer),
       again: (chat, turn) => over(doing.again(chat, turn)),
+      goOn: (chat, turn, to) => over(doing.goOn(chat, turn, to)),
+      async reset(machine, upstream) {
+        const done = await doing.reset(machine, upstream).catch((why: Error) => ({ words: why.message, free: false }));
+        say(done.words);
+        return done.free;
+      },
       forkAt: (key, turn) => on((chat) => fork(chat, turn))(key),
       copy,
       ask: (what, about) => (Object.hasOwn(opens, what) ? opens[what]!(about) : Object.hasOwn(asks, what) ? on(asks[what]!)(about) : later(what)),

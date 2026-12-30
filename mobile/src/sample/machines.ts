@@ -3,7 +3,8 @@
 // begins with "no" is refused.
 import type { Machine, Reply, SocketEvent, Transport } from "../../modules/filament-transport";
 import type { Row } from "../store/disk";
-import { sampleAround, sampleLoad, samplePlatform } from "./around";
+import { sampleAround, sampleLoad, samplePlatform, SPENT } from "./around";
+import { sampleAnswer, sampleAsks, stopped } from "./asks";
 import { MACHINES, sampleDone, sampleOutcome, sampleRows, sampleSpaces, stepped } from "./desk";
 import { sampleRun, type SampleRun } from "./run";
 import { samplePicture, sampleSaid } from "./said";
@@ -20,8 +21,8 @@ const SAID: Record<string, unknown> = {
   "/api/remote/tailscale": { address: TAILNET },
 };
 
-/** @param paired whether the three are paired with as the app begins */
-export function sampleTransport(paired = true): Transport {
+/** @param paired whether the three are paired with as the app begins @param asks whether one chat waits for something of every kind */
+export function sampleTransport(paired = true, asks = false): Transport {
   const heard = new Set<(event: SocketEvent) => void>();
   const tell = (event: SocketEvent) => { for (const hear of heard) hear(event); };
   /** Each open socket, with whose it is and the feed it follows. */
@@ -29,8 +30,16 @@ export function sampleTransport(paired = true): Transport {
   const rows = sampleRows();
   for (const [id, done] of Object.entries(sampleDone())) rows[id]!.push(...done);
   for (const id of Object.keys(rows)) rows[id]!.push(sampleLoad(id));
+  if (asks) rows.pc!.push(...sampleAsks("touch"));
   /** The turns that run in chats that were opened. */
   const runs = new Map<string, SampleRun>();
+  function aroundOf(machine: string, method: string, path: string, body: any) {
+    if (path === "/api/spaces") return sampleSpaces(machine);
+    if (asks && machine === "srv" && path === "/api/agent-accounts") return { agents: SPENT };
+    if (path.endsWith("/reset-credit")) return { outcome: "reset" };
+    if (path === "/api/models?all=1") return { models: SPENT.map(({ upstream }: any) => ({ id: `${upstream}/sample`, upstream, codingAgent: true })) };
+    return sampleAround(machine, method, path, body, rows[machine] ?? []);
+  }
   function saidOf(machine: string, path: string) {
     const all = rows[machine] ?? [];
     const chain = /^\/api\/sessions\/([^/]+)\/transcript/.exec(path)?.[1] ?? "";
@@ -42,7 +51,8 @@ export function sampleTransport(paired = true): Transport {
       });
       runs.set(chain, run);
     }
-    return sampleSaid(all, path, (id) => runs.get(id));
+    const said: any = sampleSaid(all, path, (id) => runs.get(id));
+    return asks && chain === "crab" && said ? stopped(said) : said;
   }
   /** The rows that a chat's Clear took out of its machine's feed. */
   const cleared = new Map<string, Row[]>();
@@ -63,9 +73,14 @@ export function sampleTransport(paired = true): Transport {
     const chain = /^\/api\/(?:memory\/)?sessions\/([^/]+)/.exec(path)?.[1] ?? "";
     const row = (id: string) => rows[machine]?.find((one) => one.id === id);
     const goes = (): Row[] => (row(`now:chat:${chain}`) ? [{ ...row(`now:chat:${chain}`)!, group: "works", fact: "step 1", tone: "", at: Date.now() }] : []);
-    const around = path === "/api/spaces" ? sampleSpaces(machine) : sampleAround(machine, method, path, body, rows[machine] ?? []);
+    const around = aroundOf(machine, method, path, body);
     if (around) return around;
-    if (path.includes("/asks/")) return told(machine, goes(), [`ask:${decodeURIComponent(path.split("/")[5]!)}`]);
+    const answer = sampleAnswer(rows[machine] ?? [], method, path, body);
+    if (answer?.gone) {
+      const waits = rows[machine]!.some((one) => one.chain === chain && (one.ask || one.card) && one.id !== answer.gone);
+      told(machine, waits ? [] : goes(), [answer.gone]);
+    }
+    if (answer) return answer.said;
     if (method === "POST" && path.endsWith("/turns")) return told(machine, goes(), [`end:${chain}`]);
     if (path.includes("/changes") && path.includes("&first=1")) return { totals: { files: sampleOutcome[chain]?.added ? 2 : 0, ...sampleOutcome[chain] } };
     if (path.endsWith("/made")) return { made: Array.from({ length: sampleOutcome[chain]?.made ?? 0 }, () => ({ turn: Number(row(`end:${chain}`)?.turn) })) };
@@ -96,7 +111,7 @@ export function sampleTransport(paired = true): Transport {
       return all.find((one) => one.id === id)!;
     },
     forget: async (id) => void (all = all.filter((one) => one.id !== id)),
-    request: (_id, machine, { path, file }) => file ? after(300, { ...reply(null), body: "", file: samplePicture(path) }) : after(200, reply((path === "/api/spaces" ? sampleSpaces(machine) : sampleAround(machine, "GET", path, null, rows[machine] ?? []) ?? saidOf(machine, path)) ?? (machine === "studio" || path === "/api/remote/me" ? SAID[path] : path === "/api/remote/tailscale" ? { platform: samplePlatform[machine] } : undefined) ?? {})),
+    request: (_id, machine, { path, file }) => file ? after(300, { ...reply(null), body: "", file: samplePicture(path) }) : after(200, reply((sampleAnswer(rows[machine] ?? [], "GET", path, null)?.said ?? aroundOf(machine, "GET", path, null) ?? saidOf(machine, path)) ?? (machine === "studio" || path === "/api/remote/me" ? SAID[path] : path === "/api/remote/tailscale" ? { platform: samplePlatform[machine] } : undefined) ?? {})),
     async connect(id, machine) {
       open.set(id, { machine, feed: null });
       await after(300, null);

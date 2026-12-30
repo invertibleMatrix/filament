@@ -1,10 +1,11 @@
 // The third page: what was said, under the chat's own bar. Where the phone can write in the chat, its composer rides the
 // keyboard over the end of it.
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { Linking, StyleSheet, View } from "react-native";
-import { useSharedValue } from "react-native-reanimated";
+import { useSharedValue, withTiming, type SharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { chatKey } from "../../../src/ui/rules/family.js";
+import { AskDock } from "../asks/AskDock";
 import { useDesk, useLists, useView } from "../chats/desk";
 import { BOX, Composer, Strip, STRIP } from "../composer/Composer";
 import { EffortSheet } from "../composer/EffortSheet";
@@ -70,14 +71,28 @@ function Open({ chat: key }: { chat: string }) {
   );
 }
 
+/** A card came to stand over the foot, or went: that much is no line of words more or less. */
+const A_CARD = 48;
+const GLIDE_MS = 220;
+/** How much of the page its foot takes, as it is laid out: what stands over it glides to where that leaves it. */
+function useHigh(first: number): [SharedValue<number>, (points: number) => void] {
+  const high = useSharedValue(first);
+  const last = useRef(first);
+  return [high, (points) => {
+    const glides = last.current && Math.abs(points - last.current) >= A_CARD;
+    last.current = points;
+    high.value = glides ? withTiming(points, { duration: GLIDE_MS }) : points;
+  }];
+}
+
 function Writes() {
   const { up, part, under } = useRide(STRIP);
-  const high = useSharedValue(0);
+  const [high, setHigh] = useHigh(0);
   const after = useTalks((now) => now.said);
   return (
     <>
       <Transcript high={high} foot={BOX + STRIP} under={under} up={up} after={after} />
-      <Riding up={up} part={part} foot={<Under />} onHigh={(points) => { high.value = points; }}><Box /></Riding>
+      <Riding up={up} part={part} foot={<Under />} onHigh={setHigh}><AskDock /><Box /></Riding>
     </>
   );
 }
@@ -87,12 +102,16 @@ const LOOKS = 44;
 function Looks() {
   const c = useColors();
   const { bottom } = useSafeAreaInsets();
-  const high = useSharedValue(LOOKS + bottom);
+  const [high, setHigh] = useHigh(LOOKS + bottom);
   return (
     <>
       <Transcript high={high} foot={LOOKS} under={0} />
-      <View pointerEvents="none" style={[styles.looks, { height: LOOKS + bottom + 22, paddingBottom: bottom, backgroundImage: `linear-gradient(180deg, ${soft(c.bg, 0)}, ${c.bg} 26px)` }]}>
-        <Words size={13} tone="l3">Writing in a chat comes with the next part</Words>
+      <View pointerEvents="box-none" onLayout={(e) => setHigh(e.nativeEvent.layout.height)} style={styles.looks}>
+        <View pointerEvents="none" style={[styles.back, { backgroundImage: `linear-gradient(180deg, ${soft(c.bg, 0)}, ${c.bg} 26px)` }]} />
+        <AskDock />
+        <View pointerEvents="none" style={[styles.later, { height: LOOKS + bottom, paddingBottom: bottom }]}>
+          <Words size={13} tone="l3">Writing in a chat comes with the next part</Words>
+        </View>
       </View>
     </>
   );
@@ -138,5 +157,7 @@ function Under() {
 const styles = StyleSheet.create({
   whole: { flex: 1 },
   none: { flex: 1, alignItems: "center", justifyContent: "center" },
-  looks: { position: "absolute", left: 0, right: 0, bottom: 0, alignItems: "center", justifyContent: "flex-end", paddingTop: 22 },
+  looks: { position: "absolute", left: 0, right: 0, bottom: 0 },
+  back: { position: "absolute", left: 0, right: 0, top: -22, bottom: 0 },
+  later: { alignItems: "center", justifyContent: "center" },
 });

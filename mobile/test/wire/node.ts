@@ -34,6 +34,8 @@ export function overNode() {
       req.on("close", () => under.delete(id)).on("error", () => fail(fault("unreachable")));
       req.end(body);
     });
+  /** No machine is reached: what is asked of one comes to nothing. */
+  let away = false;
   const signed = (token: string) => ({ authorization: `Bearer ${token}` });
 
   const transport: Transport = {
@@ -64,6 +66,7 @@ export function overNode() {
     refresh: async () => {},
     async connect(id, machine, origin, path) {
       const { token, print } = rowOf(machine);
+      if (away) throw fault("unreachable");
       const socket = new WebSocket(origin.replace("https", "wss") + path, { rejectUnauthorized: false, headers: signed(token) });
       let open = false;
       /** What came with the answer that is lost is lost with it. */
@@ -94,6 +97,7 @@ export function overNode() {
     async cancel(id) { under.get(id)?.(); },
     async request(id, machine, { origin, path, method = "GET", body, headers }) {
       const { token, print } = rowOf(machine);
+      if (away) throw fault("unreachable");
       return go(id, origin, print, path, { method, headers: { ...signed(token), ...headers } }, body);
     },
     addListener(_name, listener) {
@@ -101,6 +105,7 @@ export function overNode() {
       return { remove: () => void listeners.delete(listener) };
     },
   };
+  const cut = () => { for (const [id, socket] of sockets) if (under.has(id)) socket.terminate(); };
   return {
     transport,
     /** The next call to this address, method and all, is done there, and the line is gone before its answer comes. */
@@ -108,6 +113,11 @@ export function overNode() {
     /** How many of those are still to come. */
     lost: () => lost.size,
     /** Every socket cut where it stands, as a network that is gone does. */
-    cut() { for (const [id, socket] of sockets) if (under.has(id)) socket.terminate(); },
+    cut,
+    /** The phone has no network from here on, until it has one again. */
+    away(on: boolean) {
+      away = on;
+      if (on) cut();
+    },
   };
 }

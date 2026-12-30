@@ -1387,6 +1387,22 @@ export function shownChange(name, input, root) {
 }
 
 /**
+ * What a card shows of a waiting permission beside its question (HarnessV3-Views V6-9): a command whole, from the call
+ * that waits, and the reason it asks, as the loop parked it; a change to a file as its diff, against the file as it
+ * stands now (HarnessV3-ACP, AC3's drive D5). Nothing for a call that does neither.
+ * @param {any} p  the chain's pause
+ */
+export function shownPause(p) {
+  const name = String(p.pending?.name || "");
+  const command = shownCommand(name, p.pending?.input);
+  const change = shownChange(name, p.pending?.input, String(p.root || ""));
+  return {
+    ...(command ? { command, ...(p.reason ? { reason: String(p.reason) } : {}) } : {}),
+    ...(change ? { changes: [change] } : {}),
+  };
+}
+
+/**
  * A change as its call made it, read after it ran (HarnessV4_Four_Plan E22, FO-D1): what the input says, the file
  * unread — it has moved on since (FO-D4). An edit is each text it replaced and its replacement, a hunk of its own; a
  * write is the text it wrote, every line added, what the file held before not in the call (`wrote`, FO-D5). Redacted

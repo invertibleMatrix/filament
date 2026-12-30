@@ -12,6 +12,8 @@ import { digits, Words } from "../look/Words";
 import { Item, Label, Note, Well } from "../parts/Group";
 import { Press } from "../parts/Press";
 import { Sheet, SheetScroll, useSheet } from "../parts/Sheet";
+import { useStore } from "../store/store";
+import { GoOn, limitNow } from "./GoOn";
 import { useHere } from "./here";
 import { Card, Chevron, Code, Link } from "./parts";
 import type { RowOf } from "./rows";
@@ -101,21 +103,26 @@ export const FilesCard = memo(function FilesCard({ row: { said, open, key } }: {
   );
 });
 
-export const Fault = memo(function Fault({ row: { said, open, key } }: { row: RowOf<"fault"> }) {
+export const Fault = memo(function Fault({ row: { said, limit, again, open, key, turn } }: { row: RowOf<"fault"> }) {
   const c = useColors();
-  const { chat } = useHere();
+  const { chat, viewOnly } = useHere();
+  const last = useStore(chat.now, ({ turns }) => turns.at(-1)?.n === turn.n);
+  // Its plan's own words lead: what its agent said of it stands under them.
+  const plan = limit && limitNow(limit, Date.now());
+  const under = plan ? [said.head, said.more, said.detail].filter(Boolean).join("\n\n") : said.detail;
   return (
     <View style={[styles.fault, { backgroundColor: soft(c.red, 0.1), borderColor: soft(c.red, 0.35) }]}>
       <View style={styles.top}>
         <Tile icon="warning" tone="red" size={28} />
         <View style={styles.fill}>
-          <Words size={15} weight={600} line={21}>{said.head}</Words>
-          {said.more ? <Words size={13.5} line={19.5} tone="l2">{said.more}</Words> : null}
+          <Words size={15} weight={600} line={21}>{plan?.title ?? said.head}</Words>
+          {(plan ? plan.line : said.more) ? <Words size={13.5} line={19.5} tone="l2">{plan ? plan.line : said.more}</Words> : null}
           {said.repeat ? <Words size={13.5} line={19.5} tone="needs">{said.repeat}</Words> : null}
         </View>
       </View>
-      {said.detail ? (open ? <Code id={key} text={said.detail} tone="l2" /> : null) : null}
-      {said.detail ? <Link onPress={() => chat.turn(key)}>{open ? "Hide what was said" : "What was said under it"}</Link> : null}
+      {last && (again || limit) && !viewOnly ? <GoOn turn={turn} limit={limit} again={again} /> : null}
+      {under ? (open ? <Code id={key} text={under} tone="l2" /> : null) : null}
+      {under ? <Link onPress={() => chat.turn(key)}>{open ? "Hide what was said" : "What was said under it"}</Link> : null}
     </View>
   );
 });

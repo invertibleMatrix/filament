@@ -161,7 +161,7 @@ const turn = (id, chain, status, minutes, o = {}) => ({ id, kind: "agent-turn", 
 
 /** A machine whose chats, runs, events and agents are what a test says, read by the feed in process and by the desktop's watch as the admin API answers them. */
 function machine() {
-  /** @type {{ chats: any[], runs: any[], events: Record<string, any[]>, agents: Record<string, any[]>, projects: any[], work: any, asks: Record<string, any[]>, last: Record<string, any>, slow: Promise<void>, reads: number, lists: number, between: (() => void) | null, asked: string[], placed: [string, boolean][], known: boolean }} */
+  /** @type {{ chats: any[], runs: any[], events: Record<string, any[]>, agents: Record<string, any[]>, projects: any[], work: any, asks: Record<string, any[]>, cards: Record<string, any[]>, last: Record<string, any>, slow: Promise<void>, reads: number, lists: number, between: (() => void) | null, asked: string[], placed: [string, boolean][], known: boolean }} */
   const m = {
     chats: [],
     runs: [],
@@ -170,6 +170,7 @@ function machine() {
     projects: [{ id: "game", name: "game", cwd: "/w/game" }],
     work: { holders: [], compacting: [], commands: [], comeBacks: [], idleWakes: [], wakesAgain: [], stretches: [], flows: [], appRuns: [] },
     asks: {},
+    cards: {},
     last: {},
     // What git and the machine's load wait for.
     slow: Promise.resolve(),
@@ -200,6 +201,8 @@ function machine() {
     listed: /** @type {any} */ ({ sessions: (/** @type {string} */ _q, /** @type {any} */ o) => structuredClone(listed(o)), projects: () => [...m.projects], projectsWithRemotes: async (/** @type {any[]} */ rows, wait = 0) => rows.map((p) => (m.known || wait === Infinity ? { ...p, remoteKey: "github.com/o/game" } : p)) }),
     atWork: () => m.work,
     asksIn: (chain) => (m.asked.push(chain), m.asks[chain] || []),
+    cardsIn: (chain) => m.cards[chain] || [],
+    cardChats: () => Object.keys(m.cards),
     place: (folder, _apart, now) => (m.placed.push([folder, now]), m.slow).then(() => ({ ok: true, place: folder, branch: "topic", main: "main", head: "abc", base: "main", cwd: folder })),
     load: () => m.slow.then(() => ({ at: T, cpu: { count: 8, busyPercent: 12.34 }, memory: { availableBytes: 7_999_999_999, totalBytes: 16_000_000_000, pressure: null }, disks: null })),
     rules: FEED_RULES,
@@ -245,6 +248,18 @@ const RECORDED = [
   { type: "ask-end", id: "q1" },
   { type: "turn-state", to: "waiting", why: "model" },
 ].map((e, i) => ({ n: i + 1, ...e }));
+
+test("a look finds what waits in every chat: a card in one where nothing runs, and an ask that one just told of", async () => {
+  const { m, bus, feed } = machine();
+  m.chats = [chat("quiet", 1), chat("told", 2)];
+  m.cards.quiet = [{ id: "side.quiet.7", at: 7, side: { at: 7, tasks: [] } }];
+  m.asks.told = [{ id: "r1", kind: "question", from: "chat", tool: "ask", question: "Which?", options: [], words: true, at: T }];
+  feed.listen(() => {});
+  bus.publish("turns", { type: "ask", chainId: "told", id: "r1", open: true });
+  const { rows } = await feed.since();
+  assert.deepEqual([...ofKind(rows, "ask:"), ...ofKind(rows, "card:")].map((r) => r.id), ["ask:r1", "card:side.quiet.7"]);
+  feed.stop();
+});
 
 test("the same recorded events give the same Now: this machine's page's rules, the desktop's watch and the feed, step by step", async () => {
   const { m, bus, feed, call } = machine();
@@ -343,9 +358,35 @@ test("a chat pinned, named, archived, asked and finished moves its rows and no o
   bus.publish("turns", { type: "ask", chainId: "c4", id: "r9.q1", open: true });
   const asked = await moved();
   assert.deepEqual([asked.ids, asked.rows[0].chain, asked.rows[0].ask.formApart, asked.rows[0].ask.form], [["ask:r9.q1"], "c4", true, undefined], "a form past what a list carries is read with the chat");
+  // Its chat's next model or mode is part of what an ask says.
+  m.asks.c4 = [{ ...m.asks.c4[0], readOnly: true }];
+  bus.publish("settings", { type: "settings", chainId: "c4", hash: "x" });
+  assert.deepEqual((await moved()).rows.map((r) => [r.id, r.ask.readOnly]), [["ask:r9.q1", true]]);
   m.asks.c4 = [];
   bus.publish("turns", { type: "ask", chainId: "c4", id: "r9.q1", open: false });
   assert.deepEqual((await moved()).gone, ["ask:r9.q1"]);
+  // A permission's card, and a diff past what a list carries.
+  const wide = { changes: [{ file: "a.txt", patch: "x".repeat(20_000) }] };
+  m.asks.c4 = [{ id: "r9", kind: "permission", from: "chat", tool: "write", question: "Write a.txt?", options: [], words: true, at: T, judged: { offer: { tool: "write", shape: ".txt" } } }, { id: "s1.1", kind: "permission", from: "s1", tool: "write", question: "Write a.txt?", options: [], words: true, at: T, judged: wide }];
+  bus.publish("turns", { type: "ask", chainId: "c4", id: "r9", open: true });
+  assert.deepEqual((await moved()).rows.map((r) => [r.id, r.ask.judged, r.ask.formApart]), [["ask:r9", { offer: { tool: "write", shape: ".txt" } }, undefined], ["ask:s1.1", undefined, true]]);
+  m.asks.c4 = [];
+  // Sub-agents held for a yes, and tasks offered side by side: a card's row, gone once it is answered.
+  m.cards.c4 = [{ id: "hl_1", at: T, held: { id: "hl_1", until: T + MIN } }];
+  bus.publish("subagents", { type: "held", chainId: "c4", hold: {} });
+  const held = await moved();
+  assert.deepEqual([held.rows, held.gone.sort()], [[{ id: "card:hl_1", chain: "c4", card: { at: T, held: { id: "hl_1", until: T + MIN } } }], ["ask:r9", "ask:s1.1"]]);
+  m.cards.c4 = [{ id: "side.c4.7", at: 7, side: { at: 7, tasks: [] } }];
+  bus.publish("graph", { type: "graph", chainId: "c4", graph: { offer: { at: 7 } } });
+  const offered = await moved();
+  assert.deepEqual([offered.ids, offered.gone], [["card:side.c4.7"], ["card:hl_1"]]);
+  const looked = m.asked.length;
+  bus.publish("graph", { type: "graph", chainId: "c4", graph: { offer: { at: 7 }, rev: 2 } });
+  bus.publish("graph", { type: "graph", chainId: "c1", graph: {} });
+  assert.deepEqual([(await moved()).ids, m.asked.length], [[], looked], "a graph that moves otherwise reads nothing");
+  m.cards.c4 = [];
+  bus.publish("graph", { type: "graph", chainId: "c4", graph: {} });
+  assert.deepEqual((await moved()).gone, ["card:side.c4.7"]);
   Object.assign(m.chats[5], { unread: true, turns: 4 });
   m.last.c5 = { n: 4, text: `All green.\n${"y".repeat(1000)}`, endedAt: T, failed: false, stopped: false };
   bus.publish("turns", { type: "turn", chainId: "c5", holder: null });

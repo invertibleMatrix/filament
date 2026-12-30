@@ -9,11 +9,14 @@ import { ChatRow } from "../../src/chat/ChatRow";
 import { HereProvider, type Here } from "../../src/chat/here";
 import type { Row } from "../../src/chat/rows";
 import { ViewerProvider } from "../../src/chat/Viewer";
+import { ListsProvider } from "../../src/chats/desk";
 import { LookProvider } from "../../src/look/Look";
 import { PagesProvider } from "../../src/move/Pages";
+import { MenuProvider } from "../../src/parts/Menu";
 import { SheetProvider } from "../../src/parts/Sheet";
 import { useStore } from "../../src/store/store";
 import { Lost } from "../../src/wire/line";
+import { fakeActs, given } from "../chats/given";
 import { call, KEY, logOf, Refusal, there, turn, type Event } from "./there";
 
 const metrics = { frame: { x: 0, y: 0, width: 412, height: 892 }, insets: { top: 40, left: 0, right: 0, bottom: 24 } };
@@ -36,10 +39,11 @@ async function show(o: Parameters<typeof there>[0], { more = {}, scheme = "dark"
   await settle();
   made.chat.near(made.chat.now.get().turns);
   await settle();
+  const { desk, view } = given();
   await render(
-    <GestureHandlerRootView><SafeAreaProvider initialMetrics={metrics}><LookProvider theme={scheme}><PagesProvider><SheetProvider><ViewerProvider>
+    <GestureHandlerRootView><SafeAreaProvider initialMetrics={metrics}><LookProvider theme={scheme}><ListsProvider desk={desk} view={view} acts={fakeActs()}><PagesProvider><MenuProvider><SheetProvider><ViewerProvider>
       <HereProvider value={{ chat: made.chat, key: KEY, on: "Main PC", viewOnly: false, ...does, ...more }}><All /></HereProvider>
-    </ViewerProvider></SheetProvider></PagesProvider></LookProvider></SafeAreaProvider></GestureHandlerRootView>,
+    </ViewerProvider></SheetProvider></MenuProvider></PagesProvider></ListsProvider></LookProvider></SafeAreaProvider></GestureHandlerRootView>,
   );
   await settle();
 }

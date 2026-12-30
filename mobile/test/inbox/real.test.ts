@@ -1,6 +1,8 @@
 /** @jest-environment node */
 // Asks answered and failures sent again over real Filaments: from two phones at once, with the answer lost on the way,
 // and with the turn going on once the phone has let go of it.
+import { limitGroups } from "../../../src/ui/harness/lib/limit-ask.js";
+import type { Questions } from "../../src/asks/ask";
 import { app, type App } from "../acts/there";
 import { filament, until } from "../wire/filament";
 
@@ -42,7 +44,7 @@ it("allows a command from two phones at once: it runs once, and its turn goes on
   const chat = await begin("RUN it");
   const watched = [phone, other].map((one) => seen(one, chat));
   const [here, too] = await Promise.all([askOf(phone, chat), askOf(other, chat)]);
-  expect(here).toMatchObject({ kind: "permission", command: `node -e "console.log('wait')"`, words: true, apart: "", id: too.id });
+  expect(here).toMatchObject({ kind: "permission", command: `node -e "console.log('wait')"`, words: true, stuck: "", id: too.id });
   const answered = Promise.all([phone.acts.answer(here, { choice: "allow" }), other.acts.answer(too, { choice: "allow" })]);
   expect([cardOf(phone, chat), cardOf(other, chat)]).toEqual([undefined, undefined]);
   const words = (await answered).map((one) => one.words);
@@ -64,9 +66,9 @@ it("denies with why, and answers a question by its choice, on two machines", asy
   const [run, pick] = [await begin("RUN it"), await begin("PICK one", 1)];
   const deny = await askOf(phone, run);
   const choose = await askOf(phone, pick);
-  expect(choose).toMatchObject({ kind: "question", question: "Which colour?", choices: [{ label: "Red", best: true, line: "Warm" }, { label: "Blue", best: false }] });
+  expect(choose).toMatchObject({ kind: "question", questions: [{ says: "Which colour?", choices: [{ label: "Red", best: true, line: "Warm" }, { label: "Blue", best: false }] }] });
   expect(new Set([run, pick].map((chat) => cardOf(phone, chat)!.machine)).size).toBe(2);
-  await Promise.all([phone.acts.answer(deny, { choice: "deny", words: "wait for me" }), phone.acts.answer(choose, { choice: choose.choices[1]!.id })]);
+  await Promise.all([phone.acts.answer(deny, { choice: "deny", words: "wait for me" }), phone.acts.answer(choose, { choice: (choose as Questions).questions[0]!.choices[1]!.id })]);
   await until("the model to hear why", () => there[0]!.tell("/waits"));
   await there[0]!.tell("/answer");
   await until("both to end", () => doneOf(phone, run)?.turn && doneOf(phone, pick)?.turn);
@@ -109,4 +111,24 @@ it("sends a failed message again once, and clears what is done until Undo", asyn
   await undo!();
   expect(doneOf(phone, chat)).toMatchObject({ words: "Here it is." });
   await until("the machine to say it is unread", () => phone.fed(chat.chain)?.unread && doneOf(other, chat)?.words === "Here it is.");
+});
+
+it("goes on with another account of the agent whose plan is spent, once, from the message that failed", async () => {
+  const chat = { machine: phone.all[0]!.id, chain: String(await there[0]!.tell("/spent?pick%20up%20the%20tests")) };
+  const card = await until("the failure", () => { const one = cardOf(phone, chat); return one?.kind === "failed" && one.turn ? one : null; });
+  const read = async (path: string) => JSON.parse((await phone.wire.at(chat.machine)!.request(path)).body);
+  const { limit } = (await read(`/api/sessions/${chat.chain}/transcript?work=0`)).turns.at(-1).facts;
+  const [group] = limitGroups(limit, (await read("/api/agent-accounts")).agents, Date.now());
+  expect(group).toMatchObject({ label: "Switch to Claude · Work", rows: [{ upstream: "fresh" }] });
+  const to = { upstream: "fresh", name: "Claude · Work", went: "Switched to Claude · Work" };
+
+  phone.net.lose(`POST /api/sessions/${chat.chain}/turns`);
+  expect(await phone.acts.goOn(chat, card.turn, to)).toEqual({ words: "Switched to Claude · Work" });
+  expect(phone.net.lost()).toBe(0);
+  const done = await until("its last words", () => { const one = doneOf(phone, chat); return one?.turn ? one : null; });
+  expect(done.words).toMatch(/^echo\(1\): pick up the tests/);
+  expect(await there[0]!.tell(`/model?${chat.chain}`)).toBe("fresh/fake-b");
+  // The card another phone still shows of it moves nothing.
+  await expect(other.acts.goOn(chat, card.turn, { ...to, upstream: "spent" })).rejects.toThrow("went on since");
+  expect(await there[0]!.tell(`/model?${chat.chain}`)).toBe("fresh/fake-b");
 });

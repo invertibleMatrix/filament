@@ -74,30 +74,35 @@ const PATCH_LINES = 24;
 const PATCH_MOST = 600;
 /** A file's change, a line each: taken out, put in, or as it was. */
 export function Patch({ id, patch }: { id: string; patch: string }) {
-  const c = useColors();
   const [all, showAll] = useUnfolded(`${id} whole`);
   const lines = patchLines(patch);
   const shown = lines.slice(0, all ? PATCH_MOST : PATCH_LINES);
-  const ground = { "+": soft(c.green, 0.13), "-": soft(c.red, 0.13), "@": "transparent", " ": "transparent" };
-  const ink = { "+": c.green, "-": c.red, "@": c.l3, " ": c.l3 };
   return (
     <View style={styles.patch}>
-      <Sideways inside={styles.wide}>
-        <View style={styles.wide}>
-          {shown.map(({ sign, text }, i) => (
-            <View key={i} style={[styles.line, { backgroundColor: ground[sign] }]}>
-              <Words code size={12} line={18} color={ink[sign]} style={styles.sign}>{sign === "@" ? "" : sign}</Words>
-              <Words code size={12} line={18} tone={sign === "@" ? "l3" : sign === " " ? "l2" : "l1"}>{text || " "}</Words>
-            </View>
-          ))}
-        </View>
-      </Sideways>
+      <PatchLines lines={shown} />
       {lines.length > shown.length ? (
         <View style={styles.under}>
           {all ? <Words size={13} tone="l3">{`${(lines.length - shown.length).toLocaleString("en-US")} more lines, on its computer`}</Words> : <Link onPress={showAll}>{`Show all ${lines.length.toLocaleString("en-US")} lines`}</Link>}
         </View>
       ) : null}
     </View>
+  );
+}
+export function PatchLines({ lines }: { lines: ReturnType<typeof patchLines> }) {
+  const c = useColors();
+  const ground = { "+": soft(c.green, 0.13), "-": soft(c.red, 0.13), "@": "transparent", " ": "transparent" };
+  const ink = { "+": c.green, "-": c.red, "@": c.l3, " ": c.l3 };
+  return (
+    <Sideways inside={styles.wide}>
+      <View style={styles.wide}>
+        {lines.map(({ sign, text }, i) => (
+          <View key={i} style={[styles.line, { backgroundColor: ground[sign] }]}>
+            <Words code size={12} line={18} color={ink[sign]} style={styles.sign}>{sign === "@" ? "" : sign}</Words>
+            <Words code size={12} line={18} tone={sign === "@" ? "l3" : sign === " " ? "l2" : "l1"}>{text || " "}</Words>
+          </View>
+        ))}
+      </View>
+    </Sideways>
   );
 }
 /** A patch's lines without the file's own head; where it leaves lines out, one that says so. */
