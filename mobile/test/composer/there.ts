@@ -9,8 +9,9 @@ import { createWritten } from "../../src/store/written";
 import type { Words } from "../../src/store/disk";
 import { feedOf } from "../chats/given";
 
+const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 export const C = { machine: "pc", chain: "c" };
-type Turn = { n: number; said: string; sends: string[]; by: "open" | "done" | "stopped" | "error"; headers?: any; body?: any };
+type Turn = { n: number; said: string; sends: string[]; by: "open" | "done" | "stopped" | "error"; endedAt?: number; headers?: any; body?: any };
 type Note = { id: string; text: string; read: boolean; body: any };
 
 export function there({ run = {} }: { run?: Record<string, unknown> } = {}) {
@@ -23,6 +24,7 @@ export function there({ run = {} }: { run?: Record<string, unknown> } = {}) {
     /** What it says as it is asked for room, one after another: a refusal, or null for room that is made. */ room: [] as ({ status: number; body: any } | null)[],
     /** Whose turn runs. */ window: "harness", paused: null as unknown,
     /** What runs as it is asked to stop goes on. */ deaf: false,
+    /** How long an answer takes: it is that of the machine the chat was on then. */ slow: 0,
     /** Called as a note is about to be taken. */ before: null as null | (() => void),
   };
   const asked: string[] = [];
@@ -42,8 +44,8 @@ export function there({ run = {} }: { run?: Record<string, unknown> } = {}) {
   const no = (status: number, body: any) => { throw new Refused(body.error ?? "No.", status, body); };
 
   function begin(said: string, more: Partial<Turn> = {}) {
-    const n = turns.length + 1;
-    turns.push({ n, said, sends: [], by: "open", ...more });
+    const n = more.n ?? turns.length + 1;
+    turns[n - 1] = { n, said, sends: [], by: "open", ...more };
     runs.set(`r${n}`, { notes: [], dropped: [], over: false });
     say();
     return n;
@@ -52,13 +54,14 @@ export function there({ run = {} }: { run?: Record<string, unknown> } = {}) {
     const last = live()!;
     runs.get(`r${last.n}`)!.over = true;
     last.by = by;
+    last.endedAt = Date.now();
     say();
   }
   function answer(path: string, method: string, { body = {}, headers }: any): unknown {
     const [, id = ""] = /^\/runs\/([^/?]+)/.exec(path) ?? [];
     const at = runs.get(id);
     if (path.endsWith("/live-state")) return { live: live() && { window: has.window, ...(has.window === "harness" ? {} : { own: true }), requestId: `r${live()!.n}` } };
-    if (path.includes("/transcript")) return { paused: has.paused, turns: turns.slice(-1).map(({ n, by }) => ({ n, turnId: n, open: by === "open" || by === "error", facts: by === "error" ? { error: "It broke" } : {}, ...(by === "stopped" ? { stopped: { by: "you" } } : {}), user: { role: "user", content: "" }, final: by === "open" ? null : { role: "assistant", content: "" }, requestIds: [`r${n}`], endedAt: Date.now() })) };
+    if (path.includes("/transcript")) return { paused: has.paused, turns: turns.slice(-1).map(({ n, by, endedAt = 0 }) => ({ n, turnId: n, open: by === "open" || by === "error", facts: by === "error" ? { error: "It broke" } : {}, ...(by === "stopped" ? { stopped: { by: "you" } } : {}), user: { role: "user", content: "" }, final: by === "open" ? null : { role: "assistant", content: "" }, requestIds: [`r${n}`], endedAt })) };
     if (path.endsWith("/compact/stop")) return {};
     if (method === "DELETE") {
       const note = at!.notes.findIndex((one) => path.endsWith(`/${one.id}`));
@@ -71,7 +74,7 @@ export function there({ run = {} }: { run?: Record<string, unknown> } = {}) {
       if (said) no(said.status, said.body);
       return {};
     }
-    if (path.endsWith("/stop")) return has.deaf && !body.force ? {} : (setTimeout(end, 100, "stopped"), {});
+    if (path.endsWith("/stop")) return !live() || (has.deaf && !body.force) ? {} : (setTimeout(end, 100, "stopped"), {});
     if (path.endsWith("/turns")) {
       if (names.has(body.sendId)) no(409, { sent: true, ...names.get(body.sendId) });
       if (live()) no(409, { holder: { window: has.window }, error: "A turn runs in this chat" });
@@ -99,6 +102,8 @@ export function there({ run = {} }: { run?: Record<string, unknown> } = {}) {
     const { method = "GET" } = ask;
     if (method !== "GET") asked.push(`${method} ${path}`);
     if (machine !== stands.on) went.push(`${method} ${path}`);
+    const { on } = stands;
+    if (has.slow) await wait(has.slow);
     await null;
     if (has.away) throw new Refused("PC does not answer.", 0, null, "unreachable");
     const said = answer(path, method, ask);
@@ -106,7 +111,7 @@ export function there({ run = {} }: { run?: Record<string, unknown> } = {}) {
       has.lose = "";
       throw new Refused("PC was lost before it answered.", 0, null, "cut");
     }
-    return { at: stands.on, said };
+    return { at: has.slow ? on : stands.on, said };
   };
   /** The app from its start, with what it wrote down before. */
   const app = () => createOutbox({
@@ -123,6 +128,8 @@ export function there({ run = {} }: { run?: Record<string, unknown> } = {}) {
     move(to: string, heard: "" | "unheard" | "silent" | "behind" = "") {
       const from = stands.on;
       stands.on = to;
+      // Its turns go with it, and the names of what was sent; the runs' logs stay where they ran.
+      runs.clear();
       if (heard === "unheard") return void (stands.quiet = true);
       if (heard === "silent") stands.said[from] = { ...stands.said[from]!, current: false };
       else stands.said[from] = feedOf([{ id: "chat:c", chain: "c", away: { standing: "given", to: { id: to.toUpperCase() }, at: ++stands.at } }]);

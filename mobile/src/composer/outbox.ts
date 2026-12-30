@@ -44,8 +44,8 @@ export type Going = Message & {
   /** The turn it began runs no more. */
   over?: true;
 };
-/** `heard`: the turn whose end it went by last. `on`: the person let it go on, whatever the last turn came to. */
-export type Queue = Omit<QueueState, "items"> & { items: Message[]; heard?: string; on?: true };
+/** `heard`: the turn whose end it went by last. `on`: when the person let it go on, whatever the last turn came to. */
+export type Queue = Omit<QueueState, "items"> & { items: Message[]; heard?: string; on?: number };
 /** A run as its machine knows it, of what a message into it goes by. */
 export type Run = { kind: string; steer: string; interrupts: boolean; weighs: boolean; over: boolean; events: number };
 /** A stop that is on its way. `late`: the turn runs on all the same, and may be ended now. */
@@ -58,6 +58,8 @@ const LOOK_MS = 500;
 const LOOKS = 20;
 /** A machine that starts again, or whose line was cut, is asked again after this. */
 const AGAIN_MS = 3_000;
+/** The person's word to go on is for the end they saw: it holds no longer than this. */
+const WORD_MS = 60_000;
 /** Room that is being made already is asked after this often. */
 const ROOM_MS = 5_000;
 /** What waits for a turn's end is looked at this often, whatever the feed says. */
@@ -83,6 +85,7 @@ const wentAs = ({ turn, run, message }: any): Partial<Going> => (message ? { sta
 
 /** Whether its machine stopped it for the person's word: on the room it needs, a new session, or the account it goes on with. */
 export const asksOf = (body: any) => !!(body?.switchQuestion || body?.resumeQuestion || body?.needsCompaction || body?.fallbackQuestion || body?.accountUnavailable);
+const UNSAID = "The turn it went into is over, and nobody can say whether its agent read it";
 const UNMADE = "Stopped: nothing was compacted";
 /** Its machine sent it back for the person: the phone had not shown them a question it asks. */
 export const GUARD = "Something in this chat waits for your answer";
@@ -149,9 +152,10 @@ export function createOutbox({ written, send, feeds, moved, now = Date.now }: {
   }
   const feedOf = (at: Place) => feeds.get().by[nowAt(at).machine];
   async function tell(at: Place, path: string, ask: Ask) {
-    const { at: machine, said } = await send(nowAt(at).machine, path, ask);
-    follow(at, machine);
-    return said;
+    const { machine } = nowAt(at);
+    const answer = await send(machine, path, ask);
+    if (answer.at !== machine) follow(at, answer.at);
+    return answer.said;
   }
   const ask = (at: Place, path: string) => tell(at, path, { again: {} });
   const root = ({ chain }: Place) => `/sessions/${encodeURIComponent(chain)}`;
@@ -238,6 +242,8 @@ export function createOutbox({ written, send, feeds, moved, now = Date.now }: {
       throw why;
     }
   }
+  /** The first that its machine has not got. */
+  const first = (at: Place) => sending(at).find(({ state }) => state !== "in" && state !== "taken");
   /** It waits for the end of a turn: one that did already goes back to where it stood, and one for the next step is ahead of those for the end. */
   function toQueue(at: Place, { state: _, run: _run, note: _note, turn: _turn, why: _why, maybe: _maybe, asks: _asks, ...m }: Going, row: Row = "when-done") {
     void change(at, m.id, null);
@@ -266,6 +272,10 @@ export function createOutbox({ written, send, feeds, moved, now = Date.now }: {
           if (!(await unread(at)) && looks < LOOKS) {
             await wait(LOOK_MS);
             continue;
+          }
+          if (first(at)?.id !== m.id) {
+            await change(at, m.id, { state: "waits" });
+            return true;
           }
           if (!AFTER.has(rowOf(m)) && queue(at).items.some((one) => rowOf(one) === "unread-note")) {
             toQueue(at, m, "next-step");
@@ -299,7 +309,7 @@ export function createOutbox({ written, send, feeds, moved, now = Date.now }: {
           return true;
         }
         const maybe = lost === "cancelled" || MAYBE.has(lost);
-        if (maybe || lost === "unreachable" || body?.restarting) {
+        if (maybe || lost === "unreachable" || body?.restarting || body?.away?.standing === "held") {
           await change(at, m.id, { state: "waits", ...(maybe ? { maybe } : {}) });
           return false;
         }
@@ -320,7 +330,7 @@ export function createOutbox({ written, send, feeds, moved, now = Date.now }: {
     if (pumping.has(key)) return;
     pumping.add(key);
     try {
-      for (let next; (next = sending(at).find(({ state }) => state !== "in" && state !== "taken")) && next.state !== "stopped"; )
+      for (let next; (next = first(at)) && next.state !== "stopped"; )
         if (!(await goes(at, next))) return later(at);
     } finally {
       pumping.delete(key);
@@ -355,22 +365,21 @@ export function createOutbox({ written, send, feeds, moved, now = Date.now }: {
     try {
       // Its feed can say that the turn is over a moment before the chat is let go of.
       if (await liveIn(at)) {
-        // It goes on as that ends, where it ends well.
-        if (queue(at).on) inQueue(at, (all) => { delete all.on; });
+        // It goes on as that ends, where it ends well: by the end of that same turn too, which is tried again.
+        if (queue(at).on) inQueue(at, (all) => { delete all.on; delete all.heard; });
         return busy(at) ? undefined : later(at, LOOK_MS);
       }
       if (!(await unread(at))) return later(at, LOOK_MS);
       const end = await endOf(at);
       if (!end || !clear(at)) return;
       const next = inQueue(at, (all) => {
-        if (all.on) {
-          delete all.on;
+        const { on = 0 } = all;
+        delete all.on;
+        if (now() - on < WORD_MS) Object.assign(all, { heard: end.turn, now: false });
+        else if ((!all.paused || all.now) && now() - Math.max(end.at, all.items[0]!.at, on) > LATE_MS) Object.assign(all, { heard: end.turn, now: false, paused: true, why: "away" });
+        else if (all.heard !== end.turn || all.now) {
           all.heard = end.turn;
-        }
-        if (all.heard !== end.turn || all.now) {
-          all.heard = end.turn;
-          if (now() - end.at > LATE_MS && !all.paused && !all.now) Object.assign(all, { paused: true, why: "away" });
-          else if (!turnEnded(all as unknown as QueueState, end.by)) return null;
+          if (!turnEnded(all as unknown as QueueState, end.by)) return null;
         }
         return all.paused ? null : all.items.shift() ?? null;
       });
@@ -400,11 +409,16 @@ export function createOutbox({ written, send, feeds, moved, now = Date.now }: {
           all = false;
           continue;
         }
-        const events = run ? await eventsOf(at, id, run) : [];
+        if (!run) {
+          // The chat went on on another machine, and the run's log stayed where it ran. Sent again, it is another message.
+          void putSending(at, sending(at).map((one) => (one.state === "in" && one.run === id ? { ...one, id: noteSendId(id, one.note!), state: "stopped", why: UNSAID, run: undefined, note: undefined, maybe: undefined } : one)));
+          continue;
+        }
+        const events = await eventsOf(at, id, run);
         const left = new Set(events.filter(({ type }) => type === "steer-unread").flatMap(({ ids }) => ids ?? []).map(String));
         const back = sending(at).filter((one) => one.run === id && left.has(one.note!));
         void putSending(at, sending(at).filter((one) => one.state !== "in" || one.run !== id));
-        if (back.length) inQueue(at, (all) => void queueUnheard(all as unknown as QueueState, back.map(({ note, text }) => ({ id: noteSendId(id, note!), text, files: [], at: now(), via: { row: "unread-note", by: "auto" as const } })), false));
+        if (back.length) inQueue(at, (all) => void queueUnheard(all as unknown as QueueState, back.map(({ note, text, at }) => ({ id: noteSendId(id, note!), text, files: [], at, via: { row: "unread-note", by: "auto" as const } })), false));
       } catch (why) {
         if (!(why instanceof Refused)) throw why;
         all = false;
@@ -430,10 +444,8 @@ export function createOutbox({ written, send, feeds, moved, now = Date.now }: {
 
   const said = new Map<string, string>();
   function look() {
-    for (const { machine, chat } of written.chats(WRITTEN)) {
-      const at = { machine, chain: chat };
-      follow(at, standsOn(at));
-    }
+    // One that nothing is written for now is followed all the same: it may be back where it was.
+    for (const at of [...written.chats(WRITTEN).map(({ machine, chat }) => ({ machine, chain: chat })), ...went.values()]) follow(at, standsOn(at));
     for (const { machine, chat } of written.chats(["queue", "sending"])) {
       const at = { machine, chain: chat };
       const feed = feedOf(at);
@@ -540,7 +552,7 @@ export function createOutbox({ written, send, feeds, moved, now = Date.now }: {
     }),
     /** The next of those that wait goes, whatever held them. */
     goOn(at: Place) {
-      inQueue(at, (all) => void Object.assign(all, { paused: false, why: null, said: "", on: true }));
+      inQueue(at, (all) => void Object.assign(all, { paused: false, why: null, said: "", on: now() }));
       void drain(at);
     },
     /** One of those that wait goes now: into the turn that runs, where one does. */

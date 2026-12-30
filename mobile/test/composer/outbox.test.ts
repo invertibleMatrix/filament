@@ -360,6 +360,65 @@ describe("a chat that goes on on another machine", () => {
     expect(there()).toEqual([["One"], ["Two"], "Three"]);
   });
 
+  it("keeps a note of which nobody can say there whether its turn read it, and sends it as another at the person's word", async () => {
+    pc.begin("Theirs");
+    await post("One");
+    pc.has.lose = "/steer";
+    void box.post(C, "Two");
+    await pass();
+    pc.end("stopped");
+    pc.move("mac");
+    await pass(5000);
+    expect(box.sending(M)).toMatchObject([{ text: "One", state: "stopped", why: expect.stringContaining("nobody can say") }, { text: "Two" }]);
+    box.again(M, box.sending(M)[0]!.id);
+    await pass(5000);
+    expect(said()).toEqual(["Theirs", "One"]);
+  });
+
+  it("lets nothing written later go ahead of such a note", async () => {
+    pc.begin("Theirs");
+    await post("One");
+    pc.end();
+    pc.move("mac", "unheard");
+    await post("Two");
+    await pass(5000);
+    expect(states()).toEqual(["One: stopped", "Two: waits"]);
+    box.take(C, box.sending(C)[0]!.id);
+    await pass(5000);
+    expect(said()).toEqual(["Theirs", "Two"]);
+  });
+
+  it("goes as it is there, where it was on its way as the message was sent", async () => {
+    pc.has.refuse = { status: 409, body: { error: "This chat is on its way to Mac", away: { standing: "held", to: { id: "mac" } } } };
+    await post("One");
+    expect(states()).toEqual(["One: waits"]);
+    pc.move("mac");
+    await pass(5000);
+    expect([said(), box.sending(M)]).toMatchObject([["One"], [{ state: "taken" }]]);
+  });
+
+  it("stays there though an answer of the machine it left comes late", async () => {
+    box.write(C, "Three");
+    pc.has.slow = 1000;
+    const late = box.running(C);
+    pc.move("mac");
+    await pass(2000);
+    expect(await late).toBeNull();
+    expect(written()).toEqual(["mac draft"]);
+  });
+
+  it("asks the machine it came back to, though nothing was written for it then", async () => {
+    box.write(C, "Three");
+    pc.move("mac");
+    await pass();
+    box.write(M, "");
+    pc.move("pc");
+    await pass();
+    pc.went.length = 0;
+    await box.stop(C);
+    expect([pc.asked.at(-1), pc.went]).toEqual(["POST /sessions/c/stop", []]);
+  });
+
   it("brings it back with the chat, whatever the other machine said of it before", async () => {
     await write();
     pc.move("mac");
@@ -404,8 +463,8 @@ it("goes on at the person's word though the turn that failed last is another tha
   expect([said().at(-1), waits(), box.queue(C).paused]).toEqual(["A", ["B"], false]);
   await end("error");
   expect([waits(), box.queue(C).paused]).toEqual([["B"], true]);
-  // Where a turn runs, that one's end is what the next waits for.
-  pc.begin("Theirs, a third time");
+  // Where a turn runs, that one's end is what the next waits for: one that failed and is tried again too.
+  pc.begin("Theirs again", { n: 3 });
   box.goOn(C);
   await pass();
   expect(box.queue(C).paused).toBe(false);
@@ -425,6 +484,33 @@ it("keeps those that wait in the order the person gives them, and sends one of t
   expect([waits(), pc.notes()]).toMatchObject([["C"], [{ text: "B", body: { via: { row: "queue-next-step", by: "click" } } }]]);
   restart();
   expect(waits()).toEqual(["C"]);
+});
+
+it("takes a word to go on for the end the person saw, and for none that came hours later", async () => {
+  pc.begin("Theirs");
+  await post("A", "when-done");
+  await end("stopped");
+  pc.away(true);
+  box.goOn(C);
+  await pass(60 * 60_000);
+  pc.away(false);
+  pc.begin("Theirs again");
+  await end("error");
+  expect([waits(), box.queue(C)]).toMatchObject([["A"], { paused: true, why: "error" }]);
+});
+
+it("asks the person before a note goes whose turn ended without reading it over an hour ago", async () => {
+  pc.begin("Theirs");
+  await post("A");
+  pc.away(true);
+  pc.end("stopped");
+  await pass(2 * 60 * 60_000);
+  pc.away(false);
+  await pass(5000);
+  expect([said(), waits(), box.queue(C)]).toMatchObject([["Theirs"], ["A"], { paused: true, why: "away" }]);
+  box.goOn(C);
+  await pass(5000);
+  expect(said()).toEqual(["Theirs", "A"]);
 });
 
 it("interrupts or weighs aside as the person asked", async () => {
