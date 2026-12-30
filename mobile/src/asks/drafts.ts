@@ -8,8 +8,8 @@ import type { Offer } from "./offer";
 import { rowOf, type Waits } from "./waiting";
 
 export type Draft = { at: number; picks: Readonly<Record<string, Picked>> };
-/** How a held sub-agent is to start. `remember`: the next ones of its account too. */
-export type Start = { way: WorkerWay; model: string; remember: boolean };
+/** How a held sub-agent is to start. */
+export type Start = { way: WorkerWay; model: string };
 const drafts = createStore<{ by: Readonly<Record<string, Draft | Start>> }>({ by: {} });
 const NONE: Draft = { at: 0, picks: {} };
 

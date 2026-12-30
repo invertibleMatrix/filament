@@ -39,8 +39,8 @@ export function WorkerBody({ offer, said, where, does, onOpen }: Pick<BodyProps,
   const { book, why, look } = useBook(machine);
   const account = `${machine}/${worker.upstream}`;
   const last = useStore(prefs, ({ workers }) => workers[account]);
-  const { way, model, remember } = useStart(offer) ?? { ...(last?.account === worker.account ? last : FIRST), remember: false };
-  const choose = (change: Partial<Start>) => putStart(offer, { way, model, remember, ...change });
+  const { way, model } = useStart(offer) ?? (last?.account === worker.account ? last : FIRST);
+  const choose = (change: Partial<Start>) => putStart(offer, { way, model, ...change });
   const [tries, setTries] = useState(0);
   const [stands, setStands] = useState<Stands>({ of: "", words: "", version: "" });
   // Its machine's models may have changed since they were read.
@@ -64,7 +64,7 @@ export function WorkerBody({ offer, said, where, does, onOpen }: Pick<BodyProps,
     return () => clearInterval(each);
   }, [machine, signs, store]);
   const known = stands.of === of ? stands : null;
-  const start = async (to: WorkerModel, version: string) => {
+  const start = async (to: WorkerModel, version: string, remember?: boolean) => {
     const why = await acts.offer(offer, { model: to.id, version });
     if (!why) {
       if (remember) prefs.set(({ workers }) => ({ workers: { ...workers, [account]: { account: worker.account, way, model: to.id } } }));
@@ -92,13 +92,12 @@ export function WorkerBody({ offer, said, where, does, onOpen }: Pick<BodyProps,
             <PickModel title="Model" sub="For this sub-agent alone; your chat keeps its model" book={book!} families={workerFamilies(now.models, book!.families)} words="For this sub-agent alone" model={now.pick.id} onPick={(model) => choose({ model })} />
           ) : null}
           <Small>{on ? known?.words ?? "Checking the account…" : next?.does === "sign-in" ? `${next.label.replace("…", "")} on that computer, in Settings › Coding agents. This card goes on from there.` : next && "note" in next ? next.note : ""}</Small>
-          <Option several choice={{ label: WORKER_REMEMBER + workerAccount(worker), line: "", best: false }} on={remember} onPress={() => choose({ remember: !remember })} />
         </>
       ) : <Small>{why || "Asking its computer…"}</Small>}
       <Buttons>
         <Button grow={!go} onPress={() => does(() => acts.offer(offer, "decline"))}>Cancel the sub-agent</Button>
         {go ? <Button main grow disabled={!go.act} onPress={() => go.act?.()}>{go.label}</Button> : null}
-        <More items={toChat(onOpen)} />
+        <More items={[...(on && known?.version ? [{ label: "Start, and remember it", icon: "circleCheck", desc: WORKER_REMEMBER + workerAccount(worker), onPress: () => void start(on, known.version, true) } as const] : []), ...toChat(onOpen)]} />
       </Buttons>
     </>
   );

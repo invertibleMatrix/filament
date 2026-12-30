@@ -1,5 +1,5 @@
 // Every kind of card over a chat's composer: what it says, the ways to answer it, and the call each of them makes.
-import { act, fireEvent, screen } from "@testing-library/react-native";
+import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { Linking } from "react-native";
 import { Refused } from "../../src/acts/send";
 import * as pages from "../../src/move/Pages";
@@ -606,9 +606,11 @@ describe("a sub-agent that needs an answer about its account", () => {
     const answers = asked("separate", { [`GET ${AT}`]: target("claude/claude-opus-5-6", null), "GET /sessions/c/worker-choices/w2": target("claude/claude-opus-5-6", null) });
     made = await show([all.w1!], answers);
     await press(dock(), /^Use another model/);
-    await press(dock(), "Use this answer for every sub-agent on Codex · you@work");
-    expect(made.prefs.get().workers).toEqual({});
-    await press(dock(), "Start");
+    await press(dock(), "More ways");
+    expect((await laid("menu")).getByText("Use this answer for every sub-agent on Codex · you@work")).toBeTruthy();
+    await fireEvent(within(screen.getByTestId("menu")).getByText("Start, and remember it"), "buttonPress", { nativeEvent: {} });
+    await settle();
+    expect(made.did()).toEqual([[`POST ${AT}`, { answer: "start", model: "claude/claude-opus-5-6", version: "v claude/claude-opus-5-6" }]]);
     expect(made.prefs.get().workers).toEqual({ "pc/codex": { account: "you@work", way: "other", model: "claude/claude-opus-5-6" } });
     const next = (id: string, account: string) => ({ ...all.w1!, id: `card:${id}`, card: { ...all.w1!.card, worker: { ...all.w1!.card.worker, id, account } } });
     await made.say([next("w2", "you@work")], [all.w1!.id]);
