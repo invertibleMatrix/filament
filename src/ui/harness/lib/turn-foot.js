@@ -97,8 +97,9 @@ export function footSaid(turn, { asked = false, guest = false, visit = false, ac
   const status = [
     choice ? { tone: "", words: [turn.accountRecoveryOf ? "Continuation" : "Fallback order", choice.from ? `${choice.from} → ${choice.upstream}` : choice.upstream, choice.billing ? billing : "", choice.reason].filter(Boolean).join(" · ") } : null,
     recovery ? {
-      tone: recovery.state === "continued" ? "" : "warn",
+      tone: recovery.state === "continued" || recovery.goes ? "" : "warn",
       words: recovery.state === "continued" ? `Continued on ${recovery.to} in turn ${recovery.turn}.` :
+        recovery.goes ? `${recovery.from} reached its plan limit.${progress} Filament goes on by itself as soon as ${recovery.asks ? "this chat’s model has room again. Your Fallback order asks you before it changes the model" : "your Fallback order has room"}.` :
         recovery.manual ? `Paused on ${recovery.from}. Review the work and continue with only what remains.` :
         `Paused on ${recovery.from}.${progress} ${recovery.reason} Check the work and send only what remains in a new message.`,
     } : null,

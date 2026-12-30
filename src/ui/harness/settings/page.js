@@ -42,6 +42,7 @@ import { alertsSection, developerGate, developerOn, DEVELOPER_ROW, DEVELOPER_SEC
 import { onConfigMoved } from "../state.js";
 import { settingsSearch, lightRow, holdJump, takeJump } from "./search.js";
 import { AGENTS_LABEL } from "../../lib/agents-page.js";
+import { machineCrumb } from "../lib/machine-chip.js";
 
 // The groups say what a person is doing (HarnessV4_Settings_Plan HS-D5): setting up the models and agents, deciding
 // how new chats behave, and Filament itself.
@@ -235,7 +236,7 @@ export function renderSettings(host, section, cb) {
   const main = h("div", { class: `settings-main${full ? " is-full" : ""}` },
     h("div", { class: "settings-top" },
       h("button", { class: "ghost icon settings-back", type: "button", "aria-label": "The list of settings", html: ICONS.arrowLeft, onclick: () => { location.hash = routeFor("settings"); } }),
-      h("span", { class: "settings-crumb" }, `Settings › ${SECTIONS.find((s) => s.id === current)?.label}`),
+      h("span", { class: "settings-crumb" }, machineCrumb(), `Settings › ${SECTIONS.find((s) => s.id === current)?.label}`),
       h("button", { class: "ghost sm", type: "button", onclick: cb.onClose }, "Back to chat")),
     full ? null : head ? h("div", { class: "set-titled" }, title, head) : title,
     DESCRIPTIONS[current] && !full ? h("p", { class: "set-desc" }, ...coded(DESCRIPTIONS[current])) : null,

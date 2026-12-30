@@ -674,10 +674,13 @@ export const COMMANDS = [
     summary: "Inspect and change the Fallback order across logins and models",
     more: [
       "filament fallback show | preview <chat>       read the order or check a chat without sending a prompt",
-      "filament fallback add <connection> [model [effort]]    omit the model to keep it on a coding agent login",
+      "filament fallback add <connection> [model [effort [window]]]    omit the model to keep it on a coding agent login",
       "filament fallback move <row> <to> | remove <row>       count from 1",
       "filament fallback set <rows-json>            replace the list with a JSON array of rows",
       "filament fallback then next|ask | paid <connection> skip|ask | back on|off | continue on|off",
+      "filament fallback presets [new <name> | rename <preset> <name> | delete <preset>]   orders of your own; a new one copies the default",
+      "filament fallback add codex-work --preset night    --preset <preset> has any of these read or change that preset",
+      "filament fallback use <preset|default> <chat>      put a chat on a preset, or on the default order",
       "filament fallback chats                      count the chats on one connection alone; --yes puts them on the order",
       "Changes are previews until you repeat with --yes. They never grant payment.",
     ].join("\n"),
@@ -1271,6 +1274,7 @@ export const COMMANDS = [
         if (busy) r.out("This chat is busy. Check again when it is idle.");
         if (!recovery) r.out("No account interruption recorded for the latest turn.");
         else if (recovery.state === "continued") r.out(`Continued on ${recovery.to} in turn ${recovery.turn}. Review the result before sending anything else.`);
+        else if (recovery.goes) r.out(`${recovery.from} reached its plan limit. Filament goes on by itself as soon as the Fallback order has room.`);
         else {
           r.out(`Paused on ${recovery.from}. ${recovery.reason} Check the work before sending only what remains.`);
           if (agent && /^[a-z0-9_][\w.-]*$/i.test(agent)) r.out(`Review accounts with filament agents order ${agent}`);

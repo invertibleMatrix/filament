@@ -23,12 +23,13 @@ export function createPlaceMarks({ events = null, keptMs }) {
     ...marks,
     /**
      * A fenced place's mark: `place`, whole, with the lines it holds that its base lacks (the composer's `+N −N`);
-     * `apart`, whole where it is kept apart from its base; `light`, its place and branch alone.
+     * `apart`, whole where it is kept apart from its base; `light`, its place and branch alone. A `place` is of the
+     * chat the person has open: read again before the lists' many, and as often as it is asked.
      * @param {"place" | "apart" | "light"} what @param {string} root  as the fence gave it @param {string} asked  as the page names it
      * @param {boolean} [fresh]  read now and waited for, however lately it was read
      * @returns {Promise<import("../adapters/git/inspect.js").PlaceInfo>}
      */
     markAt: (what, root, asked, fresh = false) =>
-      marks.get(`${what}\n${root}`, () => (what === "place" ? placeInfo(root, { whole: true, sinceBase: true }) : what === "apart" ? apartInfo(root) : placeInfo(root)), { asked, fresh }),
+      marks.get(`${what}\n${root}`, () => (what === "place" ? placeInfo(root, { whole: true, sinceBase: true }) : what === "apart" ? apartInfo(root) : placeInfo(root)), { asked, fresh, prompt: what === "place" }),
   };
 }

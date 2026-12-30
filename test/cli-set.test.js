@@ -161,6 +161,34 @@ describe("filament set and settings show, against a running Filament", () => {
     assert.deepEqual([code, lines], [EXIT.needsPerson, ["2 chats run on one connection alone and won’t fall back. This change needs your approval in the desktop app."]]);
   });
 
+  test("filament fallback keeps presets by name, changes one with --preset, and puts a chat on it", async () => {
+    const orders = async () => (await shim.api("/api/fallback-order")).json();
+    const { id } = /** @type {any} */ (shim.app).sessions.create({ cwd: root, model: "brain-model", title: "late" });
+    const preset = async () => (await (await shim.api(`/api/sessions/${id}/settings`)).json()).layers.session.model?.fallbackPreset ?? null;
+    assert.match((await run(["fallback", "presets"])).text, /^No presets\./);
+    const proposed = await run(["fallback", "presets", "new", "Late", "night"]);
+    assert.equal(proposed.code, EXIT.needsPerson);
+    assert.match(proposed.text, /^Proposed preset Late night · next/);
+    assert.deepEqual((await orders()).presets, []);
+    assert.match((await run(["fallback", "presets", "new", "Late", "night", "--yes"])).text, /^Saved preset Late night/);
+    const was = (await orders()).order;
+    assert.match((await run(["fallback", "add", "m", "brain-model", "high", "--preset", "late night", "--yes"])).text, /^Saved preset Late night[\s\S]*1\. m · brain-model · high/);
+    const now = await orders();
+    const late = now.presets[0].id;
+    assert.match(late, /^late-night-[a-z0-9]+$/, "an id none had: a chat may still name one deleted");
+    assert.deepEqual([now.order, now.presets[0].rows], [was, [{ upstream: "m", model: "brain-model", effort: "high" }]]);
+    assert.match((await run(["fallback", "show"])).text, /Presets · Late night/);
+    assert.match((await run(["fallback", "use", late, id])).text, /uses Late night\./);
+    assert.equal(await preset(), late);
+    await run(["fallback", "presets", "rename", late, "Night", "--yes"]);
+    assert.match((await run(["fallback", "presets"])).text, new RegExp(`^Night · ${late} · brain-model`));
+    await run(["fallback", "use", "default", id]);
+    assert.equal(await preset(), null);
+    assert.equal((await run(["fallback", "show", "--preset", "none"])).code, EXIT.failed);
+    assert.match((await run(["fallback", "presets", "delete", "Night", "--yes"])).text, /^Deleted preset Night/);
+    assert.deepEqual((await orders()).presets, []);
+  });
+
   test("filament fallback proposes before saving, checks the row and rejects a stale order", async () => {
     const path = "/api/fallback-order";
     const prev = await shim.api(path);

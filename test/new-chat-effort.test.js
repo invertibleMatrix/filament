@@ -152,6 +152,110 @@ test("a model picked on any login keeps the Fallback order: the chat runs on the
   assert.deepEqual([...fresh.said.toasts, ...started.said.toasts], []);
 });
 
+// (fails before: yes — the owner's of 12-30: a chat at Extra high put on its other login alone went on at Auto)
+test("a chat put on one row alone keeps its effort, speed and window, but for what the row names", async (t) => {
+  const element = g.HTMLElement;
+  const fetch = g.fetch;
+  const rows = [{ upstream: "a", model: null }, { upstream: "b", model: null }, { upstream: "c", model: "c/gpt" }, { upstream: "d", model: "d/gpt", effort: "low", window: 1_000_000 }, { upstream: "e", model: "e/gpt", effort: "model" }];
+  g.fetch = async url => ({ ok: true, status: 200, json: async () => url.endsWith("/fallback-order") ? { order: { rows } } : url.endsWith("/models?all=1") ? { models: [] } : { chosen: { upstream: "a" }, rows: [] } });
+  g.HTMLElement = doc.document.body.constructor;
+  t.after(() => { g.fetch = fetch; if (element === undefined) delete g.HTMLElement; else g.HTMLElement = element; });
+  const levels = ["low", "medium", "high", "xhigh", "max"];
+  const fam = (/** @type {string} */ id, /** @type {any} */ more = {}) => ({ id, upstream: id[0], kind: "model", codingAgent: "ab".includes(id[0]), effort: { levels, via: "setting" }, window: { options: [200_000, 1_000_000], standard: 200_000, via: "setting" }, members: [{ id }], ...more });
+  const families = [fam("a/opus"), fam("b/opus"), fam("c/gpt", { effort: { levels: ["low", "high"], via: "setting" } }), fam("d/gpt"), fam("e/gpt")];
+  const priority = { policy: { order: ["a", "b"] }, askHandoff: false };
+  const page = /** @type {any} */ (doc.document.body);
+  /** What pressing "Only <said>" writes. @param {any} chat @param {string} said @param {any} [view] */
+  const only = async (chat, said, view = null) => {
+    page.replaceChildren();
+    const host = /** @type {any} */ (h("div"));
+    page.append(host);
+    /** @type {any[]} */
+    const writes = [];
+    const c = createComposer(host, { onSend: () => true, onStop: () => {}, getChat: () => chat, newChatEffort: () => "xhigh", onSettingsWrite: async (/** @type {any} */ x) => { writes.push(x); return true; } });
+    c.setFamilies(families);
+    c.setModels(families.map((f) => ({ id: f.id, upstream: f.upstream, upstreamModel: f.id.slice(2), codingAgent: f.codingAgent })));
+    c.setAccounts(/** @type {any} */ (["a", "b"].map((upstream) => ({ upstream, agent: "claude-code", agentName: "Claude Code", label: upstream === "a" ? "Home" : "Office", added: true, account: null, priority }))));
+    c.setModel("a/opus");
+    c.setSessionView(view && { settings: view }, !!view);
+    c.openModel();
+    page.querySelector(".mp-account").dispatch("click");
+    for (let i = 0; i < 4; i++) await settledOrder();
+    const pins = page.querySelectorAll(".fb-pin");
+    const pin = pins.find((/** @type {any} */ b) => b.textContent.includes(`Only ${said}`));
+    assert.ok(pin, pins.map((/** @type {any} */ b) => b.textContent).join(" | "));
+    pin.dispatch("click");
+    await settledOrder();
+    await settledOrder();
+    return { write: writes[0]?.patch.model, body: () => sessionStartBody(chat, "C:\\x", c.modelName(), "", "", c.effortValue(), c.heldSettings()), c };
+  };
+  const started = (/** @type {string} */ said) => only({ id: "c1", chainId: "c1", turns: [] }, said, { effective: { model: { name: "a/opus", effort: "xhigh", window: 1_000_000, fallbackOrder: true } }, orderAgent: "claude-code", layers: { session: {} }, sources: {} });
+  assert.deepEqual((await started("Claude Code · Office")).write, { fallbackOrder: false, name: "b/opus" }, "the same model: nothing else moves");
+  assert.deepEqual((await started("c")).write, { fallbackOrder: false, name: "c/gpt", effort: "high" }, "the nearest level that model takes");
+  assert.deepEqual((await started("d")).write, { fallbackOrder: false, name: "d/gpt", effort: "low" }, "the row's own, over the chat's");
+  assert.deepEqual((await started("e")).write, { fallbackOrder: false, name: "e/gpt", effort: null }, "Auto where the row says so");
+  const held = (/** @type {any} */ x) => ({ model: x.body().model, ...x.body().settings.model });
+  assert.deepEqual(held(await only({ id: "new-1", turns: [] }, "Claude Code · Office")), { model: "b/opus", fallbackOrder: false }, "a new one goes on following your defaults");
+  const wide = await only({ id: "new-2", turns: [] }, "d");
+  assert.deepEqual(held(wide), { model: "d/gpt", fallbackOrder: false, effort: "low", window: 1_000_000 });
+  wide.c.pickFamilyById("c/gpt");
+  assert.equal(held(wide).window, undefined, "a model picked after it drops the row's window");
+});
+
+// (the owner's of 12-30: presets, picked in the composer)
+test("a preset picked in the composer is the chat's, a new one's too; one row alone takes it off", async (t) => {
+  const element = g.HTMLElement;
+  const fetch = g.fetch;
+  const rule = { then: "next", goBack: true, goOn: true, paid: {} };
+  const night = { id: "night", name: "Night", rows: [{ upstream: "b", model: null }], ...rule };
+  const order = { rows: [{ upstream: "a", model: null }], ...rule };
+  /** @type {any[]} */
+  const asked = [];
+  g.fetch = async (/** @type {string} */ url, /** @type {any} */ o) => {
+    if (url.endsWith("/preview")) asked.push(JSON.parse(o.body));
+    return { ok: true, status: 200, json: async () => url.endsWith("/fallback-order") ? { order, rows: order.rows, presets: [night], presetRows: { night: night.rows } } : { chosen: { upstream: "b" }, rows: [{ upstream: "b", billing: "plan" }] } };
+  };
+  g.HTMLElement = doc.document.body.constructor;
+  t.after(() => { g.fetch = fetch; if (element === undefined) delete g.HTMLElement; else g.HTMLElement = element; });
+  /** @type {any} */ (state).config = { sessions: { fallbackOrder: order, fallbackPresets: [night] } };
+  const page = /** @type {any} */ (doc.document.body);
+  const made = (/** @type {any} */ chat, /** @type {any} */ view = null) => {
+    page.replaceChildren();
+    const host = /** @type {any} */ (h("div"));
+    page.append(host);
+    /** @type {any[]} */
+    const writes = [];
+    const c = createComposer(host, { onSend: () => true, onStop: () => {}, getChat: () => chat, newChatEffort: () => null, onSettingsWrite: async (/** @type {any} */ x) => { writes.push(x); return true; } });
+    c.setFamilies(["a", "b"].map((id) => ({ ...FAMILIES[0], id: `${id}/opus`, upstream: id, codingAgent: true, members: [{ id: `${id}/opus` }] })));
+    c.setModels(["a", "b"].map((id) => ({ id: `${id}/opus`, upstream: id, upstreamModel: "opus" })));
+    c.setAccounts(/** @type {any} */ (["a", "b"].map((id) => ({ upstream: id, agent: "claude-code", agentName: "Claude Code", label: id === "a" ? "Home" : "Office", added: true, account: null, priority: { policy: { order: ["a"] }, askHandoff: false } }))));
+    c.setModel("a/opus");
+    c.setSessionView(view && { settings: view }, !!view);
+    const pick = async (/** @type {string} */ said) => {
+      if (!page.querySelector(".mp-account")) c.openModel();
+      page.querySelector(".mp-account").dispatch("click");
+      for (let i = 0; i < 4; i++) await settledOrder();
+      page.querySelectorAll(".fb-pin").find((/** @type {any} */ b) => b.textContent.includes(said)).dispatch("click");
+      for (let i = 0; i < 4; i++) await settledOrder();
+    };
+    return { c, writes, pick, held: () => sessionStartBody(chat, "C:\\x", c.modelName(), "", "", c.effortValue(), c.heldSettings()).settings?.model };
+  };
+  const fresh = made({ id: "new-1", turns: [] });
+  await fresh.pick("Night");
+  assert.deepEqual(fresh.held(), { fallbackOrder: true, fallbackPreset: "night" });
+  assert.equal(asked.at(-1).preset, "night", "it was weighed by the preset's own order");
+  fresh.c.openModel();
+  assert.match(page.querySelector(".mp-account").textContent, /^Night/, "the button names it");
+  await fresh.pick("Default order");
+  assert.deepEqual(fresh.held(), { fallbackOrder: true });
+  const view = (/** @type {any} */ more) => ({ effective: { model: { name: "a/opus", fallbackOrder: true, ...more } }, orderAgent: "claude-code", layers: { session: {} }, sources: {} });
+  const writes = async (/** @type {any} */ more, /** @type {string} */ said) => { const s = made({ id: "c1", chainId: "c1", turns: [] }, view(more)); await s.pick(said); return s.writes; };
+  assert.deepEqual(await writes({}, "Night"), [{ patch: { model: { fallbackOrder: true, fallbackPreset: "night" } } }]);
+  assert.deepEqual(await writes({ fallbackPreset: "night" }, "Default order"), [{ patch: { model: { fallbackOrder: true } }, unset: ["model.fallbackPreset"] }]);
+  assert.equal(asked.at(-1).preset, null, "weighed by the default order, not by the preset the chat is still on");
+  assert.deepEqual(await writes({ fallbackPreset: "night" }, "Only Claude Code · Office"), [{ patch: { model: { fallbackOrder: false, name: "b/opus" } }, unset: ["model.accountRecovery", "model.fallbackPreset"] }]);
+});
+
 // (fails before: yes — the owner's of 12-29: every new chat said it used the order, and was marked so, with none made)
 test("a new chat says it uses the Fallback order only where there is one", (t) => {
   const element = g.HTMLElement;
@@ -253,7 +357,7 @@ test("a saved chat can preview the order, end Automatic or reject an edit opened
   const menu = open();
   assert.equal(model.accountRecovery, true);
   await new Promise((done) => setImmediate(done));
-  assert.deepEqual(reads, [["/api/account-priorities/claude-code/preview", { session: "saved", model: "a/opus", was: priority.policy }]]);
+  assert.deepEqual(reads, [["/api/account-priorities/claude-code/preview", { session: "saved", model: "a/opus", preset: null, was: priority.policy }]]);
   assert.match(menu.textContent, /Home → Office/);
   assert.equal(writes.length, 0);
   menu.querySelectorAll(".fb-pin")[1].dispatch("click");

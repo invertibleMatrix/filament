@@ -444,8 +444,9 @@ export function createNow(o) {
     // Whose model its chat or its agent runs on, its maker's tile (ui-marks; its group's head says what it needs); a row
     // about no chat's model, or one nothing names the model of, its glyph's.
     const maker = r.ranOn ? makerOf(r.ranOn) : null;
-    // A chat's row with a hover card (`o.card`) wears no tooltip on its parts: the card says them.
-    const carded = !!o.card && !there && !r.thread && !r.space && !!r.chain;
+    // A chat's row with a hover card (`o.card`), this computer's or another machine's, wears no tooltip on its parts: the
+    // card says them.
+    const carded = !!o.card && !r.thread && !r.space && !!r.chain;
     const tile = maker && makerNamed(maker)
       ? makerTile(mk, maker, { tip: !carded })
       : mk("span", {

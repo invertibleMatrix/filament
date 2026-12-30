@@ -401,17 +401,17 @@ export function createMachineAgents({ machines, cookieOf, keepSignIn, store, pic
   return {
     /**
      * Every machine the window keeps, with its projects as the new-chat menu lists them: one that throws is said, the
-     * others listed still. @returns {Promise<ProjectsRow[]>}
+     * others listed still. @param {readonly Machine[]} [list]  those listed, else the window's @returns {Promise<ProjectsRow[]>}
      */
-    projects: () =>
+    projects: (list = machines()) =>
       Promise.all(
-        machines()
+        list
           .filter((m) => !m.local)
           .map((m) => projectsOf(m).catch((/** @type {any} */ e) => ({ id: m.id, name: m.name, projects: null, words: capped(`${m.name}'s projects could not be read: ${e?.message || e}.`) }))),
       ),
     /** Every machine the window keeps, by its id and name, nothing asked of it: the new-chat menu's rows at the press. */
-    names: () =>
-      machines()
+    names: (/** @type {readonly Machine[]} */ list = machines()) =>
+      list
         .filter((m) => !m.local)
         .map((m) => ({ id: m.id, name: m.name })),
     /**

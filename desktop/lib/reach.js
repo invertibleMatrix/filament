@@ -29,6 +29,7 @@ export const FOR = Object.freeze({
   switch: { then: "this switch moves", full: "a full device lets this Filament's agents in", tailnet: false, tunnel: false },
   picker: { then: "its projects show here", full: "a full device starts chats there", tailnet: true, tunnel: true },
   desk: { then: "its chats can be worked from here", full: "a full device works its chats from here", tailnet: true, tunnel: true },
+  links: { then: "links to its localhost open here", full: "a full device reaches the servers on its localhost", tailnet: false, tunnel: false },
   move: { then: "a chat can go on there", full: "a full device brings a chat there", tailnet: false, tunnel: false },
 });
 

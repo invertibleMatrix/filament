@@ -8,6 +8,7 @@
 import { pinnedRows, threadParent } from "../../rules/threads.js";
 import { apartMark, branchWords, whereLine } from "./labels.js";
 import { stayRow } from "./now.js";
+import { appSaid } from "./space-dashboards.js";
 
 /** The newest chats told of a machine; with them, whatever their age, those a pin or a thread stands by (`deskRecent`). */
 const RECENT_MOST = 500;
@@ -25,7 +26,14 @@ const RECENT_MOST = 500;
  *   there (`runsOn`), and of one a chat of another machine's started, that machine and chat (`leadThere`); that no turn
  *   of it ran yet (`fresh`); of a thread whose lead is archived there, the chat it stands under (`threadUnder`) and its
  *   lead's name (`threadOfName`); of one whose project is archived there, that (`shelved`); of one whose newest turn did
- *   not finish, how it ended (`last`, lib/now.js `stayRow`'s words), while its runs list still says it
+ *   not finish, how it ended (`last`, lib/now.js `stayRow`'s words), while its runs list still says it; of one archived,
+ *   that (`archived`: told by the Archived view's read alone)
+ * @typedef {{ open: number, apps: import("./space-dashboards.js").AppSaid[], routines?: { failed: boolean }, watchers?: { failed: boolean } }} SpaceSaid
+ *   a project's Space as its own left bar's rows say it: its board's open tasks, its apps, whether its routines or its
+ *   watchers fail — each where it has any
+ * @typedef {{ id: string, name: string, cwd: string, archived?: true, own?: true, space?: SpaceSaid, back?: true }} ProjectSaid
+ *   a project of the machine's: its folder, whether it is a Space of the person's own, its Space, and that a deleted one
+ *   waits to be brought back
  */
 
 /**
@@ -65,13 +73,15 @@ export const unreadSaid = (s) => !!s.unread && awaySaid(s)?.standing !== "given"
 
 /**
  * The chats as the desk lists them, the newest first: what a row of the sidebar names, nothing more — another
- * machine's Filament, of another version, answers what it likes. `shelved`: its archived projects, by id.
- * @param {Iterable<any>} sessions @param {ReadonlySet<string>} [shelved] @returns {DeskChat[]}
+ * machine's Filament, of another version, answers what it likes. `shelved`: its archived projects, by id; `archived`:
+ * its archived chats too, as the Archived view lists them.
+ * @param {Iterable<any>} sessions @param {ReadonlySet<string>} [shelved] @param {{ archived?: boolean }} [o] @returns {DeskChat[]}
  */
-export const deskChats = (sessions, shelved = new Set()) =>
+export const deskChats = (sessions, shelved = new Set(), { archived = false } = {}) =>
   [...sessions]
-    .filter((s) => typeof s.id === "string" && s.id && !s.archived)
+    .filter((s) => typeof s.id === "string" && s.id && (archived || !s.archived))
     .map((s) => ({
+      ...(s.archived ? { archived: /** @type {const} */ (true) } : {}),
       chain: s.id,
       title: String(s.title || s.preview || "untitled"),
       project: placeName(String(s.projectName || s.cwd || "")) || "",
@@ -112,6 +122,49 @@ export function deskRecent(list) {
   for (const id of [...list.slice(0, RECENT_MOST).map((c) => c.chain), ...pinnedRows([...rows.values()]).apart])
     for (let at = /** @type {string | null} */ (id); at && !told.has(at); at = threadParent(rows.get(at), holds)) told.add(at);
   return list.filter((c) => told.has(c.chain));
+}
+
+/** The most projects told of a machine. */
+const PROJECTS_MOST = 300;
+/** The most apps told of one Space. */
+const APPS_MOST = 30;
+/** A Space's app in words; none for one that is no app, as another machine's Filament may answer. @param {any} d @param {number} now */
+const appOf = (d, now) => {
+  try {
+    return typeof d?.name === "string" && d.name ? [appSaid(d, now)] : [];
+  } catch {
+    return [];
+  }
+};
+/** Of a list by a project's id, a project's own. @param {any} by @param {string} id */
+const ofProject = (by, id) => (by && typeof by === "object" && Object.hasOwn(by, id) ? by[id] : undefined);
+
+/**
+ * A machine's projects as the desk lists them, each with its Space as that machine's own bar says it. The chats of no
+ * project are none. @param {any} projects  `GET /memory/projects` @param {any} spaces  `GET /spaces`; null where it was not read
+ * @param {number} now @returns {ProjectSaid[]}
+ */
+export function projectsSaid(projects, spaces, now) {
+  /** @param {any} by @param {string} id */
+  const fails = (by, id) => (ofProject(by, id) ? { failed: ofProject(by, id).failed === true } : null);
+  const own = new Set(rowsOf(spaces?.own).map((o) => o.project));
+  return rowsOf(projects?.projects)
+    .filter((p) => typeof p.id === "string" && p.id && p.id !== "none" && !p.outside)
+    .slice(0, PROJECTS_MOST)
+    .map((p) => {
+      const open = ofProject(spaces?.open, p.id);
+      const [routines, watchers] = [fails(spaces?.routines, p.id), fails(spaces?.watchers, p.id)];
+      return {
+        id: p.id,
+        name: String(p.name || p.cwd || p.id),
+        cwd: typeof p.cwd === "string" ? p.cwd : "",
+        ...(p.archived ? { archived: /** @type {const} */ (true) } : {}),
+        ...(own.has(p.id) ? { own: /** @type {const} */ (true) } : {}),
+        ...(open !== undefined
+          ? { space: { open: Number(open) || 0, apps: rowsOf(ofProject(spaces.apps, p.id)).slice(0, APPS_MOST).flatMap((d) => appOf(d, now)), ...(routines ? { routines } : {}), ...(watchers ? { watchers } : {}) } }
+          : ofProject(spaces?.back, p.id) ? { back: /** @type {const} */ (true) } : {}),
+      };
+    });
 }
 
 /**

@@ -36,7 +36,7 @@ test("a new goal, task update, account choice, folder or revocation cancels pend
   for (const change of [{ fallbackOrder: false }, { accountRecovery: false }])
     assert.ok(recoveryChanged(step, { meta }, step.cwd, step.cfg, { ...settings, layers: { session: { model: { ...model, ...change } } } }));
   // The Fallback order's own Go on stands for the chat's consent.
-  const goOn = { sessions: { fallbackOrder: { goOn: true } } };
+  const goOn = { sessions: { fallbackOrder: { goOn: true, rows: [{ upstream: "b", model: null }] } } };
   assert.equal(recoveryChanged({ ...step, cfg: goOn }, { meta }, step.cwd, goOn, { ...settings, layers: { session: { model: { fallbackOrder: true } } } }), false);
   assert.ok(recoveryChanged(step, { meta }, "other", step.cfg, settings));
   assert.ok(recoveryChanged(step, { meta }, step.cwd, {}, settings));

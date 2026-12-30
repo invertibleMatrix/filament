@@ -206,12 +206,12 @@ export function placeOnMachine({ pane, active, pagesOf, win, zoom, ask }) {
   const pages = pane ? pagesOf(pane.id) : null;
   if (!pane || !pages || !win || win.isDestroyed()) return false;
   if (active !== pane.id) {
-    pages.parkAll(win);
+    pages.parkAll(win, pane.id);
     return false;
   }
   const rect = placeRect(ask?.rect, zoom, { width: pane.bounds.width, height: pane.bounds.height });
-  if (rect && typeof ask?.tab === "string" && pages.place(ask.tab, win, { ...rect, x: rect.x + pane.bounds.x, y: rect.y + pane.bounds.y }, { lock: ask?.lock === true })) return true;
-  pages.parkAll(win);
+  if (rect && typeof ask?.tab === "string" && pages.place(ask.tab, win, { ...rect, x: rect.x + pane.bounds.x, y: rect.y + pane.bounds.y }, { lock: ask?.lock === true, by: pane.id })) return true;
+  pages.parkAll(win, pane.id);
   return false;
 }
 

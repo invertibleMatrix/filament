@@ -35,12 +35,12 @@ function config() {
 const setOrder = (cfg, change) => { cfg.sessions.fallbackOrder = withAccountOrder(cfg, "codex", { ...accountOrderView(cfg, "codex"), ...change }); };
 
 test("each agent's account order is read into the one Fallback order: its logins in order, its rules and paid use", () => {
-  assert.deepEqual(config().sessions.fallbackOrder, { rows: logins(order), then: "next", goBack: false, goOn: false, paid: {} });
+  assert.deepEqual(config().sessions.fallbackOrder, { rows: logins(order), then: "next", goBack: false, goOn: true, paid: {} });
   const two = fallbackOrderFrom({
     codex: { order: ["codex-work", "codex"], returnToPrimary: true, onPaymentDenied: "stop", blockPaid: true },
     "claude-code": { order: ["claude-code", "codex"], returnToPrimary: true, monthlyLimitCents: 0 },
   });
-  assert.deepEqual(two, { rows: logins(["codex-work", "codex", "claude-code"]), then: "ask", goBack: true, goOn: false, paid: { "codex-work": "skip", codex: "skip", "claude-code": "skip" } });
+  assert.deepEqual(two, { rows: logins(["codex-work", "codex", "claude-code"]), then: "ask", goBack: true, goOn: true, paid: { "codex-work": "skip", codex: "skip", "claude-code": "skip" } });
   for (const none of [undefined, null, [], {}, { codex: null }, { codex: { order: [] } }]) assert.equal(fallbackOrderFrom(none), null, JSON.stringify(none));
   // A saved Fallback order is kept as it is; the older one beside it is read no more.
   const saved = { rows: logins(["codex"]), then: "next", goBack: true, goOn: false, paid: {} };
@@ -65,9 +65,9 @@ test("editing the order through the whole configuration needs the same approval 
   asks.sessions.fallbackOrder.paid = { codex: "skip" };
   assert.equal(configAsksLess(cfg, asks), false, "asking first, skipping paid use");
   assert.equal(configAsksLess(asks, cfg), true, "going on where it asked, paid use asked about where it was skipped");
-  const goes = structuredClone(cfg);
-  goes.sessions.fallbackOrder.goOn = true;
-  assert.equal(configAsksLess(cfg, goes), true, "going on after a cut");
+  const waits = structuredClone(cfg);
+  waits.sessions.fallbackOrder.goOn = false;
+  assert.deepEqual([configAsksLess(cfg, waits), configAsksLess(waits, cfg)], [false, true], "going on after a cut");
   const model = structuredClone(cfg);
   model.sessions.fallbackOrder.rows.push({ upstream: "codex-other", model: "codex-other/gpt-6", effort: "high" });
   assert.equal(configAsksLess(cfg, model), true, "a row added");
@@ -77,7 +77,7 @@ test("an order survives a rename and a restart without changing a chat's setting
   const cfg = config();
   const before = structuredClone(cfg);
   delete before.sessions.fallbackOrder;
-  assert.deepEqual(normalizeConfig(before).sessions.fallbackOrder, { rows: [], then: "next", goBack: true, goOn: false, paid: {} });
+  assert.deepEqual(normalizeConfig(before).sessions.fallbackOrder, { rows: [], then: "next", goBack: true, goOn: true, paid: {} });
   assert.equal(sparseConfig(normalizeConfig(before)).sessions?.fallbackOrder, undefined);
   cfg.upstreams[1].acp.account = "Office";
   assert.deepEqual(validateConfig(cfg).errors, []);

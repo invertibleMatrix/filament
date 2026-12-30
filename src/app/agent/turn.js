@@ -40,7 +40,7 @@ import { readPdfs } from "../pipeline/dispatch/pdfs.js";
 import { createAgentReply } from "../acp-wire.js";
 import { createRemoteCommands } from "./remote-commands.js";
 import { waitedCommands } from "./commands.js";
-import { runHand, RESULT_BUDGET_BYTES, createSightingsKeeper, attendShells, takeShellExits, peekShellExits, tellShellExits, untellShellExits, changedSightings, peekSightings, forgetSighting, runningShellsOf, wakes, comeBackOf } from "../../adapters/tools/hands.js";
+import { BY_ITSELF, runHand, RESULT_BUDGET_BYTES, createSightingsKeeper, attendShells, takeShellExits, peekShellExits, tellShellExits, untellShellExits, changedSightings, peekSightings, forgetSighting, runningShellsOf, wakes, comeBackOf } from "../../adapters/tools/hands.js";
 import { staleNote } from "./stale.js";
 import { putSaidBack } from "./turn-said.js";
 import { additionsTo, readSaid } from "./openings.js";
@@ -3494,7 +3494,7 @@ export function createAgentLoopTurn(deps) {
       // what came since. The main agent's own is handed back once it has left, so it waits for its next turn and wakes
       // nothing, as what the sessions service gives back of a failed turn does (`carriedEnded`) — less a come-back's
       // note and a check-in where the person stopped the turn, whose Stop drops them.
-      const unheard = !startTook.exits || saidKept ? null : out?.stoppedBy ? { ...startTook.exits, items: startTook.exits.items.filter((x) => x.kind !== "wake" && x.kind !== "idle") } : startTook.exits;
+      const unheard = !startTook.exits || saidKept ? null : out?.stoppedBy ? { ...startTook.exits, items: startTook.exits.items.filter((x) => !BY_ITSELF.has(x.kind || "")) } : startTook.exits;
       if (unheard && host) untellShellExits(shellOwner, unheard);
       leaveShells();
       if (unheard && !host) untellShellExits(shellOwner, unheard);

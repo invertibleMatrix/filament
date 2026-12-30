@@ -121,9 +121,9 @@ describe("lib/desk.js: what the app tells, read", () => {
     for (const k of ["/srv/git/app", "../app", "./app", "C:/repos/app", "c:/x", "~/app", "\\\\server\\share", "github.com", "github.com/", "", "a b/c", null, 7]) assert.equal(mergeKey(k), null, String(k));
   });
 
-  test("deskRoute: a chat's address on its machine's page, a thread's on its Sub Agents view", () => {
+  test("deskRoute: a chat's address on its machine's page, a sub-agent's with it beside the chat", () => {
     assert.equal(deskRoute({ chain: "s1", thread: null }), "#/task/s1");
-    assert.equal(deskRoute({ chain: "a/b", thread: "t1" }), "#/task/a%2Fb/side");
+    assert.equal(deskRoute({ chain: "a/b", thread: "t1" }), "#/task/a%2Fb/agent/t1");
   });
 
   test("deskGroups: every machine's Now as one, newest first; a machine left out, none of its", () => {
@@ -506,11 +506,10 @@ describe("the left bar's desk (sidebar.js, pinned in the source)", () => {
     assert.match(bar, /if \(deskDrawn !== deskListNow\(\)\) draw\(\);\n\s+\}\);/);
     // (fails before: yes — x98's second read: a machine left out moved the key, and every word of its agents drew the bar)
     // …and what a row here wears of a chat that moved there, whatever the list is grouped by (desk-moved-chat.test.js).
-    assert.match(bar, /return \(deskListed\(\) \? deskListKey\(desk, now\.theirsShown\(\), marks, hiddenMachines\(\), keptThere, \(machine, chain\) => apart\(machine, chain\) \|\| moved\.gone\(machine, chain\) \|\| moved\.worn\(machine, chain\)\) : ""\) \+ wornKey\(moved, kin, now\.theirsShown\(\), marks\);/);
-    assert.match(bar, /const deskListed = \(\) => deskOn\(\) && organizeBy !== "grouped" && !showArchived;/, "by time and in the Archived view, Now's alone");
+    assert.match(bar, /return \(deskOn\(\) \? deskListKey\(deskShown\(\), now\.theirsShown\(\), marks, hiddenMachines\(\), keptThere, \(machine, chain\) => apart\(machine, chain\) \|\| moved\.gone\(machine, chain\) \|\| moved\.worn\(machine, chain\)\) : ""\) \+ wornKey\(moved, kin, now\.theirsShown\(\), marks\);/);
     // A laptop that drives a workstation and has no project of its own lists the workstation's.
     assert.match(bar, /\[\.\.\.state\.chats\.values\(\)\]\.some\(\(c\) => c\.cwd\)\) \|\| deskOn\(\);/);
-    assert.match(bar, /\[\.\.\.state\.chats\.values\(\)\]\.some\(\(c\) => c\.cwd\) \|\| deskListed\(\);/);
+    assert.match(bar, /\[\.\.\.state\.chats\.values\(\)\]\.some\(\(c\) => c\.cwd\) \|\| deskOn\(\);/);
     // Ctrl+Shift+[ and ]: every chat the bar lists, another machine's shown in place — not one of a machine that does not
     // answer, nor a lead's finished line, which is no chat.
     assert.ok(bar.includes('const inList = [...list.querySelectorAll(".sess-row:not(.desk-row.is-away):not(.row-done)")];'));
@@ -554,21 +553,23 @@ describe("the left bar's desk (sidebar.js, pinned in the source)", () => {
     assert.match(bar, /openOnMachine\(r\.machine, deskRoute\(r\.there\)\);/);
     // (fails before: yes — the review of s2e: a sub-agent's machine said its id with capitals, and Open on found no
     // machine) Its id in lower case, as the app keeps it (desktop/lib/machines.js `idOf`).
-    assert.match(bar, /const machine = asKept\(m\);\n\s+if \(cb\.openThere\) return cb\.openThere\(machine, route\);\n\s+void \(\/\*\* @type \{any\} \*\/ \(globalThis\)\.filamentApp\?\.openOn\?\.\(machine\.id, route\)\)\?\.catch\?\.\(\(\) => \{\}\);/);
+    assert.match(bar, /const machine = asKept\(m\);\n\s+if \(cb\.openThere\) return cb\.openThere\(machine, route\);\n\s+const g = [^\n]+\n\s+void \(g\.filamentApp \?\? g\.filamentMachines\)\?\.openOn\?\.\(machine\.id, route\)\?\.catch\?\.\(\(\) => \{\}\);/);
     assert.match(bar, /const id = String\(m\.id \|\| ""\)\.toLowerCase\(\);\n\s+return \{ id, name: m\.name, flags: desk\?\.machines\.find\(\(x\) => x\.id === id\)\?\.flags \|\| \[\] \};/, "by its id as the app keeps it");
     assert.match(bar, /for \(const \[id, chains\] of by\) void bridge\?\.seen\?\.\(id, chains\)\?\.catch\?\.\(\(\) => \{\}\);/);
     assert.match(preload, /seen: \(id, chains\) => ipcRenderer\.invoke\("filament:desk-seen", \{ id: String\(id\), chains: Array\.isArray\(chains\) \? chains\.slice\(0, 50\)\.map\(String\) : \[\] \}\),/);
   });
 
   test("under the projects: one chat, one place — theirs Now shows stand nowhere else —; a project here takes its repository's chats from every machine", () => {
-    assert.match(bar, /return deskProjects\(desk, apart \? new Map\(\) : ownKeysOf\(state\.projects \|\| \[\]\), hiddenMachines\(\), \{ merge: !apart, inNow: now\.theirsShown\(\), kept: keptThere, standIns: standIns\(\), moved, pinnedHere: pinnedApart, kin \}\);/);
+    assert.match(bar, /const keys = apart \? new Map\(\) : ownKeysOf\(state\.projects \|\| \[\]\);[^]{0,300}?return deskProjects\(desk, keys, hiddenMachines\(\), \{ merge: !apart, inNow: now\.theirsShown\(\), kept: keptThere, standIns: standIns\(\), moved, pinnedHere: pinnedApart, kin \}\);/);
     // By machine, each machine's own groups under its name — a machine left out but for what waits to come back from it.
     assert.match(bar, /const groups = \(perMachine\?\.apart \|\| \[\]\)\.filter\(\(dg\) => dg\.machines\[0\]\.id === m\.id\);/);
     assert.match(bar, /if \(!deskShows\(m, hidden, keptThere\)\) continue;/);
     assert.match(bar, /"\/memory\/projects\?remotes=1" : "\/memory\/projects"/, "the projects asked with their remotes in the app");
-    // Their rows: a menu that takes the chat here, no pin, no Delete — nothing else of this computer's acts on them.
-    const row = bar.slice(bar.indexOf("function deskChatRow(c)"), bar.indexOf("\n  }\n", bar.indexOf("function deskChatRow(c)")));
-    assert.doesNotMatch(row, /chatMenu|deleteChat|markSeen|pinned/);
+    // Their rows: their menu, their Pin and Delete are done on their machine — nothing of this computer's acts on them.
+    const row = bar.slice(bar.indexOf("function deskChatRow(c, "), bar.indexOf("\n  }\n", bar.indexOf("function deskChatRow(c, ")));
+    assert.doesNotMatch(row, /chatMenu|deleteChat|markSeen|api\(/);
+    assert.match(row, /farActs\(cOf\(\)\)\.pin\(!c\.pinned\)/);
+    assert.match(row, /farActs\(cOf\(\)\)\.remove\(\)/);
     assert.match(row, /h\("span", \{ class: "sess-title" \}, c\.title\)/, "its words as text");
   });
 
@@ -578,7 +579,7 @@ describe("the left bar's desk (sidebar.js, pinned in the source)", () => {
     const fn = bar.slice(bar.indexOf("function backCount(chats)"), bar.indexOf("function deskGroupEl(dg"));
     assert.match(fn, /chats\.filter\(\(c\) => c\.machine && work\.waiting\(c\.machine\.id, c\.there\.chain\)\)\.length/);
     assert.match(fn, /`↩ \$\{n\}`/);
-    const group = bar.slice(bar.indexOf("function deskGroupEl(dg"), bar.indexOf("function deskChatRow(c)"));
+    const group = bar.slice(bar.indexOf("function deskGroupEl(dg"), bar.indexOf("function deskChatRow(c, "));
     assert.ok(group.includes("backCount(dg.chats),"), "a project of the other machines' alone");
     assert.match(bar, /mark,\n\s+backCount\(theirs\),\n\s+own \? null : h\("span", \{ class: "proj-count"/, "a project here, for its repository's chats there");
     assert.ok(harnessCss().includes(".sess-group[open] > summary .desk-back-count { display: none; }"), "open, its rows' pills say it");

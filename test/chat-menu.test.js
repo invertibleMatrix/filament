@@ -65,7 +65,7 @@ test("a chat of another machine's in the bar: a chat's whole menu, done there, a
   /** @type {any[]} */
   const pressed = [];
   const { header, hidden, unarchive, ...side } = acts;
-  const a = { take: () => void pressed.push("take"), act: (/** @type {string} */ w) => void pressed.push(w), acts: { ...side, pin: (/** @type {boolean} */ on) => void pressed.push(on) } };
+  const a = { take: () => void pressed.push("take"), act: (/** @type {string} */ w) => void pressed.push(w), acts: { ...side, unarchive: () => void pressed.push("unarchive"), pin: (/** @type {boolean} */ on) => void pressed.push(on) } };
   const c = { machine: "Studio", pinned: false, live: false, away: "", thread: false, silent: "", lacks: "update Filament on Studio", card: null, pressed: false };
   const said = (/** @type {any} */ o, /** @type {any} */ over = {}) => thereMenuItems({ ...c, ...o }, { ...a, acts: { ...a.acts, ...over } }).map((i) => [i.label, i.disabled, i.desc]);
   const HERE = ["Pin", "Rename…", "Archive", "Mark as unread", "—", "Fork…", "New child thread…", "Move to project…", "Move to a worktree…", "Continue on another machine…", "Watch this chat…", "—", "Delete chat…"];
@@ -74,6 +74,10 @@ test("a chat of another machine's in the bar: a chat's whole menu, done there, a
   assert.deepEqual(thereMenuItems(c, a).filter((i) => i.disabled || i.desc), []);
   thereMenuItems({ ...c, pinned: true }, a)[0].onClick();
   assert.deepEqual(pressed.splice(0), [false]);
+  const put = thereMenuItems({ ...c, archived: true }, a);
+  assert.deepEqual(labels(put).filter((/** @type {string} */ l) => /rchive/.test(l)), ["Unarchive"], "one archived there, as here");
+  put.find((i) => i.label === "Unarchive").onClick();
+  assert.deepEqual(pressed.splice(0), ["unarchive"]);
   const off = (/** @type {any} */ o, /** @type {any} */ over = {}) => said(o, over).filter((i) => i[1]);
   assert.deepEqual(off({ thread: true }), [["Continue here…", true, "it comes with its lead"], ["Continue on another machine…", true, "it goes with its lead: detach it to move it alone"]]);
   assert.deepEqual(off({ away: "Box" }).slice(-2), [["Continue here…", true, "it went on from Studio to Box"], ["Continue on another machine…", true, "it is Box's: move it on from there"]]);

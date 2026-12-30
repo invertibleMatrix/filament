@@ -108,15 +108,16 @@ A coding agent's account is under Settings › Coding agents instead, and every 
 - A chat on the order stays on its own account while that has room, then takes the first row that has room.
   Making an order moves no chat already there: put one on it with **Fallback order** in its model picker.
   New chats use the order once there is one.
-  A login keeps the model and tuning. A model row can change both and can use a different provider.
+  A login keeps the model and tuning. A model row runs its own model at its own `effort` and `window`. What it
+  leaves out is the chat's.
 - `filament fallback show --json` reads the full order. `filament fallback preview <chat> --json` checks
-  the next choice without sending a prompt. Preview edits with `filament fallback add <connection> [model] [effort]`,
+  the next choice without sending a prompt. Preview edits with `filament fallback add <connection> [model [effort [window]]]`,
   `filament fallback move <row> <to>` or `filament fallback remove <row>`. Positions start at 1. An approved
   order change can be saved with `--yes`. Payment approval is separate and expires within an hour.
 - Run `filament agents order codex --json` for the connections and saved order. Substitute the agent ID.
   Preview `filament agents order codex set <first-id> <next-id>` with the complete list. Other changes
   use `return on|off`, `denied stop|skip`, `paid block|review` or `disable` in place of `set …`.
-  Explain that the order applies to every chat that uses the Fallback order. Pinned chats stay pinned.
+  Explain that it applies to every chat on that order.
   After explicit approval, repeat with `--yes` and verify the saved order. If the desktop needs the
   person's confirmation, relay the review instructions. Never change global Backups to fix one order.
 - The Fallback order editor shows each connection’s billing and fullest reported usage window. A missing
@@ -124,10 +125,11 @@ A coding agent's account is under Settings › Coding agents instead, and every 
 - Read `filament agents limits --json` for saved orders and billing. Use
   `filament agents preview codex chat <id>` to check the chat or
   `filament agents preview codex model <model>` for a model. This may refresh readings. It sends no
-  message and reserves nothing. Report the current account, the next choice, any eligible backup
-  and why others were skipped.
+  message. Report the current account, the next choice and why others were skipped.
   With permission use `filament set model.fallbackOrder true --chat <id>` or
   `filament set model.fallbackOrder false --chat <id>` for one account alone. Preview again to verify.
+- Presets are more orders by name: `filament fallback presets [new <name>]` lists or makes one, `--preset <name>`
+  edits it, `filament fallback use <preset|default> <chat>` puts a chat on it.
   If no account qualifies, leave the unsent draft for the person to review. **Wait** keeps it without
   scheduling a send. Files in the draft need reattaching after a reload. A paused queue names the next
   account: **Go on with** sends there. A wake or goal round waits for the soonest reset.
@@ -148,9 +150,9 @@ A coding agent's account is under Settings › Coding agents instead, and every 
 - **Same as the main agent** requires the same eligible plan and sign-in that answered. Refresh stale
   readings in **Accounts & limits**. After restart, a new chat turn must confirm the account. Workers
   cannot inherit paid approval. Respect explicit worker choices and the paired machine’s own settings.
-- **Switch to** can repeat the message. After work, the optional `model.accountRecovery` permits one
-  new turn after a confirmed plan limit if Filament can verify the work. Check the latest turn with
-  `filament chats recovery <id> --json`. Wait while busy. Review any continuation and the actual edits.
+- **Switch to** can repeat the message. A turn a plan limit cut goes on by itself down the order, on another
+  model too, or at the first reset (`filament fallback continue off` stops that). Check it with
+  `filament chats recovery <id> --json`. Wait while busy or while `goes` is true, then review the actual edits.
   If paused, send only the remaining task in a new message with the person’s approval.
 
 ## When a provider fails

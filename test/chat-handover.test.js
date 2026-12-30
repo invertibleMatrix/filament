@@ -7,7 +7,7 @@ import { after, before, beforeEach, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { anthropicReply, fakeUpstream } from "./helpers/app.js";
 import { createChatHandover } from "../src/app/chat-handover.js";
@@ -438,6 +438,65 @@ describe("a chat that goes on on another machine", () => {
     } finally {
       steps.open = open;
     }
+  });
+
+  // (fails before on Linux and macOS: yes — "git does not read the project on Workstation as it does here", naming the file)
+  test("a project whose rules for line ends changed since its files were written goes, and git says the same of it there", async () => {
+    const { folder, id } = await game();
+    writeFileSync(join(folder, "pack.cs"), "a pack\r\n");
+    utimesSync(join(folder, "pack.cs"), 1_700_000_000, 1_700_000_000);
+    git(folder, "-c", "core.autocrlf=true", "add", "pack.cs");
+    writeFileSync(join(folder, ".gitattributes"), "pack.cs -text\n");
+    git(folder, "add", ".gitattributes");
+    git(folder, "commit", "-qm", "a pack, its bytes as they are");
+    const status = git(folder, "status", "--porcelain");
+    assert.doesNotMatch(status, /pack\.cs/);
+    const move = moveOver(two, nextId());
+    await move.go((await move.look(id, { folder: join(theirs, "Pack game") })).print);
+    const done = await move.until((m) => m.state === "done" || m.state === "failed", "the move's end");
+    assert.deepEqual([done.state, done.error], ["done", null]);
+    assert.equal(git(join(theirs, "Pack game"), "status", "--porcelain"), status);
+    assert.equal(readFileSync(join(theirs, "Pack game", "pack.cs"), "utf8"), "a pack\r\n");
+    asked.length = 0;
+    assert.equal((await say(two.there, id, "go on")).status, 200);
+    assert.doesNotMatch(JSON.stringify(asked.at(-1).messages.at(-1)), /git there did not|git here does not show/);
+  });
+
+  test("files git lists as changed on one machine alone keep no chat back: its agent is told; a Filament that cannot be asked is named", async () => {
+    const { folder, id } = await game();
+    const status = git(folder, "status", "--porcelain");
+    const steps = two.there.app.moveSteps.landing;
+    const { ready } = steps;
+    /** @type {any[]} */
+    const known = [];
+    const other = (/** @type {any} */ said, /** @type {any} */ more) => (said.states ? { ...said, ...more, states: { project: { ...said.states.project, changed: "1 other", named: ["src/crab.txt"] } } } : said);
+    try {
+      steps.ready = async (ticket, head, body) => other(await ready(ticket, head, body), { knows: undefined });
+      const old = moveOver(two, nextId());
+      await old.go((await old.look(id, { folder: join(theirs, "Old there") })).print);
+      const no = await old.until((m) => m.state === "failed", "that it fails");
+      assert.deepEqual([no.given, no.error.code], [false, "UPDATE"]);
+      assert.match(no.error.words, /the Filament there is too old to put right: update it there, and try again/);
+      await old.cancel();
+      // There git finds a file changed that it does not here, whatever it is told.
+      steps.ready = async (ticket, head, body) => {
+        known.push(head.known);
+        return other(await ready(ticket, { ...head, known: head.known.project ? { project: ["notes.txt"] } : {} }, body), {});
+      };
+      const move = moveOver(two, nextId());
+      await move.go((await move.look(id, { folder: join(theirs, "Told there") })).print);
+      const done = await move.until((m) => m.state === "done" || m.state === "failed", "the move's end");
+      assert.deepEqual([done.state, done.error], ["done", null]);
+    } finally {
+      steps.ready = ready;
+    }
+    assert.deepEqual([known[0], known.at(-1)], [{}, { project: ["src/crab.txt"] }], "it is told how git here knows them once they differ");
+    assert.equal(git(join(theirs, "Told there"), "status", "--porcelain"), status);
+    asked.length = 0;
+    assert.equal((await say(two.there, id, "go on")).status, 200);
+    const heard = JSON.stringify(asked.at(-1).messages.at(-1));
+    assert.match(heard, /Git here lists these as changed, which git there did not: [^,]*Told there[^,]*crab\.txt\. They came as they were and nobody edited them/);
+    assert.match(heard, /These were changed there, which git here does not show: [^,]*Told there[^,]*notes\.txt\. Say so to the person\./);
   });
 
   test("another version of Filament there, and a model that does not answer there, are said before anything goes", async () => {

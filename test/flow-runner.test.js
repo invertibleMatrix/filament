@@ -1107,6 +1107,23 @@ describe("a team box's chat stopped or failed, and a team box sent back", () => 
     assert.deepEqual([box().state, box().result?.text], ["done", "The build runs in the background."]);
   });
 
+  // (fails before: yes — the review of 12-30: the box failed as the limit cut its turn, and its chat went on without it)
+  test("an orchestrator box whose chat waits to go on after a plan limit is still at work, and fails as the chat lets go of that", async () => {
+    const w = world();
+    const f = started(w, plain([[teamBox("builders", "Build it.")], [ask("skeptic", "Gate.", { gate: true })]]));
+    await settled();
+    const box = () => boxNamed(w, f.id, "Orchestrator");
+    const cut = (/** @type {boolean} */ waits) => (w.facts.t1 = { busy: false, asking: false, waits, last: { n: 1, final: false, text: "", cut: false, failed: true, why: "plan limit", stopped: false } });
+    cut(true);
+    w.events.publish("turns", { type: "turn", chainId: "t1", holder: null });
+    await settled();
+    assert.equal(box().state, "working");
+    cut(false);
+    w.events.publish("compactions", { type: "switch", chainId: "t1", sourceTurn: 1, accountRecovery: { state: "paused", goes: false } });
+    await settled();
+    assert.equal(box().state, "failed");
+  });
+
   // (fails before: yes — the review of 54f63529f, i1: the chat refused the line while its lead's question waited for the
   // person, and the box failed with the line lost)
   test("an orchestrator box sent back while it asks the person: the box waits with its chat, and its line goes once the answer's turn ends — never the answer's reply as its result", async () => {

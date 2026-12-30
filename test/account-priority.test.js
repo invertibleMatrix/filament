@@ -112,7 +112,7 @@ async function chat(t, scenario) {
       if (scenario.confirm !== undefined) cfg.experimental.askHandoff = scenario.confirm;
       if (scenario.inherited) cfg.sessions.defaults = { model: { codexSpeed: scenario.speed } };
       // The logins in the Fallback order, staying on one that serves until the chat's pick is chosen again.
-      if (scenario.order) cfg.sessions.fallbackOrder = { ...cfg.sessions.fallbackOrder, rows: scenario.order.map((upstream) => ({ upstream, model: null })), goBack: false };
+      if (scenario.order) cfg.sessions.fallbackOrder = { ...cfg.sessions.fallbackOrder, rows: scenario.order.map((upstream) => ({ upstream, model: null })), goBack: false, goOn: false };
       if (scenario.meteredPrimary) cfg.sessions.fallbackOrder.paid = { "codex-personal": "skip" };
       cfg.upstreams = accounts.map((account, i) => {
         const slug = account.toLowerCase();

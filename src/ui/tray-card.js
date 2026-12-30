@@ -143,10 +143,10 @@ export function cardNow(o) {
 }
 
 /**
- * Where a row of Now opens in the harness: its chat; a thread on its Agents view.
+ * Where a row of Now opens in the harness: its chat; a sub-agent with it beside the chat (lib/router.js).
  * @param {{ chain: string, thread?: string | null }} r
  */
-export const routeOf = (r) => `#/task/${encodeURIComponent(r.chain)}${r.thread ? "/side" : ""}`;
+export const routeOf = (r) => `#/task/${encodeURIComponent(r.chain)}${r.thread ? `/agent/${encodeURIComponent(r.thread)}` : ""}`;
 
 /**
  * What runs now, from `/api/live`'s `now`: a call to the row's own model is its thinking, as the harness says it; a

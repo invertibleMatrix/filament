@@ -16,6 +16,7 @@ import { lowerHeaders } from "../../core/headers.js";
 import { artifactNameOfHost, isArtifactOrigin, nearOf } from "../../core/artifacts.js";
 import { HEADLESS, HERE, deviceHost } from "../../app/browser/host.js";
 import { wsHandshake, wsTextFrame, wsBinaryFrame, wsCloseFrame, wsPingFrame, WsDecoder } from "../ws.js";
+import { STREAMS_PATH } from "./tunnel.js";
 
 /** The host's socket path. */
 export const HOST_PATH = "/api/browser/host";
@@ -140,7 +141,8 @@ const statusWords = (status) => (status === 404 ? "Not Found" : status === 400 ?
  * loopback by Filament's inbound key; a viewer's app by its full device's sign-in (its cookie, or its token as a
  * Bearer), over a way no one on the network reads (guards.js `whoIs`) — a view-only device, another machine's agents'
  * device, an unknown or revoked token are refused, 403 or 401, said in words. A link's binary messages are its streams
- * to this machine's loopback (admin/tunnel.js), a viewer's alone, ended as it goes.
+ * to this machine's loopback (admin/tunnel.js), a viewer's alone, ended as it goes. At `STREAMS_PATH` a viewer's link
+ * carries those streams and nothing else: the same doors, and no chat's page is ever opened on it.
  * @param {{ config: any, browserHost: ReturnType<typeof import("../../app/browser/host.js").createBrowserHost>,
  *   devices?: import("../../services/devices.js").DeviceStore | null, pingMs?: number,
  *   tunnels?: ((viewer: Extract<import("../guards.js").Caller, { kind: "device" }> | null, send: (b: Buffer) => void) => { take: (b: Buffer) => void, close: (why?: string) => void }) | null }} a
@@ -152,7 +154,11 @@ export function browserUpgrade(a) {
   const { config, browserHost, devices = null, pingMs = VIEWER_PING_MS, tunnels = null } = a;
   return (req, socket, head) => {
     const url = new URL(String(req.url || ""), "http://localhost");
-    if (url.pathname !== HOST_PATH) return false;
+    /** A link for streams alone: no browser's host. */
+    const streams = url.pathname === STREAMS_PATH;
+    if (!streams && url.pathname !== HOST_PATH) return false;
+    /** What the caller asks to be, as a refusal says it. */
+    const asked = streams ? "what opens a link to this machine's localhost" : "the browser's host";
     /** @param {string} why @param {number} status */
     const refuse = (why, status) => {
       socket.write(`HTTP/1.1 ${status} ${statusWords(status)}\r\nconnection: close\r\n\r\n${why}`);
@@ -163,7 +169,7 @@ export function browserUpgrade(a) {
     if (artifactNameOfHost(hostNameOf(req)) !== null) return refuse("no such websocket", 404);
     if (isArtifactOrigin(h.origin, nearOf(req))) return refuse("an artifact's page reaches nothing of Filament's", 403);
     // A page in a browser always sends Origin on a socket; an app's main process sends none.
-    if (h.origin) return refuse("the browser's host is a desktop app, not a page", 403);
+    if (h.origin) return refuse(`${asked} is a desktop app, not a page`, 403);
     const server = config.get().server;
     if (!hostAllowed(req, server)) return refuse("host not allowed", 403);
     /** The viewer's device, for one that dials from another machine; null for this machine's app. @type {Extract<import("../guards.js").Caller, { kind: "device" }> | null} */
@@ -171,6 +177,7 @@ export function browserUpgrade(a) {
     // Another machine's app through an SSH tunnel comes over loopback with its device's sign-in: that device's, as from
     // afar (guards.js `whoIs`); this computer's own app sends none.
     if (isLocalCaller(req) && !deviceTokenOf(req)) {
+      if (streams) return refuse("a link to this machine's localhost is another machine's app's: a program here is on it already", 403);
       // The app's link without this computer's owner key, counted as its calls are (guards.js `countOwnerless`).
       const here = whoIs(req, server, devices);
       countOwnerless(req, here);
@@ -182,10 +189,10 @@ export function browserUpgrade(a) {
     } else {
       // A device's own sign-in is its device's here, over the tailnet too where its login is trusted (`deviceCaller`).
       const who = deviceCaller(req, devices) ?? whoIs(req, server, devices);
-      if (!who) return refuse("the browser's host on another machine is the desktop app of a device paired with this Filament, by its sign-in: this one is none it knows — revoked, signed out, or never paired", 401);
-      if (who.kind !== "device") return refuse("the browser's host on another machine is the desktop app of a full device paired with this Filament, by its sign-in", 403);
-      if (who.scope === "view") return refuse(`${who.device.name} is a view-only device: it holds no chat's browser`, 403);
-      if (who.scope !== "full") return refuse(`${who.device.name} is another machine's agents' device: their chats' pages open on this machine, never in an app of theirs`, 403);
+      if (!who) return refuse(`${asked} on another machine is the desktop app of a device paired with this Filament, by its sign-in: this one is none it knows — revoked, signed out, or never paired`, 401);
+      if (who.kind !== "device") return refuse(`${asked} on another machine is the desktop app of a full device paired with this Filament, by its sign-in`, 403);
+      if (who.scope === "view") return refuse(`${who.device.name} is a view-only device: it ${streams ? "reaches no server on this machine's localhost" : "holds no chat's browser"}`, 403);
+      if (who.scope !== "full") return refuse(`${who.device.name} is another machine's agents' device: ${streams ? "it reaches no server on this machine's localhost" : "their chats' pages open on this machine, never in an app of theirs"}`, 403);
       viewer = who;
     }
     const wsKey = h["sec-websocket-key"];
@@ -206,7 +213,7 @@ export function browserUpgrade(a) {
       },
     };
     socket.write(wsHandshake(wsKey), () => out.ready());
-    const take = viewer ? browserHost.attachViewer(viewer.device.id, link) : browserHost.attach(link);
+    const take = streams ? () => {} : viewer ? browserHost.attachViewer(viewer.device.id, link) : browserHost.attach(link);
     const tunnel = tunnels ? tunnels(viewer, (b) => void (!closed && out.data(wsBinaryFrame(b)))) : null;
     /** When the viewer's app last said anything — a pong among it. */
     let heard = Date.now();
@@ -255,7 +262,7 @@ export function browserUpgrade(a) {
       if (ping) clearInterval(ping);
       unhear();
       tunnel?.close();
-      browserHost.detach(link);
+      if (!streams) browserHost.detach(link);
       socket.destroy();
     };
     socket.on("close", gone);

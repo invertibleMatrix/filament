@@ -42,6 +42,28 @@ test("a paid turn holds one slot across rounds and summaries, and a late request
   assert.equal(payments.view("api").busy, false);
 });
 
+// (fails before: yes — the review of 12-30: a chat on an order that skips a connection's paid use went on paying for it
+// while another order's approval stood)
+test("a paid turn holds no slot where the chat's own order skips that connection's paid use", () => {
+  const row = { upstream: "api", model: "third" };
+  const start = (/** @type {any} */ paid) => ({ upstreams: [{ id: "api", type: "anthropic", baseUrl: "https://example.invalid" }], routes: [{ match: "third", upstream: "api" }],
+    sessions: { fallbackOrder: { rows: [row] }, fallbackPresets: [{ id: "night", name: "Night", rows: [row], paid }] } });
+  /** @type {any} */
+  let cfg = start({});
+  const payments = createAccountPayments({ config: { get: () => cfg, onChange() {} }, accounts: /** @type {any} */ ({ view: () => null, onChange() {} }), now: () => 20 });
+  const pins = createFallbackPins({ config: () => cfg, payments, marker: () => ({ row }), preset: (id) => (id === "late" ? "night" : null) });
+  assert.ok(payments.approve("api", { billing: "metered", until: 1000, uncapped: true }));
+  const pin = pins.start("late", row);
+  assert.equal(pin?.current(), true);
+  cfg = start({ api: "skip" });
+  assert.equal(pin?.current(), false, "skipped meanwhile");
+  pin?.release();
+  assert.equal(pins.start("late", row)?.current(), false);
+  const day = pins.start("day", row);
+  assert.equal(day?.current(), true, "the order that asks still may");
+  day?.release();
+});
+
 test("a setting saved in the middle of a turn leaves its connection; the connection changed or left out ends it", () => {
   const row = { upstream: "api", model: "third" };
   const start = () => ({ upstreams: [{ id: "api", type: "anthropic", baseUrl: "http://127.0.0.1:9" }],

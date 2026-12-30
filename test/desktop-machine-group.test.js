@@ -284,6 +284,10 @@ test("a machine of the window's is one of the person's where that is shown, not 
   const lan = (/** @type {string} */ print, more = {}) => ({ kind: "lan", url: "https://10.0.0.9:20343", fingerprint: printed(print), ...more });
   const tied = [["tie", "m-mac", mark]];
   assert.deepEqual((await look({ routes: [lan("AA")] })).did, tied, "at the certificate it signed for");
+  // The person's own by its mark, never by its id alone, nor a server they rent: whose page the desk is told to.
+  assert.equal((await look({ routes: [lan("AA")], member: mark })).window.own("m-mac"), true);
+  assert.equal((await look({ routes: [lan("AA")] })).window.own("m-mac"), false, "not known as that one here");
+  assert.equal((await look({ routes: [lan("AA")], member: mark, group: { machines: [{ ...x, role: "server" }] } })).window.own("m-mac"), false);
   assert.deepEqual((await look({ routes: [{ kind: "url", url: "https://mac.tail.ts.net" }] })).did, tied);
   // One that says the Mac's mark, at an address of its own; and one that says the Mac's certificate is its too.
   for (const routes of [[lan("BB")], [{ kind: "url", url: "https://evil.example" }], [lan("BB"), lan("AA", { learned: true })]]) {

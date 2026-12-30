@@ -348,8 +348,8 @@ export function createArrivals({ copiers, projects, may = () => "", listed = () 
     freeName,
     others: othersOf,
     moved,
-    /** The clones here of a repository, by its first commit: of this machine's projects, and of a folder the person named, first. @param {string} repo @param {string} folder @param {number} most */
-    clonesOf: async (repo, folder, most) => (repo ? clonesIn(await present([...(isAbsolute(folder) ? [folder] : []), ...projects()]), repo, most) : []),
+    /** The clones here of a repository, by its first commit: of a folder the person named, first, then of this machine's projects, then where one of a `name` would come to stand. @param {string} repo @param {string} folder @param {number} most @param {string} [name] */
+    clonesOf: async (repo, folder, most, name = "") => (repo ? clonesIn(await present([...(isAbsolute(folder) ? [folder] : []), ...projects(), ...(name ? (await parents()).map((p) => join(p, clean(name))) : [])]), repo, most) : []),
     /** It stands and is the person's: what Filament kept of the transfer goes, never the folder. @param {string} transfer */
     async settled(transfer) {
       const a = read(transfer);

@@ -43,7 +43,8 @@ export function createAccountRoutes({ read, fresh, refresh, payments }) {
 
   // A worker has no reservation of its own. It may only inherit a plan
   // still eligible for this exact model and account, never a paid start.
-  function workerModel(choice) {
+  /** @param {any} choice @param {string | null} [preset]  the preset the chat is on */
+  function workerModel(choice, preset) {
     if (!choice?.plan || choice.billing !== "plan") return "";
     const book = read();
     const { upstream, model, agent, destination } = choice;
@@ -51,7 +52,7 @@ export function createAccountRoutes({ read, fresh, refresh, payments }) {
     if (plan?.id !== choice.plan || !isDeepStrictEqual(plan.identity, book.account(upstream)?.identity)) return "";
     const dest = placeOfName(book.cfg, destination);
     if (!dest || dest.up?.id !== upstream || agentAccountFolder(dest.up) !== plan.home) return "";
-    const active = accountChoices({ model, automatic: agent, within: [destination] }, book)?.chosen;
+    const active = accountChoices({ model, automatic: agent, within: [destination], preset }, book)?.chosen;
     return active && active.upstream === upstream && active.billing === "plan" ? destination : "";
   }
 
@@ -169,7 +170,7 @@ export function createAccountRoutes({ read, fresh, refresh, payments }) {
           throw Object.assign(new Error(why || changed), { code: "ACCOUNT_CHANGED" });
         if (sending) prompts++;
       },
-      workerModel() { return workerModel(route.receipt()); },
+      workerModel() { return workerModel(route.receipt(), request.preset); },
       receipt() {
         const upstream = picked.upstream;
         const from = tried.at(-1)?.upstream || request.from || request.previous?.upstream || first.rows[0].upstream;
@@ -200,6 +201,13 @@ export function createAccountRoutes({ read, fresh, refresh, payments }) {
             work = proof;
           },
         };
+      },
+      /** The limit came before the turn did anything, and no other login could take it (`handOn`): the order's next row may. @param {any} e */
+      spentUnworked(e) {
+        const book = read();
+        const active = book.account(picked.upstream);
+        if (prompts && sameIdentity(identity, active?.identity) && quotaRefusal(e, active, place.sent, book.now))
+          interrupted = [...tried, { upstream: picked.upstream, identity }];
       },
       async handOn(e) {
         if (prompts !== 1 || !migrate || !route.more || problem()) return false;

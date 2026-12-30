@@ -39,7 +39,7 @@ export const toggle = (m, o) => m("button", {
 export const switchRow = (m, o) => m("div", { class: "pt-r", ...(o.title && { title: o.title }) }, words(m, o.label, o.sub), toggle(m, { ...o, label: o.name || o.label }));
 
 /** What a row says: its words and a quiet line under them. @param {H} m @param {any} label @param {any} [sub] */
-export const words = (m, label, sub) => m("div", { class: "pt-grow" }, label, sub ? m("div", { class: "pt-d" }, sub) : null);
+export const words = (m, label, sub) => m("div", { class: "pt-grow" }, label, sub ? m("div", { class: "pt-d" }, ...[sub].flat()) : null);
 
 /** @param {H} m @param {any} text @param {() => void} press @param {{ class?: string, label?: string, title?: string, disabled?: boolean, attrs?: any }} [o] */
 export const pill = (m, text, press, o = {}) => m("button", {

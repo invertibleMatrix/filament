@@ -36,7 +36,7 @@ import { chatCard, chatCardFacts } from "./lib/chat-card.js";
 import { createNow } from "./now-list.js";
 import { awayLine, chipTone, factThere, machineNamed, machineUnder, noneThereWords, runsOn, standsWords } from "./lib/bar-rows.js";
 import { LIBRARY, LIBRARY_COUNTS } from "./lib/library-rows.js";
-import { PROJECT_ARCHIVED, deleteProjectWords, deleteSpaceWords, projectMenuItems, spaceDeletedWords, spaceMadeWords } from "./lib/bar-menus.js";
+import { projectMenuItems } from "./lib/bar-menus.js";
 import { NO_KIN, NONE_MOVED, isTheirs, kinOf, ledByRow, movedChats, rowFor, thereKey } from "../rules/family.js";
 import { deskProjects, isSettled, joinLists, ownKeysOf, recordStands, stateOf, workedAt } from "../rules/lists.js";
 import { STACK_MARKS, foldedMarkOf, markOf, stackOf } from "../rules/marks.js";
@@ -56,8 +56,8 @@ import { WORDS } from "./lib/words.js";
 import { needYouWords, yourCount } from "./lib/your-space.js";
 import { deleteOwnSpace, newSpaceSheet } from "./space/new-space.js";
 import { ROUTINES, WATCHERS } from "./space/dashboards.js";
-import { tabOf } from "./lib/space-dashboards.js";
-import { backWords, lanePlaces } from "./lib/space-view.js";
+import { appSaid } from "./lib/space-dashboards.js";
+import { lanePlaces } from "./lib/space-view.js";
 import { gitMovedFor } from "./lib/git-moved.js";
 import { updateNotice } from "./lib/update-notice.js";
 import { starNotice } from "./lib/star-notice.js";
@@ -72,6 +72,8 @@ import { createProjectMoves } from "./move-project.js";
 import { awayRowWords, isUnderWay } from "./lib/move-on.js";
 import { newChildThread } from "./child-thread.js";
 import { createFarChat } from "./far-chat.js";
+import { askHere, askThere, projectActs } from "./project-acts.js";
+import { routeFor } from "./lib/router.js";
 import { renameDialog } from "./rename-chat.js";
 import { childProblem, dropProblem, tiedOf } from "./lib/thread-drop.js";
 import { threadsBackWords } from "./lib/thread-archive.js";
@@ -113,11 +115,12 @@ const NAMED_HOLD_MS = 60_000;
  * paused, a red dot where a source it reads fails or a script it runs waits for your Keep, its tip their words.
  * @param {any[]} list  `GET /api/spaces`'s apps of one Space @param {number} now
  */
-export const appRowsOf = (list, now) =>
-  list.map((d) => {
-    const t = tabOf(d, now);
-    return { key: String(d.name), label: t.label, tip: t.tip, cls: [t.draft ? "is-draft" : "", t.paused ? "is-paused" : ""].filter(Boolean).join(" "), dot: t.fault || t.held, dotSays: t.fault ? "couldn't read" : "waits for your Keep", ic: d.type === "app" ? ICONS.appWindow : ICONS.layoutDashboard };
-  });
+export const appRowsOf = (list, now) => list.map((d) => appRowOf(appSaid(d, now)));
+/** …one of them, from what is said of it. @param {import("./lib/space-dashboards.js").AppSaid} t */
+const appRowOf = (t) => ({
+  key: t.key, label: t.label, tip: t.tip, cls: [t.draft ? "is-draft" : "", t.paused ? "is-paused" : ""].filter(Boolean).join(" "),
+  dot: t.fault || t.held, dotSays: t.fault ? "couldn't read" : "waits for your Keep", ic: t.app ? ICONS.appWindow : ICONS.layoutDashboard,
+});
 
 /** The empty left bar of a view-only device's page (p4-view-ui): it starts nothing, so it offers no folder nor Space. */
 export const VIEW_ONLY_BAR_WORDS = "This device is view-only: it reads this Filament's chats, and starts none.";
@@ -140,7 +143,7 @@ export const VIEW_ONLY_BAR_WORDS = "This device is view-only: it reads this Fila
  *   onCommands?: () => void, onComeBacks?: () => void, onStretch?: (chain: string | null) => void, onSpaces?: () => void, viewOnly?: () => boolean,
  *   openActs?: (id: string) => Partial<import("./lib/chat-menu.js").MenuActs> | null,
  *   coming?: { of: (machine: string, chain: string) => { words: string, card: any, pressed: boolean } | null, key: () => string, take: (machine: string, chain: string) => void, act: (machine: string, chain: string, act: "cancel" | "again" | "dismiss") => void },
- *   openThere?: (machine: { id: string, name: string, flags: readonly string[] }, route: string) => void, onDesk?: () => void, onSilent?: (chain: string) => void, onDeletedThere?: (machine: string, chain: string) => void,
+ *   openThere?: (machine: { id: string, name: string, flags: readonly string[] }, route: string) => void, openWhole?: (machine: { id: string, name: string, flags: readonly string[] }, route: string) => void, onDesk?: () => void, onSilent?: (chain: string) => void, onDeletedThere?: (machine: string, chain: string) => void,
  *   tour?: { shows: () => boolean, open: () => void, letGo: () => unknown },
  *   moved?: { kind: import("./lib/moved-notice.js").MovedKind, lines: () => string[], open: () => void, letGo: () => unknown }[] }} cb
  *   `askedChats`: the
@@ -158,7 +161,8 @@ export const VIEW_ONLY_BAR_WORDS = "This device is view-only: it reads this Fila
  *   — no project added, no folder opened, no Space made (p4-view-ui); `onDesk`: the app told what the other machines
  *   do now; `onSilent`: a chat pressed whose machine does not answer, whose copy here opens; `onDeletedThere`: another
  *   machine's chat deleted by its menu here; `coming`: another machine's
- *   chat taken here (move-on-sheet.js): the move it comes by, what its row says of it and its card's acts; `openThere`: another machine's chat opened —
+ *   chat taken here (move-on-sheet.js): the move it comes by, what its row says of it and its card's acts; `openWhole`:
+ *   another machine's whole page shown, at an address of it; `openThere`: another machine's chat opened —
  *   shown in place beside the bar (lib/desk-guest.js), else on its machine's whole page; `limits`: the coding agents'
  *   accounts, whose bars and count Accounts & limits' row shows (the app's accounts keeper); `tour`: the card that asks
  *   to open the welcome tour (lib/tour-notice.js), drawn again as the configuration moves; `moved`: the cards that each say
@@ -365,7 +369,7 @@ export function createSidebar(host, cb, rail = null) {
     const step = threadAt.get(id)?.step || 0;
     const done = (!step && finishedOf.get(id)) || null;
     return [
-      s.machine ? deskChatRow(s) : sessionRow(s, o),
+      s.machine ? deskChatRow(s, o) : sessionRow(s, o),
       ...(under.get(id) || []).filter((x) => !inNow(String(x.s.id))).map(sideRow),
       ...(!threads.length || (!step && !leadsOpen.has(id))
         ? []
@@ -512,7 +516,7 @@ export function createSidebar(host, cb, rail = null) {
       onChange: () => {
         // What waits to come back keeps a machine left out's chat in the bar (`keptThere`): its rows move too.
         now.refresh();
-        if (deskListed() || deskDrawn) draw();
+        if (deskOn() || deskDrawn) draw();
       },
     })
     : null;
@@ -620,14 +624,14 @@ export function createSidebar(host, cb, rail = null) {
     backKey: () => `${work?.key() || ""}${cb.coming?.key() || ""}`,
     named: namedSince,
     // A chat's row in Now has the card its row under Projects has (`cardOf`).
-    card: (el, r) => hoverCard(el, { build: () => cardOf(sessionOf(r.chain)), beside: cardBeside }),
+    card: (el, r) => hoverCard(el, /** @type {any} */ (r).machine ? farCard(() => chatThereOf(/** @type {import("./lib/desk.js").DeskRow} */ (r))) : { build: () => cardOf(sessionOf(r.chain)), beside: cardBeside }),
     // A lead's finished line stands open or folded in Now as in the list, kept with it (`foldFinished`).
     finished: { open: (lead) => finishedOpen.has(lead), fold: (lead) => foldFinished(lead) },
   });
 
   // --- the desk (the remote desk of 11-22): every other machine's chats beside this computer's, in the desktop app ---
-  // The app tells this computer's page alone what its watch found on each machine kept (lib/desk.js reads it); in a
-  // browser, and on another machine's page, there is none, and the bar is as it was.
+  // The app tells this computer's page, and the page of another of the person's own machines shown whole, what its watch
+  // found on each machine kept (lib/desk.js reads it); in a browser there is none, and the bar is as it was.
   /** The desk as the app last told it; null until it does. @type {import("./lib/desk.js").Desk | null} */
   let desk = null;
   /**
@@ -754,15 +758,22 @@ export function createSidebar(host, cb, rail = null) {
     const hidden = hiddenMachines();
     return !!desk?.machines.some((m) => deskShows(m, hidden, keptThere));
   };
-  /** Whether the projects' list holds theirs: by project or by machine, not by time nor in the Archived view. */
-  const deskListed = () => deskOn() && organizeBy !== "grouped" && !showArchived;
+  /**
+   * Each machine's archived chats while the Archived view shows (`readArchivedThere`), and why one's are not all here;
+   * `reads`: its read is under way, `owed`: another after it; `again`: when it is asked again by itself, never once it
+   * said them all. A view opened anew has a map of its own.
+   * @type {Map<string, { chats: import("./lib/desk.js").DeskChat[], why: string, reads: boolean, owed: boolean, again: number }>}
+   */
+  let archivedThere = new Map();
+  /** The desk as the list draws it: in the Archived view, each machine's archived chats in place of its others. */
+  const deskShown = () => (!showArchived || !desk ? desk : { ...desk, machines: desk.machines.map((m) => ({ ...m, rows: { needs: [], works: [], done: [] }, recent: (archivedThere.get(m.id)?.chats || []).map((c) => ({ ...c, machine: m })) })) });
   /** What the list last drew of the desk (lib/desk.js `deskListKey`), "" for none. */
   let deskDrawn = "";
   /** What it would draw of it now. */
   function deskListNow() {
     const marks = deskMarks(deskNow());
     const apart = standIns();
-    return (deskListed() ? deskListKey(desk, now.theirsShown(), marks, hiddenMachines(), keptThere, (machine, chain) => apart(machine, chain) || moved.gone(machine, chain) || moved.worn(machine, chain)) : "") + wornKey(moved, kin, now.theirsShown(), marks);
+    return (deskOn() ? deskListKey(deskShown(), now.theirsShown(), marks, hiddenMachines(), keptThere, (machine, chain) => apart(machine, chain) || moved.gone(machine, chain) || moved.worn(machine, chain)) : "") + wornKey(moved, kin, now.theirsShown(), marks);
   }
   /** The other machines' Now, a row a chat: those left out and the Done rows cleared here gone. The bar draws each lead and its threads one group of it (lib/desk.js `deskLed`). @returns {import("./lib/desk.js").DeskGroups | null} */
   function deskNow() {
@@ -807,8 +818,13 @@ export function createSidebar(host, cb, rail = null) {
   function openOnMachine(m, route) {
     const machine = asKept(m);
     if (cb.openThere) return cb.openThere(machine, route);
-    void (/** @type {any} */ (globalThis).filamentApp?.openOn?.(machine.id, route))?.catch?.(() => {});
+    const g = /** @type {any} */ (globalThis);
+    void (g.filamentApp ?? g.filamentMachines)?.openOn?.(machine.id, route)?.catch?.(() => {});
   }
+  /** A page of another machine's that no chat stands in — a Space's —, on that machine's whole page. @param {{ id: string, name: string }} m @param {string} route */
+  const openWholeOn = (m, route) => (cb.openWhole ? cb.openWhole(asKept(m), route) : openOnMachine(m, route));
+  /** A project's name in short: its folder's last. @param {string} name */
+  const leafOf = (name) => String(name || "").split(/[\\/]/).pop() || name;
   /**
    * A machine as the app keeps it: its id in lower case (desktop/lib/machines.js `idOf`) — a sub-agent's machine says
    * its own as that Filament said it —, and what its Filament can do. @param {{ id: string, name: string }} m
@@ -866,6 +882,8 @@ export function createSidebar(host, cb, rail = null) {
         now.refresh();
         cb.onDesk?.();
         work?.sync(desk);
+        // One listed since, or whose archived chats were not read: asked again.
+        if (showArchived) void readArchivedThere();
         // Their chats stand under the projects too: the list drawn again where what it shows of them moved — not at each
         // word their agents say, which Now alone draws (the review of s1b).
         if (deskDrawn !== deskListNow()) draw();
@@ -1447,11 +1465,56 @@ export function createSidebar(host, cb, rail = null) {
     now.refresh();
     void readLibrary();
     for (const [c] of late) loadSoon(c);
+    if (showArchived) void readArchivedThere();
+    else archivedThere = new Map();
     if (pages === 1 && !q && (state.sessions.length >= LIST_PAGE || sideChats.length >= 100)) void load(query);
   }
 
   /** The chats one read of the list asks for. */
   const LIST_PAGE = 200;
+  /** The most pages of a machine's archived chats read (desktop/lib/desk.js `archived`). */
+  const ARCHIVED_PAGES = 10;
+  /** How long a machine that gave none of them is left before it is asked again. */
+  const ARCHIVED_AGAIN_MS = 10_000;
+  /**
+   * The archived chats of each other machine the bar lists, with those of its archived projects, as this computer's own
+   * Archived view has them: a machine's read once and drawn as they come, again where it did not say them all, or where
+   * a press here moved them (`moved`); one that does not answer keeps those it said. @param {string} [moved]  its id
+   */
+  async function readArchivedThere(moved = "") {
+    const all = archivedThere;
+    const hidden = hiddenMachines();
+    await Promise.all((desk?.machines || []).filter((m) => !hidden.has(m.id)).map(async (m) => {
+      const at = all.get(m.id) || { chats: [], why: "", reads: false, owed: false, again: 0 };
+      all.set(m.id, at);
+      if (m.id === moved) Object.assign(at, at.reads ? { owed: true } : { again: 0 });
+      if (at.reads || Date.now() < at.again) return;
+      const silent = offWords(m);
+      if (silent) {
+        const had = at.why;
+        Object.assign(at, { why: silent, again: 0 });
+        if (had !== silent) draw();
+        return;
+      }
+      at.reads = true;
+      let why = "";
+      /** @type {Map<string, import("./lib/desk.js").DeskChat>} */
+      const chats = new Map();
+      for (const project of ["", ...m.projects.filter((p) => p.archived).map((p) => p.id)])
+        for (let page = 0; page < ARCHIVED_PAGES && !why; page++) {
+          const a = await callThere({ op: "archived", machine: m.id, page, ...(project ? { project } : {}) }).catch(() => null);
+          if (all !== archivedThere) return;
+          if (!a?.ok) why = String(a?.words || `${m.name} did not answer`);
+          for (const c of a?.ok ? readDeskChats(a.json?.chats, m, LIST_PAGE) : []) chats.set(c.key, c);
+          if (a?.json?.more !== true) break;
+        }
+      const { owed } = at;
+      if (why) for (const c of at.chats) if (!chats.has(c.key)) chats.set(c.key, c);
+      Object.assign(at, { chats: [...chats.values()], why, reads: false, owed: false, again: why ? Date.now() + ARCHIVED_AGAIN_MS : Infinity });
+      draw();
+      if (owed) await readArchivedThere(m.id);
+    }));
+  }
   /**
    * A list of chats read a page at a time until it ends, or `pages` were read. A chat that moves to the top meanwhile
    * comes twice and is kept once.
@@ -2362,6 +2425,52 @@ export function createSidebar(host, cb, rail = null) {
     return chatCard(h, facts);
   }
 
+  /**
+   * What each chat on another machine took in turns and ended with, as its machine said it for its card, by its key, and
+   * the moment it was read for: one used since is read again. @type {Map<string, { when: number, turns: number, last: string }>}
+   */
+  const aboutThere = new Map();
+  /** A row of another machine's Now as its chat. @param {import("./lib/desk.js").DeskRow} r */
+  const chatThereOf = (r) => deskChatsNamed().get(r.chain) || readDeskChats([{ chain: r.there.chain, title: r.title, project: r.project, when: r.at, where: r.where, apart: r.apart, ranOn: r.ranOn }], r.machine)[0] || null;
+  /**
+   * The card of another machine's chat, by what the desk says of it: as this computer's own (`cardOf`), its machine
+   * first in its place, and why it stands greyed where that does not answer. @param {import("./lib/desk.js").DeskChat | null} c
+   */
+  function cardThere(c) {
+    if (!c) return null;
+    const as = deskState(c);
+    const away = awayWords(c.machine);
+    const comes = cb.coming?.of(c.machine.id, c.there.chain)?.words || "";
+    const more = aboutThere.get(c.key);
+    const place = [`on ${c.machine.name}`, c.runsOn ? `runs on ${c.runsOn.machine.name}` : c.away ? `now ${awayRowWords(c.away)}` : "", c.where?.text].filter(Boolean).join(" · ");
+    return chatCard(h, chatCardFacts({
+      name: c.title, project: c.project, at: c.when || null, turns: more?.turns || 0, on: c.ranOn, runner: "", account: null,
+      where: { text: cap(place), title: "" }, apart: c.apart, from: c.from ? `From ${possessive(c.from)} agents` : byline(c),
+      state: away
+        ? { words: away, tone: "" }
+        : comes
+          ? { words: cap(comes), tone: "" }
+          : as
+            ? { words: as === "failed" ? "The last run failed" : as === "unread" ? "Finished since you looked" : cap(liveFact(c)), tone: as === "needs" ? "needs" : as === "works" ? "run" : as === "failed" ? "err" : "unr" }
+            : null,
+      last: more?.last || null,
+    }, Date.now()));
+  }
+  /** …on its row: drawn at once, and again with its turns and its last words once its machine said them. @param {() => import("./lib/desk.js").DeskChat | null} of */
+  const farCard = (of) => ({
+    build: () => cardThere(of()),
+    beside: cardBeside,
+    later: () => {
+      const c = of();
+      if (!c || !answers(c.machine) || aboutThere.get(c.key)?.when === c.when) return null;
+      return callThere({ op: "about", machine: c.machine.id, chat: c.there.chain }).then((a) => {
+        if (!a?.ok) return null;
+        aboutThere.set(c.key, { when: c.when, turns: Number.isInteger(a.json?.turns) ? a.json.turns : 0, last: typeof a.json?.last === "string" ? a.json.last : "" });
+        return cardThere(of());
+      });
+    },
+  });
+
   /** Where a row's card stands beside: the popover it is drawn in (the rail's Now), else the bar. @param {Element} row */
   function cardBeside(row) {
     return row.closest(".zc-popover") || host;
@@ -2736,9 +2845,17 @@ export function createSidebar(host, cb, rail = null) {
     return row;
   }
 
-  /** What a chat's menu does where the chat is another machine's, asked of the desktop app (far-chat.js). */
+  /** An operation on another machine, asked of the desktop app (desktop/lib/desk.js `OPS`). @param {any} p @returns {Promise<any>} */
+  const callThere = (p) => Promise.resolve(/** @type {any} */ (globalThis).filamentMachines?.call?.(p));
+  /** …one a press here asks: in the Archived view, which no word of that machine's moves, its chats are read again. @param {any} p */
+  const pressThere = async (p) => {
+    const a = await callThere(p);
+    if (showArchived && a?.ok) void readArchivedThere(String(p.machine));
+    return a;
+  };
+  /** What a chat's menu does where the chat is another machine's (far-chat.js). */
   const farChat = createFarChat({
-    call: (p) => Promise.resolve(/** @type {any} */ (globalThis).filamentMachines?.call?.(p)),
+    call: pressThere,
     openAt: openOnMachine,
     toast: (text, kind) => cb.onToast?.(text, kind),
     deleted: (c) => cb.onDeletedThere?.(c.machine.id, c.there.chain),
@@ -2766,7 +2883,7 @@ export function createSidebar(host, cb, rail = null) {
     }
     const c = s.away?.standing === "given" ? moved.live.get(String(s.id)) : null;
     if (!c || c.away || !answers(c.machine)) return { far: null, lacks: "" };
-    const { pin, archive, remove, ...far } = farActs(c, String(s.id));
+    const { pin, archive, unarchive, remove, ...far } = farActs(c, String(s.id));
     return { far, lacks: farChat.lacks(c.machine) };
   }
 
@@ -2780,12 +2897,12 @@ export function createSidebar(host, cb, rail = null) {
     if (s) return chatMenu(s, anchor);
     const { coming } = cb;
     // A row of its Now whose chat its list does not tell: its name is all this page knows of it.
-    const c = deskChatsNamed().get(`m:${machine.id}/chat:${chain}`) || readDeskChats([{ chain, title }], machine)[0];
+    const c = deskChatOf(`m:${machine.id}/chat:${chain}`) || readDeskChats([{ chain, title }], machine)[0];
     if (!coming || !c) return;
     const move = coming.of(machine.id, chain);
     menu(thereMenuItems(
       {
-        machine: machine.name, pinned: c.pinned, live: deskMarked.get(c.key) === "works", away: c.away?.to.name || "", thread: !!c.threadOf,
+        machine: machine.name, pinned: c.pinned, archived: c.archived, live: deskMarked.get(c.key) === "works", away: c.away?.to.name || "", thread: !!c.threadOf,
         silent: offWords(machine), lacks: farChat.lacks(machine), card: move?.card ?? null, pressed: !!move?.pressed,
       },
       { take: () => coming.take(machine.id, chain), act: (act) => coming.act(machine.id, chain, act), acts: farActs(c) },
@@ -2951,8 +3068,8 @@ export function createSidebar(host, cb, rail = null) {
   const usedAt = (s) => (s.machine ? s.when : rowMoment(s) || Date.parse(String(s.when || "")) || 0);
   /** When each project here was last worked in on the other machines, by its id: a project stands in the same place on each of them. */
   function workedThere() {
-    if (!deskListed() || organizeBy === "machine") return new Map();
-    return workedAt(desk, ownKeysOf(state.projects || []), { hidden: hiddenMachines(), moved, kin });
+    if (!deskOn() || organizeBy === "machine") return new Map();
+    return workedAt(deskShown(), ownKeysOf(state.projects || []), { hidden: hiddenMachines(), moved, kin });
   }
   /** Newest first by the chosen stamp. @param {any} a @param {any} b */
   const byTime = (a, b) => (sortBy === "created" ? String(b.created || b.when || "").localeCompare(String(a.created || a.when || "")) : usedAt(b) - usedAt(a));
@@ -3064,7 +3181,7 @@ export function createSidebar(host, cb, rail = null) {
         mark,
         backCount(theirs),
         own ? null : h("span", { class: "proj-count", "data-key": "count", title: counted }, String(home.length + theirs.length)),
-        own ? ownSpaceMenuBtn(own) : projectMenuBtn(g));
+        own ? ownSpaceMenuBtn(own) : menuBtn((anchor) => projectMenu(g, anchor)));
     };
     const opened = !!(remembered ?? open);
     const det = h("details", {
@@ -3323,7 +3440,7 @@ export function createSidebar(host, cb, rail = null) {
     placeChildren(nowOnTop ? nowBottom : nowTop, []);
     if (loadFailed) return [h("div", { class: "muted pad" }, loadFailed)];
     const sessions = shownSessions();
-    const hasProjects = sessions.length || (state.projects || []).length || [...state.chats.values()].some((c) => c.cwd) || deskListed();
+    const hasProjects = sessions.length || (state.projects || []).length || [...state.chats.values()].some((c) => c.cwd) || deskOn();
     // A draw before the list is read (the Spaces' read answered first): the bar holds nothing yet, rather than saying it
     // has nothing.
     if (!hasProjects && !listRead) return [];
@@ -3344,7 +3461,7 @@ export function createSidebar(host, cb, rail = null) {
       return projectGroups(sessions).filter((g) => !ownIds.has(g.id) && hasSpace(g.id)).flatMap((g) => keptSpaceRows(g, null, (g.name || "").split(/[\\/]/).pop() || g.name));
     };
     // Kept to one project (`scope`), no Space of your own stands in the bar: it belongs to no project.
-    if (!sessions.length && organizeBy === "grouped") {
+    if (!sessions.length && organizeBy === "grouped" && !deskOn()) {
       return [...(scope ? [] : [spacesHeader(), ...ownSpaces.flatMap((o) => spaceRows({ id: o.project, rows: [] }, o))]), ...projectSpaces(), projectsHeader(), h("div", { class: "muted pad" }, query ? "No matching chats" : "No chats yet")];
     }
     // A chat that stands in Now is drawn there alone (the Designer's of 10-27).
@@ -3361,33 +3478,40 @@ export function createSidebar(host, cb, rail = null) {
     finishedOf = new Map();
     guests = new Map();
     deskMarked = deskMarks(deskNow());
+    // The other machines' chats (the remote desk of 11-22): those pinned there under Pinned with this computer's own; by
+    // project, those of a repository a project here has under it and the rest in groups of their own after; by machine, each
+    // machine's under its name, This computer's first; by time, among this computer's own.
+    const theirs = deskOn() ? deskChatsHome() : null;
     if (organizeBy === "grouped") {
-      const rest = sessions.filter((s) => !apart.has(String(s.id)) && home(s)).sort(byTime);
+      // One list of every machine's: a thread stands where the chat it is under does, whichever machine has either.
+      const stood = joinLists({ own: sessions, home, pins: apart, projectOf: () => "time", placed: theirs });
+      guests = stood.guests;
+      const rest = sessions.filter((s) => !apart.has(String(s.id)) && !guests.has(String(s.id)) && home(s)).sort(byTime);
+      const every = [...rest, ...[...stood.joined.values()].flat(), ...(theirs?.apart || []).flatMap((dg) => dg.chats)];
+      // By when they were made, which no other machine says, this computer's come first in each part of the time.
+      if (sortBy !== "created") every.sort((a, b) => usedAt(b) - usedAt(a));
       const nodes = [];
-      if (pinned.length) {
+      if (pinned.length || theirs?.pinned.length) {
         nodes.push(pinnedHeader());
-        nodes.push(...nestThreads(pinned).flatMap((s) => rowsOf(s, { timeline: true })));
+        nodes.push(...everyMachines(nestThreads([...pinned, ...stood.pinned, ...(theirs?.pinned || [])])).flatMap((s) => rowsOf(s, { timeline: true })));
       }
       // By time, a Space of your own is its Space's row alone: its chats stand in the timeline (A6).
       if (!scope) {
         nodes.push(spacesHeader());
         for (const o of ownSpaces) nodes.push(...keptSpaceRows({ id: o.project, rows: sessions.filter((s) => s.project === o.project) }, o));
       }
-      nodes.push(...projectSpaces());
+      nodes.push(...projectSpaces(), ...(theirs?.apart || []).flatMap((dg) => spaceRowsThere(dg, leafOf(dg.name))));
       nodes.push(projectsHeader());
-      const top = nestThreads(rest);
-      for (const { name, rows } of byTimeSections(top.slice(0, shownOf("time", top.length)), (s) => s.when)) {
+      const top = nestThreads(every);
+      if (!sessions.length && !deskShown()?.machines.some((m) => m.recent.length && !hiddenMachines().has(m.id))) nodes.push(h("div", { class: "muted pad" }, "No chats yet"));
+      for (const { name, rows } of byTimeSections(top.slice(0, shownOf("time", top.length)), (s) => (s.machine ? new Date(s.when).toISOString() : s.when))) {
         nodes.push(h("div", { class: "sess-group-label", "data-key": `when:${name}`, "data-flip": `when:${name}` }, name));
         nodes.push(...rows.flatMap((s) => rowsOf(s, { timeline: true })));
       }
-      nodes.push(...olderRow("time", top.length));
+      nodes.push(...olderRow("time", top.length), ...archivedNotRead());
       return nodes;
     }
-    // The other machines' chats (the remote desk of 11-22): those pinned there under Pinned with this computer's own; by
-    // project, those of a repository a project here has under it and the rest in groups of their own after; by machine, each
-    // machine's under its name, This computer's first.
-    const theirs = deskListed() ? deskChatsHome() : null;
-    const byMachine = organizeBy === "machine" && deskListed();
+    const byMachine = organizeBy === "machine" && deskOn();
     const perMachine = byMachine ? deskChatsHome(true) : null;
     // A thread stands where the chat it is under does, whichever machine has either.
     const stood = joinLists({ own: sessions, home, pins: apart, projectOf: (id) => String(sessionsIndex().get(id)?.project || "none"), placed: theirs, each: perMachine });
@@ -3418,20 +3542,33 @@ export function createSidebar(host, cb, rail = null) {
       ...(theirs && !byMachine ? theirs.apart : []).map((dg) => ({ at: dg.at, el: (/** @type {boolean} */ open) => deskGroupEl(dg, open) }))];
     if (theirs && !byMachine && sortBy !== "created") listed.sort((a, b) => b.at - a.at);
     listed.forEach((x, i) => nodes.push(x.el(i < 2)));
-    if (byMachine && desk) {
+    if (byMachine) {
       const hidden = hiddenMachines();
-      for (const m of desk.machines) {
+      for (const m of deskShown()?.machines || []) {
         if (!deskShows(m, hidden, keptThere)) continue;
         nodes.push(machineLabel(m, awayWords(m)));
         const groups = (perMachine?.apart || []).filter((dg) => dg.machines[0].id === m.id);
         nodes.push(...groups.map((dg) => deskGroupEl(dg)));
         if (groups.length) continue;
         const pins = theirs?.pinned.some((c) => c.machine?.id === m.id) || pinned.some((s) => s.live?.machine.id === m.id);
+        if (showArchived) {
+          const at = archivedThere.get(m.id);
+          if (!at?.why) nodes.push(h("div", { class: "muted pad desk-none", "data-key": `desk-none:${m.id}` }, at?.again === Infinity ? "No archived chats there" : "Reading its archived chats…"));
+          continue;
+        }
         nodes.push(h("div", { class: "muted pad desk-none", "data-key": `desk-none:${m.id}` }, noneThereWords({ chats: m.recent.length, gone: m.recent.every((c) => moved.gone(m.id, c.there.chain)), pinned: pins })));
       }
     }
+    nodes.push(...archivedNotRead());
     return nodes;
   }
+
+  /** In the Archived view, the machines whose archived chats are not here, or not all, each with why. */
+  const archivedNotRead = () =>
+    !showArchived ? [] : (desk?.machines || []).flatMap((m) => {
+      const why = m.status !== "disconnected" && archivedThere.get(m.id)?.why;
+      return why ? [h("div", { class: "muted pad desk-none", "data-key": `archived-none:${m.id}` }, `${cap(possessive(m.name))} archived chats are not all listed: ${why}`)] : [];
+    });
 
   // --- the other machines' chats under the projects (the remote desk of 11-22) ---
   /** This computer's chats that stand under a chat there, by their ids, as the last draw found them: in that one's list. @type {Map<string, any>} */
@@ -3444,6 +3581,8 @@ export function createSidebar(host, cb, rail = null) {
     if (deskNamed.of !== desk) deskNamed = { of: desk, by: new Map((desk?.machines || []).flatMap((m) => m.recent.map((c) => /** @type {[string, import("./lib/desk.js").DeskChat]} */ ([c.key, c])))) };
     return deskNamed.by;
   };
+  /** One of them by its key; in the Archived view, one of its machine's archived. @param {string} key */
+  const deskChatOf = (key) => deskChatsNamed().get(key) || (showArchived && deskShown()?.machines.flatMap((m) => m.recent).find((c) => c.key === key)) || null;
   /** Which of theirs wait on you or work, as the last draw found them (lib/desk.js `deskMarks`). @type {Map<string, "needs" | "works">} */
   let deskMarked = new Map();
   /**
@@ -3454,7 +3593,10 @@ export function createSidebar(host, cb, rail = null) {
    * @param {boolean} [apart] @returns {import("../rules/lists.js").Placed<import("./lib/desk.js").DeskChat>}
    */
   function deskChatsHome(apart = false) {
-    return deskProjects(desk, apart ? new Map() : ownKeysOf(state.projects || []), hiddenMachines(), { merge: !apart, inNow: now.theirsShown(), kept: keptThere, standIns: standIns(), moved, pinnedHere: pinnedApart, kin });
+    const keys = apart ? new Map() : ownKeysOf(state.projects || []);
+    // An archived chat stands as its machine has it: none is in Now, nor joined with another.
+    if (showArchived) return deskProjects(deskShown(), keys, hiddenMachines(), { merge: !apart });
+    return deskProjects(desk, keys, hiddenMachines(), { merge: !apart, inNow: now.theirsShown(), kept: keptThere, standIns: standIns(), moved, pinnedHere: pinnedApart, kin });
   }
 
   /**
@@ -3479,14 +3621,16 @@ export function createSidebar(host, cb, rail = null) {
 
   /**
    * A project of the other machines' that has none here — a repository's on every machine as one, else one machine's —:
-   * its folder in its chip's colour, its name, its machines' icons; its chats under it, each opening on its machine.
+   * its folder in its chip's colour, its name, its machines' icons and its menu; its Space there first, and its chats
+   * under it, each opening on its machine.
    * @param {import("../rules/lists.js").Apart<import("./lib/desk.js").DeskChat>} dg @param {boolean} [open] whether it opens where nothing was set by hand
    */
   function deskGroupEl(dg, open = false) {
     const id = `desk:${dg.key}`;
     const opened = openState.get(id) ?? open;
     const name = dg.name || "(no folder)";
-    const leaf = name.split(/[\\/]/).pop() || name;
+    const leaf = leafOf(dg.name) || name;
+    const menued = dg.projects.length > 0 && !cb.viewOnly?.();
     const det = h("details", {
       class: "sess-group desk-group", "data-key": `project:${id}`, "data-project": id, ...(opened ? { open: "" } : {}),
       ontoggle: (/** @type {Event} */ e) => {
@@ -3496,14 +3640,22 @@ export function createSidebar(host, cb, rail = null) {
         if (ic) setHtml(/** @type {HTMLElement} */ (ic), d.open ? ICONS.folderOpen : ICONS.folder);
       },
     },
-      h("summary", { "data-flip": `project:${id}`, title: `${name} — on ${dg.machines.map((m) => m.name).join(", ")}` },
+      h("summary", {
+        "data-flip": `project:${id}`, title: `${name} — on ${dg.machines.map((m) => m.name).join(", ")}`,
+        oncontextmenu: (/** @type {MouseEvent} */ e) => {
+          if (!menued) return;
+          e.preventDefault();
+          projectMenuThere(dg, leaf, /** @type {HTMLElement} */ (e.currentTarget));
+        },
+      },
         h("span", { class: `proj-ic c-${chipTone(leaf)}`, html: opened ? ICONS.folderOpen : ICONS.folder }),
         h("span", { class: "proj" }, leaf),
         foldedMark(dg.chats),
         h("span", { class: "desk-group-machines" }, ...dg.machines.map((m) => h("span", { class: `desk-machine-ic c-${m.color}`, html: glyphOf(m.icon), title: m.name }))),
         backCount(dg.chats),
-        h("span", { class: "proj-count", "data-key": "count" }, String(dg.chats.length))),
-      h("div", { class: "sess-group-body" }, ...deskRows(id, dg.chats)));
+        h("span", { class: "proj-count", "data-key": "count" }, String(dg.chats.length)),
+        menued ? menuBtn((anchor) => projectMenuThere(dg, leaf, anchor)) : null),
+      h("div", { class: "sess-group-body" }, ...spaceRowsThere(dg), ...deskRows(id, dg.chats)));
     return det;
   }
 
@@ -3531,9 +3683,11 @@ export function createSidebar(host, cb, rail = null) {
   /**
    * Another machine's chat under Pinned or a project: as a chat of this computer's, its machine at the end of its
    * title's line (`machineOf`) — greyed while that machine does not answer; pressed, it opens on its machine. A lead
-   * folds its threads and a thread stands a step in. Its menu is a chat's own, done there (`menuThere`). @param {import("./lib/desk.js").DeskChat} c
+   * folds its threads and a thread stands a step in. Its card, its Pin and its menu are a chat's own, done there
+   * (`farCard`, `menuThere`). `timeline`: in the list by time, where it says its project under its name.
+   * @param {import("./lib/desk.js").DeskChat} c @param {{ timeline?: boolean }} [o]
    */
-  function deskChatRow(c) {
+  function deskChatRow(c, { timeline = false } = {}) {
     const away = awayWords(c.machine);
     const open = () => openOnMachine(c.machine, deskRoute(c.there));
     // Shown in place beside the bar: its row the mark.
@@ -3549,20 +3703,24 @@ export function createSidebar(host, cb, rail = null) {
     const from = c.from && !(at && !at.deep) && !kin.leads.has(c.key) ? `From ${possessive(c.from)} agents` : "";
     const below = underTitle({ from, threadOf, comes, where: c.where, apart: c.apart, two: twoLine(c, null, null), paused: as === "needs" });
     const on = machineOf(c);
-    return h("div", {
-      class: `sess-row${below.cls} desk-row${away ? " is-away" : ""}${current ? " current" : ""}${at ? " is-thread" : ""}${fold ? " is-lead" : ""}${as === "unread" ? " unr" : ""}${on ? " has-machine" : ""}`,
+    const writes = !cb.viewOnly?.() && answers(c.machine);
+    /** The chat as the bar has it now: a row that stood acts on the newest. */
+    const cOf = () => deskChatOf(c.key) || c;
+    const when = c.when ? new Date(c.when).toISOString() : "";
+    const row = h("div", {
+      class: `sess-row${c.pinned ? " pinned" : ""}${timeline ? " tl" : ""}${below.cls} desk-row${away ? " is-away" : ""}${current ? " current" : ""}${at ? " is-thread" : ""}${fold ? " is-lead" : ""}${as === "unread" ? " unr" : ""}${on ? " has-machine" : ""}`,
       role: "button",
       tabindex: "0",
       "data-key": c.key,
       "data-flip": c.key,
       "data-machine": c.machine.id,
       ...(current ? { "aria-current": "page" } : {}),
-      title: [c.title, `on ${c.machine.name}`, c.runsOn ? `runs on ${c.runsOn.machine.name}` : c.away ? `now ${awayRowWords(c.away)}` : "", comes, from, threadOf, away].filter(Boolean).join(" · "),
       onclick: open,
       onkeydown: (/** @type {KeyboardEvent} */ e) => {
         if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); }
         else if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) { e.preventDefault(); menuThere(c.machine, c.there.chain, /** @type {HTMLElement} */ (e.currentTarget), c.title); }
-        else folds?.key(e);
+        else if (folds?.key(e)) return;
+        else if (e.key === "Delete" && writes) { e.preventDefault(); farActs(cOf()).remove(); }
       },
       oncontextmenu: (/** @type {MouseEvent} */ e) => {
         e.preventDefault();
@@ -3572,15 +3730,24 @@ export function createSidebar(host, cb, rail = null) {
       // Its maker's mark as its row under its own machine's projects wears it: waiting on you, at work (Now folded), its
       // last run failed, unread.
       h("span", { class: "row-lead" },
-        makerMark(h, makerOf(c.ranOn), markOf(as))),
+        makerMark(h, makerOf(c.ranOn), { ...markOf(as), tip: false })),
       h("span", { class: "sess-main" },
-        h("span", { class: "row-title-line" }, h("span", { class: "sess-title" }, c.title), rowMachine(h, on)),
-        ...below.nodes),
+        h("span", { class: "row-title-line" }, h("span", { class: "sess-title" }, c.title), c.archived ? h("span", { class: "row-archived" }, "archived") : null, rowMachine(h, on)),
+        ...below.nodes,
+        timeline ? h("span", { class: "row-sub" }, h("span", { class: "row-proj" }, c.project), ageEl(when)) : null),
       // A Run on chat's changes that wait to come back here: pressed, Bring back (desk-work.js).
       work?.pill(c.machine.id, c.there.chain) ?? null,
       folds?.marks,
-      fold ? null : ageEl(c.when ? new Date(c.when).toISOString() : ""),
+      timeline || fold ? null : ageEl(when),
+      writes
+        ? h("button", {
+          class: `ghost icon row-act pin ${c.pinned ? "on" : ""}`, type: "button", title: c.pinned ? "Unpin chat" : "Pin chat", html: ICONS.pin,
+          onclick: (/** @type {Event} */ e) => { e.stopPropagation(); farActs(cOf()).pin(!c.pinned); },
+        })
+        : null,
       folds?.chevron);
+    hoverCard(row, farCard(cOf));
+    return row;
   }
 
   /**
@@ -3604,49 +3771,82 @@ export function createSidebar(host, cb, rail = null) {
     const at = whereOf(own?.folder || (state.projects || []).find((p) => p.id === g.id)?.cwd || /** @type {any} */ (g).cwd || "");
     const works = g.rows.filter((s) => !s.archived && !KIND_LABEL[s.kind]).flatMap((s) => [s.cwd, ...(s.places || [])]).map((f) => (f ? whereOf(f) : null)).filter((w) => w?.ok);
     const lanes = at?.ok ? lanePlaces(at.main, works) : [];
-    const open = Number(spaceOpen[g.id]) || 0;
-    const working = g.rows.filter((s) => state.runningChains.has(s.id) || state.holders.has(s.id)).length;
+    return spaceRowEls({
+      id: g.id, title: own ? (board ? `${own.name}'s Board: its tasks, who works there and what happened` : `${own.name}: its board, its routines and what happened`) : "The project's Space: its lanes, its board and its logbook",
+      label: board ? "Board" : own ? own.name : name || "Space", own: !!own, icon: own && !board ? ICONS.layoutGrid : ICONS.squareKanban,
+      open: Number(spaceOpen[g.id]) || 0, lanes: lanes.length, working: g.rows.filter((s) => state.runningChains.has(s.id) || state.holders.has(s.id)).length,
+      shown: spaceAt === g.id ? spaceTab || "" : null, go: (tab) => cb.onSpace?.(g.id, tab), menu: own && !board ? ownSpaceMenuBtn(own) : null,
+      routines: spaceRoutines[g.id], watchers: spaceWatchers[g.id], apps: appRowsOf(spaceApps[g.id] || [], Date.now()),
+    });
+  }
+
+  /**
+   * The Space rows of a project other machines have and this one has not: each machine's Space of it, opened on that
+   * machine's whole page, greyed while it does not answer. `name`: by time, under Spaces, named for its project.
+   * @param {import("../rules/lists.js").Apart<import("./lib/desk.js").DeskChat>} dg @param {string} [name] @returns {HTMLElement[]}
+   */
+  function spaceRowsThere(dg, name = "") {
+    return dg.projects.flatMap(({ machine, id }) => {
+      const p = projectThere(machine.id, id);
+      if (!p?.space || p.archived) return [];
+      const at = desk?.machines.find((m) => m.id === machine.id);
+      return spaceRowEls({
+        id: `m:${machine.id}/${id}`, title: `The project's Space on ${machine.name}: its lanes, its board and its logbook`, label: name || "Space", own: false, icon: ICONS.squareKanban,
+        open: p.space.open, lanes: 0, working: (at?.recent || []).filter((c) => c.projectId === id && deskMarked.get(c.key) === "works").length,
+        shown: null, go: (tab) => openWholeOn(machine, routeFor("space", { id, tab })), menu: null,
+        routines: p.space.routines, watchers: p.space.watchers, apps: p.space.apps.map(appRowOf),
+        on: name || dg.machines.length > 1 ? machineNamed(machine, namesShort(), !answers(machine)) : null, away: awayWords(machine) && offWords(machine),
+      });
+    });
+  }
+
+  /**
+   * A Space's row, and under it what it shows besides its Board. `shown`: the tab of it on screen, "" its Board, null
+   * none; `go` opens it, at a tab; `on`: its machine's mark; `away`: why it is greyed.
+   * @param {{ id: string, title: string, label: string, own: boolean, icon: string, open: number, lanes: number, working: number, shown: string | null,
+   *   go: (tab?: string) => void, menu: HTMLElement | null, routines?: { failed: boolean } | null, watchers?: { failed: boolean } | null, apps: ReturnType<typeof appRowsOf>,
+   *   on?: import("./lib/row-machine.js").RowMachine | null, away?: string }} x
+   */
+  function spaceRowEls({ id, title, label, own, icon, open, lanes, working, shown, go, menu: menuEl, routines, watchers, apps, on = null, away = "" }) {
     const row = h("div", {
-      class: `space-row${spaceAt === g.id && !spaceTab ? " current" : ""}`,
+      class: `space-row${shown === "" ? " current" : ""}${on ? " has-machine" : ""}${away ? " is-away" : ""}`,
       role: "button",
       tabindex: "0",
-      "data-space": g.id,
-      "data-key": `space:${g.id}`,
-      "data-flip": `space:${g.id}`,
-      title: own ? (board ? `${own.name}'s Board: its tasks, who works there and what happened` : `${own.name}: its board, its routines and what happened`) : "The project's Space: its lanes, its board and its logbook",
-      onclick: () => cb.onSpace?.(g.id),
-      onkeydown: (/** @type {KeyboardEvent} */ e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); cb.onSpace?.(g.id); } },
+      "data-space": id,
+      "data-key": `space:${id}`,
+      "data-flip": `space:${id}`,
+      title: away || title,
+      onclick: () => go(),
+      onkeydown: (/** @type {KeyboardEvent} */ e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); go(); } },
     },
-    h("span", { class: "row-lead" }, h("span", { class: own ? "space-row-ic own-space-ic" : "space-row-ic", html: own && !board ? ICONS.layoutGrid : ICONS.squareKanban })),
-    h("span", { class: "sess-main" }, h("span", { class: "row-title-line" }, h("span", { class: "sess-title" }, board ? "Board" : own ? own.name : name || "Space"))),
-    h("span", { class: "space-row-facts" }, [open ? `${open} task${open === 1 ? "" : "s"}` : "", lanes.length ? `${lanes.length} lane${lanes.length === 1 ? "" : "s"}` : "", working ? `${working} working` : ""].filter(Boolean).join(" · ")),
-    ...(own && !board ? [ownSpaceMenuBtn(own)] : []));
+    h("span", { class: "row-lead" }, h("span", { class: own ? "space-row-ic own-space-ic" : "space-row-ic", html: icon })),
+    h("span", { class: "sess-main" }, h("span", { class: "row-title-line" }, h("span", { class: "sess-title" }, label), rowMachine(h, on))),
+    h("span", { class: "space-row-facts" }, [open ? `${open} task${open === 1 ? "" : "s"}` : "", lanes ? `${lanes} lane${lanes === 1 ? "" : "s"}` : "", working ? `${working} working` : ""].filter(Boolean).join(" · ")),
+    menuEl);
     // Under it, what the Space shows besides its Board (the owner's idea of 10-29: "every dashboard or App we create in
     // the Space is shown as a child of the Space in the left bar"): Routines, Watchers, then each app and dashboard as
     // its tab said it; a press opens its page.
-    const routines = spaceRoutines[g.id];
-    const watchers = spaceWatchers[g.id];
     const kids = [
       ...(routines ? [{ key: ROUTINES, label: "Routines", tip: routines.failed ? "What runs by itself: a run failed" : "What runs by itself, and what you run", cls: "", dot: !!routines.failed, dotSays: "a run failed", ic: ICONS.clock3 }] : []),
       ...(watchers ? [{ key: WATCHERS, label: "Watchers", tip: watchers.failed ? "What listens for events: a run failed" : "What listens for events, and whom each wakes", cls: "", dot: !!watchers.failed, dotSays: "a run failed", ic: ICONS.eye }] : []),
-      ...appRowsOf(spaceApps[g.id] || [], Date.now()),
+      ...apps,
     ];
     return [row, ...kids.map((k) => {
-      const go = () => cb.onSpace?.(g.id, k.key);
+      const goTab = () => go(k.key);
       return h("div", {
-        class: `space-app-row${k.cls ? ` ${k.cls}` : ""}${spaceAt === g.id && spaceTab === k.key ? " current" : ""}`,
+        class: `space-app-row${k.cls ? ` ${k.cls}` : ""}${shown === k.key ? " current" : ""}${away ? " is-away" : ""}`,
         role: "button",
         tabindex: "0",
-        "data-space": g.id,
+        "data-space": id,
         "data-tab": k.key,
         // What the bar keeps focus and moves by, as it draws again.
-        "data-key": `space-app:${g.id}:${k.key}`,
-        "data-flip": `space-app:${g.id}:${k.key}`,
+        "data-key": `space-app:${id}:${k.key}`,
+        "data-flip": `space-app:${id}:${k.key}`,
         title: k.tip,
         // Its name first, then the dot's words: "Deploys, couldn't read" (seen at S6's live look on the tabs).
         ...(k.dot ? { "aria-label": `${k.label}, ${k.dotSays}` } : {}),
-        onclick: go,
-        onkeydown: (/** @type {KeyboardEvent} */ e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); go(); } },
+        onclick: goTab,
+        onkeydown: (/** @type {KeyboardEvent} */ e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); goTab(); } },
       },
       h("span", { class: "row-lead" }, h("span", { class: "space-app-ic", html: k.ic })),
       h("span", { class: "sess-main" }, h("span", { class: "row-title-line" }, h("span", { class: "sess-title" }, k.label), ...(k.dot ? [h("span", { class: "sdb-dot", "aria-hidden": "true" })] : []))));
@@ -3684,14 +3884,6 @@ export function createSidebar(host, cb, rail = null) {
     } });
   }
 
-  /** @param {{ id: string, name: string, cwd?: string }} g */
-  function projectMenuBtn(g) {
-    return h("button", { class: "ghost icon row-act", type: "button", title: "project menu", html: ICONS.ellipsis, onclick: (/** @type {MouseEvent} */ e) => {
-      e.stopPropagation();
-      projectMenu(g, /** @type {HTMLElement} */ (e.currentTarget));
-    } });
-  }
-
   /**
    * A project's menu (lib/bar-menus.js), from its ⋯ or a right-click on its row.
    * @param {{ id: string, name: string, cwd?: string }} g @param {HTMLElement} anchor
@@ -3700,73 +3892,60 @@ export function createSidebar(host, cb, rail = null) {
     const real = !!g.id && g.id !== "none";
     const space = real && hasSpace(g.id);
     const name = (g.name || "").split(/[\\/]/).pop() || g.name || "this project";
+    const { openSpace, makeSpace, bringBack, ...acts } = projectActs({ name }, {
+      ask: askHere(g.id),
+      say: (words, kind) => cb.onToast?.(words, kind),
+      open: () => cb.onSpace?.(g.id),
+      spaces: loadSpaces,
+      moved: () => load(query),
+      // The folder stops being a place the next chat points at: the recents and the header chip forget it.
+      gone: () => { if (g.cwd) cb.onProjectGone?.(g.cwd); },
+    });
     menu(projectMenuItems({ real, space, back: real && !space && Number(spaceBack[g.id]) > 0 }, {
-      ...(cb.onSpace ? { openSpace: () => cb.onSpace?.(g.id), makeSpace: () => void makeSpace(g.id, name), bringBack: () => void bringSpaceBack(g.id, name) } : {}),
+      ...acts,
+      ...(cb.onSpace ? { openSpace, makeSpace, bringBack } : {}),
       ...(cb.onSpacePlaces ? { places: () => cb.onSpacePlaces?.(g.id) } : {}),
       ...(g.cwd ? { copyPath: () => void copyText(String(g.cwd), { what: "the path" }) } : {}),
-      deleteSpace: () => void deleteSpace(g.id, name),
-      archive: async () => {
-        try {
-          await api(`/memory/projects/${encodeURIComponent(g.id)}/archive`, { method: "POST", body: { archived: true } });
-          cb.onToast?.(PROJECT_ARCHIVED);
-          load(query);
-        } catch (e) { cb.onToast?.(errOf(e), "err"); }
-      },
-      remove: async () => {
-        const goes = await api(`/space/${encodeURIComponent(g.id)}/goes`).catch(() => null);
-        const yes = await confirmDialog({ title: "Delete this project?", description: deleteProjectWords(goes), confirmLabel: "Delete", destructive: true });
-        if (!yes) return;
-        try {
-          await api(`/memory/projects/${encodeURIComponent(g.id)}/delete`, { method: "POST" });
-          // The folder stops being a place the next chat points at: the recents and the header chip forget it.
-          if (g.cwd) cb.onProjectGone?.(g.cwd);
-          cb.onToast?.("Project deleted");
-          load(query);
-        } catch (e) { cb.onToast?.(errOf(e), "err"); }
-      },
     }), { anchor, side: "bottom", align: "end" });
   }
 
-  /**
-   * Make a Space (10-29): made — with its old board's tasks, where it had a Space before —, its row in the bar, opened.
-   * @param {string} id @param {string} name
-   */
-  async function makeSpace(id, name) {
-    try {
-      const r = await api(`/space/${encodeURIComponent(id)}`, { method: "POST" });
-      cb.onToast?.(spaceMadeWords(name, Number(r?.tasks) || 0));
-      await loadSpaces();
-      cb.onSpace?.(id);
-    } catch (e) { cb.onToast?.(errOf(e), "err"); }
+  /** The ⋯ on a project's head. @param {(anchor: HTMLElement) => void} open */
+  function menuBtn(open) {
+    return h("button", { class: "ghost icon row-act", type: "button", title: "project menu", html: ICONS.ellipsis, onclick: (/** @type {MouseEvent} */ e) => {
+      e.stopPropagation();
+      open(/** @type {HTMLElement} */ (e.currentTarget));
+    } });
   }
 
-  /**
-   * Delete Space… (10-29): what it holds said first, and that Bring back has it for 30 days; the project and its chats
-   * stay.
-   * @param {string} id @param {string} name
-   */
-  async function deleteSpace(id, name) {
-    const goes = await api(`/space/${encodeURIComponent(id)}/goes`).catch(() => null);
-    const yes = await confirmDialog({ title: `Delete ${name}'s Space?`, description: deleteSpaceWords(goes), confirmLabel: "Delete Space", destructive: true });
-    if (!yes) return;
-    try {
-      await api(`/space/${encodeURIComponent(id)}`, { method: "DELETE" });
-      toast(spaceDeletedWords(name), "", { action: { label: "Undo", title: "Bring it back as it was", onClick: () => void bringSpaceBack(id, name, false) } });
-      void loadSpaces();
-    } catch (e) { cb.onToast?.(errOf(e), "err"); }
-  }
+  /** A machine's project as its Filament told it; null for one it has not told. @param {string} machine @param {string} id */
+  const projectThere = (machine, id) => desk?.machines.find((m) => m.id === machine)?.projects.find((p) => p.id === id) || null;
 
   /**
-   * Bring back its Space: as it was when it was deleted, opened — not by the delete's Undo, which stays where it was.
-   * @param {string} id @param {string} name @param {boolean} [open]
+   * The menu of a project other machines have and this one has not: a project's own, each item done on its machine; one
+   * more machines have, each one's under its name.
+   * @param {import("../rules/lists.js").Apart<import("./lib/desk.js").DeskChat>} dg @param {string} leaf @param {HTMLElement} anchor
    */
-  async function bringSpaceBack(id, name, open = true) {
-    try {
-      const got = await api(`/space/${encodeURIComponent(id)}/back`, { method: "POST" });
-      cb.onToast?.(backWords(`${name}'s Space is back`, got?.takenOut));
-      await loadSpaces();
-      if (open) cb.onSpace?.(id);
-    } catch (e) { cb.onToast?.(errOf(e), "err"); }
+  function projectMenuThere(dg, leaf, anchor) {
+    const items = dg.projects.flatMap(({ machine, id }, i) => {
+      const p = projectThere(machine.id, id);
+      const { makeSpace, ...acts } = projectActs({ name: leaf, on: machine.name }, {
+        ask: askThere(machine, id, pressThere),
+        say: (words, kind) => cb.onToast?.(words, kind),
+        open: () => openWholeOn(machine, routeFor("space", { id })),
+        // What moved there is told again by the app as it looks at that machine for it.
+        spaces: () => {},
+        moved: () => {},
+      });
+      const copyPath = p?.cwd ? { copyPath: () => void copyText(p.cwd, { what: "the path" }) } : {};
+      // A Space of the person's own is kept or deleted on its machine's page, from its own menu.
+      const list = p?.own
+        ? projectMenuItems({ real: false, space: true, back: false }, { ...acts, deleteSpace: undefined, ...copyPath }).filter((x) => x && !x.type)
+        : projectMenuItems({ real: true, space: !!p?.space, back: !!p?.back }, { ...acts, ...(p ? { makeSpace } : {}), ...copyPath }).filter(Boolean);
+      const off = offWords(machine);
+      const head = off || (dg.projects.length > 1 ? [machine.name, dg.projects.some((x) => x !== dg.projects[i] && x.machine.id === machine.id) && p?.cwd].filter(Boolean).join(" · ") : "");
+      return [...(i ? [{ type: "separator" }] : []), ...(head ? [{ type: "label", label: head }] : []), ...(off ? list.map((x) => (x.type ? x : { ...x, disabled: true, desc: "" })) : list)];
+    });
+    if (items.length) menu(items, { anchor, side: "bottom", align: "end" });
   }
 
   /**
@@ -3848,6 +4027,8 @@ export function createSidebar(host, cb, rail = null) {
      * names where a project is too, whatever the bar shows (app.js `runOnRunning`, `alsoOnMachines`).
      */
     deskEvery: () => desk?.machines || [],
+    /** Whether the app tells this page of the person's other machines. */
+    desked: () => !!desk,
     /**
      * Another machine's chat shown in place beside the bar, or none (lib/desk-guest.js): its row marked, this computer's
      * open chat's not. @param {{ machine: string, chain: string | null } | null} g

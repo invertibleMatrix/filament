@@ -101,7 +101,7 @@ export function phoneLists(desk, projects, { hidden = new Set(), inNow, marks, b
       if (p.archived || p.project === "none" || spaces.has(projectKey(m.id, p.project))) continue;
       const merge = mergeKey(p.remoteKey);
       const key = keyOf(m.id, p.project, merge);
-      const g = groups.get(key) || { key, name: p.name, merge, machines: [m], at: momentOf(p.seen), rows: [] };
+      const g = groups.get(key) || { key, name: p.name, merge, machines: [m], projects: [{ machine: m, id: p.project }], at: momentOf(p.seen), rows: [] };
       // Its chats name its folder.
       if (p.outside) g.name = "No Project";
       if (!g.rows.length && !(at && used.some((u) => u.key === key))) g.at = Math.max(g.at, momentOf(p.seen));

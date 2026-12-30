@@ -180,7 +180,7 @@ describe("the / panel and the box's picker", () => {
     assert.ok(alone);
     alone.dispatch("click");
     await settle();
-    assert.deepEqual(writes, [[null, false, policy, { upstream: "home", model: "codex/gpt-test" }]]);
+    assert.deepEqual(writes, [[null, false, policy, { upstream: "home", model: "codex/gpt-test" }, null]]);
     assert.equal(find(".fb-pinmenu"), null);
   });
 

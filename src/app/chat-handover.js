@@ -42,6 +42,8 @@ const STOOD = "stood.json";
 const ASKED_MOST = 5000;
 /** How often what goes by git is read again, where a file of it changed as it went. */
 const PACKS = 3;
+/** How many files changed here the other machine can be told of. */
+const KNOWN_MOST = 20_000;
 /** How many of the files both machines changed a sheet names; the rest are counted. */
 const CLASHES = 500;
 /** How often the chats' work is looked at while it is waited for. */
@@ -108,7 +110,7 @@ const GIVEN = new Set(["giving", "given", "done"]);
 /**
  * @param {{ dataDir: string, copiers: import("../services/move/copiers.js").Copiers, records: ReturnType<typeof import("../services/move/records.js").createMoveRecords<Going>>,
  *   packages: import("./sessions/chat-package.js").ChatPackages, owners: import("../services/chat-owner.js").ChatOwners,
- *   archive: () => import("../services/memory/archive.js").Archive, git: Pick<typeof import("../adapters/git/move-repo.js"), "goingWith" | "stateOf" | "differs" | "branchFor" | "commitsSince"> & Pick<typeof import("../adapters/git/by-git.js"), "byGit" | "commitsNamed" | "lfsNamed" | "packWork" | "standsAs"> & Pick<typeof import("../adapters/git/repo-back.js"), "gitOf" | "packGit" | "isIn"> & Pick<typeof import("./agent/remote-agents.js"), "repoKeyOf">,
+ *   archive: () => import("../services/memory/archive.js").Archive, git: Pick<typeof import("../adapters/git/move-repo.js"), "goingWith" | "stateOf" | "changedIn" | "differs" | "branchFor" | "commitsSince"> & Pick<typeof import("../adapters/git/by-git.js"), "byGit" | "commitsNamed" | "lfsNamed" | "packWork" | "standsAs"> & Pick<typeof import("../adapters/git/repo-back.js"), "gitOf" | "packGit" | "isIn"> & Pick<typeof import("./agent/remote-agents.js"), "repoKeyOf">,
  *   sessions: { leavingOf: (chat: string) => Promise<any>, summaryToLeave: (chat: string, signal: AbortSignal) => Promise<{ made: boolean, words: string | null }>, forgetAgentsOf: (chat: string) => void },
  *   settle: (chat: string) => Promise<void>,
  *   sessionTurns: Pick<import("../services/session-turns.js").SessionTurns, "acquire" | "release">, work: () => import("../core/running-state.js").RunningState,
@@ -625,7 +627,12 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
   async function proven(m, signal) {
     const { t } = m;
     const from = machine();
-    for (let changed = "", packs = 1; ; ) {
+    /** What git read otherwise there the last time. @type {Awaited<ReturnType<typeof compared>>} */
+    let last = null;
+    /** Of each folder it was, the files git here finds changed. @type {Record<string, string[]>} */
+    let known = {};
+    const unlike = (/** @type {string} */ words) => copyFailure(`git does not read the project on ${t.to.name} as it does here: ${words}`, "GIT_DIFFERS");
+    for (let packs = 1; ; ) {
       const packed = await pack(t, signal);
       const works = t.by ? JSON.stringify(await workPacked(m, signal)) : "";
       const trees = t.back ? await gitPacked(m, signal) : [];
@@ -641,7 +648,7 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
       const no = own?.bad && own.on !== t.branch ? own.bad : "";
       if (no && !GIVEN.has(t.state)) throw copyFailure(`${no}, made since you looked: look at it again`, "CHANGED");
       const ready = await ask(m, {
-        op: "ready", digest: packed.digest, seal: sealOf(t).toString("base64"), epoch: owners.get(t.transfer)?.epoch, stays: stayed(t), machine: t.going?.machine, ...gitOn(t),
+        op: "ready", digest: packed.digest, seal: sealOf(t).toString("base64"), epoch: owners.get(t.transfer)?.epoch, stays: stayed(t), machine: t.going?.machine, known, ...gitOn(t),
         roots: (t.going?.roots || []).map((r) => ({ key: r.key, was: r.spelled })),
         went: {
           at: now(), from: { name: from.name, system: system() }, to: { name: t.to.name, system: t.sheet?.there?.system || "" },
@@ -662,13 +669,22 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
       }
       if (t.back) return signal.throwIfAborted(); // joined to what stands there, it need not read as it does here
       const differ = await compared(t, ready.states, signal);
-      if (!differ) {
+      // Git there knows the files as here by now, as far as it can: each came whole, and those it lists otherwise all the same are told there.
+      const told = !!differ?.files && ready.knows === true && differ.same === last?.same;
+      if (told) log("info", `[move] a chat goes on though git lists other files as changed on ${t.to.name}: ${differ.words}`);
+      if (!differ || told) {
         stood(t, await git.gitOf(Object.fromEntries(Object.keys(ready.states).map((w) => [w, folderOf(t, w)])), { signal }));
         return signal.throwIfAborted();
       }
       // A program of the person's may have written here since it was read: once more, and what differs still is no such thing.
-      if (changed === differ) throw copyFailure(`git does not read the project on ${t.to.name} as it does here: ${differ}`, "GIT_DIFFERS");
-      changed = differ;
+      if (differ.files && ready.knows === true) {
+        known = Object.fromEntries(await Promise.all(Object.keys(ready.states).map(async (w) => [w, await git.changedIn(folderOf(t, w), signal)])));
+        if (Object.values(known).flat().length > KNOWN_MOST) throw unlike(differ.words);
+      } else if (differ.words === last?.words) {
+        if (differ.files) throw copyFailure(`git on ${t.to.name} takes other files for changed than here, which the Filament there is too old to put right: update it there, and try again`, "UPDATE");
+        throw unlike(differ.words);
+      }
+      last = differ;
       await landed(m, signal);
     }
   }
@@ -679,15 +695,22 @@ export function createChatHandover({ dataDir, copiers, records, packages, owners
     if (!t.sheet?.there || folder === t.sheet.there.folder) return;
     set(m, t.state, { by: /** @type {By} */ ({ ...t.by, way }), sheet: { ...t.sheet, there: { ...t.sheet.there, folder: String(folder) }, clone: { ...t.sheet.clone, way } } });
   };
-  /** Whether git reads each working folder the same on both machines; "" where it does. @param {Going} t @param {Record<string, any>} states @param {AbortSignal} signal */
+  /**
+   * What git reads otherwise on the other machine; null where it reads each working folder the same on both. `files`: only
+   * which of its files are changed; `same`: one for the very same difference, where its words name but a few files.
+   * @param {Going} t @param {Record<string, any>} states @param {AbortSignal} signal @returns {Promise<{ words: string, same: string, files: boolean } | null>}
+   */
   const compared = async (t, states, signal) => {
-    if (t.going?.needs.git && !Object.keys(states).length) return "it finds no repository there";
+    if (t.going?.needs.git && !Object.keys(states).length) return { words: "it finds no repository there", same: "", files: false };
+    /** @type {{ words: string, same: string, files: boolean }[]} */
+    const all = [];
     for (const [tree, there] of Object.entries(states)) {
       const folder = folderOf(t, tree);
-      const differ = git.differs(await git.stateOf(folder, { without: underOf(tree, stayed(t)), signal }), there);
-      if (differ) return `${folder}: ${differ}`;
+      const here = await git.stateOf(folder, { without: underOf(tree, stayed(t)), signal });
+      const words = git.differs(here, there);
+      if (words) all.push({ words: `${folder}: ${words}`, same: JSON.stringify([tree, here, there]), files: !git.differs({ ...here, changed: there.changed }, there) });
     }
-    return "";
+    return all.find((d) => !d.files) ?? (all.length ? { words: all[0].words, same: all.map((d) => d.same).join("\n"), files: true } : null);
   };
   /**
    * The decision, for all of them. Its intent is on the disk first: where the owner's record is lost after it, the chats

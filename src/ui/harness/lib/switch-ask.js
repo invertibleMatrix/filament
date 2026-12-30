@@ -302,9 +302,10 @@ export function switchAsked(ask, kept = {}) {
 
 /**
  * One side of a running turn's switch as the server says it (core/switch-kind.js `RunsOn`): the upstream its route
- * lands on, whether that is a coding agent's, the model, and the level, speed, tier and window it runs at.
+ * lands on, whether that is a coding agent's, the model, and the level, speed, tier and window it runs at; `title`, a
+ * coding agent's login by its name ("Claude Code · Work").
  * @typedef {{ upstream: string | null, agent: boolean, agentKey?: string | null, base: string, effort: string | null,
- *   fast: boolean, flex: boolean, codexSpeed?: string, window?: number | null }} RunsOnView
+ *   fast: boolean, flex: boolean, codexSpeed?: string, window?: number | null, title?: string }} RunsOnView
  */
 
 /**
@@ -333,7 +334,7 @@ export function switchAsked(ask, kept = {}) {
  * `taken` while the turn Filament starts there runs, and `ending` while the page reads how that turn ended; `ended` once
  * the turn's end said it owes the move. What the person sends meanwhile waits for that turn (app.js `movingBetween`).
  * @typedef {{ on: (RunsOnView & { name: string }) | null, takes?: string[] | null, pending: PendingSwitchView | null,
- *   switchFrom?: number | null, move: { name: string, carry: string | null, sideModel?: string | null, loop?: boolean, phase: "moving" | "owed" | "free" | "taken" | "ending", ended?: boolean } | null }} SwitchState
+ *   switchFrom?: number | null, move: { name: string, title?: string, carry: string | null, sideModel?: string | null, loop?: boolean, phase: "moving" | "owed" | "free" | "taken" | "ending", ended?: boolean } | null }} SwitchState
  */
 
 /**
@@ -356,6 +357,9 @@ export function switchAsked(ask, kept = {}) {
 /** A level as the card says it: the model's own where the name asks for none. @param {string | null | undefined} e */
 const levelSaid = (e) => (e ? /** @type {Record<string, { words: string }>} */ (LEVELS)[e]?.words || e : "the model's default");
 
+/** Where a move goes, by name: a coding agent by its login, since the model may stay the same; else the model. @param {{ name: string, title?: string } | null | undefined} m */
+export const movesTo = (m) => m?.title || prettyModel(m?.name);
+
 /**
  * What the person changed while the turn runs, in the card's words (core/switch-kind.js `switchWords`, each side named
  * as a person reads it): "the effort from High to Low", "the model from Claude Opus 5.5 to GLM-5.3", "the account from
@@ -369,7 +373,7 @@ export function switchedWhat(on, p) {
   /** @type {string[]} */
   const parts = [];
   if (ch.includes("model") || ch.includes("agent")) parts.push(`the model from ${prettyModel(on?.name)} to ${prettyModel(p.name)}`);
-  else if (ch.includes("upstream")) parts.push(`${p.account ? "the account" : "the provider"} from ${on?.upstream || "none"} to ${p.to?.upstream || "none"}`);
+  else if (ch.includes("upstream")) parts.push(`${p.account ? "the account" : "the provider"} from ${on?.title || on?.upstream || "none"} to ${p.to?.title || p.to?.upstream || "none"}`);
   if (ch.includes("window")) parts.push(`the context window from ${windowSaid(on?.window)} to ${windowSaid(p.to?.window)}`);
   if (ch.includes("effort")) parts.push(`the effort from ${levelSaid(on?.effort)} to ${levelSaid(p.to?.effort)}`);
   if (ch.includes("codexSpeed")) parts.push(`Codex speed from ${codexSpeedName(on?.codexSpeed)} to ${codexSpeedName(p.to?.codexSpeed)}`);
@@ -386,10 +390,9 @@ export function switchedWhat(on, p) {
 export function switchSides(sw, w) {
   const q = w?.question;
   const p = sw.pending;
-  const name = p?.name || sw.move?.name || "";
   return {
     from: sw.on?.agent && q?.from?.name ? q.from.name : prettyModel(sw.on?.name),
-    to: q?.to?.name && !q.loop ? q.to.name : p?.account && p.to?.upstream ? `${prettyModel(name)} on ${p.to.upstream}` : prettyModel(name),
+    to: q?.to?.name && !q.loop ? q.to.name : !p ? movesTo(sw.move) : (p.kind === "engine" && p.to?.title) || (p.account && p.to?.upstream ? `${prettyModel(p.name)} on ${p.to.title || p.to.upstream}` : prettyModel(p.name)),
   };
 }
 
@@ -517,14 +520,15 @@ function switchNowWords(sw, p) {
  * turn does. Answered, it says what will happen, with the way to change the answer; a turn that could not follow it says
  * why, with Try again; one whose engine follows no such change inside a turn (`stays`) says so, asking nothing; a move
  * under way says where the chat goes, and that what is sent meanwhile waits for its turn.
- * @param {SwitchState} sw @param {SwitchNowKept} [kept]
+ * @param {SwitchState} sw @param {SwitchNowKept} [kept] @param {{ told?: boolean }} [o]  `told`: the turn that goes on is on
+ *   the screen, and its own first row says who took over (turn-words.js), so nothing more stands under its work
  */
-export function switchNow(sw, kept = {}) {
+export function switchNow(sw, kept = {}, { told = false } = {}) {
   const p = sw.pending;
   const move = sw.move && sw.move.phase !== "taken" && sw.move.phase !== "ending" ? sw.move : null;
   if (!move && !p) {
-    if (!sw.switchFrom || !(sw.on || sw.move?.phase === "taken")) return null;
-    return { line: `${prettyModel(sw.on?.name || sw.move?.name)} is continuing your message from turn ${sw.switchFrom} after the model switch.`, label: "", card: null };
+    if (told || !sw.switchFrom || !(sw.on || sw.move?.phase === "taken")) return null;
+    return { line: `${movesTo(sw.on || sw.move)} is taking over your message from turn ${sw.switchFrom}.`, label: "", card: null };
   }
   if (!move && p && p.asks === false) return { line: switchNowWords(sw, p), label: WHILE, card: null };
   const engine = p?.kind === "engine";

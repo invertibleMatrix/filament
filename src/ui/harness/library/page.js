@@ -19,6 +19,7 @@ import { renderMemoryBrowser } from "./memory.js";
 import { renderPlugins, tabOf } from "./plugins.js";
 import { renderAccounts } from "./accounts.js";
 import { AGENTS_LABEL } from "../../lib/agents-page.js";
+import { machineCrumb } from "../lib/machine-chip.js";
 
 /** The Library's pages (router.js LIBRARY_PAGES), in the left bar's order: its name, glyph and line. */
 export const LIBRARY = Object.freeze({
@@ -98,6 +99,7 @@ export function renderLibrary(host, at, cb) {
   const root = h("div", { class: "library", "data-page": page },
     h("div", { class: "settings-top lib-top" },
       h("span", { class: "settings-crumb lib-crumb" },
+        machineCrumb(),
         h("span", { class: "lib-crumb-ic", "aria-hidden": "true", html: /** @type {any} */ (ICONS)[it.icon] || "" }),
         "Library", sep(), skill ? h("span", {}, it.label) : h("span", { class: "lib-crumb-at" }, it.label),
         ...(skill ? [sep(), h("span", { class: "lib-crumb-at" }, `$${skill}`)] : [])),

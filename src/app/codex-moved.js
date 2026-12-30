@@ -192,6 +192,8 @@ export function codexConfigMoved(cfg, { identityOf, hasThreads, again = false })
     next = { ...rest, routes, upstreams: rest.upstreams.filter((/** @type {any} */ u) => !gone.has(u.id)) };
     const order = next.sessions?.fallbackOrder;
     if (order) next.sessions = { ...next.sessions, fallbackOrder: orderAs(order, gone, id) };
+    const presets = next.sessions?.fallbackPresets;
+    if (Array.isArray(presets)) next.sessions = { ...next.sessions, fallbackPresets: presets.map((/** @type {any} */ p) => orderAs(p, gone, id)) };
   }
   return { cfg: next, to, took: [...homes.keys()], went, apart };
 }

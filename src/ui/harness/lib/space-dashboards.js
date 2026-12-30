@@ -182,6 +182,14 @@ export function tabOf(d, now) {
 }
 
 /**
+ * A Space's app or dashboard as its row in the left bar says it, in words: this machine's bar draws its own from it, and
+ * another machine's is told it (lib/chat-rows.js `projectsSaid`).
+ * @typedef {{ key: string, label: string, tip: string, draft: boolean, paused: boolean, fault: boolean, held: boolean, app: boolean }} AppSaid
+ * @param {any} d  one of `GET /api/spaces`'s apps @param {number} now @returns {AppSaid}
+ */
+export const appSaid = (d, now) => ({ key: String(d.name), ...tabOf(d, now), app: d.type === "app" });
+
+/**
  * The bar over a dashboard's page: what it is now, in words — "Live · read 40 s ago", a draft, paused — and the press it
  * offers: Refresh, Keep…, Resume, Stop for a button running; beside a draft, its live version to see (`live`: that one
  * shown), or the draft.

@@ -37,16 +37,18 @@ export function projectMenuItems({ real, space, back }, a) {
   ];
 }
 
-export const PROJECT_ARCHIVED = "Project archived: its chats stay in the archive, and nothing in it runs by itself until you bring it back";
+/** `on`, here and below: the machine that has the project; "" for this computer. @param {string} [on] */
+export const projectArchivedWords = (on = "") => `Project archived${on && ` on ${on}`}: its chats stay in the archive, and nothing in it runs by itself until you bring it back`;
 /**
  * What goes with a project deleted, its Space said before the press (HarnessV4_SpacesPlugins_Plan A5): nothing when nobody used it.
- * @param {{ words?: string, kept?: string } | null} goes  `GET /space/:project/goes`'s
+ * @param {{ words?: string, kept?: string } | null} goes  `GET /space/:project/goes`'s @param {string} [on]
  */
-export const deleteProjectWords = (goes) =>
-  ["Every session under it, their turns, learned items and its dossier go with it.", goes?.words, "The folder and its files stay.", goes?.kept, "This cannot be undone."].filter(Boolean).join(" ");
-/** …and with its Space deleted alone. @param {{ words?: string } | null} goes */
-export const deleteSpaceWords = (goes) =>
+export const deleteProjectWords = (goes, on = "") =>
+  [on && `It is on ${on}.`, "Every session under it, their turns, learned items and its dossier go with it.", goes?.words, "The folder and its files stay.", goes?.kept, "This cannot be undone."].filter(Boolean).join(" ");
+/** …and with its Space deleted alone. @param {{ words?: string } | null} goes @param {string} [on] */
+export const deleteSpaceWords = (goes, on = "") =>
   [
+    on && `It is on ${on}.`,
     String(goes?.words || "").replace(/^Its Space goes too: /, "It holds "),
     "Its routines and kept dashboards stop, a button running in one too; the project and its chats stay, and its chats have no space tool from their next message.",
     "Bring it back as it was from the project's menu, for 30 days.",

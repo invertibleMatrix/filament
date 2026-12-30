@@ -56,6 +56,8 @@ const HARNESS_HASH = /^#\/[^\s#]*$/;
  * id>`, an id as a chat on another machine is named (http/admin/remote.js `LEAD_CHAT`).
  */
 export const CHAT_HASH = /^#\/task\/[A-Za-z0-9_-]{1,64}$/;
+/** A project's Space's address in a harness (src/ui/harness/lib/router.js `routeFor`), at one of its tabs or none. */
+const SPACE_HASH = /^#\/space\/[\w.:%-]{1,120}(?:\/[\w.:%-]{1,120})?$/;
 
 /**
  * What This computer's page asks to show in place (harness-preload.cjs `showChat`), read as the app takes it: the
@@ -138,7 +140,8 @@ export const zoomRows = ({ page, zoomed }) => {
 
 /**
  * @typedef {{ id: string, name: string, status: import("./machines.js").MachineStatus, why: string | null, active: boolean, slot: number | null, local: boolean, waiting: number, color: string, icon: string, note?: string, working?: number, over?: NonNullable<ReturnType<typeof overloadOf>> }} RailRow
- *   `working`: how many of its turns are at work, where that is known; `over`: what it is overloaded in, where it is
+ *   `working`: how many of its turns are at work, where that is known; `over`: what it is overloaded in, where it is;
+ *   `name`: This computer's is its own, as the other machines know it, where the app knows it
  * @typedef {"new" | "bar" | "update" | "cancel" | "off" | "on"} RailAct  what a machine's buttons in the popover do
  * @typedef {{ label: string, click?: () => void, type?: "radio" | "checkbox", checked?: boolean, enabled?: boolean, swatch?: string, submenu?: MenuRow[] } | { type: "separator" }} MenuRow
  *   a row of a machine's own menu, as Electron's menu takes it; `swatch`: a colour's dot beside it (#rrggbb), which the app draws
@@ -169,6 +172,8 @@ export function railRows(machines, watched, active, waiting = () => 0, noteOf = 
 }
 
 const STATUS_WORDS = { online: "connected", reconnecting: "reconnecting", offline: "offline", disconnected: "disconnected" };
+/** An address of a machine's as a whole, which another machine has too: Settings, a page of the Library's, Artifacts, Home. */
+const WHOLE_PAGE = /^#\/(?:settings(?:\/[\w-]+)?|library\/[\w-]+|artifacts|your-space)$/;
 /** What a disconnected machine's row says it takes: a pick connects it again (`select`). */
 const PICK_TO_CONNECT = "pick it to connect again";
 /** A disconnected machine's state: never asked, so never reconnecting nor offline. @type {Watched} */
@@ -239,7 +244,7 @@ export function railState(rows, { dark, colors = null, mod = "Ctrl+", bar = 0, a
         return (
           `<div class="machine" role="none"><div class="row s-${r.status}${r.active ? " on" : ""}" role="none">` +
           `<button type="button" class="pick" role="menuitemradio" aria-checked="${r.active}" data-machine="${esc(r.id)}" title="${esc(tip)}" aria-label="${esc(label)}"${online ? ` aria-describedby="load-${esc(r.id)}"` : ""}>` +
-          `<i class="dot"></i><span class="mi c-${esc(r.color)}">${glyphOf(r.icon)}</span><span class="nm"><b>${esc(r.name)}</b><small>${online ? `<span data-system="${esc(r.id)}"></span><span>${esc(why)}</span>` : esc(why)}</small></span>` +
+          `<i class="dot"></i><span class="mi c-${esc(r.color)}">${glyphOf(r.icon)}</span><span class="nm"><b>${esc(r.name)}</b><small>${r.local && r.name !== LOCAL_NAME ? `<span>${LOCAL_NAME}</span>` : ""}${online ? `<span data-system="${esc(r.id)}"></span>` : ""}<span>${esc(why)}</span></small></span>` +
           (r.over ? `<span class="over">${esc(r.over.label)}</span>` : "") +
           (r.waiting ? `<span class="ct">${countWords(r.waiting)}</span>` : "") +
           `<span class="tick">${r.active ? TICK_SVG : ""}</span>${r.slot ? `<kbd>${esc(`${mod}${r.slot}`)}</kbd>` : "<kbd></kbd>"}</button>` +
@@ -262,16 +267,24 @@ export function railState(rows, { dark, colors = null, mod = "Ctrl+", bar = 0, a
  * What a harness page of the window hears for its chip: shown once another machine is kept, the machine the page is —
  * its name, its state, its colour and icon —, how many chats wait on you on the others, whether its popover is open,
  * — another machine's page — the room the window's controls take over its top row (`lentFrame`), and `over`, where a
- * machine is overloaded: what this one is in (`here`), and how many others are. Nothing of any other machine but those
- * counts.
+ * machine is overloaded: what this one is in (`here`), and how many others are. `at`: the machine whose page the page's
+ * chat is shown over (`showChat`). The chip is then that one's, as Settings and every page of the window are, and
+ * `runs` the page's own machine, where its chat runs: one button that named whichever chat was open sent a person to
+ * the wrong machine's Accounts & limits (the owner's of 12-30). Nothing of any other machine but those counts, and that
+ * one's look; its name only where the page's machine is the person's own too (`ours`).
  * @param {readonly RailRow[]} rows @param {string} id  the page's machine
- * @param {{ open?: boolean, frame?: { left: number, right: number } | null }} [o]
+ * @param {{ open?: boolean, frame?: { left: number, right: number } | null, at?: string | null, ours?: boolean }} [o]
  */
-export function pageState(rows, id, { open = false, frame = null } = {}) {
-  const me = rows.find((r) => r.id === id);
-  const waiting = rows.reduce((n, r) => n + (r.id === id ? 0 : r.waiting), 0);
-  const over = { here: me?.over?.says ?? "", others: rows.filter((r) => r.id !== id && r.over).length };
-  return { shown: rows.length > 1, name: me?.name ?? "", status: me?.status ?? "reconnecting", color: me?.color ?? "", icon: me?.icon ?? "", waiting, open: !!open, frame, ...(over.here || over.others ? { over } : {}) };
+export function pageState(rows, id, { open = false, frame = null, at = null, ours = true } = {}) {
+  const here = at ?? id;
+  const me = rows.find((r) => r.id === here);
+  const waiting = rows.reduce((n, r) => n + (r.id === here ? 0 : r.waiting), 0);
+  const mine = ours || at === null;
+  const over = { here: (mine && me?.over?.says) || "", others: rows.filter((r) => r.id !== here && r.over).length };
+  const own = at === null ? null : rows.find((r) => r.id === id);
+  const runs = own ? { name: own.name, color: own.color, icon: own.icon } : null;
+  const name = !me ? "" : mine ? me.name : me.local ? LOCAL_NAME : "Your machine";
+  return { shown: rows.length > 1, name, status: (mine ? me : own)?.status ?? "reconnecting", color: me?.color ?? "", icon: me?.icon ?? "", waiting, open: !!open, frame, ...(over.here || over.others ? { over } : {}), ...(runs ? { runs } : {}) };
 }
 
 /**
@@ -418,6 +431,12 @@ button{margin-top:8px;font:inherit;font-weight:600;padding:6px 14px;border-radiu
 }
 
 /**
+ * This computer as the machine whose chat shows in place over another's page (`createRail`'s `mine`): its Filament's id
+ * and address, what a page of its own is made with — the bridge Filament's page here has —, and `own`, which has the app
+ * take that page for one of its windows'.
+ * @typedef {{ id: string, origin: string, prefs: object, preload: string, own: (contents: any) => void }} Mine
+ */
+/**
  * @typedef {{ view: any, at: string | null, page?: string, shown: string, opening: boolean, popups: Set<any>, wanted?: { hash: string, asked: number } | null,
  *   only?: string, chat?: string, moves?: number, update?: import("./machines.js").Update | null, updating?: boolean,
  *   ended?: boolean, typed?: number, pressed?: number, carry?: [string, string][] | null, loadedAt?: string, updateWhy?: string, renewing?: { keys: boolean } | null, lastUsed?: number }} RemoteView
@@ -540,7 +559,7 @@ export function pageKept(said) {
  * pressed in it for `TYPED_MS`. A page that moves takes what it kept for this tab with it (`carryFor`).
  * @param {{ win: any, View: any, sessionOf: (partition: string) => any, railPage: string, railPreload: string, machinePreload?: string,
  *   machines: () => Machine[], localWatched: () => Watched, asleep?: (id: string) => boolean, look: () => { dark: boolean, colors: { color: string, symbolColor: string } | null },
- *   guard: (contents: any, o: { originOf: () => string | null, prefs: object, onChild: (child: any) => void }) => void, grants: (ses: any, originOf: () => string | null) => void,
+ *   guard: (contents: any, o: { originOf: () => string | null, prefs: object, machine: string, onChild: (child: any) => void }) => void, grants: (ses: any, originOf: () => string | null) => void,
  *   pick?: typeof pickRoute, log?: (line: string) => void, now?: () => number, every?: typeof setInterval, stopEvery?: typeof clearInterval, platform?: string,
  *   keep?: { add: (m: { id: string, name: string, routes: import("./machines.js").Route[], partition?: string }) => Machine, remove: (id: string) => boolean, off?: (id: string, off: boolean) => Machine | null, rename?: (id: string, name: string) => Machine | null,
  *     look?: (id: string, look: { color?: string | null, icon?: string | null }) => unknown },
@@ -548,7 +567,7 @@ export function pageKept(said) {
  *   ownId?: () => string | null | Promise<string | null>, peers?: () => Promise<import("./tailnet-peers.js").TailnetLook>,
  *   waiting?: (id: string) => number, working?: (id: string) => number | null, spells?: (id: string) => readonly import("../../src/services/machine-overload.js").Spell[], busy?: (id: string) => boolean,
  *   loads?: Pick<ReturnType<typeof import("./loads.js").createLoads>, "of" | "watch"> | null, openHere?: (hash: string) => void, tint?: (colors: { color: string, symbolColor: string } | null) => void,
- *   browserOf?: (id: string) => { lift: (win: any) => void, parkAll: (win: any) => void } | null, onGuest?: (g: { id: string, hash: string | null }) => void,
+ *   browserOf?: (id: string) => { lift: (win: any, by: string) => void, parkAll: (win: any, by: string) => void } | null, onGuest?: (g: { id: string, hash: string | null }, over: string) => void, onShow?: (id: string) => void, mine?: (() => Mine | null) | null, ownName?: () => string, isOwn?: (id: string) => boolean,
  *   updateHere?: () => void, updateFailed?: (detail: string) => void, appVersion?: string, updateThere?: ReturnType<typeof import("./update-there.js").createUpdateThere> | null, sshPair?: typeof pairOverSsh,
  *   leftBar?: { hidden: () => Promise<ReadonlySet<string> | null>, move: (id: string, hide: boolean) => Promise<string | null> } | null, menuWaitMs?: number,
  *   group?: Pick<import("./machine-group.js").MachineGroup, "offer" | "join" | "goes" | "remove"> | null, askRemove?: (q: { name: string, brought: string[] }) => Promise<{ lost: boolean, also: boolean } | null>, warn?: (message: string, detail: string) => void }} o
@@ -562,7 +581,9 @@ export function pageKept(said) {
  *   colours of the machine's page that shows — null, This computer's; `browserOf`: a machine's chats' pages this app
  *   holds (lib/machine-browser.js), drawn over its view's Browser pane — put back on top as its view comes to the front,
  *   parked as it goes from sight; `onGuest`: the chat shown in place moved — its address there as its page went to it,
- *   null as it stopped showing there (`showChat`); `updateHere`: this app's update taken up, asked by a machine's update
+ *   null as it stopped showing there (`showChat`) —, told with the machine whose page it lies over; `onShow`: another
+ *   machine's page came before the person, or This computer's; `mine`: This computer as another machine's page has it,
+ *   whose chats show in place over that page's column too; `updateHere`: this app's update taken up, asked by a machine's update
  *   page (`updatePage`); `appVersion`: this app's version, `updateThere`: another machine's Filament updated to it
  *   (lib/update-there.js) — its ⋯ menu's Update Filament, the popover's Update all machines, its update page's —, followed
  *   until it answers on it (`followUpdate`); `sshPair`: a code made on a machine added by `ssh://`, over SSH (add-machine.js
@@ -573,7 +594,7 @@ export function pageKept(said) {
  *   one of them goes from all of them, null where the person did not say so; `warn`: something of it said
  *   that is still theirs to do, or that did not go
  */
-export function createRail({ win, View, sessionOf, railPage, railPreload, machinePreload = "", machines, localWatched, asleep = () => false, look, guard, grants, pick = pickRoute, log = () => {}, now = Date.now, every = setInterval, stopEvery = clearInterval, platform = process.platform, keep = { add: () => { throw new Error("no machines file"); }, remove: () => false, off: () => null }, check = checkMachine, onPaired = () => {}, letAgentsGo = async () => {}, linkAgents, deviceName = deviceNameHere, claimMs = 20_000, menu = () => {}, confirm = async () => false, ownId = () => null, peers = () => tailnetFilaments(), waiting = () => 0, working = () => null, spells = () => [], loads = null, openHere = () => {}, busy = () => false, tint = () => {}, browserOf = () => null, onGuest = () => {}, updateHere = () => {}, updateFailed = () => {}, appVersion = "", updateThere = null, sshPair = pairOverSsh, leftBar = null, menuWaitMs = 1500, group = null, askRemove = async () => null, warn = () => {} }) {
+export function createRail({ win, View, sessionOf, railPage, railPreload, machinePreload = "", machines, localWatched, asleep = () => false, look, guard, grants, pick = pickRoute, log = () => {}, now = Date.now, every = setInterval, stopEvery = clearInterval, platform = process.platform, keep = { add: () => { throw new Error("no machines file"); }, remove: () => false, off: () => null }, check = checkMachine, onPaired = () => {}, letAgentsGo = async () => {}, linkAgents, deviceName = deviceNameHere, claimMs = 20_000, menu = () => {}, confirm = async () => false, ownId = () => null, peers = () => tailnetFilaments(), waiting = () => 0, working = () => null, spells = () => [], loads = null, openHere = () => {}, busy = () => false, tint = () => {}, browserOf = () => null, onGuest = () => {}, onShow = () => {}, mine = null, ownName = () => "", isOwn = () => false, updateHere = () => {}, updateFailed = () => {}, appVersion = "", updateThere = null, sshPair = pairOverSsh, leftBar = null, menuWaitMs = 1500, group = null, askRemove = async () => null, warn = () => {} }) {
   const wc = win.webContents;
   /** @type {Machine[]} */
   let list = [];
@@ -630,7 +651,9 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
   /**
    * Another machine's chat shown in place (the remote desk of 11-22): its view over This computer's column beside its
    * list, at `rect` in the window's units — null while something of This computer's page lies over that column, its
-   * view then out of sight —, while This computer shows. @type {{ id: string, rect: Rect | null } | null}
+   * view then out of sight —, while This computer shows. Over the column of another machine's page shown whole, where
+   * that is one of the person's own and lists the others too (`over`), while that one shows; This computer's own chat may
+   * be the one shown there (`mine`). @type {{ id: string, rect: Rect | null, over: string } | null}
    */
   let guest = null;
   const zoomOf =(/** @type {any} */ c = wc) => {
@@ -643,6 +666,11 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
 
   const shown = () => list.length > 1;
   const machineOf = (/** @type {string} */ id) => pairing.get(id) || list.find((m) => m.id === id) || null;
+  /** This computer by its Filament's id, as the machine whose chat shows over another's page; null for any other id. @param {string} id @returns {Machine | null} */
+  const mineOf = (id) => {
+    const me = mine?.();
+    return me && me.id === id ? { id, name: LOCAL_NAME, routes: [{ kind: "url", url: me.origin }], partition: "", addedAt: null } : null;
+  };
   const statusOf = (/** @type {string} */ id) => {
     if (id === LOCAL_ID) return localWatched();
     if (machineOf(id)?.off) return OFF_WATCHED;
@@ -650,7 +678,7 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     return w && w.status !== "online" && asleep(id) ? { ...w, status: /** @type {const} */ ("offline"), why: "asleep" } : w;
   };
   const alive = (/** @type {any} */ v) => !!v && !v.webContents.isDestroyed();
-  const rowsNow = () => railRows(list, statusOf, active, waiting, (id) => updates.get(id)?.note ?? null, working, spells);
+  const rowsNow = () => railRows(list.map((m) => (m.local ? { ...m, name: ownName() || m.name } : m)), statusOf, active, waiting, (id) => updates.get(id)?.note ?? null, working, spells);
   /** Whether a machine's Filament is older than this app's, as it last answered: one this app may update. @param {Machine} m */
   const older = (m) => !m.local && !m.off && !!appVersion && !!versions.get(m.id) && isNewer(appVersion, String(versions.get(m.id)));
   /** Whether this app updates a machine now: one asked and not failed. @param {string} id */
@@ -662,10 +690,10 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
   const behind = () => (updateThere && appVersion ? list.filter((m) => older(m) && !updates.has(m.id)) : []);
   /** The page a machine is in the window: This computer's, or its view's while that lives. @param {string} id */
   const pageOf = (id) => (id === LOCAL_ID ? wc : views.get(id) && alive(views.get(id)?.view) ? views.get(id)?.view.webContents : null);
-  /** The chat shown in place, while it is in sight: This computer showing, its place given, its view alive. */
-  const guestShown = () => (!!guest && active === LOCAL_ID && !!guest.rect && alive(views.get(guest.id)?.view) ? guest : null);
-  /** The machine whose page is before the person: the one showing, else the chat shown in place's, else This computer. */
-  const showing = () => (active !== LOCAL_ID ? active : (guestShown()?.id ?? LOCAL_ID));
+  /** The chat shown in place, while it is in sight: the page it lies over showing, its place given, its view alive. */
+  const guestShown = () => (!!guest && active === guest.over && !!guest.rect && alive(views.get(guest.id)?.view) ? guest : null);
+  /** The machine whose page is before the person: the chat shown in place's, else the one showing. */
+  const showing = () => guestShown()?.id ?? active;
   /** A view's page's address with the chat alone's query where it shows one. @param {RemoteView} v */
   const pageUrl = (v) => (v.only ? `${v.page}${String(v.page).includes("?") ? "&" : "?"}${v.only}` : String(v.page));
   /** An address's hash. @param {string} url */
@@ -676,12 +704,12 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
       return "";
     }
   };
-  /** The chat shown in place gone from it: This computer's page told. */
+  /** The chat shown in place gone from it: the page it lay over told. */
   const unguest = () => {
     if (!guest) return;
-    const id = guest.id;
+    const { id, over } = guest;
     guest = null;
-    onGuest({ id, hash: null });
+    onGuest({ id, hash: null }, over);
   };
 
   /** Each harness page told its chip's state — only what moved —; `again`: that one told whatever it heard before. @param {string | null} [again] */
@@ -694,7 +722,8 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
       // A chat shown in place is lent what of the controls' room lies over its column alone.
       const at = placed && placed.id === id ? placed.rect : null;
       const frame = id === LOCAL_ID ? null : lentFrame({ platform, full: !!win.isFullScreen?.(), area, zoom: zoomOf(page), at, width: at ? win.getContentSize()[0] : 0 });
-      const s = pageState(rows, id, { open: popping?.from === id, frame });
+      const over = guest?.id === id && active === guest.over ? guest.over : null;
+      const s = pageState(rows, mineOf(id) ? LOCAL_ID : id, { open: popping?.from === id, frame, at: over, ours: !!mineOf(id) || isOwn(id) });
       const said = JSON.stringify(s);
       if (said === told.get(id) && again !== id) continue;
       told.set(id, said);
@@ -763,7 +792,7 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     const m = machineInSlot(list, slotOfInput(input, platform) ?? 0);
     if (!m) return;
     e.preventDefault();
-    select(m.id);
+    go(m.id);
   };
   wc.on("before-input-event", keys);
 
@@ -1180,7 +1209,7 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     told.delete(id);
     tints.delete(id);
     evictedKept.set(id, pairs);
-    browserOf(id)?.parkAll(win);
+    browserOf(id)?.parkAll(win, id);
     try {
       win.contentView.removeChildView(v.view);
     } catch {}
@@ -1190,7 +1219,7 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     closePopups(v);
   };
   /** A view out of sight that nothing holds open: not shown whole or in place, not paired, opening or renewing, no window of its page's open. @param {string} id @param {RemoteView} v @param {string | null} keepId */
-  const evictable = (id, v, keepId) => id !== active && id !== keepId && guest?.id !== id && !pairing.has(id) && !v.opening && !v.renewing && v.popups.size === 0;
+  const evictable = (id, v, keepId) => id !== active && id !== keepId && guest?.id !== id && guest?.over !== id && !pairing.has(id) && !v.opening && !v.renewing && v.popups.size === 0;
   /**
    * Reclaim idle hidden remote views past `IDLE_VIEW_MS` or over `MAX_IDLE_VIEWS` (oldest-used first): each read first,
    * and let go of only where its page says and holds nothing a load does not keep (files attached and not sent) — what it
@@ -1224,10 +1253,14 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
       had.lastUsed = now();
       return had;
     }
-    arm(m);
-    const prefs = remotePrefs(m);
-    // Its one bridge, its page's alone: the windows its pages open are made with `prefs`, none of it.
-    const view = new View({ webPreferences: machinePreload ? { ...prefs, preload: machinePreload } : prefs });
+    const me = mineOf(m.id) ? mine?.() : null;
+    if (!me) arm(m);
+    const prefs = me ? me.prefs : remotePrefs(m);
+    // Its one bridge, its page's alone: the windows its pages open are made with `prefs`, none of it. This computer's
+    // own is Filament's page here, with the bridge and the session that has.
+    const preload = me ? me.preload : machinePreload;
+    const view = new View({ webPreferences: preload ? { ...prefs, preload } : prefs });
+    me?.own(view.webContents);
     nameRenderer(view.webContents, `the page of ${m.name}`);
     view.setBackgroundColor?.(look().dark ? "#1e1e1e" : "#ffffff");
     /** @type {RemoteView} */
@@ -1236,6 +1269,7 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     guard(view.webContents, {
       originOf: () => v.at,
       prefs,
+      machine: me ? "" : m.id,
       onChild: (/** @type {any} */ child) => {
         v.popups.add(child);
         child.on?.("closed", () => v.popups.delete(child));
@@ -1258,10 +1292,13 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
       } catch {}
       if (origin !== v.at) return;
       v.chat = hashOf(url);
-      if (guest?.id === m.id) onGuest({ id: m.id, hash: v.chat });
+      if (guest?.id === m.id) onGuest({ id: m.id, hash: v.chat }, guest.over);
     };
     view.webContents.on("did-navigate-in-page", (/** @type {any} */ _e, /** @type {string} */ url, /** @type {boolean} */ main) => void (main !== false && moved(url)));
-    view.webContents.on("did-navigate", (/** @type {any} */ _e, /** @type {string} */ url) => moved(url));
+    view.webContents.on("did-navigate", (/** @type {any} */ _e, /** @type {string} */ url) => {
+      anew(m.id);
+      moved(url);
+    });
     // Its Filament's page that did not load — the machine went, its certificate is another: the app's page says so. Not
     // while a pairing has the view: the claim's own load says how it went, and the app's page would cut it off.
     view.webContents.on("did-fail-load", (/** @type {any} */ _e, /** @type {number} */ code, /** @type {string} */ desc, /** @type {string} */ url, /** @type {boolean} */ main) => {
@@ -1300,12 +1337,12 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
   /** @param {string} id */
   const drop = (id) => {
     const v = views.get(id);
-    if (guest?.id === id) unguest();
+    if (guest?.id === id || guest?.over === id) unguest();
     views.delete(id);
     watched.delete(id);
     told.delete(id);
     tints.delete(id);
-    browserOf(id)?.parkAll(win);
+    browserOf(id)?.parkAll(win, id);
     if (!v) return;
     try {
       win.contentView.removeChildView(v.view);
@@ -1349,33 +1386,23 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
   };
 
   /**
-   * The view showing on top of the window's pages — the agent's browser page placed after them included —, that
-   * machine's chats' pages this app holds over its view (`browserOf`), and the app's page over everything while the
-   * popover or the Add sheet shows.
+   * The view showing on top of the window's pages — the agent's browser page placed after them included —, the chat
+   * shown in place over it, each with that machine's chats' pages this app holds over its view (`browserOf`), and the
+   * app's page over everything while the popover or the Add sheet shows.
    */
   const raise = () => {
     if (gone || win.isDestroyed()) return;
-    const id = showing();
-    const v = views.get(id);
-    const wantView = id !== LOCAL_ID && v && alive(v.view) ? v.view : null;
+    const ids = [...new Set([active, showing()])].filter((id) => id !== LOCAL_ID && alive(views.get(id)?.view));
     const wantRail = alive(rail) && (adding || popping) ? rail : null;
+    const want = [...ids.map((id) => views.get(id)?.view), ...(wantRail ? [wantRail] : [])];
     const kids = Array.isArray(win.contentView?.children) ? win.contentView.children : null;
-    const alreadyTop =
-      kids !== null &&
-      (wantView && wantRail
-        ? kids.length >= 2 && kids[kids.length - 2] === wantView && kids[kids.length - 1] === wantRail
-        : wantRail
-          ? kids[kids.length - 1] === wantRail
-          : wantView
-            ? kids[kids.length - 1] === wantView
-            : true);
-    if (alreadyTop) {
-      if (wantView) browserOf(id)?.lift(win);
+    if (kids !== null && want.every((v, i) => kids[kids.length - want.length + i] === v)) {
+      for (const id of ids) browserOf(id)?.lift(win, id);
       return;
     }
-    if (wantView) {
-      win.contentView.addChildView(wantView);
-      browserOf(id)?.lift(win);
+    for (const id of ids) {
+      win.contentView.addChildView(views.get(id)?.view);
+      browserOf(id)?.lift(win, id);
     }
     if (wantRail) win.contentView.addChildView(wantRail);
   };
@@ -1405,6 +1432,16 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     undragCss = want;
     if (want) undragged = Promise.resolve(wc.insertCSS(want)).catch(() => null);
   };
+  /** Another machine's page a chat lies over, its column's drag regions off as This computer's are: whose, and the key of its CSS. @type {{ id: string, page: any, key: Promise<string | null> } | null} */
+  let under = null;
+  /** @param {string} id  the machine whose page a chat lies over now, "" for none */
+  const undragUnder = (id) => {
+    const page = id ? pageOf(id) : null;
+    if (page === (under?.page ?? null)) return;
+    const was = under;
+    under = page ? { id, page, key: Promise.resolve(page.insertCSS?.(UNDRAG_COLUMN_CSS)).catch(() => null) } : null;
+    void was?.key.then((k) => k && !was.page.isDestroyed?.() && was.page.removeInsertedCSS(k)).catch(() => {});
+  };
   // Its page loaded anew has none of it: put in again while covered. One put in as the new page came, before its
   // dom-ready, is in that page: taken out, or it would stay once nothing covers it (a key the page holds not is nothing).
   wc.on("dom-ready", () => {
@@ -1415,12 +1452,14 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     undrag();
   });
   // This computer's page loaded anew knows of no chat it showed in place: that chat goes from over its column.
-  wc.on("did-navigate", () => {
-    if (!guest || gone) return;
+  wc.on("did-navigate", () => anew(LOCAL_ID));
+  /** A page loaded anew: the chat that lay over its column goes. @param {string} id */
+  function anew(id) {
+    if (guest?.over !== id || gone) return;
     guest = null;
     layout();
     tell();
-  });
+  }
   const layout = () => {
     if (gone || win.isDestroyed()) return;
     if (!shown()) {
@@ -1434,6 +1473,7 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     const placed = guestShown();
     covered = at.over || at.view ? "all" : placed ? "column" : "";
     undrag();
+    undragUnder(placed && placed.over !== LOCAL_ID ? placed.over : "");
     if (at.over) {
       const r = railOf();
       applyView(r, at.over, true);
@@ -1443,7 +1483,7 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
       if (bounds) v.lastUsed = now();
       applyView(v.view, bounds, !!bounds);
       // Its chats' pages drawn over its Browser pane go from sight with it.
-      if (!bounds) browserOf(id)?.parkAll(win);
+      if (!bounds) browserOf(id)?.parkAll(win, id);
     }
     raise();
     dress();
@@ -1476,8 +1516,8 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
   const sync = () => {
     list = machines();
     const away = (/** @type {string} */ id) => !machineOf(id) || !!machineOf(id)?.off;
-    for (const id of new Set([...views.keys(), ...watched.keys(), ...versions.keys(), ...updates.keys(), ...unkept.keys()])) if (!machineOf(id)) forget(id);
-    for (const id of [...views.keys()]) if (away(id)) drop(id);
+    for (const id of new Set([...views.keys(), ...watched.keys(), ...versions.keys(), ...updates.keys(), ...unkept.keys()])) if (!machineOf(id) && !mineOf(id)) forget(id);
+    for (const id of [...views.keys()]) if (away(id) && !mineOf(id)) drop(id);
     if (away(active)) active = LOCAL_ID;
   };
   const lookAll = async () => {
@@ -1538,6 +1578,7 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     if (id !== active) {
       active = id;
       log(`rail: ${m.local ? "this computer" : `machine ${m.id}`} shown`);
+      onShow(id);
       if (!m.local) {
         const v = viewOf(m);
         // Its chat shown in place, shown whole now: its whole page, at that chat.
@@ -1555,6 +1596,21 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
       paint();
     }
     focus();
+    return true;
+  }
+
+  /**
+   * A machine the person picked, by its row or its key: shown, at the page of a whole machine's before them — Settings
+   * and its section, a page of the Library, Artifacts — where one is, so the same page of two machines is one pick
+   * apart. @param {string} id
+   */
+  function go(id) {
+    const page = guestShown() ? null : pageOf(active);
+    const at = id === active || !page || page.isDestroyed?.() ? "" : hashOf(page.getURL?.() || "");
+    if (!WHOLE_PAGE.test(at) || !machineOf(id) || machineOf(id)?.off) return select(id);
+    if (id !== LOCAL_ID) return openOn(id, at);
+    if (!select(id)) return false;
+    openHere(at);
     return true;
   }
 
@@ -1618,17 +1674,21 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
    * such moves, what its page kept with it (`renew`). One not opened yet is asked and opened at it; `keys`: the keys
    * its, while it is in sight. False for This computer, a machine the window does not keep or keeps disconnected or
    * shows whole, or an address that is none of a harness's own. Another machine shown whole meanwhile, it waits out of
-   * sight until This computer shows again.
-   * @param {string} id @param {string} hash @param {Rect | null} rect @param {"light" | "dark"} theme @param {boolean} [keys]
+   * sight until This computer shows again. `over`: another machine whose page, showing whole, it lies over in place of
+   * This computer's, whose own chats show so there too (`mineOf`).
+   * @param {string} id @param {string} hash @param {Rect | null} rect @param {"light" | "dark"} theme @param {boolean} [keys] @param {string} [over]
    */
-  function showChat(id, hash, rect, theme, keys = false) {
-    if (gone || !HARNESS_HASH.test(String(hash)) || active === id || adding) return false;
-    const m = machineOf(id);
+  function showChat(id, hash, rect, theme, keys = false, over = LOCAL_ID) {
+    if (gone || !HARNESS_HASH.test(String(hash)) || active === id || adding || (over !== LOCAL_ID && active !== over) || (guest && guest.over !== over && guest.over === active)) return false;
+    const me = over !== LOCAL_ID ? mineOf(id) : null;
+    const m = me ?? machineOf(id);
     if (!m || m.local || m.off || !shown()) return false;
     const only = `only=chat&theme=${theme === "light" ? "light" : "dark"}`;
     const v = viewOf(m);
-    if (guest && guest.id !== id) unguest();
-    guest = { id, rect: rect ?? null };
+    if (guest && (guest.id !== id || guest.over !== over)) unguest();
+    guest = { id, rect: rect ?? null, over };
+    // This computer's Filament moved to another port since: its page is opened there.
+    if (me && v.at !== me.routes[0].url) v.at = null;
     const same = v.only === only;
     const due = same && !v.renewing && (v.moves || 0) >= GUEST_MOVES && v.at !== null && !!v.page && alive(v.view);
     v.only = only;
@@ -1643,7 +1703,8 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
       void Promise.resolve(v.view.webContents.loadURL(`${pageUrl(v)}${hash}`)).catch(() => {});
     } else {
       v.wanted = { hash, asked: now() };
-      if (!v.opening) {
+      if (me) openAt(v, me.routes[0]);
+      else if (!v.opening) {
         v.opening = true;
         void ask(m, { opening: true }).finally(() => {
           v.opening = false;
@@ -2232,21 +2293,22 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     /** A machine picked in the popover: the popover closed, that machine shown. @param {string} id */
     pick: (id) => {
       closePop();
-      return select(id);
+      return go(id);
     },
     openOn,
     /**
-     * A chat another machine's page names on a machine by that machine's Filament's id (machine-preload.cjs `openOn`: a
-     * thread's lead, on the machine whose agents started it there): `here` where the id is This computer's own Filament's
+     * A chat, or a project's Space, another machine's page names on a machine by that machine's Filament's id
+     * (machine-preload.cjs `openOn`: a thread's lead, on the machine whose agents started it there; a row of its left
+     * bar's): `here` where the id is This computer's own Filament's
      * (`hereId`), which the app opens in its own page; `there` once the window's machine of that id shows at it
      * (`openOn`); null where it opens nowhere — the page not the machine before the person (`showing`), no press of
-     * theirs in it just now (`PRESSED_MS`), an address that is no chat's (`CHAT_HASH`), an id the window keeps no
+     * theirs in it just now (`PRESSED_MS`), an address that is neither's (`CHAT_HASH`, `SPACE_HASH`), an id the window keeps no
      * machine of, or one the person disconnected, which a page never connects again.
      * @param {string | null} from  the page's machine (`hearsPage`) @param {string} id @param {string} hash @param {string} hereId
      * @returns {"here" | "there" | null}
      */
     openNamed: (from, id, hash, hereId) => {
-      if (gone || !from || from === LOCAL_ID || showing() !== from || !CHAT_HASH.test(String(hash))) return null;
+      if (gone || !from || from === LOCAL_ID || showing() !== from || ![CHAT_HASH, SPACE_HASH].some((x) => x.test(String(hash)))) return null;
       if (now() - (views.get(from)?.pressed || 0) >= PRESSED_MS) return null;
       const at = String(id || "").toLowerCase();
       if (!at) return null;
@@ -2276,12 +2338,12 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     },
     showChat,
     /**
-     * The chat shown in place moved with This computer's column, or out of sight while something of that page lies over
+     * The chat shown in place moved with the column it lies over, or out of sight while something of that page lies over
      * it (null), or back; `keys`: the keys its again, while it is in sight. @param {Rect | null} rect  window units
-     * @param {boolean} [keys]
+     * @param {boolean} [keys] @param {string} [over]  the machine whose page says so: the one it lies over, or nothing moves
      */
-    placeChat: (rect, keys = false) => {
-      if (gone || !guest) return;
+    placeChat: (rect, keys = false, over = LOCAL_ID) => {
+      if (gone || guest?.over !== over) return;
       const was = JSON.stringify(guest.rect);
       guest.rect = rect ?? null;
       if (JSON.stringify(guest.rect) !== was) {
@@ -2290,9 +2352,9 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
       }
       if (keys && guestShown()) focus();
     },
-    /** The chat shown in place gone from it — its view kept, out of sight, for the next —, the keys This computer's page's. */
-    hideChat: () => {
-      if (gone || !guest) return;
+    /** The chat shown in place gone from it — its view kept, out of sight, for the next —, the keys the page's it lay over. @param {string} [over] */
+    hideChat: (over = LOCAL_ID) => {
+      if (gone || guest?.over !== over) return;
       guest = null;
       layout();
       tell();
@@ -2302,6 +2364,34 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     },
     /** The machine whose chat shows in place, while it is in sight; else null. */
     guest: () => guestShown()?.id ?? null,
+    /**
+     * The machine whose own Filament's page a word comes from, and the address it is open at: its view's main frame at
+     * the address its page was opened at alone (`carryFor`'s rule). Null for any other page. @param {any} sender @param {any} frame
+     * @returns {{ id: string, at: string } | null}
+     */
+    openedAt: (sender, frame) => {
+      if (!frame || frame.parent) return null;
+      for (const [id, v] of views) {
+        if (!alive(v.view) || v.view.webContents !== sender || !v.at) continue;
+        try {
+          return new URL(String(frame.url)).origin === v.at ? { id, at: v.at } : null;
+        } catch {
+          return null;
+        }
+      }
+      return null;
+    },
+    /** Whether the person's hand pressed in a machine's page just now (`PRESSED_MS`), or within `ms`. @param {string} id @param {number} [ms] */
+    pressedIn: (id, ms = PRESSED_MS) => now() - (views.get(id)?.pressed || 0) < ms,
+    /** Every other machine's page open now, by its machine. @returns {[string, any][]} */
+    pages: () => [...views].filter(([, v]) => v.at && alive(v.view)).map(([id, v]) => [id, v.view.webContents]),
+    /** The chat shown in place, in sight or not: its machine, its page and the machine whose page it lies over; null with none. @returns {{ id: string, page: any, over: string } | null} */
+    placed: () => {
+      const view = guest && views.get(guest.id)?.view;
+      return guest && view && alive(view) ? { id: guest.id, page: view.webContents, over: guest.over } : null;
+    },
+    /** Whether a page is This computer's own chat shown in place over another machine's. @param {any} sender */
+    isMine: (sender) => [...views].some(([id, v]) => alive(v.view) && v.view.webContents === sender && !!mineOf(id)),
     /** The machine whose page is before the person: the one showing, else the chat shown in place's, else This computer. */
     showing,
     /**

@@ -1684,7 +1684,9 @@ const untold = new (class extends Map {
     return had;
   }
 })();
-/** @typedef {"exit" | "lines" | "wake" | "idle" | "cancel" | "note"} UntoldKind */
+/** @typedef {"exit" | "lines" | "wake" | "idle" | "limit" | "cancel" | "note"} UntoldKind */
+/** What Filament goes on with by itself in a chat, which the person's Stop drops: a come-back, a check-in, a turn a plan limit cut. */
+export const BY_ITSELF = Object.freeze(new Set(["wake", "idle", "limit"]));
 /** @typedef {{ id: string, command: string, code: number | null, agent: string | null, text?: string, kind?: UntoldKind, capped?: boolean, quiet?: boolean, ceiling?: string, machine?: string, why?: string }} UntoldItem */
 /** Who hears that what waits untold for a session changed: the server, which keeps it with the chat. */
 const untoldHearers = new Set();
@@ -2053,12 +2055,13 @@ export const takeShellExits = (owner) => {
  */
 export const newsWords = (news) => {
   const n = (/** @type {string} */ k) => news.filter((x) => (x.kind || "exit") === k).length;
-  const [exits, lines, wakes, idles, cancels, notes] = [n("exit"), n("lines"), n("wake"), n("idle"), n("cancel"), n("note")];
+  const [exits, lines, wakes, idles, limits, cancels, notes] = [n("exit"), n("lines"), n("wake"), n("idle"), n("limit"), n("cancel"), n("note")];
   return [
     exits ? `${exits} background shell exit${exits === 1 ? "" : "s"}` : "",
     lines ? `the lines ${lines === 1 ? "a watch" : `${lines} watches`} caught` : "",
     wakes ? `the time it set to come back` : "",
     idles ? `Filament's check-in on its running commands` : "",
+    limits ? `the turn a plan limit cut short` : "",
     cancels ? `the person's Cancel of its come-back` : "",
     notes ? `${notes === 1 ? "a message" : `${notes} messages`} the turn a restart cut off never read` : "",
   ].filter(Boolean).join(", ");
@@ -2569,6 +2572,19 @@ export const dropIdleNotes = (session) => {
   const rest = (untold.get(k) || []).filter((x) => x.kind !== "idle");
   if (rest.length) untold.set(k, rest);
   else untold.delete(k);
+};
+/** `session`'s note that has it go on by itself after a plan limit cut its turn, while it waits untold. @param {string} session @returns {UntoldItem | null} */
+export const limitNoteOf = (session) => (untold.get(ownerKey(mainOf({ session, agent: null }))) || []).find((x) => x.kind === "limit") || null;
+/** That note taken back: the chat goes on by itself no more. → it, or null where none waited. @param {string} session */
+export const dropLimitNote = (session) => {
+  const note = limitNoteOf(session);
+  if (!note) return null;
+  const k = ownerKey(mainOf({ session, agent: null }));
+  const rest = (untold.get(k) || []).filter((x) => x.kind !== "limit");
+  if (rest.length) untold.set(k, rest);
+  else untold.delete(k);
+  untoldChanged(k);
+  return note;
 };
 /** `session`'s come-back while one is set: when, and its note. @param {string} session @returns {ComeBack | null} */
 export const comeBackOf = (session) => {

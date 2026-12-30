@@ -260,6 +260,7 @@ export const KNOBS = {
   // 5.1 model
   "model.name": K("string", null, 2, "The model this session's turns go to.", { nullable: true, scope: "session", reach: "filament", mirror: { column: "model" } }),
   "model.fallbackOrder": K("bool", false, 5, "Use your Fallback order in this chat: where the account or model it runs on has no room, it goes on with the order's next row that has. Off: it runs on its own pick alone. A model picked here keeps it.", { scope: "session", reach: "filament", turns: false }),
+  "model.fallbackPreset": K("string", null, 5, "Which of your Fallback order's presets this chat uses while it is on the order (model.fallbackOrder), by the preset's id; null = the default order. An id this machine has no preset for uses the default order too.", { nullable: true, scope: "session", reach: "filament", turns: false }),
   "model.accountRecovery": K("bool", false, 5, "After a confirmed plan limit interrupts work, allow one new turn on another eligible account if the work can be verified.", { scope: "session", reach: "filament", turns: false }),
   "model.meta": K("string", null, 5, "The card this session runs as, by its tag: an orchestrator preset (for example orchestrator or bughunter), or a worker agent of yours or Filament's as a Custom agent (for example reviewer); null = a plain model chat. Its backing model is model.name and its effort is model.effort.", { nullable: true, scope: "session", reach: "filament" }),
   "model.effort": K("enum", null, 2, "Reasoning effort: the level joined to the model name as Filament's own suffix (-high); null = the model's own default. The harness offers the levels the model takes — its row in Settings › Providers, else its provider's model list, else rules.effort.modelCaps, else Filament's built-in traits — and a level the model does not take is clamped on the wire (rules.effort.onUnsupported).", { options: ["low", "medium", "high", "xhigh", "max"], nullable: true, scope: "mode", reach: "filament" }),
@@ -1043,11 +1044,14 @@ export function asksLess(change) {
   const set = flatten(change?.patch);
   if (namesMode(set["model.name"]) || set["model.meta"] != null || Object.keys(STARTING_KNOBS).some((k) => startsMore(k, set[k])) || WHOM_KNOBS.some((k) => namesMore(set[k]))) return true;
   if (set["model.accountRecovery"] != null && set["model.accountRecovery"] !== false) return true;
+  // A chat on the Fallback order is within the person's consent. Another order than the one they put it on may go on where
+  // that one asks them first.
+  if (set["model.fallbackPreset"] != null) return true;
   if (set[PARALLEL_KNOB] != null && set[PARALLEL_KNOB] !== false) return true;
   const gone = [...(Array.isArray(change?.unset) ? change.unset.map(String) : []), ...Object.keys(set).filter((p) => set[p] === null)];
   const under = (/** @type {string} */ p, /** @type {string} */ k) => p === k || k.startsWith(`${p}.`);
   // A reset can select a new-chat model with a permission mode of its own.
-  if (gone.some((p) => under(p, PARALLEL_KNOB) || under(p, ACCOUNTS_KNOB) || under(p, "model.meta") || under(p, "model.name")) ||
+  if (gone.some((p) => under(p, PARALLEL_KNOB) || under(p, ACCOUNTS_KNOB) || under(p, "model.meta") || under(p, "model.name") || under(p, "model.fallbackPreset")) ||
       (typeof set["model.name"] === "string" && !set["model.name"].trim())) return true;
   return ASKING_KNOBS.some(
     (k) => gone.some((p) => under(p, k)) || Object.keys(set).some((p) => (p === k ? !asksMore(k, set[p]) : under(k, p) || under(p, k))),

@@ -460,6 +460,29 @@ describe("native sessions: the service", () => {
     assert.equal(archive.getChain(id).meta.fallback, undefined);
   });
 
+  // (fails before: yes — the owner's of 12-30: a chat with an effort of its own fell back to a row without one and ran at Auto)
+  test("a fallback to a row that names no effort or window goes on at the chat's own", async () => {
+    const family = (id, more = {}) => ({ id, upstream: id, kind: "model", members: [{ id }], effort: { levels: ["low", "medium", "high"], via: "setting" }, speed: null, thinking: null, window: { options: [200_000, 1_000_000], standard: 200_000, via: "setting" }, ...more });
+    const families = [family("large"), family("same"), family("small", { effort: { levels: ["low", "medium"], via: "setting" }, window: null })];
+    const runs = async (row, start = { effort: "high", window: 1_000_000 }) => {
+      const pipe = fakePipeline();
+      const cfg = { ...config.get(), sessions: { fallbackOrder: { rows: [{ upstream: row.model, ...row }] } },
+        upstreams: ["large", "same", "small"].map((id) => ({ id, type: "openai-compatible", baseUrl: "http://localhost:5555/v1" })),
+        routes: ["large", "same", "small"].map((id) => ({ match: id, upstream: id })) };
+      const fallback = createFallback({ read: () => ({ cfg, families, account: () => null, problem: () => null, now: now() }), wall: (id) => id === "large" ? { why: "Limit", until: null, spent: true } : null });
+      const s = createSessions({ ...deps(pipe), config: { get: () => cfg }, fallback });
+      const { id } = s.create({ cwd: folder, model: "large", settings: { model: { fallbackOrder: true, ...start } } });
+      const preview = await s.previewFallback(id);
+      await s.turn(id, { content: "go", stream: false, fallback: preview.confirm }, fakeReq(), new FakeRes());
+      const { name, effort, window } = archive.chainSettings(id).model;
+      return [pipe.calls[0].pre.body.model, name, effort, window, preview.row.runs.effort];
+    };
+    assert.deepEqual(await runs({ model: "same" }), ["same-high", "same", "high", 1_000_000, "high"]);
+    assert.deepEqual(await runs({ model: "small" }), ["small-medium", "small", "medium", undefined, "medium"], "as near as that model takes it");
+    assert.deepEqual(await runs({ model: "same", effort: "low", window: 200_000 }), ["same-low", "same", "low", undefined, "low"], "the row's own win; the standard window is none");
+    assert.deepEqual((await runs({ model: "same", effort: "model" }))[0], "same", "Auto where the row says so");
+  });
+
   test("a concurrent send and a manual model change stop a pending fallback before it writes", async () => {
     const pipe = fakePipeline();
     const cfg = { ...config.get(), sessions: { fallbackOrder: { rows: [{ upstream: "local", model: "other" }] } },

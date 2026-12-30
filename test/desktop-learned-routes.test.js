@@ -211,7 +211,8 @@ test("main.js: the desk learns each machine's ways as it reaches it; kept in the
   assert.match(main, /keep: \(id, routes\) => setLearnedRoutes\(machinesFile, id, routes,/);
   assert.match(main, /giveSignIn: \(partition, url, routes\) => giveSignIn\(session\.fromPartition\(partition\), url, routes\),/);
   assert.match(main, /changed: \(\) => \{\n\s+if \(quitting\) return;\n\s+rail\?\.refresh\(\);\n\s+machinesMoved\(\);/);
-  assert.match(main, /learn: learner\.learn,/);
+  // This computer among them, for another machine's page (main.js `hereAsOne`), has no way of its own to learn.
+  assert.match(main, /learn: async \(m, r\) => void \(m\.id !== hereId\(\) && \(await learner\.learn\(m, r\)\)\),/);
   // (fails before: yes — s4d) The agents' devices take the window's ways as the app starts, and as a machine is added.
   assert.match(main, /const keepAgentsWays = \(\) => \{\n\s+try \{\n\s+agentsThere\.keepWays\(\);/);
   assert.match(main, /\n {2}keepAgentsWays\(\);\n/);

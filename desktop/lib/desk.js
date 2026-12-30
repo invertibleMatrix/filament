@@ -36,6 +36,11 @@ const MODEL_MAX = 200;
 const FOLDER_MAX = 400;
 /** The most of a machine's words a refusal says. */
 const SAID_MAX = 300;
+/** …and of what a chat's last turn ended with, or what goes with a project. */
+const LAST_MAX = 1000;
+/** The archived chats one read asks for, and the most reads of them. */
+const ARCHIVED_PAGE = 200;
+const ARCHIVED_PAGES = 10;
 /**
  * A chat's id, a run's: as the desk's other ids (main.js `filament:desk-seen`). A letter or a digit first:
  * an id of dots alone would be a step up the path its request goes to (`/sessions/../settings`).
@@ -79,17 +84,17 @@ const HEARD = new Set(["hello", "turn", "writer", "ask", "sessions-moved", "over
  * read again, and what it is overloaded in now is `spells`, as `overload` says each time that moves —, `down` its stream lost; `turn` a chat's turn began or ended (`busy`); `writer` who writes a chat now —
  * this desk (`mine`), or a page elsewhere (`where`, its machine's name where one names it); `ask` an ask opened or closed
  * in a chat; `moved` chats its list moved: gone to another machine, come from one, deleted, forked — or a write of the
- * desk's own just now (`asked`), whose person looks at the row.
- * @typedef {{ machine: string, type: "down" } | { machine: string, type: "hello", spells?: import("../../src/services/machine-overload.js").Spell[] } | { machine: string, type: "overload", spells: import("../../src/services/machine-overload.js").Spell[] } | { machine: string, type: "moved", chains: string[], asked?: true } | { machine: string, type: "turn", chain: string, busy: boolean }
+ * desk's own just now (`asked`), whose person looks at the row; `whole`: its projects moved, and with them any of its chats.
+ * @typedef {{ machine: string, type: "down" } | { machine: string, type: "hello", spells?: import("../../src/services/machine-overload.js").Spell[] } | { machine: string, type: "overload", spells: import("../../src/services/machine-overload.js").Spell[] } | { machine: string, type: "moved", chains: string[], asked?: true, whole?: true } | { machine: string, type: "turn", chain: string, busy: boolean }
  *   | { machine: string, type: "writer", chain: string, mine: boolean, where: string | null }
  *   | { machine: string, type: "ask", chain: string, ask: string, open: boolean }} DeskFrame
  * One operation's request: its method and path under /api, its body; `chat` the chat it writes (the tab's heads),
  * `write` a write's longer wait, `stream` a turn's answer, let go once it begins,
  * `shape` its answer cut for the page, `rows` the chats whose rows on the desk it moved, by that machine's answer: they are
- * told as its events stream tells them (`moved`), for main to look at once; `works`: a read that machine works out first,
+ * told as its events stream tells them (`moved`), for main to look at once; `whole`: it moved a project; `works`: a read that machine works out first,
  * waited on as a write is; `knows`: the body a machine takes instead whose Filament says this flag. Every route here is one a Filament from before the desk answers: what a machine's
  * Filament does for the desk beyond them its /remote/me says (`desk`, reach.js `flags`), and the desk greys what it lacks.
- * @typedef {{ method: string, path: string, body?: any, chat?: string, write?: boolean, stream?: boolean, shape?: (json: any) => any, rows?: (json: any) => string[], works?: boolean, knows?: { flag: string, body: any } }} Built
+ * @typedef {{ method: string, path: string, body?: any, chat?: string, write?: boolean, stream?: boolean, shape?: (json: any) => any, rows?: (json: any) => string[], whole?: boolean, works?: boolean, knows?: { flag: string, body: any } }} Built
  * @typedef {import("./machines.js").Machine} Machine
  * @typedef {import("./reach.js").Reached} Reached
  */
@@ -129,6 +134,16 @@ const idsOf = (list) => (Array.isArray(list) ? list.filter((c) => typeof c === "
  * @param {string} chat @param {string} path  under the chat's own @param {any} body @param {Partial<Built>} [o] @returns {Built}
  */
 const listWrite = (chat, path, body, o = {}) => ({ method: "POST", path: `/sessions/${enc(chat)}/${path}`, body, write: true, rows: () => [chat], ...o });
+/**
+ * An operation on a project named by its id there: its request, or why none. @param {any} p
+ * @param {(project: string) => Built} fn @returns {Built | { error: string }}
+ */
+const onProject = (p, fn) => {
+  const project = String(p.project ?? "");
+  return ID.test(project) && project !== "none" ? fn(enc(project)) : bad("project is the id of a project there");
+};
+/** What a project's menu in the desk's left bar writes of it there. @param {string} path @param {any} [body] @param {Partial<Built>} [o] @returns {Built} */
+const projectWrite = (path, body = {}, o = {}) => ({ method: "POST", path, body, write: true, whole: true, ...o });
 /** …a mark or a name of it. @param {string} chat @param {Record<string, string | boolean>} display */
 const shown = (chat, display) => listWrite(chat, "settings", { patch: { display } }, { method: "PATCH" });
 
@@ -152,6 +167,26 @@ const OPS = Object.freeze(
       if (/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(q)) return bad("q is the search: whole characters, none cut in two");
       return { method: "GET", path: `/memory/sessions?q=${enc(q)}&limit=20&kind=${KINDS}`, shape: listed };
     },
+    /**
+     * Its archived chats, a page of them at a time, newest first; or, of a project archived there (`project`), every chat. @param {any} p
+     */
+    archived: (p) => {
+      const page = Number(p.page ?? 0);
+      if (!Number.isInteger(page) || page < 0 || page >= ARCHIVED_PAGES) return bad(`page is a whole number under ${ARCHIVED_PAGES}`);
+      if (p.project != null && !ID.test(String(p.project))) return bad("project is the id of a project there");
+      const of = p.project != null ? `all&project=${enc(String(p.project))}` : "only";
+      return { method: "GET", path: `/memory/sessions?limit=${ARCHIVED_PAGE}&kind=interactive,fork&remotes=1&archived=${of}${page ? `&offset=${page * ARCHIVED_PAGE}` : ""}`, shape: (/** @type {any} */ j) => ({ chats: deskChats(rowsOf(j?.sessions), new Set(), { archived: true }), more: rowsOf(j?.sessions).length === ARCHIVED_PAGE }) };
+    },
+    /** What a chat's hover card says that its row was not told: how many turns it took, and what its last one ended with. @param {any} p */
+    about: (p) =>
+      onChat(p, (chat) => ({
+        method: "GET",
+        path: `/memory/sessions?kind=${KINDS}&archived=all&ids=${enc(chat)}`,
+        shape: (/** @type {any} */ j) => {
+          const s = rowsOf(j?.sessions).find((x) => x.id === chat);
+          return { turns: Number.isInteger(s?.turns) && s.turns > 0 ? s.turns : 0, last: said(typeof s?.state === "string" ? s.state : "", LAST_MAX) };
+        },
+      })),
     /** Its chats at work now, and what else runs. */
     holders: () => ({ method: "GET", path: "/sessions/holders" }),
     /**
@@ -223,6 +258,13 @@ const OPS = Object.freeze(
         typeof p.threads === "boolean"
           ? listWrite(chat, "archive", { threads: p.threads }, { rows: (j) => [chat, ...idsOf(j?.archived)] })
           : bad("threads is whether its threads are archived with it")),
+    /** An archived chat there brought back, with the threads its Archive all took along. @param {any} p */
+    unarchive: (p) =>
+      onChat(p, (chat) => ({
+        ...shown(chat, { archived: false }),
+        rows: (j) => [chat, ...idsOf(j?.threadsBack)],
+        shape: (/** @type {any} */ j) => ({ threadsBack: idsOf(j?.threadsBack), foldersNotMade: rowsOf(j?.foldersNotMade).slice(0, 20).map((f) => ({ folder: said(f.folder), branch: said(f.branch), error: said(f.error) })) }),
+      })),
     /** A thread there made a chat of its own. @param {any} p */
     detach: (p) => onChat(p, (chat) => listWrite(chat, "detach", {})),
     /** An empty thread of a chat there, named or not, its lead's agent told of it or not. @param {any} p */
@@ -235,6 +277,18 @@ const OPS = Object.freeze(
       }),
     /** A chat deleted there, its archive with it. @param {any} p */
     delete: (p) => onChat(p, (chat) => listWrite(chat, "", {}, { path: `/memory/sessions/${enc(chat)}/delete` })),
+    /** A project archived there: its chats stay in the archive. @param {any} p */
+    "project-archive": (p) => onProject(p, (id) => projectWrite(`/memory/projects/${id}/archive`, { archived: true })),
+    /** What goes with a project there, or with its Space alone. @param {any} p */
+    "project-goes": (p) => onProject(p, (id) => ({ method: "GET", path: `/space/${id}/goes`, works: true, shape: (/** @type {any} */ j) => ({ words: said(j?.words, LAST_MAX), kept: said(j?.kept) }) })),
+    /** A project deleted there, with its chats. @param {any} p */
+    "project-delete": (p) => onProject(p, (id) => projectWrite(`/memory/projects/${id}/delete`)),
+    /** A project's Space made there. @param {any} p */
+    "space-make": (p) => onProject(p, (id) => projectWrite(`/space/${id}`, {}, { shape: (/** @type {any} */ j) => ({ tasks: Number(j?.tasks) || 0 }) })),
+    /** …deleted there, to be brought back for 30 days. @param {any} p */
+    "space-delete": (p) => onProject(p, (id) => projectWrite(`/space/${id}`, undefined, { method: "DELETE" })),
+    /** …and brought back as it was. @param {any} p */
+    "space-back": (p) => onProject(p, (id) => projectWrite(`/space/${id}/back`, {}, { shape: (/** @type {any} */ j) => ({ takenOut: (Array.isArray(j?.takenOut) ? j.takenOut : []).slice(0, 20).map((/** @type {unknown} */ t) => said(t)) }) })),
   }),
 );
 /** The operations' names. */
@@ -304,7 +358,7 @@ export function createDesk({ machines, cookieOf, keepSignIn, tell, pick = pickRo
   /** The rows a write moved told, by its machine's answer — or by none, for what may have been done to be seen. @param {Machine} m @param {Built} b @param {any} json */
   const rowsMoved = (m, b, json) => {
     const chains = b.rows?.(json) ?? [];
-    if (chains.length) say({ machine: m.id, type: "moved", chains, asked: true });
+    if (chains.length || b.whole) say({ machine: m.id, type: "moved", chains, asked: true, ...(b.whole ? { whole: true } : {}) });
   };
 
   /**
@@ -536,9 +590,10 @@ export function createDesk({ machines, cookieOf, keepSignIn, tell, pick = pickRo
     /**
      * One operation on another machine, as the page asks it (`OPS`): → what came of it. An operation not in the table,
      * a field that does not fit it, a machine this window does not keep, or one with `CALLS_MOST` under way, is refused
-     * here, nothing sent. @param {unknown} p @returns {Promise<DeskAnswer>}
+     * here, nothing sent. `pressed`: asked by another machine's page, whether the person's hand was in it a moment ago —
+     * without which it only reads. @param {unknown} p @param {() => boolean} [pressed] @returns {Promise<DeskAnswer>}
      */
-    async call(p) {
+    async call(p, pressed = () => true) {
       if (!p || typeof p !== "object") return no("The desk asks by an operation: { op, machine, … }.");
       const q = /** @type {any} */ (p);
       const op = String(q.op ?? "");
@@ -547,6 +602,7 @@ export function createDesk({ machines, cookieOf, keepSignIn, tell, pick = pickRo
       if (!m) return no("This window keeps no such machine now.");
       const b = OPS[op](q);
       if ("error" in b) return no(b.error);
+      if (b.write && !pressed()) return no("Press it again: nothing was pressed in this page for a while.");
       const under = calls.get(m.id) || 0;
       if (under >= CALLS_MOST) return no(`${m.name} has ${CALLS_MOST} calls from here under way already: ask again once they end.`);
       calls.set(m.id, under + 1);

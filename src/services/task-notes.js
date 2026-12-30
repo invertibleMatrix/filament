@@ -22,7 +22,8 @@ const SAFE = /^[A-Za-z0-9_-]{1,80}$/;
 /**
  * @typedef {{ title: string, n: number, chars: number, at: number, by: string, first: string }} NoteRow  one note, as its
  *   index lists it: its file is `notes/<n>.md`; `first` its first line, for a list
- * @typedef {{ name: string, bytes: number, at: number, by: string }} FileRow  one file, as its index lists it
+ * @typedef {{ name: string, bytes: number, at: number, by: string, from?: string }} FileRow  one file, as its index
+ *   lists it: `from` the path it was kept from, where it was a file of a folder
  * @typedef {{ seq: number, notes: NoteRow[], files: FileRow[] }} Index
  * @typedef {{ notes: number, files: number, bytes: number, titles: string[] }} Count  what one task holds: `titles`, its
  *   notes' titles and its files' names, in the order kept — what the graph's words after a compaction name (11-09)
@@ -46,6 +47,45 @@ export function fileName(name) {
     .trim()
     .slice(0, 120);
   return isFileName(n) ? n : "file";
+}
+/** A path as two are compared: forward slashes, no `./` before it, case aside. @param {string} p */
+const pathKey = (p) => p.replace(/\\/g, "/").replace(/^(?:\.\/)+/, "").toLowerCase();
+/** Whether two paths name one file, where one may be whole and the other said from a folder. @param {string} a @param {string} b */
+const samePath = (a, b) => {
+  const [x, y] = [pathKey(a), pathKey(b)];
+  return x === y || x.endsWith(`/${y}`) || y.endsWith(`/${x}`);
+};
+/**
+ * The name a file is kept under beside `taken`, the names of others' (lower case): its own, else with the folders it is
+ * in before it, nearest first (`UISpec-README.md`), else a number after it. @param {string} from @param {Set<string>} taken
+ */
+function nameBeside(from, taken) {
+  const parts = from.replace(/\\/g, "/").split("/").filter((p) => p && p !== "." && p !== "..");
+  let name = "";
+  for (let k = 1; k <= parts.length; k++) {
+    name = fileName(parts.slice(-k).join("-"));
+    if (!taken.has(name.toLowerCase())) return name;
+  }
+  const dot = name.lastIndexOf(".") > 0 ? name.lastIndexOf(".") : name.length;
+  for (let n = 2; ; n++) {
+    const tail = ` (${n})${name.slice(dot)}`;
+    const numbered = `${name.slice(0, Math.min(dot, 120 - tail.length))}${tail}`;
+    if (!taken.has(numbered.toLowerCase())) return numbered;
+  }
+}
+/**
+ * The file a name or a path means among those a task keeps: one kept from that path, else one of that name — never one
+ * of the same last part kept from another folder. @param {FileRow[]} files @param {string} key @returns {FileRow | null}
+ */
+function fileOf(files, key) {
+  const path = /[\\/]/.test(key);
+  const name = titleOf(key).toLowerCase();
+  const plain = fileName(key).toLowerCase();
+  return (
+    (path && files.find((x) => x.from && samePath(x.from, key))) ||
+    files.find((x) => (x.name.toLowerCase() === name || x.name.toLowerCase() === plain) && !(path && x.from)) ||
+    null
+  );
 }
 /** A title on one line, its spaces squashed. @param {unknown} t */
 export const titleOf = (t) => String(t ?? "").replace(/\s+/g, " ").trim();
@@ -250,31 +290,35 @@ export function createTaskNotes({ dir, now = Date.now, log = () => {} }) {
       return { ok: true, replaced: was ? was.chars : null };
     },
     /**
-     * A file kept under its own name (`fileName`); one of that name is replaced. → the name it is kept under, and the size
-     * of the one it replaced; a refusal in words where a limit stops it.
-     * @param {string} chain @param {number} graph @param {string | null} task @param {{ name: string, data: Uint8Array, by: string }} x
+     * A file kept under its own name (`fileName`). One kept before from the same path (`from`) is replaced, as is one of
+     * that name where either came from no path; one of that name from another folder stays, and this one's name says its
+     * folder too (`nameBeside`). → the name it is kept under, and the size of the one it replaced; a refusal in words
+     * where a limit stops it.
+     * @param {string} chain @param {number} graph @param {string | null} task @param {{ name: string, data: Uint8Array, by: string, from?: string }} x
      * @returns {{ ok: true, name: string, replaced: number | null } | { ok: false, error: string }}
      */
-    keepFile(chain, graph, task, { name, data, by }) {
+    keepFile(chain, graph, task, { name, data, by, from }) {
       const f = folder(chain, graph, task);
       if (!f) return { ok: false, error: "nothing can be kept here: this Filament keeps no notes" };
-      const kept = fileName(name);
-      if (data.length > NOTES_LIMITS.fileBytes) return { ok: false, error: `${kept} is ${Math.round(data.length / 1048576)} MB: a file kept here is ${Math.round(NOTES_LIMITS.fileBytes / 1048576)} MB at most` };
+      const own = fileName(name);
+      if (data.length > NOTES_LIMITS.fileBytes) return { ok: false, error: `${own} is ${Math.round(data.length / 1048576)} MB: a file kept here is ${Math.round(NOTES_LIMITS.fileBytes / 1048576)} MB at most` };
       const ix = readIndex(f);
       if ("unread" in ix) return { ok: false, error: unreadWords(task, ix.unread) };
-      const was = ix.files.find((x) => x.name.toLowerCase() === kept.toLowerCase()) || null;
-      if (!was && ix.files.length >= NOTES_LIMITS.files) return { ok: false, error: `${task ? `${task} holds` : "the graph holds"} ${NOTES_LIMITS.files} files already: forget one first` };
+      const named = ix.files.find((x) => x.name.toLowerCase() === own.toLowerCase()) || null;
+      const was = (from && ix.files.find((x) => x.from && samePath(x.from, from))) || (named?.from && from ? null : named);
+      const kept = was ? (was === named ? own : was.name) : named && from ? nameBeside(from, new Set(ix.files.map((x) => x.name.toLowerCase()))) : own;
+      if (!was && ix.files.length >= NOTES_LIMITS.files) return { ok: false, error: `${task ? `${task} holds` : "the graph holds"} ${NOTES_LIMITS.files} files already: forget one first, or keep it behind another task` };
       const over = overChain(chain, data.length, was?.bytes || 0);
       if (over) return { ok: false, error: over };
       mkdirSync(join(f, "files"), { recursive: true });
       if (was && was.name !== kept) removeFileSync(join(f, "files", was.name));
       put(join(f, "files", kept), data);
-      const row = { name: kept, bytes: data.length, at: now(), by };
+      const row = { name: kept, bytes: data.length, at: now(), by, ...(from ? { from } : {}) };
       saveIndex(chain, f, { seq: ix.seq, notes: ix.notes, files: was ? ix.files.map((x) => (x === was ? row : x)) : [...ix.files, row] });
       return { ok: true, name: kept, replaced: was ? was.bytes : null };
     },
     /**
-     * A note by its title, or a file by its name, taken away. → which it was, or null where neither is kept.
+     * A note by its title, or a file by its name or the path it was kept from, taken away. → which it was, or null where neither is kept.
      * @param {string} chain @param {number} graph @param {string | null} task @param {string} key
      * @returns {"note" | "file" | null}
      */
@@ -288,7 +332,7 @@ export function createTaskNotes({ dir, now = Date.now, log = () => {} }) {
         saveIndex(chain, f, { ...ix, notes: ix.notes.filter((n) => n !== note) });
         return "note";
       }
-      const file = ix.files.find((x) => x.name.toLowerCase() === titleOf(key).toLowerCase() || x.name.toLowerCase() === fileName(key).toLowerCase());
+      const file = fileOf(ix.files, key);
       if (file) {
         removeFileSync(join(f, "files", file.name));
         saveIndex(chain, f, { ...ix, files: ix.files.filter((x) => x !== file) });
@@ -311,13 +355,12 @@ export function createTaskNotes({ dir, now = Date.now, log = () => {} }) {
       }
     },
     /**
-     * A file kept, by its name: where it is on disk and its size. @param {string} chain @param {number} graph
+     * A file kept, by its name or the path it was kept from: where it is on disk and its size. @param {string} chain @param {number} graph
      * @param {string | null} task @param {string} name @returns {(FileRow & { path: string }) | null}
      */
     file(chain, graph, task, name) {
       const f = folder(chain, graph, task);
-      const key = titleOf(name).toLowerCase();
-      const row = f ? indexOf(f).files.find((x) => x.name.toLowerCase() === key || x.name.toLowerCase() === fileName(name).toLowerCase()) : null;
+      const row = f ? fileOf(indexOf(f).files, name) : null;
       if (!f || !row) return null;
       const path = join(f, "files", row.name);
       try {

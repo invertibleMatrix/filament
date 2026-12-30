@@ -9,15 +9,19 @@
 /**
  * The keys the chat alone hands the desk showing it, by their shortcut's id (`filamentMachines.deskKey`): the desk's
  * own command center, its sidebar, its chats before and after and what needs you next, a new chat and Open Workspace —
- * what the person pressing them there means of the list beside the chat. The desktop app takes these ids alone.
+ * what the person pressing them there means of the list beside the chat —, and Close, once the chat has no pane left to
+ * close. The desktop app takes these ids alone.
  */
-export const DESK_KEYS = Object.freeze(["command-center", "command-center-alt", "sidebar", "next-needs", "new-task", "task-prev", "task-next", "open-workspace"]);
+export const DESK_KEYS = Object.freeze(["command-center", "command-center-alt", "sidebar", "next-needs", "new-task", "task-prev", "task-next", "open-workspace", "close-context"]);
 
 /** The app's way to hand the desk a key, where another machine's desk shows this page, else null. @param {any} [w] @returns {((id: string) => void) | null} */
 export function deskKeyOf(w = globalThis) {
   const key = w?.filamentMachines?.deskKey;
   return typeof key === "function" ? (id) => void key(String(id)) : null;
 }
+
+/** Where another machine's desk shows this page, what it asks of the chat answered (lib/chat-ask.js). @param {(p: any) => Promise<any>} answer @param {any} [w] */
+export const answerDesk = (answer, w = globalThis) => void w?.filamentMachines?.onAsk?.(answer);
 
 /** The app's way to ask the desk showing this page to take a chat of it (Continue here…), else null. @param {any} [w] @returns {((chain: string) => void) | null} */
 export function comeHereOf(w = globalThis) {

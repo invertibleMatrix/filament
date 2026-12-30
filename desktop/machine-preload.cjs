@@ -4,14 +4,18 @@
 // popover under it; the colours it asks the window's controls to wear while it shows; and, showing a chat alone beside
 // This computer's list (the remote desk of 11-22), its way to its whole page and the keys it hands that list, by their
 // shortcut's id — never the list's words, nor any of This computer's state —, and a chat of its own the person asks to
-// go on on This computer, which its page there asks about before anything goes; and a chat it names on a machine by that
+// go on on This computer, which its page there asks about before anything goes; what This computer's Ctrl+K and keys ask
+// of that chat, answered by the page (src/ui/harness/lib/chat-ask.js); and a chat it names on a machine by that
 // machine's id, opened there where the window has it (a thread's lead). The same `filamentMachines`
 // This computer's page has (harness-preload.cjs), so one chip serves both. And its Browser pane's `filamentBrowser`
 // (b-remote), the shape This computer's page has: a chat's page this app holds for that machine — its browser switched
 // on in Settings › Machines — drawn over the pane, parked, and the developer's hand on it; a tab the app holds
-// not is refused, and the pane shows the page as that machine casts it. Nothing else of the app's: no other machine's
-// name, no other bridge (lib/rail.js). Given to the machines' views alone; the app hears it only from the view
-// showing's main frame (lib/rail.js `hearsPage`, `machinePane`). CommonJS: a sandboxed preload is no module.
+// not is refused, and the pane shows the page as that machine casts it. And, for one of the person's own machines shown
+// whole, the desk as its own app would have it there: every other machine's Now and chats — This computer's among them —,
+// their acts, and one of their chats shown in place beside its list; any other machine's page is answered null and told
+// nothing (main.js `deskFrom`). Nothing else of the app's: no other machine's name, no other bridge (lib/rail.js). Given
+// to the machines' views alone; the app hears it only from the view showing's main frame (lib/rail.js `hearsPage`,
+// `machinePane`, `openedAt`). CommonJS: a sandboxed preload is no module.
 const { contextBridge, ipcRenderer } = require("electron");
 
 // A reload on another desktop can hear the window's state before the page starts.
@@ -23,7 +27,23 @@ ipcRenderer.on("filament:other-desktop", (_event, away) => {
   motion?.(otherDesktop);
 });
 
+/** What answers for the page's chat (`onAsk`); none on a page of an older Filament. @type {((p: any) => Promise<any>) | null} */
+let answers = null;
+ipcRenderer.on("filament:machines-ask", async (_e, n, p) => {
+  let a = null;
+  try {
+    a = (await answers?.(p)) ?? null;
+  } catch {}
+  ipcRenderer.send("filament:machines-answer", n, a);
+});
+
 const rectOf = (r) => ({ x: Number(r?.x) || 0, y: Number(r?.y) || 0, width: Number(r?.width) || 0, height: Number(r?.height) || 0 });
+/** A word of the app's heard by the page; → what stops it. @param {string} channel @param {(...a: any[]) => void} fn */
+const hear = (channel, fn) => {
+  const heard = (_e, ...a) => fn(...a);
+  ipcRenderer.on(channel, heard);
+  return () => ipcRenderer.removeListener(channel, heard);
+};
 
 // Its page came to a new address of its machine's — opened, or moved to a better way (lib/rail.js `carryFor`): what it
 // kept for this tab where it was — its drafts, its queued messages, the lines waiting for its server — put in place
@@ -37,7 +57,46 @@ try {
   }
 } catch {}
 
+// The person's preferences, the same on every page the app shows (lib/page-keep.js), are in this page's storage before its
+// scripts read it, and as one changes elsewhere: a page of an older Filament wears them too, from its next load. What it
+// kept at the address this machine was last opened at comes with them where this is another one of its; and what it holds
+// goes to the app as it moves.
+/** @type {((values: Record<string, string | null>) => void) | null} */
+let worn = null;
+const wear = (values) => {
+  for (const [k, raw] of Object.entries(values ?? {})) raw === null ? localStorage.removeItem(`filament.harness.${k}`) : localStorage.setItem(`filament.harness.${k}`, String(raw));
+};
+try {
+  const start = ipcRenderer.sendSync("filament:page-opened");
+  if (start) {
+    if (Array.isArray(start.pairs)) {
+      localStorage.clear();
+      for (const [k, v] of start.pairs) localStorage.setItem(String(k), String(v));
+    }
+    wear(start.prefs);
+    let last = "";
+    const tell = () => {
+      const pairs = Object.entries(localStorage);
+      const said = JSON.stringify(pairs);
+      if (said !== last) ipcRenderer.send("filament:page-holds", pairs);
+      last = said;
+    };
+    setInterval(() => document.visibilityState === "visible" && tell(), 5000);
+    addEventListener("pagehide", tell);
+  }
+} catch {}
+ipcRenderer.on("filament:page-prefs", (_e, values) => {
+  try {
+    wear(values);
+  } catch {}
+  worn?.(values);
+});
+
 contextBridge.exposeInMainWorld("filamentMachines", {
+  /** The person's preferences changed on this page, for the others to wear; what it starts with it was given. @param {Record<string, string | null>} values @param {boolean} [start] */
+  prefs: (values, start) => void (start !== true && ipcRenderer.send("filament:page-prefs", { ...values }, false)),
+  /** Those changed on another. @param {(values: Record<string, string | null>) => void} fn */
+  onPrefs: (fn) => void (worn = fn),
   /** @param {(away: boolean) => void} fn */
   onOtherDesktop: (fn) => {
     motion = fn;
@@ -64,6 +123,8 @@ contextBridge.exposeInMainWorld("filamentMachines", {
   full: (route) => ipcRenderer.send("filament:machines-full", String(route ?? "").slice(0, 2000)),
   /** A key of This computer's list pressed in the chat shown alone, by its shortcut's id (chat-only.js `DESK_KEYS`): its page runs it. @param {string} id */
   deskKey: (id) => ipcRenderer.send("filament:machines-key", String(id ?? "").slice(0, 40)),
+  /** What This computer asks of the chat shown alone in its place, answered by the page. @param {(p: any) => Promise<any>} fn */
+  onAsk: (fn) => void (answers = fn),
   /**
    * A chat of this machine's the person asks, in the chat shown alone, to go on on This computer: its page there opens
    * the sheet for it, and their yes is a press in that. @param {string} chain
@@ -81,6 +142,40 @@ contextBridge.exposeInMainWorld("filamentMachines", {
    * Filament on it. @param {string} [how]
    */
   update: (how) => ipcRenderer.send("filament:machines-update", ...(how === "install" ? ["install"] : [])),
+
+  // The desk (harness-preload.cjs has the same for This computer's page, and says each whole): told and answered while
+  // this is one of the person's own machines, shown whole.
+  /** @param {(desk: any) => void} fn */
+  onDesk: (fn) => {
+    let live = true;
+    const off = hear("filament:desk", fn);
+    void ipcRenderer.invoke("filament:desk").then((d) => void (live && d && fn(d)), () => {});
+    return () => {
+      live = false;
+      off();
+    };
+  },
+  /** @param {string} id @param {string[]} chains */
+  seen: (id, chains) => ipcRenderer.invoke("filament:desk-seen", { id: String(id), chains: Array.isArray(chains) ? chains.slice(0, 50).map(String) : [] }),
+  /** One of the desk's operations, its fields checked by the app (lib/desk.js `OPS`). @param {any} p @returns {Promise<any>} */
+  call: (p) => ipcRenderer.invoke("filament:desk-call", { ...p }),
+  /** @param {any} p @returns {Promise<boolean>} */
+  showChat: (p) =>
+    ipcRenderer.invoke("filament:desk-show", { machine: String(p?.machine ?? ""), route: String(p?.route ?? ""), rect: rectOf(p?.rect), theme: p?.theme === "light" ? "light" : "dark", focus: p?.focus === true }),
+  /** @param {any} rect @param {boolean} [keys] */
+  placeChat: (rect, keys) => ipcRenderer.send("filament:desk-place", rect ? rectOf(rect) : null, keys === true),
+  hideChat: () => ipcRenderer.send("filament:desk-hide"),
+  /** @param {any} p @returns {Promise<any>} */
+  askChat: (p) => ipcRenderer.invoke("filament:desk-ask", { ...p }),
+  /** @param {(g: any) => void} fn */
+  onGuest: (fn) => hear("filament:desk-guest", (g) => fn({ id: String(g?.id ?? ""), hash: typeof g?.hash === "string" ? g.hash : null })),
+  /** @param {(id: string) => void} fn */
+  onKey: (fn) => hear("filament:desk-key", (id) => fn(String(id))),
+  /** @param {(c: { machine: string, chain: string }) => void} fn */
+  onContinue: (fn) => hear("filament:desk-continue", (c) => fn({ machine: String(c?.machine ?? ""), chain: String(c?.chain ?? "") })),
+  /** The new-chat menu's other machines, with their projects, and by their names alone. @returns {Promise<{ machines: any[] } | null>} */
+  machineProjects: () => ipcRenderer.invoke("filament:machine-projects"),
+  machineNames: () => ipcRenderer.invoke("filament:machine-names"),
 });
 
 contextBridge.exposeInMainWorld("filamentBrowser", {

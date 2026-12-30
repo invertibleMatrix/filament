@@ -99,6 +99,12 @@ export function applyTheme() {
 
 export function watchTheme() {
   applyTheme();
+  // Set on another machine's page the app shows: worn here too.
+  prefs.onChange((key, _value, heard) => {
+    if (!heard || !["theme", "uiFontSize", "codeFontSize", "motion"].includes(key)) return;
+    applyTheme();
+    if (key === "theme") repaintFences();
+  });
   const mq = window.matchMedia("(prefers-color-scheme: dark)");
   mq.addEventListener("change", () => {
     if (hint || themePref() !== "system") return;

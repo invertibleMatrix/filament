@@ -8,6 +8,7 @@ import { newChildThread } from "./child-thread.js";
 import { renameDialog } from "./rename-chat.js";
 import { deskRoute } from "./lib/desk.js";
 import { routeFor } from "./lib/router.js";
+import { threadsBackWords } from "./lib/thread-archive.js";
 import { childProblem } from "./lib/thread-drop.js";
 import { confirmDialog } from "./lib/ui.js";
 
@@ -56,6 +57,8 @@ export function createFarChat({ call, openAt, toast, deleted }) {
         pin: (/** @type {boolean} */ on) => said(ask(c, "pin", { on })),
         rename: () => renameDialog(c.title, (title) => ask(c, "rename", { title }), (words) => toast(words, "err")),
         archive: () => void archiveChat({ id: c.there.chain, name: c.title }, toast, (_, init) => ask(c, init ? "archive" : "archive-plan", init?.body)),
+        unarchive: () => said(ask(c, "unarchive").then((r) =>
+          toast(threadsBackWords(c.title, Array.isArray(r?.threadsBack) ? r.threadsBack.length : 0, Array.isArray(r?.foldersNotMade) ? r.foldersNotMade : []) || `${c.title} is back on ${c.machine.name}`))),
         markUnread: () => said(ask(c, "unread")),
         detach: () => said(ask(c, "detach").then(() => toast(`${c.title} is a chat of its own now`))),
         child: {

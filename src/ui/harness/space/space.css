@@ -388,6 +388,7 @@
 .space-row.current { background: var(--aq-control-press); }
 .space-row.current .sess-title { font-weight: 550; }
 .space-row:focus-visible { outline: 2px solid color-mix(in oklab, var(--aq-accent) 70%, transparent); outline-offset: -2px; }
+.space-row.has-machine .row-title-line { flex: 1; }
 .space-row .row-lead { width: 16px; height: 16px; flex: none; display: grid; place-items: center; }
 .space-row .space-row-ic { display: inline-flex; color: var(--color-sys-purple-text); }
 .space-row .space-row-ic svg { width: 14px; height: 14px; }

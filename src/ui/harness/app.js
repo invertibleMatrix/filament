@@ -1,6 +1,6 @@
 // @ts-check
 // The harness application: the shell's frames filled with the three regions, the hash router (`#/` a new task,
-// `#/task/<chainId>` a session — `/plan` or `/side` after it, its view; settings and the control room
+// `#/task/<chainId>` a session — `/plan` or `/side` after it, its view, `/agent/<id>` an agent of it beside it; settings and the control room
 // arrive with their screens and render the conversation meanwhile), and the turn's conductor — send (a plain message, a
 // resume, or a steer into a live run's mailbox), the stream into the transcript, the run's events onto the
 // same turn, the footer from the record, stop, fork, open. A task is a native session (HarnessV2 §3): the
@@ -91,6 +91,7 @@ import { openModelPricing } from "./lib/model-rows.js";
 import { createOverview } from "./views/overview.js";
 import { chatState } from "./lib/chat-reads.js";
 import { prefs } from "./prefs.js";
+import { followPrefs } from "./lib/prefs-follow.js";
 import { createInspectorCallbacks } from "./context-callbacks.js";
 import { openDryRun } from "./panes/inspector/inspector.js";
 import { lastReplySpeed, carryMarks, nextNumber, newestOnRecord } from "./conversation/history.js";
@@ -228,6 +229,8 @@ if (!GUEST) keepPageSaid({
 /** The tab this window shows alone, popped out of the main window, or "" in the main window. */
 const POPPED = popTabOf();
 const popBridge = popBridgeOf();
+/** The desktop app's bridge: this computer's page has its own, another machine's page the machines' one (desktop/machine-preload.cjs). None in a browser. @type {any} */
+const appBridge = /** @type {any} */ (globalThis).filamentApp ?? /** @type {any} */ (globalThis).filamentMachines;
 const windowsLine = mainLine();
 const follows = POPPED ? followSwitch() : null;
 /**
@@ -468,7 +471,7 @@ const page = {
   get newChatModel() { return newChatModel; }, get noRefusal() { return noRefusal; },
   get noteCompacting() { return noteCompacting; }, get noteOverruled() { return noteOverruled; },
   get nowIn() { return nowIn; }, get openBeside() { return openBeside; },
-  get openBringBack() { return openBringBack; }, get openChain() { return openChain; },
+  get openAgentOf() { return openAgentOf; }, get openBringBack() { return openBringBack; }, get openChain() { return openChain; },
   get openFlowRow() { return openFlowRow; }, get openFork() { return openFork; },
   get openMoveOn() { return openMoveOn; }, get openOverviewAt() { return openOverviewAt; },
   get openSession() { return openSession; }, get openSetup() { return openSetup; },
@@ -861,7 +864,7 @@ const besideThreads = new Map();
 subagentStore.onChange(() => { if (rail.front().some((t) => parseThreadTabId(t))) rail.paintHeads(); });
 
 const {
-  openSubagent, stopSubagent, retrySubagent, openBeside, detachSubagent, stopAgentTask, stopCommand, readCommands,
+  openSubagent, openAgentOf, stopSubagent, retrySubagent, openBeside, detachSubagent, stopAgentTask, stopCommand, readCommands,
   cancelComeBack, dropWakeAgain, removeThread, showBeside, commandIds, setComeBack, setIdleWake, setThreadWaits,
   setCommands, readThreadCards, setAgentTasks, setWatchers, setReviews, ownAgentMoved, subagentName, stopCheck,
 } = createAgentActs(page);
@@ -1167,12 +1170,11 @@ const transcript = createTimeline(shell.convFrame, {
   // The new chat's menu lists the machines the desktop app keeps, with their projects as the app reads them there; one
   // picked opens that machine's own Start in its folder beside this list, as its chats open from the list (the owner's
   // of 12-02: the window went over to that machine's whole page), else on that page where its Filament shows nothing
-  // alone (pk-list, the owner's of 11-10). Only the app's own page has the bridge: a browser's, or another machine's
-  // page, lists none.
-  ...(typeof /** @type {any} */ (window).filamentApp?.machineProjects === "function"
+  // alone (pk-list, the owner's of 11-10). A browser's page lists none, nor a machine's that is not the person's own.
+  ...(typeof appBridge?.machineProjects === "function"
     ? {
-        otherMachines: () => /** @type {any} */ (window).filamentApp.machineProjects(),
-        ...(typeof (/** @type {any} */ (window).filamentApp.machineNames) === "function" ? { machineNames: () => /** @type {any} */ (window).filamentApp.machineNames() } : {}),
+        otherMachines: () => appBridge.machineProjects(),
+        ...(typeof appBridge.machineNames === "function" ? { machineNames: () => appBridge.machineNames() } : {}),
         openOn: (/** @type {{ id: string, name: string }} */ m, /** @type {string} */ cwd) => sidebar.openOnMachine(m, routeFor("home", { folder: cwd })),
         // A new project there: its Start with its own Open folder, whose list is that machine's folders.
         openFolderOn: (/** @type {{ id: string, name: string }} */ m) => sidebar.openOnMachine(m, routeFor("home", { openFolder: true })),
@@ -2214,10 +2216,9 @@ let deskGuest = null;
  * @param {string} machine @param {string} route @param {string} [name]  its name as the press read it
  */
 function openWholeOn(machine, route, name = "That machine") {
-  const app = /** @type {any} */ (globalThis).filamentApp;
-  if (typeof app?.openOn !== "function") return;
-  void Promise.resolve(app.openOn(machine, route)).then(
-    (ok) => void (ok === false && toast(`${name} is not in this window now: its chat did not open`, "err")),
+  if (typeof appBridge?.openOn !== "function") return;
+  void Promise.resolve(appBridge.openOn(machine, route)).then(
+    (ok) => void (ok === false && toast(`${name} is not in this window now: it did not open`, "err")),
     () => {},
   );
 }
@@ -2245,6 +2246,7 @@ const sidebar = createSidebar(shell.sidebarHost, {
     if (deskGuest) void deskGuest.open(m, route);
     else openWholeOn(m.id, route, m.name);
   }),
+  openWhole: (m, route) => openWholeOn(m.id, route, m.name),
   // A click here that opens a task leaves a full-frame screen (Settings, a control room) for it — and opens on its Chat,
   // whatever tab it was left on (the owner's words of 10-29: "every click should open the chat tab"); an address that
   // names a view, Back and Forward keep theirs. A page that holds unsaved work is asked first (`leaving`): Keep editing
@@ -2299,8 +2301,9 @@ const sidebar = createSidebar(shell.sidebarHost, {
   // A run began or ended, a turn's holder came or went: the views paint again — the Plan tab draws the agent's own task
   // paused once its turn has ended (state.js `atWork`).
   onAtWork: () => { views.pulse(); paintCrafterLine(); paintBrowserLine(); paintAgents(); },
-  // A machine came back, or went: the bar of a chat that moved there says so.
+  // A machine came back, or went: the bar of a chat that moved there says so, and the Start offers Run on once told of any.
   onDesk: () => {
+    transcript.refreshRunOn();
     const chat = chatOf(state.currentId);
     if (chat?.away) paintAway(chat);
     moveFollow.look();
@@ -2331,13 +2334,9 @@ const sidebar = createSidebar(shell.sidebarHost, {
   }),
   // A fresh task that receives the session as memory material on its first turn (the row itself opens it in place).
   onLoadSession: (s) => void leaving(() => { loadIntoNewTask(s); leaveScreen(); }),
-  // A thread a row of Now names: its chat, the thread in its tile beside it — over the chat where the window has no room
-  // for the panes —, not the Agents tab (the owner's of 12-07: "clicking any sub agent from the left side bar should
-  // open that sub agent on the right side instead of opening the Agents page"). Its tile belongs to the chat just shown
-  // (`selectChat` hands the rail its chat at once), and draws the thread once the agents' list is that chat's.
+  // A thread a row of Now names: its chat, the thread in its tile beside it (`openAgentOf`).
   onOpenThread: (s, id) => void leaving(() => {
-    openSession(s, { push: true, view: "chat" });
-    rail.openTab(threadTabId(id));
+    openAgentOf(s, id, { push: true });
     leaveScreen();
   }),
   onOpenFolder: () => openFolder(),
@@ -2762,6 +2761,7 @@ async function boot() {
   shell.onPage(underList);
   underList();
   watchTheme();
+  if (!POPPED) followPrefs();
   startMarkClock();
   // A link to an artifact of this machine's, wherever it is pressed, opens under this page's pass where it needs one.
   passArtifactLinks(document);

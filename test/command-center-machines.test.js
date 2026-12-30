@@ -117,6 +117,8 @@ test("typing searches each machine the bar lists that answers now, once typing r
   assert.deepEqual(cc.labels(), ["Recent chats", "On Studio", "On Lab"]);
   assert.deepEqual(cc.rows(), ["Parser refactor here", "Parser refactor on Studio", "Parser docs", "Parser bench"]);
   assert.deepEqual(cc.details(), ["shop · 3h", "shop · 3h", "shop · 3h"], "theirs say their project and age; this computer's here says none");
+  // (fails before: yes — a machine that is off was left out with no word: nothing found there read as no such chat)
+  assert.deepEqual(cc.whys(), ["Not searched: Away is offline"]);
   // Enter on one of theirs opens it there, named as its row named it (the hunt on s1h: the bar's name at the press, or
   // its id where it had left the bar).
   cc.key("ArrowDown");
@@ -230,7 +232,7 @@ test("app.js: a chat opened on another machine's whole page that the app would n
   const app = appSource();
   for (const said of [
     "function openWholeOn(machine, route, name = \"That machine\") {",
-    "(ok) => void (ok === false && toast(`${name} is not in this window now: its chat did not open`, \"err\")),",
+    "(ok) => void (ok === false && toast(`${name} is not in this window now: it did not open`, \"err\")),",
     "    else openWholeOn(m.id, route, m.name);",
     "    openWhole: (machine, route, name) => openWholeOn(machine, route, name),",
   ])
@@ -266,6 +268,17 @@ test("a machine that refuses this window is not searched", async (t) => {
   cc.type("parser");
   await cc.wait(THERE_WAIT_MS + SLOW_PARTS_MS);
   assert.deepEqual(cc.calls.map((c) => c.machine), ["m-lab"]);
+  assert.deepEqual(cc.whys(), ["Not searched: Studio does not let this window in: pair it again"]);
+});
+
+test("a machine the person disconnected is left out without a word, and with nothing typed none is said to be off", async (t) => {
+  const cc = openOn(t, { machines: [{ ...STUDIO, status: "disconnected" }, { ...LAB, status: "reconnecting" }] });
+  await cc.wait(SLOW_PARTS_MS);
+  assert.deepEqual(cc.whys(), []);
+  cc.type("zzqq");
+  await cc.wait(THERE_WAIT_MS + SLOW_PARTS_MS);
+  assert.deepEqual(cc.calls, []);
+  assert.deepEqual(cc.whys(), ["Not searched: Lab is reconnecting"]);
 });
 
 test("every word of theirs read as that machine's: a chat whose id is no id is none, its words clipped, six a machine", async (t) => {

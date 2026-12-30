@@ -386,7 +386,7 @@ const kept = new Map();
  * each shell's where it may run in any (`shell`, a coding agent's own: turn-bridge.js LoopCall's). Only on Windows,
  * where a delete follows such a link (`platform`).
  * @param {string} name @param {string} command @param {string} root
- * @param {{ env?: Record<string, string | undefined>, platform?: string, shell?: "git-bash" | "cmd" | "any" }} [o]
+ * @param {{ env?: Record<string, string | undefined>, platform?: string, shell?: "git-bash" | "cmd" | "zsh" | "any" }} [o]
  * @returns {LinkRisk | null}
  */
 export function linkRisk(name, command, root, { env = process.env, platform = process.platform, shell } = {}) {

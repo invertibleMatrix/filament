@@ -2417,11 +2417,11 @@ export function sessionRoutes(a) {
       "/sessions/:id/fallback",
       guard(async (r) => sendJson(r.res, 200, await native().previewFallback(String(r.params.id || ""), { each: r.url.searchParams.get("each") === "1" }))),
     ],
-    // The chats that are not on the Fallback order, and the press that puts them on it; its answer says what each had, for Undo.
+    // The chats that are not on the Fallback order, how many are on each preset of it, and the press that puts them on it; its answer says what each had, for Undo.
     [
       "GET",
       "/fallback-order/chats",
-      guard(async (r) => sendJson(r.res, 200, { alone: memory.archive?.chatsOffOrder().length ?? 0 })),
+      guard(async (r) => sendJson(r.res, 200, { alone: memory.archive?.chatsOffOrder().length ?? 0, presets: memory.archive?.chatsByPreset() ?? {} })),
     ],
     [
       "POST",

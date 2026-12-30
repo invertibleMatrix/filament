@@ -357,10 +357,11 @@ export const WAKE_IMAGES = Symbol("wakeImages");
  * press of a connection's tool, the name a Space calls that tool by (space-dashboard.js `pressStandIn`), which a rule
  * or a routine's acts may name it by. `shell`: the shell a command of the `bash` hand's runs in where it is not that
  * hand's own — Grok Build's (acp/grok-shell.js): Git Bash, cmd.exe, or `any` where it may be any of them or a
- * PowerShell —, which every guard reads its words as (tools/shell.js `callShell`); Filament's own word, from how it
- * started the agent, never the call's input, which an agent or a model writes.
+ * PowerShell; Codex's where it wraps one in zsh —, which every guard reads its words as (tools/shell.js `callShell`);
+ * Filament's own word, from how it started the agent or the line it asks to run, never the call's input, which an agent
+ * or a model writes.
  * `walks`: the agent's own search that reads every file below its folder and shows the lines it finds.
- * @typedef {{ name: string, input: any, reads?: boolean, called?: string, shell?: "git-bash" | "cmd" | "any", walks?: boolean }} LoopCall
+ * @typedef {{ name: string, input: any, reads?: boolean, called?: string, shell?: "git-bash" | "cmd" | "zsh" | "any", walks?: boolean }} LoopCall
  */
 /**
  * The session's switch's verdict on a request (AC3-2): run, refuse (`why`: what refused it, as the call's card says

@@ -48,6 +48,7 @@ import { prefs } from "../prefs.js";
 import { comboOf, composerKeys } from "../shortcuts.js";
 import { WORDS } from "../lib/words.js";
 import { THREAD_HINT } from "../lib/thread-head.js";
+import { runsOnTag } from "../lib/machine-chip.js";
 
 /** Filament's own at-commands (docs/COMMANDS.md): a draft that starts with one is never held as a mistyped agent. */
 const OWN_AT_WORDS = new Set(["mem"]);
@@ -346,10 +347,16 @@ export function createComposer(host, cb) {
         codexSpeed: chat?.held?.["model.codexSpeed"] ?? chat?.pickedCodexSpeed ?? (chat?.runOn ? "" : cb.newChatCodexSpeed?.()),
         fast: last.speed === "fast" && f.speed?.via === "setting",
         flex: last.speed === "flex" && f.speed?.via === "setting",
-        window: f.window?.via === "setting" && f.window.options.includes(last.window) ? last.window : null,
+        window: f.window?.via === "setting" && [chat?.held?.["model.window"], last.window].find((n) => f.window.options.includes(n)) || null,
         thinkingBudget: last.thinking === "on" && f.thinking?.via === "setting" ? 16000 : null,
       }),
     };
+  };
+  /** The preset of the Fallback order the chat is on; null on the default one, where the one it names is gone too. */
+  const presetOn = () => {
+    const chat = currentChat();
+    const id = chat?.chainId ? effModel()?.fallbackPreset : chat?.held?.["model.fallbackPreset"];
+    return (id && (/** @type {any} */ (state.config)?.sessions?.fallbackPresets || []).find((/** @type {any} */ p) => p.id === id)) || null;
   };
   /**
    * The coding agent whose logins in the order the chat walks on its model (core/account-priority.js `orderOf`), where it
@@ -360,6 +367,11 @@ export function createComposer(host, cb) {
     const chat = currentChat();
     if (chat?.chainId) return viewSettings?.orderAgent ?? null;
     if (chat?.held?.["model.fallbackOrder"] === false) return null;
+    const preset = presetOn();
+    if (preset) {
+      const agent = accounts.find((r) => r.upstream === model.family()?.upstream)?.agent;
+      return agent && preset.rows.some((/** @type {any} */ r) => !r.model && accounts.find((a) => a.upstream === r.upstream)?.agent === agent) ? agent : null;
+    }
     return accounts.find((r) => r.upstream === model.family()?.upstream && r.priority?.policy)?.agent ?? null;
   };
   /** @returns {import("./model.js").AccountChoice | null} */
@@ -374,6 +386,7 @@ export function createComposer(host, cb) {
     // One not yet started is put on the order as it is made, where there is one (sessions `create`).
     const onOrder = session ? eff?.fallbackOrder === true : chat.held?.["model.fallbackOrder"] ?? !!(/** @type {any} */ (state.config)?.sessions?.fallbackOrder?.rows?.length);
     const recovery = session ? eff?.accountRecovery : chat.held?.["model.accountRecovery"];
+    const preset = presetOn();
     const tune = session ? null : tuningNow()?.tuning;
     const order = () => {
       const upstream = model.family()?.upstream;
@@ -383,32 +396,42 @@ export function createComposer(host, cb) {
     };
     const before = order();
     return {
-      session, automatic, recovery, onOrder, upstream: model.family()?.upstream, model: session && eff?.name || name,
+      session, automatic, recovery, onOrder, preset: preset?.id ?? null, ...(preset && { presetName: preset.name }), upstream: model.family()?.upstream, model: session && eff?.name || name,
       effort: tune?.effort, codexSpeed: tune?.codexSpeed,
-      async save(agent, resume, policy, target) {
+      async save(agent, resume, policy, target, to = null) {
         const latest = accountChoice();
         const now = order();
         if (!latest || chat !== currentChat() || session !== latest.session || name !== model.name() ||
-            onOrder !== latest.onOrder || automatic !== latest.automatic || recovery !== latest.recovery || (agent && (before.route !== now.route ||
+            onOrder !== latest.onOrder || latest.preset !== (preset?.id ?? null) || automatic !== latest.automatic || recovery !== latest.recovery || (agent && (before.route !== now.route ||
               (before.policy !== now.policy && JSON.stringify(policy) !== now.policy)))) {
           cb.onToast?.("The chat or account choice changed. Open the model picker again.");
           return false;
         }
-        const pin = target && (target.model !== name || target.effort != null);
-        const change = { fallbackOrder: !!agent, ...(pin && { name: target.model, effort: target.effort ?? null }) };
+        // A row's model is taken as one picked by hand is: the chat's own effort, speed and window go with it as far as
+        // that model has them, but for those the row names.
+        const f = target && locate(families, shownName(target.model))?.family;
+        const want = f && { ...carriedTo(f), ...(target.effort && f.effort && { effort: target.effort === "model" ? null : fitLevel(f.effort.levels, target.effort) }), ...(target.window && { window: target.window }) };
         if (session) {
-          return await cb.onSettingsWrite?.({ patch: { model: change }, ...(!agent && { unset: ["model.accountRecovery"] }) }) !== false;
+          const eff = effModel() || {};
+          const plan = f ? planWrite(f, want, { eff: { ...eff, name: eff.name || name }, thinkingBudget: Number(eff.thinking?.budget) || undefined }).patch?.model : target && { name: target.model };
+          const had = effModel()?.fallbackPreset || null;
+          const unset = [...(agent ? [] : ["model.accountRecovery"]), ...(had && !(agent && to) ? ["model.fallbackPreset"] : [])];
+          return await cb.onSettingsWrite?.({ patch: { model: { fallbackOrder: !!agent, ...(agent && to && to !== had && { fallbackPreset: to }), ...plan } }, ...(unset.length && { unset }) }) !== false;
         }
+        const pin = target && (target.model !== name || target.effort != null || !!target.window);
         chat.held ??= {};
         chat.model = pin ? target.model : name;
         chat.held["model.fallbackOrder"] = !!agent;
+        if (agent && to) chat.held["model.fallbackPreset"] = to;
+        else delete chat.held["model.fallbackPreset"];
         if (agent && resume) chat.held["model.accountRecovery"] = true;
         else if (!agent) delete chat.held["model.accountRecovery"];
         model.set(chat.model);
         if (pin) {
           markModel();
           cb.onSettingChange?.("model.name", target.model);
-          pickNewEffort(true, target.effort ?? null);
+          if (target.effort) pickNewEffort(true, want?.effort ?? null);
+          if (target.window) chat.held["model.window"] = target.window;
           repaintTuning();
         }
         cb.onHeldChange?.();
@@ -433,6 +456,8 @@ export function createComposer(host, cb) {
         if (!changed) model.set(model.name());
         if (changed === "effort") pickNewEffort(true, want.effort ?? null);
         const chat = currentChat();
+        // One held with the row of the Fallback order the chat was put on (`accountChoice`) gives way to a pick.
+        if (chat?.held && (!changed || changed === "window")) delete chat.held["model.window"];
         const previous = chat?.held?.["model.codexSpeed"] ?? chat?.pickedCodexSpeed ?? (chat?.runOn ? "" : cb.newChatCodexSpeed?.());
         const fit = !changed && tuningNow()?.at.family.id !== f.id && fitToStandard(f, previous);
         if (changed === "codexSpeed" || fit) {
@@ -463,16 +488,18 @@ export function createComposer(host, cb) {
   /** A model picked: the tuning in force carries over where the new model takes it (a level fitted to its levels).
    *  While the session's document loads, the painted tuning carries — none while nothing is painted, so the pick
    *  names the model only. @param {any} f */
-  const pickFamily = (f) => {
+  const pickFamily = (f) => writeTuning(f, carriedTo(f), null);
+  /** The tuning in force as another model takes it. @param {any} f */
+  const carriedTo = (f) => {
     const now = tuningNow();
     // From a model no family knows: this browser's last tuning, at the new chat's own effort where the chat is new.
     const before = now ? now.tuning : now === null ? (viewSettings ? lastTuning() : { ...lastTuning(), effort: newChatEffort() }) : effort.family() ? effort.tuning() : NO_TUNING;
-    writeTuning(f, {
+    return {
       effort: f.effort ? fitLevel(f.effort.levels, before.effort) : null,
       speed: f.speed?.options?.includes(before.speed) ? before.speed : "standard",
       thinking: f.thinking ? before.thinking : "off",
       window: f.window?.options?.includes(before.window) ? before.window : 0,
-    }, null);
+    };
   };
   /** "Use the defaults": the session's own tuning unset, a family of variant ids back on its plain member. */
   const resetTuning = () => {
@@ -484,7 +511,7 @@ export function createComposer(host, cb) {
         const chat = currentChat();
         if (chat && !chat.chainId) {
           delete chat.pickedCodexSpeed;
-          if (chat.held) delete chat.held["model.codexSpeed"];
+          if (chat.held) for (const k of ["model.codexSpeed", "model.window"]) delete chat.held[k];
         }
         effort.setNote(newChatNote());
       }
@@ -1592,6 +1619,7 @@ export function createComposer(host, cb) {
   foldToFit(bar);
   const strip = h("div", { class: "composer-strip" },
     statusSlot,
+    runsOnTag(),
     h("span", { class: "session-extras" }, cb.onOpenOverview ? sessionMain : null, cb.onOpenOverview ? h("span", { class: "strip-sep" }) : null, placeSlot, stripSlot),
     h("span", { class: "grow" }),
     queuePill,

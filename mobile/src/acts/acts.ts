@@ -3,7 +3,7 @@
 import type { Machine } from "../../modules/filament-transport";
 import { transcriptTurns } from "../../../src/ui/harness/conversation/history.js";
 import { messageContent } from "../../../src/ui/harness/lib/attached.js";
-import { PROJECT_ARCHIVED, deleteProjectWords, deleteSpaceWords, spaceDeletedWords, spaceMadeWords } from "../../../src/ui/harness/lib/bar-menus.js";
+import { deleteProjectWords, deleteSpaceWords, projectArchivedWords, spaceDeletedWords, spaceMadeWords } from "../../../src/ui/harness/lib/bar-menus.js";
 import { againOf, forkTreeWords, placeName } from "../../../src/ui/harness/lib/labels.js";
 import { isUnderWay, moveCalls, moveCardOf, type MoveCalls } from "../../../src/ui/harness/lib/move-on.js";
 import { overrulesSent } from "../../../src/ui/harness/lib/overrules.js";
@@ -349,7 +349,7 @@ export function createActs({ send, changes, desk, machines, library, lists }: {
           })),
     async archiveProject(at: ProjectAt): Promise<Done> {
       await setArchived(at, true);
-      return { words: PROJECT_ARCHIVED, undo: () => unarchiveProject(at) };
+      return { words: projectArchivedWords(), undo: () => unarchiveProject(at) };
     },
     unarchiveProject,
     /** What goes with it, or with its Space alone, in words. */

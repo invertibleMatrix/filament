@@ -33,7 +33,8 @@ import { createRouter } from "../src/http/router.js";
 import { artifactCall } from "../src/app/agent/artifacts.js";
 import { spaceRun } from "../src/app/agent/space.js";
 import { createRoutines } from "../src/app/routines.js";
-import { PROJECT_ARCHIVED } from "../src/ui/harness/lib/bar-menus.js";
+import { projectArchivedWords } from "../src/ui/harness/lib/bar-menus.js";
+import { projectActs } from "../src/ui/harness/project-acts.js";
 import { openTurnWords } from "../src/ui/harness/lib/labels.js";
 import { glanceWords } from "../src/ui/harness/lib/your-space.js";
 
@@ -744,10 +745,14 @@ describe("its Space's dashboards and apps (the runner, over the store, its route
 });
 
 describe("what the person reads of it", () => {
-  test("the left bar's Archive project says what it now does", () => {
-    const sidebar = readFileSync(new URL("../src/ui/harness/sidebar.js", import.meta.url), "utf8");
-    assert.ok(sidebar.includes("cb.onToast?.(PROJECT_ARCHIVED);"));
-    assert.equal(PROJECT_ARCHIVED, "Project archived: its chats stay in the archive, and nothing in it runs by itself until you bring it back");
+  test("the left bar's Archive project says what it now does", async () => {
+    /** @type {any[]} */
+    const [asked, said] = [[], []];
+    projectActs({ name: "repo" }, { ask: async (op) => void asked.push(op), say: (words) => void said.push(words), open: () => {}, spaces: () => {}, moved: () => asked.push("read again") }).archive();
+    await new Promise((done) => setImmediate(done));
+    assert.deepEqual([asked, said], [["archive", "read again"], [projectArchivedWords()]]);
+    assert.equal(projectArchivedWords("Mac"), "Project archived on Mac: its chats stay in the archive, and nothing in it runs by itself until you bring it back");
+    assert.equal(projectArchivedWords(), "Project archived: its chats stay in the archive, and nothing in it runs by itself until you bring it back");
     const guide = readFileSync(new URL("../docs/GUIDE.md", import.meta.url), "utf8");
     assert.match(guide.replace(/\s+/g, " "), /An archived project runs nothing by itself/);
   });

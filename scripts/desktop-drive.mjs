@@ -122,12 +122,13 @@ function endTree(pid) {
 }
 
 /**
- * What a machine paired just now is to the person, said in the Add sheet: one that this window alone opens.
- * @param {(js: string) => Promise<any>} inSheet
+ * What a machine paired just now is to the person, said in the Add sheet: one that this window alone opens, or one of
+ * theirs (`own`) — this computer let on no network for it, and its agents left as they are.
+ * @param {(js: string) => Promise<any>} inSheet @param {"window" | "own"} [as]
  */
-async function onlyHere(inSheet) {
+async function onlyHere(inSheet, as = "window") {
   await until(() => inSheet(`!document.getElementById("add-choose").hidden || !document.body.classList.contains("adding") || null`), 30000, "what it is, asked").catch(() => null);
-  await inSheet(`(document.getElementById("add-choose").hidden || (document.getElementById("add-as-window").click(), document.getElementById("add-go").click()), true)`);
+  await inSheet(`(document.getElementById("add-choose").hidden || (document.getElementById("add-as-${as}").click(), ["add-network", "add-agents"].forEach((id) => { const b = document.getElementById(id); if (b.checked) b.click(); }), document.getElementById("add-go").click()), true)`);
 }
 
 // ---- Filament's answers and the app's pages ----------------------------------------------------------------------------
@@ -314,9 +315,9 @@ function finish() {
 /**
  * Another Filament, Studio, on the network, and the app paired with it as a Full device from the Add sheet, as check 33
  * pairs one, this computer shown again; null where this machine is on no network, said as `what`'s check.
- * @param {string} what
+ * @param {string} what @param {{ as?: "window" | "own" }} [o]
  */
-async function pairedDesk(what) {
+async function pairedDesk(what, { as = "window" } = {}) {
   const dataS = mkdtempSync(join(base, "s-"));
   const portS = await freePort();
   const lanS = await freePort();
@@ -389,7 +390,7 @@ syncBuiltinESMExports();
   await inRail(`(() => { const l = document.getElementById("add-link"); l.value = ${JSON.stringify(linkS)}; l.dispatchEvent(new Event("input")); document.getElementById("add-go").click(); return true })()`);
   await until(() => inRail(`!document.getElementById("add-who").hidden || null`), 20000, "who answers, in the sheet");
   await inRail(`(document.getElementById("add-go").click(), true)`);
-  await onlyHere(inRail);
+  await onlyHere(inRail, as);
   const rowsOf = () => inRail(`({ adding: document.body.classList.contains("adding"), pop: document.body.classList.contains("pop"), rows: [...document.querySelectorAll(".row")].map((r) => r.querySelector("[data-machine]").dataset.machine + ":" + [...r.classList].filter((c) => c.startsWith("s-") || c === "on").join("+")) })`);
   const paired = /** @type {any} */ (await until(async () => {
     const r = /** @type {any} */ (await rowsOf());
@@ -422,9 +423,9 @@ syncBuiltinESMExports();
  * edit, HEAD and the index as they were.
  */
 async function driveDesk() {
-  const desk = await pairedDesk("35. the desk: Studio paired");
+  const desk = await pairedDesk("35. the desk: Studio paired", { as: "own" });
   if (!desk) return;
-  const { portS, idS, kept, atS, portD, debugD, harnessD, inD, paired, home } = desk;
+  const { portS, idS, kept, atS, portD, debugD, harnessD, railD, inD, inRail, paired, home } = desk;
   check("35. the desk: Studio paired as a Full device from the Add sheet, this computer shown again", !!paired?.rows?.includes(`${kept}:s-online+on`) && home === true, `${(paired?.rows || []).join(", ") || "no machines"}`);
 
   // Studio's chats: one that answered, one whose command waits for a yes (Ask mode, as check 25's), and Run on's, whose
@@ -451,6 +452,9 @@ async function driveDesk() {
   const doneS = await chatOn("DESK-HELLO");
   const askS = await chatOn("DESK-ASK", { loop: { permissions: "ask" } });
   const menuS = await chatOn("DESK-MENU");
+  const putS = await chatOn("DESK-ARCHIVE");
+  // Seen there: a turn nobody saw stands in Now's Done, not under its project.
+  for (const id of [doneS, menuS, putS]) await call(portS, `/api/sessions/${encodeURIComponent(id)}/settings`, { patch: { display: { unread: false } } }, "PATCH");
 
   // Every machine in one list: the one that asks in Now's Needs you, the one that answered (seen: no row of Now's) under
   // Projects, Studio's name on each.
@@ -568,6 +572,62 @@ async function driveDesk() {
     `${whole35.map((i) => `${i.label}${i.off ? " (off)" : ""}`).join(", ")}; pinned after ${pin35} ms, named after ${named35} ms, thread ${child35 ? "in place" : "not in place"} and listed after ${under35} ms, deleted after ${deleted35} ms; ${Object.keys(sheets).join("; ")}`,
   );
 
+  // The project only Studio has: its own menu, a Space made there and its row here, a row's card with what Studio says of
+  // the chat, a chat archived there found under Show archived and brought back, and theirs in the list by time.
+  const groupS = `[...document.querySelectorAll(".sess-group.desk-group")].find((d) => d.querySelector(".proj")?.textContent === "studio-own")`;
+  /** A menu's item pressed by its words, the menu opened by `js`. @param {string} js @param {string} label */
+  const pressOf = async (js, label) => {
+    await inD(`(${js}, true)`);
+    return inD(`(() => { const i = ${menuItems}.find((x) => (${itemWords})(x) === ${JSON.stringify(label)}); i?.click(); return !!i })()`);
+  };
+  const right = (/** @type {string} */ el) => `${el}.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 60, clientY: 200 }))`;
+  const filter = `document.querySelector('[aria-label="Filter and sort"]').click()`;
+  const closeMenus = () => inD(`(document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })), window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })), true)`);
+  await inD(`(${right(`${groupS}.querySelector("summary")`)}, true)`);
+  const project35 = await inD(`${menuItems}.map(${itemWords}).join(", ")`);
+  await new Promise((ok) => setTimeout(ok, 400));
+  await picture(harnessD, "35-project-menu");
+  await inD(`(${menuItems}.find((x) => (${itemWords})(x) === "Make a Space")?.click(), true)`);
+  const space35 = await until(async () => (await pagesOf(debugD)).find((p) => p.url.startsWith(`${atS}/ui/harness.html`) && !p.url.includes("only=chat") && p.url.includes("#/space/")) ?? null, 5000, "the Space made there, on Studio's page").catch(() => null);
+  const said35 = space35 ? "" : String(await inD(`[...document.querySelectorAll(".zc-toast, .toast")].map((t) => t.textContent).join(" | ")`));
+  if (space35) {
+    await until(() => evalIn(space35, `!!document.querySelector(".hdr-machine:not(.hidden)") || null`), 20000, "Studio's button").catch(() => null);
+    await picture(space35, "35-project-space");
+    await evalIn(space35, `(document.querySelector(".hdr-machine").click(), true)`).catch(() => null);
+    await until(() => inRail(`document.body.classList.contains("pop") || null`), 10000, "the popover").catch(() => null);
+    await inRail(`(document.querySelector('[data-machine="local"]').click(), true)`);
+  }
+  const spaceRow35 = await took(() => inD(`!!${groupS}?.querySelector(".space-row")`), "its Space's row here");
+  const at35 = /** @type {any} */ (await inD(`(() => { const e = document.querySelector(${JSON.stringify(rowSel(doneS))}); e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(); return { x: r.left + 60, y: r.top + r.height / 2 } })()`));
+  await sendIn(harnessD, "Input.dispatchMouseEvent", { type: "mouseMoved", ...at35 }).catch(() => null);
+  const card35 = String(await until(() => inD(`(() => { const t = document.querySelector(".chat-card")?.textContent || ""; return /1 turn/.test(t) ? t : null })()`), 10000, "its card, with its turns").catch(() => inD(`document.querySelector(".chat-card")?.textContent || "no card"`)));
+  await picture(harnessD, "35-project-card");
+  await sendIn(harnessD, "Input.dispatchMouseEvent", { type: "mouseMoved", x: at35.x + 700, y: at35.y }).catch(() => null);
+  const putRow = `document.querySelector(${JSON.stringify(rowSel(putS))})`;
+  await pressOf(right(putRow), "Archive");
+  const away35 = await took(() => inD(`!${putRow}`), "the archived chat's row gone");
+  await pressOf(filter, "Show archived");
+  await closeMenus();
+  const shown35 = await took(() => inD(`!!${putRow}?.querySelector(".row-archived")`), "it under Show archived");
+  await picture(harnessD, "35-archived-there");
+  await pressOf(right(putRow), "Unarchive");
+  const back35 = await took(() => inD(`!${putRow}`), "it brought back");
+  await pressOf(filter, "Show archived");
+  await closeMenus();
+  const again35 = await took(() => inD(`!!${putRow} && !${putRow}.querySelector(".row-archived")`), "its row again");
+  await pressOf(filter, "Time");
+  await closeMenus();
+  const byTime35 = await took(() => inD(`!!document.querySelector(${JSON.stringify(`${rowSel(doneS)}.tl`)})`), "theirs by time");
+  await picture(harnessD, "35-by-time");
+  await pressOf(filter, "Project");
+  await closeMenus();
+  await until(() => inD(`!!${groupS} || null`), 10000, "by project again").catch(() => null);
+  check(
+    "35. a project only Studio has: its menu, done on Studio; its Space's row, a row's card, its archived chats and its chats by time, as this computer's own",
+    project35 === "Open its page, Make a Space, Copy path, Archive project, Delete project" && !!space35 && [spaceRow35, away35, shown35, back35, again35, byTime35].every((ms) => ms >= 0) && /On Studio/.test(card35) && /1 turn/.test(card35),
+    `menu: ${project35}; its Space ${space35 ? "made and opened there" : `not opened ("${said35}")`}, its row after ${spaceRow35} ms; card: "${card35.slice(0, 160)}"; archived: gone after ${away35} ms, listed after ${shown35} ms, back after ${back35} ms, its row again after ${again35} ms; by time after ${byTime35} ms`,
+  );
+
   // The one that asks: its row alone in Needs you, nothing to answer in the bar; pressed, its chat is in place.
   const bare34 = /** @type {any} */ (await inD(`(() => { ${nowOpen}; const r = document.querySelector(${JSON.stringify(nowSel(askS))}); if (!r) return null; const under = r.closest(".now-crew"); return { fields: (under || r).querySelectorAll("input, textarea, button").length } })()`));
   await picture(harnessD, "35-ask");
@@ -606,7 +666,7 @@ async function driveDesk() {
   await until(() => inD(`!!document.querySelector(".run-on-chip") || null`), 10000, "the Run on chip").catch(() => null);
   await inD(`(document.querySelector(".run-on-chip").click(), true)`);
   const studioItem = `.zc-menu .zc-menu-item[data-key="m:${idS}"]:not([disabled])`;
-  await until(() => inD(`!!document.querySelector(${JSON.stringify(studioItem)}) || null`), 20000, "Studio in the chip's menu").catch(() => null);
+  await until(() => inD(`!!document.querySelector(${JSON.stringify(studioItem)}) || null`), 60000, "Studio in the chip's menu").catch(() => null);
   await inD(`(document.querySelector(${JSON.stringify(studioItem)})?.click(), true)`);
   const chip34 = String((await inD(`document.querySelector(".run-on-chip .chooser-label")?.textContent || ""`)) ?? "");
   await picture(harnessD, "35-run-on-start");
@@ -648,6 +708,43 @@ async function driveDesk() {
     `${offer34 ? `"${String(offer34).trim()}"` : "never offered"}; dialog: ${Array.isArray(files34) ? files34.join(", ") || "no files" : "none"}; ${came34 === true ? `here: ${JSON.stringify(content34)}` : "not here"}; HEAD ${headKept34 ? "kept" : "moved"}; status: ${status34.replace(/\n/g, ", ") || "clean"}${staged34 ? `; staged: ${staged34}` : ""}${toast34 ? `; "${toast34.trim()}"` : ""}`,
   );
   if (!offer34) console.log(`     Run on's records here: ${JSON.stringify(await worksOf())}`);
+
+  // Studio picked in the top bar (the owner's of 12-30): its own page's list holds this computer's chats too, and one
+  // pressed there shows in place, live, at this computer's Filament.
+  const idD = String((await (await call(portD, "/api/state")).json()).machine?.id || "").toLowerCase();
+  const madeD = await call(portD, "/api/sessions", { cwd: repo, model: "claude-sonnet-5-5", preset: "plain", settings: { loop: { permissions: "ask" } } });
+  const hereD = String((await madeD.json()).id);
+  await (await call(portD, `/api/sessions/${encodeURIComponent(hereD)}/turns`, { content: "DESK-ASK from here", stream: false })).text();
+  await inD(`(document.querySelector(".hdr-machine").click(), true)`);
+  await until(() => inRail(`document.body.classList.contains("pop") || null`), 10000, "the popover").catch(() => null);
+  await inRail(`(document.querySelector('[data-machine="${kept}"]').click(), true)`);
+  const wholeS = await until(async () => (await pagesOf(debugD)).find((p) => p.url.startsWith(`${atS}/ui/harness.html`) && !p.url.includes("only=chat")) ?? null, 20000, "Studio's whole page").catch(() => null);
+  /** @param {string} js */
+  const inS = (js) => (wholeS ? evalIn(wholeS, js).catch(() => null) : Promise.resolve(null));
+  const rowD = `.now-row.is-there[data-machine="${idD}"][data-key="m:${idD}/chat:${hereD}"]`;
+  const said39 = await until(() => inS(`(() => { ${nowOpen}; const r = document.querySelector(${JSON.stringify(rowD)}); return r ? r.textContent.replace(/\\s+/g, " ").trim() : null })()`), 60000, "this computer's chat in Studio's list").catch(() => null);
+  await picture(wholeS, "35-studio-picked");
+  await inS(`(document.querySelector(${JSON.stringify(rowD)})?.click(), true)`);
+  const live39 = said39 ? await until(async () => (await pagesOf(debugD)).find((p) => p.url.startsWith(`http://127.0.0.1:${portD}/ui/harness.html?only=chat`) && p.url.endsWith(`#/task/${encodeURIComponent(hereD)}`)) ?? null, 20000, "this computer's chat in place").catch(() => null) : null;
+  const up39 = live39 ? await until(() => inS(`!!document.querySelector(".app-shell.guest-up") || null`), 10000, "it in sight").catch(() => false) : false;
+  const asks39 = live39 ? await until(() => evalIn(live39, `document.querySelector(".app-shell.chat-only")?.textContent.includes("desk-ask.txt") || null`), 20000, "its question there").catch(() => false) : false;
+  await picture(wholeS, "35-studio-picked-in-place");
+  await picture(live39, "35-studio-picked-in-place-view");
+  check("35. Studio picked in the top bar: this computer's chat in its list, and pressed, live in place beside it", !!said39 && !!live39 && up39 === true && asks39 === true, `row: ${said39 || "none"}; ${live39 ? "in place" : "not opened"}${up39 ? ", in sight" : ""}${asks39 ? ", its question there" : ""}`);
+  // Which machine is before the person: the button names Studio over that chat too, which says itself where it runs.
+  const words = (/** @type {string} */ sel) => `(() => { const e = document.querySelector(${JSON.stringify(sel)}); return e && !e.hidden ? e.textContent.trim() : "" })()`;
+  const button39 = live39 ? await evalIn(live39, words(".hdr-machine .pbtn-label")).catch(() => "") : "";
+  const runs39 = live39 ? await evalIn(live39, words(".mc-runs")).catch(() => "") : "";
+  await inS(`(location.hash = "#/settings/accounts", true)`);
+  const crumb39 = await until(() => inS(`${words(".settings-crumb .mc-at-name")} || null`), 10000, "Studio's Settings").catch(() => "");
+  await picture(wholeS, "35-studio-settings");
+  await inS(`(document.querySelector(".hdr-machine").click(), true)`);
+  await until(() => inRail(`document.body.classList.contains("pop") || null`), 10000, "the popover").catch(() => null);
+  await picture(railD, "35-studio-settings-menu");
+  await inRail(`(document.querySelector('[data-machine="local"]').click(), true)`);
+  const same39 = await until(() => inD(`location.hash === "#/settings/accounts" ? ${words(".settings-crumb .mc-at-name")} || null : null`), 10000, "this computer's Settings").catch(() => "");
+  await picture(harnessD, "35-here-settings");
+  check("35. which machine is before you: the button Studio's over this computer's chat, which says where it runs; Settings name theirs, and a pick keeps the page", button39 === "Studio" && /^Runs on /.test(String(runs39)) && !/Studio/.test(String(runs39)) && crumb39 === "Studio" && !!same39 && same39 !== "Studio", `button: ${button39 || "none"}; under the box: ${runs39 || "nothing"}; Settings of ${crumb39 || "?"}, then of ${same39 || "?"}`);
 
   brain = null;
   await desk.quit();

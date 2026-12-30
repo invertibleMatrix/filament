@@ -698,14 +698,14 @@ export function switchCard(message, ask, cb = {}) {
  * @param {import("../lib/switch-ask.js").SwitchState} sw
  * @param {{ weights?: () => Promise<import("../lib/switch-ask.js").SwitchWeightsView | null>, waits?: () => import("../lib/switch-ask.js").SwitchWaits | null,
  *   onAnswer?: (when: "step" | "next", carry: string | null, sideModel: string | null) => unknown,
- *   writerPicker?: (onPick: (name: string) => void) => WriterPicker | null, kept?: import("../lib/switch-ask.js").SwitchNowKept }} [cb]
+ *   writerPicker?: (onPick: (name: string) => void) => WriterPicker | null, kept?: import("../lib/switch-ask.js").SwitchNowKept, told?: boolean }} [cb]
  *   `onAnswer`: an answer that is false, or resolves false or to the words of why it could not go, gives the card back
- *   with them; `kept`: what the card keeps for the change between its draws
+ *   with them; `kept`: what the card keeps for the change between its draws; `told`: `switchNow`'s
  * @returns {HTMLElement | null}
  */
 export function switchNowCard(sw, cb = {}) {
   const kept = cb.kept || {};
-  const said = switchNow(sw, kept);
+  const said = switchNow(sw, kept, { told: cb.told });
   if (!said) return null;
   const card = said.card;
   if (!card) {

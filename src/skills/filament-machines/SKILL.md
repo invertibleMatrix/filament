@@ -44,8 +44,7 @@ it: **filament-servers**. One check run on every machine at once: **run-everywhe
 
 ## Words
 
-- **The desk**: the desktop app's window driving other machines' Filaments beside this one. **This computer** is the
-  local machine's fixed name in it.
+- **The desk**: the desktop app's window driving other machines' Filaments beside this one.
 - **Device**: what pairing makes: **Full** (drives as the person), **View-only** (reads alone), or an **agents'
   device** (another machine's agents, never paired by a code).
 - **Grant pills**: the switches on a machine's card that say what one machine may do on the other.
@@ -56,8 +55,7 @@ it: **filament-servers**. One check run on every machine at once: **run-everywhe
   do, and three gauges that move while it is open: **CPU** in use, **Memory** a program can still take, and the
   **Disk** with the least room. A gauge turns orange from 85% CPU, under 15% memory (on a Mac, when macOS itself says
   memory is short), or under 20 GB that is also under a tenth of the disk.
-- **Settings › Machines** has the same gauges on each card of its **Map** (its **List** has none). They are read only
-  while they show, and a machine that stops answering has none.
+- **Settings › Machines** has the same gauges on each card of its **Map**.
 - Where a machine is chosen, its line says how idle it is, its free memory and the free disk its projects are on: the
   sheet of *Continue on another machine*, **Run on**'s menu, `filament chats continue <id>`, and the agent tool's
   `list_machines`.
@@ -66,7 +64,7 @@ it: **filament-servers**. One check run on every machine at once: **run-everywhe
 - **Overloaded while chats work there**: the app's Machines button wears a small orange gauge, and that machine's row in
   its menu says in what: **Low memory** (under 7% for 30 seconds; on a Mac, its own critical word), **Full load** (CPUs
   full for 5 minutes) or **Low disk** (under 5 GB and 5%). It goes after 2 calm minutes. Off at Settings › Machines ›
-  **Say when a machine is overloaded** (`ui.desk.overload`). None in a browser, nor with no other machine paired. To
+  **Say when a machine is overloaded** (`ui.desk.overload`). To
   make room, continue a chat elsewhere (above).
 - Asked where to work, read the loads, name the machine and why in a line, and let the person choose.
 
@@ -109,7 +107,12 @@ it: **filament-servers**. One check run on every machine at once: **run-everywhe
   question on it; they are off, saying so, until that machine's Filament is updated. All are off while it does not answer.
 - **Needs you**: a chat of another machine that asks you stands there with the mark a chat here wears. Press it: its chat
   opens in place, and is answered there. **Clear** under Done marks those rows seen on their machines too.
-- **Ctrl+K** searches chats on each machine that answers, six results each under **On <name>**.
+- **Ctrl+K** searches chats on each machine that answers, six results each under **On <name>**; over a chat in place, its
+  actions, files and changes are that chat's.
+- **Which machine is shown**: the button's, and the first word in the path of Settings, Library, Artifacts and Space. A
+  chat in place says **Runs on <machine>** under its box. A machine picked on one of those pages opens the same page. The
+  person's own machine, picked, lists every machine's chats too. Look and shortcuts follow to each.
+- A `localhost` link in a machine's chat opens that machine's server here (Full pairing).
 - The tray has a row per machine with its waiting count; a notification opens that machine at the chat.
 
 ## One row for a chat that moved
@@ -117,13 +120,10 @@ it: **filament-servers**. One check run on every machine at once: **run-everywhe
 - A chat that moved keeps **one row**, in its project here, with "on <machine>" under its name. The row wears the
   live chat's name, age and marks: at work, waiting for the person, unread, failed. Child threads that went with it
   stand under it.
-- The chat on screen as it moves stays on screen: when the move ends, its live one takes the place of the old copy. It
-  waits while the person reads further up, is on another view (Changes, Plan) or types in a pane beside it.
+- The chat on screen as it moves stays on screen: its live one takes the place of the old copy as the move ends.
 - A press opens the live chat on its machine, in place, ready to type.
 - While that machine does not answer, the same press opens **the copy here**. It reads only, and its bar says it is the
   chat as it stood then. The live chat takes its place once that machine answers; **Try again** asks it now.
-- After it went on from there to a third machine, the copy's bar says so: the chat is on the last one, and comes back
-  from it.
 - The row's menu: **Continue here…**, **Bring back changes…** and **Open the copy here**; a rename, a fork, a thread or a
   move from it is done on the machine that has the chat.
 
@@ -165,7 +165,7 @@ it: **filament-servers**. One check run on every machine at once: **run-everywhe
 - The sheet is the same, read from that machine: the folder here, what comes and what stays. The project there stays,
   and the chat there is then read only.
 - Its row says *coming here* while it is on its way, with **Cancel coming here** in the menu; *did not come here* with
-  **Try again** and **Dismiss** where it stopped, the reason said there. The chat stays where it was until it is all here.
+  **Try again** and **Dismiss** where it stopped, the reason said there.
 - Off with its reason: a thread (it comes with its lead), a machine that does not answer, a copy of a chat that went on
   from there. A chat another machine's agents started there stays: that machine looks for it there.
 - An agent of yours paired by its own device asks only for chats that left this machine. For another, the person presses.

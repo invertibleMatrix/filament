@@ -8,12 +8,16 @@
 // gone as it goes. A stream is opened to this machine's loopback alone (127.x, ::1, a localhost name), never another
 // host, and never at a port this Filament listens on (server.js `ownPlaces`): a connection there lands as this machine's
 // own caller, the developer, admin of everything. A link that is no full device's viewer's carries none.
+// The app opens a second link for its streams alone (`STREAMS_PATH`), which holds no chat's pages: a link to this
+// machine's localhost pressed in its page over there opens in that computer's own browser (desktop/lib/near-ports.js).
 //
 // The streams (services/streams.js) ride the socket's binary messages, each a frame. The app opens them, and an OPEN says
 // where: port (u16), host (u8: 0 a localhost name, 4 an IPv4 address of 127/8 and its 4 bytes, 6 ::1).
 import net from "node:net";
 import { FAILED, MAX_STREAMS, OPENED, REFUSED, WINDOW, createMux, frameOf, join, tunnelError } from "../../services/streams.js";
 
+/** The path of a link that carries streams alone (admin/browser.js `browserUpgrade`). */
+export const STREAMS_PATH = "/api/tunnel";
 /** A localhost name, an IPv4 address of 127/8, ::1: the host an OPEN names. */
 export const HOST_NAME = 0;
 export const HOST_V4 = 4;

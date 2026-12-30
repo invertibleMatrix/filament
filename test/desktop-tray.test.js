@@ -77,8 +77,8 @@ describe("the card's window", () => {
   test("open is heard with a chat's place in the harness alone", () => {
     const origin = "http://127.0.0.1:20300";
     const at = `${origin}/ui/tray-card.html`;
-    for (const route of ["#/task/mvirh4xk-bd4b57d9", "#/task/c%202/side", "#/task/c2/team", "#/task/c2/overview"]) assert.equal(cardHears("open", at, origin, route), true, route);
-    for (const route of [undefined, "", "#/settings/general", "#/task/", "#/task/a/b", "#/task/c2/elsewhere", "https://example.com/#/task/c", "#/task/c\njs", "#/task/" + "x".repeat(300), /** @type {any} */ (["#/task/c"])])
+    for (const route of ["#/task/mvirh4xk-bd4b57d9", "#/task/c%202/side", "#/task/c2/team", "#/task/c2/overview", "#/task/c2/agent/sa_1%2F2"]) assert.equal(cardHears("open", at, origin, route), true, route);
+    for (const route of [undefined, "", "#/settings/general", "#/task/", "#/task/a/b", "#/task/c2/elsewhere", "#/task/c2/agent", "#/task/c2/agent/", "#/task/c2/agent/a/b", "https://example.com/#/task/c", "#/task/c\njs", "#/task/" + "x".repeat(300), /** @type {any} */ (["#/task/c"])])
       assert.equal(cardHears("open", at, origin, route), false, String(route));
     assert.equal(cardHears("open", "http://127.0.0.1:20301/ui/tray-card.html", origin, "#/task/c"), false, "another port's page");
     assert.equal(harnessRoute("#/task/c2/side"), "#/task/c2/side");
@@ -304,7 +304,7 @@ describe("the harness, watched", () => {
     t += WATCH_MS;
     assert.deepEqual((/** @type {any} */ (await w.look())).needsNew.map((/** @type {any} */ r) => r.fact), ["asks: Which branch?"], "a new question in the same chat: told again");
     assert.equal(chatRoute(second.needsNew[0]), "#/task/c1");
-    assert.equal(chatRoute({ chain: "c1", thread: "s1" }), "#/task/c1/side");
+    assert.equal(chatRoute({ chain: "c1", thread: "s/1" }), "#/task/c1/agent/s%2F1", "a sub-agent of it, beside it");
   });
 
   test("a turn that ended: told when it failed, ran long, or was a team's lead's; a short one, a stopped one, not", async () => {
@@ -636,7 +636,7 @@ describe("the harness, watched", () => {
     // Told unless Home is the page before you in the harness — this computer's: another machine's on the rail is not it —,
     // as a chat is unless it is on screen; a press opens Your Space (pinned in the source; tickNote below).
     const main = readFileSync(new URL("../desktop/main.js", import.meta.url), "utf8");
-    assert.match(main, /const shownOn = rail\?\.showing\(\) \?\? LOCAL_ID;\n\s+const showing = focused && focused === harness \? \{ machine: shownOn, \.\.\.shownAt\(rail \? rail\.urlOf\(shownOn\) : focused\.webContents\.getURL\(\)\) \} : null;/);
+    assert.match(main, /const shownOn = rail\?\.showing\(\) \?\? LOCAL_ID;\n\s+const showing = focused && focused === harness \? \{ machine: shownOn === hereId\(\) \? LOCAL_ID : shownOn, \.\.\.shownAt\(rail \? rail\.urlOf\(shownOn\) : focused\.webContents\.getURL\(\)\) \} : null;/);
     assert.match(main, /tick\.home \? "#\/your-space" : null;\n\s+say\(tick\.note, route, tick\.machine\);/);
   });
 
@@ -1458,6 +1458,7 @@ describe("every machine, watched", () => {
     const page = "http://127.0.0.1:20300/ui/harness.html";
     assert.deepEqual(shownAt(`${page}#/task/u2nhoqpg`), { chat: "u2nhoqpg", home: false });
     assert.deepEqual(shownAt(`${page}?only=1#/task/u2nhoqpg/plan`), { chat: "u2nhoqpg", home: false });
+    assert.deepEqual(shownAt(`${page}#/task/u2nhoqpg/agent/sa_1`), { chat: "u2nhoqpg", home: false });
     assert.deepEqual(shownAt(`${page}#/your-space`), { chat: null, home: true });
     assert.deepEqual(shownAt(`${page}#/library/agents`), { chat: null, home: false });
     assert.deepEqual(shownAt(`${page}#/task/%E0`), { chat: null, home: false }, "an address cut short shows none");
@@ -1478,10 +1479,11 @@ describe("every machine, watched", () => {
     assert.match(main, /const cookieOf = async \(partition, url\) => \(await session\.fromPartition\(partition\)\.cookies\.get\(\{ url \}\)\)\.filter\(\(c\) => url\.startsWith\("https:"\) \|\| !c\.name\.startsWith\("__Host-"\)\)\.map\(\(c\) => `\$\{c\.name\}=\$\{c\.value\}`\)\.join\("; "\);/);
     assert.match(main, /const fleet = createFleet\(\{ machines: \(\) => readKept\(machinesFile\), pick: pickHeld, cookieOf, keepSignIn, revision: pairingVersion \}\);/);
     // (fails before: yes — the review of p3-watch: one machine's look that threw threw out this computer's with it)
-    // A look some machines' events stream asked (`only`) reads those alone, this computer's own not (the review of s1e).
-    assert.match(main, /const \[w, others\] = await Promise\.all\(\[up && !only \? watch\.look\(\)\.catch\(\(\) => null\) : null, fleet\.look\(\{ only \}\)\.catch\(\(\) => \[\]\)\]\);/, "every other machine watched whatever this computer's Filament does, each read on its own");
+    // A look some machines' events stream asked (`only`) reads those alone, this computer's own not (the review of s1e)
+    // but where it is one of them: another machine's page lists it too.
+    assert.match(main, /const \[w, others\] = await Promise\.all\(\[up && \(!only \|\| only\.has\(hereId\(\)\)\) \? watch\.look\(\)\.catch\(\(\) => null\) : null, fleet\.look\(\{ only \}\)\.catch\(\(\) => \[\]\)\]\);/, "every other machine watched whatever this computer's Filament does, each read on its own");
     // (fails before: yes — the review of p3-watch: this computer's watch went quiet after a restart)
-    assert.match(main, /const watch = createWatch\(\{ call: [^\n]+, outageMs: Infinity \}\);/, "this computer's tells after a restart what the restart cut");
+    assert.match(main, /const watch = createWatch\(\{ call: [^\n]+, outageMs: Infinity, desk: \(\) => !!deskedOn\(\) \}\);/, "this computer's tells after a restart what the restart cut");
     // Marked from here for a Filament from before alone: one that marks its own chats knows who has them in sight.
     assert.match(main, /for \(const m of others\) if \(m\.look && !marksItself\(m\.look\) && !holdsHarness\(m\.partition\)\) for \(const e of m\.look\.ended\) void fleet\.markUnread\(m\.id, e\.chain\);/);
     assert.match(main, /remotePages\.set\(contents, String\(\/\*\* @type \{any\} \*\/ \(o\.prefs\)\.partition \|\| ""\)\);/, "the rail's views, by their partition");
@@ -1550,7 +1552,7 @@ describe("every machine, watched", () => {
     // Its own Filament's id is read in one place (`hereId`), which a chat named by its Filament's id is opened by too
     // (rail.js `openNamed`, rt3b).
     assert.match(main, /const id = hereId\(\);\n\s+return \{ color: h\.color \|\| colorOf\(\{ id: id \|\| LOCAL_ID \}\), icon: iconOf\(h\) \};/);
-    assert.match(main, /const hereId = \(\) => \{\n\s+try \{\n\s+return String\(JSON\.parse\(readFileSync\(join\(dataDir, "machine\.json"\), "utf8"\)\)\?\.id \|\| ""\)\.toLowerCase\(\);/);
+    assert.match(main, /const hereId = \(\) => \{\n\s+try \{\n\s+return \(hereIs \|\|= String\(JSON\.parse\(readFileSync\(join\(dataDir, "machine\.json"\), "utf8"\)\)\?\.id \|\| ""\)\.toLowerCase\(\)\);/);
     assert.match(main, /machines: \(\) => readMachines\(machinesFile, origin\)\.map\(\(m\) => \(m\.local \? \{ \.\.\.m, \.\.\.hereLook\(\) \} : m\)\),/);
     assert.match(main, /here: \{ id: LOCAL_ID, machine: hereId\(\), name: LOCAL_NAME, \.\.\.hereLook\(\) \},/);
     assert.match(main, /const colorNow = \(id\) => \(id === LOCAL_ID \? hereLook\(\)\.color :/);
@@ -1559,10 +1561,12 @@ describe("every machine, watched", () => {
   // (fails before: yes — the remote desk of 11-22: the watch's rows never left main.js)
   test("the desk: each other machine's rows as its last look found them — kept while it is away, none once it signs this window out, is disconnected or removed — told to this computer's page where they moved", () => {
     const main = readFileSync(new URL("../desktop/main.js", import.meta.url), "utf8");
-    assert.match(main, /for \(const m of others\) \{\n\s+if \(m\.refused\) deskLooks\.delete\(m\.id\);\n\s+else if \(m\.look\) deskLooks\.set\(m\.id, \{ rows: m\.look\.rows, recent: m\.look\.recent, flags: m\.look\.flags \}\);\n\s+\}/, "one that did not look this tick keeps its last");
-    assert.match(main, /for \(const id of \[\.\.\.deskLooks\.keys\(\)\]\) if \(!kept\.some\(\(k\) => k\.id === id && !k\.off\)\) deskLooks\.delete\(id\);\n\s+tellDesk\(\);/);
+    assert.match(main, /for \(const m of others\) if \(m\.look && !m\.refused\) deskLooks\.set\(m\.id, \{ rows: m\.look\.rows, recent: m\.look\.recent, projects: m\.look\.projects, flags: m\.look\.flags \}\);\n/, "one that did not look this tick keeps its last");
+    assert.match(main, /deskLooks\.only\(\(id\) => kept\.some\(\(k\) => k\.id === id && !k\.off\) && !others\.some\(\(o\) => o\.id === id && o\.refused\)\);\n\s+tellDesk\(\);/);
+    assert.match(main, /const deskLooks = createDeskLooks\(\{ file: join\(own, "desk-looks\.json"\)/, "kept over the app's restart");
+    assert.match(main, /pageKeep\.flush\(\);\n\s+deskLooks\.flush\(\);/, "and written as it quits");
     assert.match(main, /const had = k\.off \|\| refused \? null : deskLooks\.get\(k\.id\);/);
-    assert.match(main, /recent: had\?\.recent \?\? \[\], flags: had\?\.flags \?\? \[\] \};/, "its desk flags: none until a look read them");
+    assert.match(main, /recent: had\?\.recent \?\? \[\], projects: had\?\.projects \?\? \[\], flags: had\?\.flags \?\? \[\] \};/, "its desk flags: none until a look read them");
     assert.match(main, /const said = JSON\.stringify\(d\);\n\s+if \(said === deskSaid\) return;/, "told only what moved");
     // Before the tick's notification, which may end the tick early.
     const tickAt = main.indexOf("async function watchLook({ only = null } = {})");
@@ -1595,13 +1599,13 @@ describe("every machine, watched", () => {
     const main = readFileSync(new URL("../desktop/main.js", import.meta.url), "utf8");
     for (const hook of ["add: (m) => keptAnew(() => addMachine(", "remove: (id) => keptAnew(() => removeMachine(", "off: (id, off) => keptAnew(() => setMachineOff(", "rename: (id, name) => keptAnew(() => renameMachine(", "look: (id, l) => keptAnew(() => setMachineLook("])
       assert.ok(main.includes(hook), hook);
-    assert.match(main, /const keptAnew = \(write\) => \{\n\s+const got = write\(\);\n\s+machinesMoved\(\);\n\s+return got;\n\s+\};/);
+    assert.match(main, /const keptAnew = \(write\) => \{\n\s+const got = write\(\);\n\s+pageKeep\.only\([^\n]+\n\s+machinesMoved\(\);\n\s+return got;\n\s+\};/);
     const moved = main.slice(main.indexOf("const machinesMoved = () => {"), main.indexOf("const keptAnew = "));
-    for (const step of ["lineUp();", "keepAgentsWays();", "deskLooks.delete(id)", "machineRows = machineRowsOf(", "paintTray();", "tellDesk();"]) assert.ok(moved.includes(step), step);
-    assert.match(main, /const lineUp = \(\) => \{[^}]*machineBrowsers\.sync\(\);\n\s+desk\.sync\(\);\n\s+\};/, "the desk's streams held or let go");
+    for (const step of ["lineUp();", "keepAgentsWays();", "deskLooks.only(on)", "machineRows = machineRowsOf(", "paintTray();", "tellDesk();"]) assert.ok(moved.includes(step), step);
+    assert.match(main, /const lineUp = \(\) => \{[^}]*machineBrowsers\.sync\(\);\n\s+nearPorts\.sync\(\);\n\s+desk\.sync\(\);\n\s+\};/, "the desk's streams held or let go");
     assert.match(main, /changed: \(\) => \{\n\s+if \(quitting\) return;\n\s+rail\?\.refresh\(\);\n\s+machinesMoved\(\);/, "its ways learned too");
     // The desk's Done cleared: that machine's chats read again soon, not at the next tick.
-    assert.match(main, /await Promise\.all\(chains\.map\(\(c\) => fleet\.markSeen\(id, c\)\)\);\n(\s+\/\/[^\n]*\n)*\s+lookSoon\(id\);\n\s+return true;/);
+    assert.match(main, /await Promise\.all\(chains\.map\(\(c\) => \(mine \? seen\(c\) : fleet\.markSeen\(id, c\)\)\)\);\n(\s+\/\/[^\n]*\n)*\s+lookSoon\(id\);\n\s+return true;/);
   });
 
   // (fails before: yes — the owner's of 11-08: the counts were a stylesheet put into the rail's page)

@@ -57,10 +57,12 @@ export function libraryOf(section) {
 }
 
 /**
- * @typedef {{ kind: "home", folder?: string, openFolder?: boolean } | { kind: "task", id: string, view: string, act?: TaskAct } | { kind: "settings", section: string }
+ * @typedef {{ kind: "home", folder?: string, openFolder?: boolean } | { kind: "task", id: string, view: string, act?: TaskAct, agent?: string } | { kind: "settings", section: string }
  *   | { kind: "context", tab: string } | { kind: "artifacts" }
  *   | { kind: "artifact", id: string } | { kind: "library", page: string, scope: string, part?: string }
  *   | { kind: "space", id: string, tab?: string } | { kind: "your-space" }} Route
+ *   `agent`: a sub-agent of the chat, opened in its tile beside it (`#/task/<id>/agent/<its id>`), once, as `act` is; an
+ *   older Filament reads the address as the chat's own;
  *   `scope`: the workspace Library › Memory opens on ("" for the first one it holds), the plugin Library › Plugins &
  *   Connectors opens the sheet of; `part`: the part of its page the address named (`connectors`, `installed-plugins`,
  *   `get-plugins`), which the page opens at; a space's `id`: its project's, its `tab`: the app, the dashboard, Routines ("@routines") or Watchers ("@watchers") it shows,
@@ -158,7 +160,8 @@ export function parseRoute(hash) {
   const parts = path.split("/").filter(Boolean);
   if (parts[0] === "task" && parts[1]) {
     const act = TASK_ACTS.find((a) => a === parts[2]);
-    return { kind: "task", id: decoded(parts[1]), view: viewNamed(parts[2]), ...(act ? { act } : {}) };
+    const agent = parts[2] === "agent" && parts[3] ? decoded(parts[3]) : "";
+    return { kind: "task", id: decoded(parts[1]), view: viewNamed(parts[2]), ...(act ? { act } : {}), ...(agent ? { agent } : {}) };
   }
   if (parts[0] === "settings") return { kind: "settings", section: parts[1] ? decoded(parts[1]) : "" };
   if (parts[0] === "context") return { kind: "context", tab: parts[1] ? decoded(parts[1]) : "map" };
@@ -183,9 +186,9 @@ export function parseRoute(hash) {
 
 /**
  * @param {Route["kind"] | Route} kind
- * @param {{ id?: string, section?: string, tab?: string, view?: string, page?: string, scope?: string, folder?: string, openFolder?: boolean, act?: TaskAct }} [extra]
+ * @param {{ id?: string, section?: string, tab?: string, view?: string, page?: string, scope?: string, folder?: string, openFolder?: boolean, act?: TaskAct, agent?: string }} [extra]
  *   `folder`: home's, a new chat in it (`#/new/<folder>`); `openFolder`: home's, its folder picked with Open folder (`#/new-folder`);
- *   `act`: a task's, that item of its menu pressed on it
+ *   `act`: a task's, that item of its menu pressed on it; `agent`: a task's, that sub-agent of it opened beside it
  */
 export function routeFor(kind, extra = {}) {
   const k = typeof kind === "string" ? kind : kind.kind;
@@ -195,6 +198,8 @@ export function routeFor(kind, extra = {}) {
   const view = extra.view || (typeof kind === "object" && "view" in kind ? kind.view : "");
   const page = extra.page || (typeof kind === "object" && "page" in kind ? kind.page : "");
   const scope = extra.scope ?? (typeof kind === "object" && "scope" in kind ? kind.scope : "");
+  const agent = extra.agent || (typeof kind === "object" && kind.kind === "task" ? kind.agent : "");
+  if (k === "task" && id && agent) return `#/task/${encodeURIComponent(id)}/agent/${encodeURIComponent(agent)}`;
   if (k === "task" && id && extra.act) return `#/task/${encodeURIComponent(id)}/${extra.act}`;
   if (k === "task" && id) return `#/task/${encodeURIComponent(id)}${view !== VIEWS[0] && VIEWS.includes(view) ? `/${view}` : ""}`;
   if (k === "settings") return section ? `#/settings/${encodeURIComponent(section)}` : "#/settings";

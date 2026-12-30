@@ -562,7 +562,18 @@ put it, and a Mac names no Tailscale operator.
 Once another machine is kept, the top bar shows the machine you are looking
 at left of **Changes**: its dot (connected, reconnecting or offline), its icon in its colour, its name, and a count of
 the chats that wait on you on the others. Press it for the machines menu: each machine with its state, its icon and
-its key (Ctrl+1…9, ⌘ on a Mac), the one showing ticked; pick one to show it, or **Add a machine…**.
+its key (Ctrl+1…9, ⌘ on a Mac), the one showing ticked; pick one to show it, or **Add a machine…**. This computer
+stands there by its own name.
+
+**Which machine am I on?** The button says it, always: Settings, the Library, Artifacts and the Space are that
+machine's, and each of those pages names it first in its path (*DESK-PC › Settings › Accounts & limits*). A chat of
+another machine's you open from the list does not change the button. It says under its box where it runs (**Runs on
+Studio**). Pick another machine while one of those pages is open and you stay on that page, the other machine's now.
+
+Your look, text sizes, keyboard shortcuts and the switches of Settings › Appearance are the same on every machine's page
+in the app, wherever you change them. A link to `localhost` in another machine's chat opens that machine's server in
+this computer's browser: the app holds the same port here where it is free, else another, for as long as it is in use.
+It needs a **Full** pairing, reaches no Filament's own port, and where nothing runs at that address it says so.
 
 The menu shows each machine whole, so you can see where to work without opening Settings. Under its name stand its
 system and what its chats do, then three gauges that move while the menu is open: **CPU** in use, **Memory** a program
@@ -667,7 +678,9 @@ machine gone from your list only where that fails.
 
 **Every machine in one list.** Once another machine is kept, This computer's left bar lists every machine's chats,
 not its own alone, and so does the bar of each machine that keeps the others: the same rows in the same order, each
-thread under its chat, whichever one you sit at. A row says a machine only where its chat runs on another: that
+thread under its chat, whichever one you sit at. Pick another machine of yours in the menu and its page's list does
+the same, with this computer's chats in it too: press one and it opens there, in place, live. A machine you did not
+pair as your own lists its own chats alone. A row says a machine only where its chat runs on another: that
 machine's icon in its colour at the end of the title's line, beside the age, and before it the machine's name where the
 title leaves room for it, without its owner's (*Sam's MacBook Pro* says *MacBook Pro*). A thread on the machine of the
 chat it stands under wears the icon alone; a row with neither runs on the machine you sit at.
@@ -693,20 +706,30 @@ item done on the machine that has the chat, and **Continue here…** with them: 
 thread… and Delete chat… ask here if they ask at all; Fork…, Move to project…, Move to a worktree…, Continue on another
 machine… and Watch this chat… open the chat in place, with their question on it, so they name that machine's folders and
 projects. While that machine does not answer they are off, and the menu says so; one whose Filament is older has the
-last five off until it is updated. Go to another chat of that machine's from inside it and the bar
+last five off until it is updated. The rest of the row is yours too: its Pin, the Delete key, and the card on hover,
+whose turns and last words are read from its machine as it shows. A project only another machine has stands here as it
+does there: its Space's row first, with its routines and apps, each opening that machine's page of it, and a menu (its
+⋯, or a right-click) with **Open its Space** or **Make a Space**, **Bring back its Space**, **Copy path**, **Delete
+Space…**, **Archive project** and **Delete project**, done on that machine and asked about here, in the words that
+machine gives for what goes with it. A repository two of them have, and this computer has not, has each one's part of
+the menu under its name. Go to another chat of that machine's from inside it and the bar
 follows; choose one of this computer's and it goes — pressed while Settings, the Library or a Space is up, it leaves
 them, as this computer's chats do. A menu, a dialog, Ctrl+K or Settings of this computer's opens over it — it steps out
 of sight meanwhile —, and Ctrl+K, Ctrl+B, Alt+N, Ctrl+N, Ctrl+O and Ctrl+Shift+[ and ] pressed in it are the left bar's,
-as anywhere else in the window, the keys back in the chat as what they opened goes. While it shows, this computer's
+as anywhere else in the window, the keys back in the chat as what they opened goes. Ctrl+K's actions on a chat, its
+files and its changes are then that chat's, done on its machine, and so is a key that acts on the chat (its model, mode
+or effort, find, fork, a pane) pressed while the left bar has the keys. While it shows, this computer's
 chat's title steps out of the bar's top row. Its header's **Open full page** — or Settings, the Library or a Space
 asked for there — shows that machine whole in the window, as Ctrl+2 does. A machine whose Filament cannot show a chat
 alone (0.9.85 or older) opens its whole page instead, and says so once, as you come back to this computer. A notification of its chat
 still shows that machine whole, at the chat. Ctrl+K searches every machine's chats the bar lists too, each under
-**On** its name ([A task, a session](#a-task-a-session)), and a machine that gave nothing says why under its name. One of theirs
+**On** its name ([A task, a session](#a-task-a-session)), and a machine that gave nothing says why under its name;
+one that does not answer now is named as not searched. One of theirs
 that asks you stands in **Needs you** with the mark this computer's own wear: press it, and answer in its chat.
 **Clear** under Done marks theirs seen on their machines too — one that does not answer then is told once
 it answers again, while the app runs. A machine that does
-not answer keeps its rows as they last stood, greyed, its words on hover. The filter menu's **Machines** says whose
+not answer keeps its rows as they last stood, greyed, its words on hover, also where the app starts again while it is
+off. The filter menu's **Machines** says whose
 chats the bar lists — This computer's alone (every machine the app keeps ticked out; one added after is listed), or
 **All machines**, each one ticked in or out. Every machine's chats are listed by default; one ticked out leaves the
 bar, Now, Needs you and Ctrl+K, while its chip in the machines menu still counts what waits there and picking it opens
@@ -715,8 +738,9 @@ it, until they are back; Run on's Auto weighs the work on it as on any machine. 
 (`ui.desk.hidden`), so every window of the app says the same, and the same switch is a machine's **⋯ › Show chats in
 the left bar**, its **List its chats in the left bar** in Settings › Machines and `filament desk hide|show <machine>`
 (`filament desk` lists each); a move in one shows in the others at once. **Group by** gains
-**Machine**: This computer's projects first, then each other machine's under its name. Grouped by time, and in the
-Archived view, the other machines' chats show in Now alone. A chat of theirs under Pinned or a project wears its mark
+**Machine**: This computer's projects first, then each other machine's under its name. Grouped by time, every machine's
+chats stand in one list, by when they were last used, and **Show archived** lists every machine's archived chats, each
+with **Unarchive** in its menu; a machine whose archived chats could not be read is named, with why. A chat of theirs under Pinned or a project wears its mark
 there too — waiting for you, working, failed — while Now is folded. Ctrl+Shift+[ and ] move through the chats the bar
 lists, another machine's shown in place as they come — not one whose machine does not answer. Another machine's page in
 the window lists its own chats alone. A machine on Filament 0.9.85 or older says no repository for its
@@ -1048,8 +1072,8 @@ goes, and so does a new one that git does not ignore.
 
 Where something is in the way, it is said there: that drive has too little room, or the folder has files in it already.
 
-**Where the project is there already.** If a clone of the same repository is one of your projects on Studio, only your work
-goes, by git: the commits Studio lacks, what you staged and what you changed, straight from this computer to that one.
+**Where the project is there already.** If a clone of the same repository is one of your projects on Studio, or stands where
+the project would go there, under its name, only your work goes, by git: the commits Studio lacks, what you staged and what you changed, straight from this computer to that one.
 Nothing is pushed to GitHub or any other server, and nothing is fetched from there. The files git does not know go as
 files. The sheet offers three places and picks the first that fits:
 
@@ -1073,7 +1097,8 @@ same name, is not sent again. A second chat of a project goes much faster than t
 its own. The copy runs beside your work: you can go on writing in the chat, and in any other. Once the files are there,
 Filament waits until nothing runs in the chat or its threads, sends what changed meanwhile, checks on the other machine
 that all of it arrived, and hands the chat over. A card over the message box says each step, what the move waits for,
-and has **Cancel**.
+and has **Cancel**. Git there then lists the same files as changed as it does here. Should it still list others, the chat
+goes all the same, with every file as it was, and its agent is told which.
 
 A connection that drops, a computer that sleeps or a Filament that restarts does not end a move: it goes on from the
 file it was at. If it fails before the chat was handed over, the card says why and that nothing moved, and **Try again**
@@ -4058,8 +4083,9 @@ Ctrl+B brings the bar back at its previous width. In Ctrl+K, type `pin` to pin o
 ### Fallback order
 
 Use `filament fallback show` to see the order on this machine. Each row names a connection that may
-receive the chat’s history. A login without a model keeps the chat’s model. A row with a model hands
-the chat over to that model, optionally at a chosen effort. A chat on the order keeps its pick, account
+receive the chat’s history. A login without a model keeps the chat’s model, effort and window. A row with
+a model hands the chat over to that model, at the effort and context window the row names. What it leaves
+out is the chat’s own, as near as that model takes it: a chat at Extra high stays at Extra high. A chat on the order keeps its pick, account
 included, while it has room, then takes the first row that has. Use `filament fallback preview <chat> --json`
 to check the next choice without sending a prompt.
 
@@ -4069,12 +4095,16 @@ the order, in the model picker or with **Use the order in them**. New chats you 
 | To do this | Preview the change |
 | --- | --- |
 | Keep the current model on another login | `filament fallback add codex-work` |
-| Use a specific model on a connection | `filament fallback add codex codex/gpt-6-astra high` |
+| Use a specific model on a connection | `filament fallback add codex codex/gpt-6-astra` |
+| Name its effort too, or its context window in tokens | `filament fallback add codex codex/gpt-6-astra high 1000000` (`model` for the model's own effort) |
 | Put the second row first or remove it | `filament fallback move 2 1` or `filament fallback remove 2` |
 | Ask before switching or go on automatically | `filament fallback then ask` or `filament fallback then next` |
 | Skip paid use on a connection | `filament fallback paid <connection> skip` |
 | Return to the original pick once it has room | `filament fallback back on` |
-| Continue verified work after a limit on another login of the same model | `filament fallback continue on` |
+| Leave a turn a limit cut short for you to look at | `filament fallback continue off` |
+| Keep a second order under a name, a copy of the first to change | `filament fallback presets new Night` |
+| Change that one instead of the first | `filament fallback add codex codex/gpt-6-astra --preset night` |
+| Put a chat on it, or back on the first | `filament fallback use night <chat>` or `filament fallback use default <chat>` |
 | Count the chats that run on one connection alone, or put them on the order | `filament fallback chats` |
 
 Repeat with `--yes` to save. The desktop may still require your approval. Paid API rows need a separate
@@ -4082,13 +4112,37 @@ approval for up to an hour. A background turn can only use an approved paid row.
 payment approvals. Forks start with the original pick. Use `filament set model.fallbackOrder false --chat <id>`
 to keep one chat on its own model. A saved agent card with its own list uses that list.
 
+### Orders for the day and for the night
+
+Keep more than one Fallback order and pick the one a chat follows. In the order's sheet, **+ New preset** copies
+the order you see under a name of its own. The names stand at the top: press one to see and change its rows and
+its rules, and **Rename** or **Delete** it there. A deleted preset puts its chats back on the default order.
+
+Press **Fallback order** in the model picker to choose the order for the chat, a new one too. Each is listed with its
+rows. The line under it says **Goes on by itself while you are away**, or **Could stop:** and why. It could be a
+row whose account is signed out, paid use you have not allowed, or a rule that asks you first.
+
+### When a limit cuts a turn short
+
+A chat on the order goes on by itself. Another login of the same model takes it over once the finished work is
+checked. Where that is not possible, the order's next row does, another model too, at the effort and context window
+of the row or of the chat. The agent is told where the last turn ended and to look at the state before it acts. If nothing
+in the order has room, the chat waits for the first account that has and goes on then, after a restart too. The
+chat says when it tries again. **Stop** ends the wait. A Goal goes on the same way.
+
+It stops for you where **Then** is **Stop and ask me**, where **Ask before a handoff** is on, where the next row needs paid
+use you have not allowed, and after a turn that was planning or could only read. While it waits it goes by what you set
+now: take the chat off the order, turn going on off or pick another model, and it waits for your message. Turn off
+**Go on in a new turn when a limit cuts a turn short** to look at each cut turn yourself.
+
 ### Choosing a fallback account or model
 
 1. Open the model picker and choose **Edit…** next to **Fallback order**. You can also use
    **Edit order** in **Library › Accounts & limits**.
 2. Choose **Add a fallback…** to include a coding-agent login or a specific model on a provider's
    API key. A login keeps the agent's model and effort. A specific model can receive the conversation
-   in a fresh session. Include only connections you trust with the history.
+   in a fresh session. Press the model on its row to change it, its effort or its context window.
+   **The chat's own** keeps the chat's. Include only connections you trust with the history.
 3. Drag a row, or focus it and press Space, move it with the arrow keys, and press Space to drop
    or Escape to put it back. Delete leaves it out. Each change saves immediately for every chat on
    the order. **Undo** restores the previous order.
@@ -4134,8 +4188,7 @@ A queued message stays in the queue, which pauses and names the next account. **
 
 If the plan runs out before work begins, Filament can try another eligible account. A busy server or a
 generic rate limit alone won’t trigger that switch. **Switch to** resends the original message when
-available. After work has begun, the optional continuation checkbox allows one new turn on a different
-account if Filament can verify what finished and transfer the history safely. The original turn shows
+available. After work has begun, the chat goes on as **When a limit cuts a turn short** says. The original turn shows
 where work continued or why it paused. Check the latest turn with `filament chats recovery <id>`.
 An empty result doesn’t prove that nothing ran. Check edits and tool results before sending a new
 message that describes only what remains.
@@ -4155,7 +4208,7 @@ that `until` is now null. Work already sent may still cost money.
 `filament agents preview codex model <model>` checks
 a model alone. Chat previews show the current account when known, what Automatic would pick, and any
 eligible backup. Both previews can refresh readings. Neither sends a message or reserves an account. The next turn
-checks again. While the desktop app is running, enable Automatic and continuation there.
+checks again.
 
 **A project's Space** is where the project's chats and you plan together: who works where, on what, and what
 happened. A project has none until you add something to it: right-click the project in the left bar (or its **⋯**)
@@ -6974,7 +7027,9 @@ but its screenshots are files in the temp folder, outside the project, which the
   its dot blue while they work and orange while one asks you, else the answers you have not opened. While
   another view shows, the Chat tab's dot says the agent works (blue) or waits for your answer (orange). The address
   carries the view (`#/task/<id>/overview`, `#/task/<id>/side`, `#/task/<id>/plan`; an old `#/task/<id>/team` opens
-  Agents), so a reload or a link lands on it.
+  Agents), so a reload or a link lands on it. A sub-agent has one too (`#/task/<id>/agent/<its id>`): its chat, with the
+  sub-agent in its pane beside it — what its row opens in the left bar, on this machine and on every other one, and in
+  a notification or the tray's card.
 - **The status capsule**, first in the row under the message box, says what the chat is doing in a few words, and is
   gone while nothing runs or waits: *Needs you · 2* in orange while the turn or an agent asks you something (with how many others work), *Making
   room · 42%* while a compaction runs, *Working | step 12* while a turn runs (how long on hover: the live line keeps
@@ -10538,8 +10593,9 @@ Filament's line. The next model receives your unanswered message and pictures di
 only earlier turns. If you switch back to a session that still has the question, it only gets the updates.
 A coding agent that writes this handoff is told to leave your unanswered message, and its work on it, out of its
 summary.
-The chat shows which model is continuing your message and which turn it came from, even before the first word
-of the reply. New messages wait in the queue until the continuation finishes.
+The turn that goes on opens with a line that says who took over, from whom, and which turn your message came
+from, as in *Claude Code · Home took over from Claude Code · Work, on your message from turn 46*. Until that turn
+shows, a line under the chat says it. New messages wait in the queue until the continuation finishes.
 **Stop** cancels a move, even during a summary. You can still adjust effort. A text question can follow a
 model change on the same account. If you pick another account or change models again with pictures waiting,
 the handoff stops. Check delivery in the chat before resending. When the first model finishes before the switch, only a held

@@ -9,14 +9,15 @@ import { effortOf } from "./model-choice.js";
 import { capsAt, levelOfName, placeOfName, readModelName } from "./model-caps.js";
 import { allowedEffortsFor, mergeRules } from "./shaping.js";
 import { bounds, planStop } from "./agent-limits.js";
-import { isLogin, loginOrder, orderRules, paidUseBlock } from "./fallback-order.js";
+import { isLogin, loginOrder, onPreset, orderRules, paidUseBlock } from "./fallback-order.js";
 
 /**
  * The calling chat or worker supplies its own destination check. A plain model check that
  * succeeds because a different backup could run is not enough here.
  * @typedef {{ upstream: string, identity?: import("./agent-limits.js").Identity | null }} Attempt
- * `order`: the logins to walk where not the order's own for the agent (`loginOrder`).
- * @typedef {{ model: string, automatic?: string, pinned?: boolean, within?: readonly string[], order?: readonly string[],
+ * `order`: the logins to walk where not the order's own for the agent (`loginOrder`). `preset`: the preset the chat is
+ * on (`onPreset`), whose rules are walked.
+ * @typedef {{ model: string, preset?: string | null, automatic?: string, pinned?: boolean, within?: readonly string[], order?: readonly string[],
  *   previous?: { upstream: string, at: number } | null,
  *   effort?: string | null, codexSpeed?: string, tried?: readonly Attempt[], signal?: AbortSignal }} AccountRequest
  * @typedef {{ cfg: any, families: readonly import("./model-families.js").Family[], now: number,
@@ -121,7 +122,7 @@ function statusProblem(request, book, sent, row, policy) {
   }
   const billing = row.billing = automaticBilling(account);
   if (billing !== "plan") {
-    const denied = !billing ? "Unknown billing for this account." : paidUseBlock(book.cfg, upstream) ||
+    const denied = !billing ? "Unknown billing for this account." : paidUseBlock(onPreset(book.cfg, request.preset), upstream) ||
       (book.payments ? book.payments.problem(upstream, billing) : "Separate payment approval is required.");
     if (denied) {
       if (policy.onPaymentDenied === "stop") row.stop = true;
@@ -168,20 +169,20 @@ function statusProblem(request, book, sent, row, policy) {
  * logins in order: the login the model's route leads to — the chat's own, which it keeps while that has room and goes
  * back to —, then the others as the order lists them. Null where the order lists no login of that agent, or the model
  * leads to none: the chat runs on its route.
- * @param {any} cfg @param {string} name @returns {{ agent: string, order: string[] } | null}
+ * @param {any} cfg @param {string} name @param {unknown} [preset]  the preset the chat is on, where not the order every chat uses @returns {{ agent: string, order: string[] } | null}
  */
-export function orderOf(cfg, name) {
+export function orderOf(cfg, name, preset) {
   const place = name ? placeOfName(cfg, name) : null;
   const up = place && (cfg.upstreams || []).find((/** @type {any} */ u) => u.id === place.route.upstream);
   if (!isAgentUpstream(up)) return null;
   const agent = agentKey(up);
-  const listed = loginOrder(cfg, agent)?.order;
+  const listed = loginOrder(onPreset(cfg, preset), agent)?.order;
   if (!listed) return null;
   return { agent, order: isLogin(cfg, up.id, agent) ? [up.id, ...listed.filter((id) => id !== up.id)] : listed };
 }
 
 /** `orderOf` for a chat whose settings are `eff`, where it uses the order. @param {any} cfg @param {any} eff @param {string} name */
-export const orderFor = (cfg, eff, name) => (eff?.model?.fallbackOrder === true ? orderOf(cfg, name) : null);
+export const orderFor = (cfg, eff, name) => (eff?.model?.fallbackOrder === true ? orderOf(cfg, name, eff.model.fallbackPreset) : null);
 
 /**
  * Null leaves a manual or pinned choice to its own route. An automatic choice with no
@@ -194,8 +195,9 @@ export function accountChoices(request, book) {
   const { cfg } = book;
   const stop = (error) => ({ rows: [], chosen: null, error });
   if (request.signal?.aborted) return stop("Stopped before choosing an account.");
-  const policy = orderRules(cfg);
-  const order = request.order ?? loginOrder(cfg, agent)?.order;
+  const ordered = onPreset(cfg, request.preset);
+  const policy = orderRules(ordered);
+  const order = request.order ?? loginOrder(ordered, agent)?.order;
   if (!order?.length) return stop("Your Fallback order lists no account of this coding agent.");
   const place = placeOfName(cfg, request.model);
   const origin = place && cfg.upstreams.find((up) => up.id === place.route.upstream);
@@ -251,8 +253,9 @@ export async function selectAccount(request, read, refresh) {
   const place = placeOfName(book.cfg, request.model);
   const approved = new Set(result.rows.filter((row) => row.refresh || !row.reason).map((row) => row.upstream));
   const remaining = new Set(approved);
-  const order = request.order ?? loginOrder(book.cfg, request.automatic || "")?.order;
-  const primary = request.previous && orderRules(book.cfg).returnToPrimary ? order?.[0] : null;
+  const ordered = onPreset(book.cfg, request.preset);
+  const order = request.order ?? loginOrder(ordered, request.automatic || "")?.order;
+  const primary = request.previous && orderRules(ordered).returnToPrimary ? order?.[0] : null;
   while (remaining.size) {
     // A healthy backup otherwise hides the stale reading that could confirm a reset.
     const checkPrimary = primary != null && remaining.has(primary) && result.rows.find((row) => row.upstream === primary && row.refresh);

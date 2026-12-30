@@ -5,7 +5,7 @@
 import { listed } from "../../lib/format.js";
 import { listOf } from "../../lib/lists.js";
 import { comeBackNote } from "./come-back.js";
-import { foldSaysStopped, FLOW_BACK_WORDS, FLOW_DRIVE_WORDS, FLOW_END_WORDS, FLOW_ON_WORDS, goalRoundWords, GONE_ON_TIP, GONE_ON_WORDS, GUIDED_WORDS, IDLE_TOLD, isPicture, movedOnWords, partSpans, partWords, RESUMED_WORDS, steerFromWords, SYNCED_WORDS, TEAM_RESULT_WORDS, UNANSWERED_WORDS, WATCHED_WORDS, wokeWords } from "./labels.js";
+import { foldSaysStopped, FLOW_BACK_WORDS, FLOW_DRIVE_WORDS, FLOW_END_WORDS, FLOW_ON_WORDS, goalRoundWords, GONE_ON_TIP, GONE_ON_WORDS, GUIDED_WORDS, IDLE_TOLD, isPicture, movedOnWords, partSpans, partWords, RESUMED_WORDS, steerFromWords, SYNCED_WORDS, TEAM_RESULT_WORDS, tookOverWords, UNANSWERED_WORDS, WATCHED_WORDS, wokeWords } from "./labels.js";
 import { overruleMark } from "./overrules.js";
 import { PLAN_DEPTH_CHOICES, planReadyWords } from "./plan-ask.js";
 
@@ -258,7 +258,7 @@ const BEGAN = [
     const count = t.receivedSteers?.length;
     const held = count ? `${count} held message${count === 1 ? "" : "s"}` : "";
     return { icon: "arrowRightLeft", ...(t.switchFrom
-      ? { words: `Continued your message from turn ${t.switchFrom}${held ? " and " + held : ""} after the model switch`, title: "Your original message and any attachments are shown above." }
+      ? { words: tookOverWords(t.switchFrom, t.tookOver, held), title: "Your original message and any attachments are shown above." }
       : count ? { words: `Continued with ${held}`, title: "The original messages are shown in the previous turn." } : movedOnWords(String(t.userText || ""))) };
   }],
   // The turn Filament sent as a driving goal's next round (core/goal-drive.js).

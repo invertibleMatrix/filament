@@ -97,6 +97,22 @@ describe("Views V2: the address", () => {
     assert.deepEqual(parseRoute(routeFor("task", { id: "x/y", view: "plan" })), { kind: "task", id: "x/y", view: "plan" });
   });
 
+  // (fails before: yes — the owner's of 12-30: "when i click a sub agent from mac it opens the Agents page and if i open
+  // the PC from drop down and click sub agent then it opens the sidebar": a row of another machine's list went by
+  // `/side`, which named no agent)
+  test("a sub-agent's address: its chat on Chat, the agent named; every list writes the one the page reads", async () => {
+    const { deskRoute } = await import("../src/ui/harness/lib/desk.js");
+    const { chatRoute } = await import("../desktop/lib/watch.js");
+    const { routeOf } = await import("../src/ui/tray-card.js");
+    const at = { chain: "x/y", thread: "sa_1 2" };
+    const hash = routeFor("task", { id: at.chain, agent: at.thread });
+    assert.equal(hash, "#/task/x%2Fy/agent/sa_1%202");
+    assert.deepEqual([deskRoute(at), chatRoute(at), routeOf(at)], [hash, hash, hash]);
+    assert.deepEqual(parseRoute(hash), { kind: "task", id: "x/y", view: "chat", agent: "sa_1 2" });
+    assert.equal(routeFor(parseRoute(hash)), hash);
+    assert.deepEqual(parseRoute("#/task/abc/agent"), { kind: "task", id: "abc", view: "chat" }, "none named: the chat");
+  });
+
   // (fails before: yes — phase 7: the Library's pages were Settings sections)
   test("the Library's addresses: a page each, Memory's with the workspace it opens on; an unknown page is Agents; each a full-frame screen", () => {
     assert.deepEqual(parseRoute("#/library/agents"), { kind: "library", page: "agents", scope: "" });
@@ -796,7 +812,7 @@ describe("Views V2: the shortcuts and Command Center", () => {
     assert.match(page, /<link rel="stylesheet" href="\/ui\/harness\/views\/views\.css" \/>\n\s*<link rel="stylesheet" href="\/ui\/harness\/views\/side\.css" \/>/);
     // (fails before: no — a guard the mutation pass asked for: the palette offers its actions through `actionsFor`, read
     // as it opens: the pane rows go by what is open then)
-    assert.match(readFileSync(new URL("../src/ui/harness/command-center.js", import.meta.url), "utf8"), /\? actionsFor\(cb\.actions\(\), q\)\.map\(/);
+    assert.match(readFileSync(new URL("../src/ui/harness/command-center.js", import.meta.url), "utf8"), /\? actionsFor\(list, q\) : \[\]\)\.map\([\s\S]*const actions = actionRows\(cb\.actions\(\)\.filter\(/);
   });
 });
 

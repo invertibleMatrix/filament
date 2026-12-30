@@ -1,11 +1,10 @@
 // @ts-check
 // Adding a row to the Fallback order (the design's board 1D): any login of a coding agent, or a provider's key, with
-// the model it goes on with.
+// the model it goes on with (fallback-model.js).
 import { h } from "../../lib/dom.js";
 import { planTag, whoOf } from "../../lib/accounts.js";
 import { identityWords, rowNames, sameRow, usageOf } from "./fallback-words.js";
-import { familyName, levelWords } from "./families.js";
-import { ICONS } from "./icons.js";
+import { modelChip, offersOf } from "./fallback-model.js";
 import { makerGlyph } from "./makers.js";
 import { pill, segments, tile, words } from "./parts.js";
 import { routeFor } from "./router.js";
@@ -15,13 +14,8 @@ import { dialog, popover } from "./ui.js";
 /** @typedef {import("./account-order.js").Row} Row */
 /** @typedef {import("./account-order.js").Order} Order */
 
-/** The most models the menu lists at once; past it, the search finds the rest. */
-const LISTED = 60;
 /** The tab of the providers' keys, beside the coding agents' by their key. */
 const PROVIDERS = "";
-
-/** What the chip starts on: the effort a fallback runs at where its model has it. */
-const START_EFFORT = "high";
 
 /**
  * @param {{ group: AgentRow[], models: any[], families: any[], order: Order, clock: () => number, onAdd: (row: Row) => void,
@@ -37,57 +31,16 @@ export function addFallback(o) {
   const chats = n.login(order.rows[0]?.upstream)?.agent || agents[0];
   const present = (/** @type {Row} */ row) => order.rows.some((r) => sameRow(r, row));
 
-  /** What a connection can run, each as a row of the order. @param {string} upstream */
-  const offers = (upstream) => {
-    const own = families.filter((f) => f.upstream === upstream && f.kind !== "other" && f.members?.length)
-      .map((f) => ({ name: familyName(f), model: String(f.members[0].id), levels: f.effort?.via === "setting" ? f.effort.levels : [] }));
-    if (own.length) return own;
-    return models.filter((x) => x.upstream === upstream).map((x) => ({ name: n.model({ upstream, model: x.id }), model: String(x.id), levels: [] }));
-  };
-
-  /** The chip that says what a row would run, and its menu. @param {string} upstream @param {Row} at @param {(row: Row) => void} pick */
-  function modelChip(upstream, at, pick) {
-    const keeps = !!n.login(upstream);
-    const list = offers(upstream);
-    const label = () => (at.model ? n.model(at) : "The chat's own model");
-    const chip = m("button", { type: "button", class: "pt-chip fb-model", "aria-haspopup": "dialog", "aria-label": `Model for ${n.full(at)}: ${label()}`, onclick: () => open() },
-      m("span", {}, label()), m("span", { class: "fb-caret", "aria-hidden": "true", html: ICONS.chevronDown }));
-    function open() {
-      const rows = m("div", { class: "fb-models", role: "listbox", "aria-label": "Models" });
-      const search = m("input", { class: "fb-search", type: "search", placeholder: "Search models", "aria-label": "Search models" });
-      const choose = (/** @type {Row} */ row) => { card.close(); pick(row); };
-      const option = (/** @type {string} */ name, /** @type {Row} */ row) => m("button", { type: "button", role: "option", class: "fb-option", "aria-selected": String(sameRow(row, at)), ...(present(row) && { disabled: "", title: "In the order" }), onclick: () => choose(row) },
-        m("span", { class: "pt-grow" }, name), sameRow(row, at) ? m("span", { html: ICONS.check, "aria-hidden": "true" }) : null);
-      const draw = () => {
-        const q = String(/** @type {any} */ (search).value || "").trim().toLowerCase();
-        const hits = list.filter((x) => `${x.name} ${x.model}`.toLowerCase().includes(q));
-        rows.replaceChildren(...[
-          keeps && !q ? option("The chat's own model", { upstream, model: null }) : null,
-          ...hits.slice(0, LISTED).map((x) => option(x.name, { upstream, model: x.model, ...(x.levels.includes(START_EFFORT) && { effort: START_EFFORT }) })),
-          hits.length > LISTED ? m("div", { class: "pt-d fb-rest" }, `${hits.length - LISTED} more. Type to find one.`) : null,
-          !hits.length ? m("div", { class: "pt-d fb-rest" }, "No model matches.") : null,
-        ].filter(Boolean));
-      };
-      search.addEventListener("input", draw);
-      draw();
-      const levels = list.find((x) => x.model === at.model)?.levels || [];
-      const card = (o.popover || popover)(chip, m("div", { class: "fb-menu" }, list.length > 8 ? search : null, rows,
-        levels.length ? m("div", { class: "fb-effort" }, m("div", { class: "pt-d" }, "Effort"), segments(m, { label: "Effort", value: at.effort || "", onChange: (effort) => choose({ ...at, effort }), options: levels.map((/** @type {string} */ id) => ({ id, label: levelWords(id) })) })) : null), { width: 320, align: "end", label: "Choose a model" });
-      if (list.length > 8) /** @type {any} */ (search).focus?.();
-    }
-    return chip;
-  }
-
   /** @param {Row} row */
-  const held = (row) => m("div", { class: "pt-r" }, tile(m, n.maker(row), makerGlyph, true), words(m, n.full(row), n.model(row) || "The chat's own model"), m("span", { class: "pt-faint fb-in" }, "✓ In the order"));
+  const held = (row) => m("div", { class: "pt-r" }, tile(m, n.maker(row), makerGlyph, true), words(m, n.full(row), n.runs(row) || "The chat's own model"), m("span", { class: "pt-faint fb-in" }, "✓ In the order"));
 
   /** @param {string} upstream @param {string} sub @param {Row} start */
   function offer(upstream, sub, start) {
     let at = start;
     const box = m("div", { class: "pt-r" });
     const draw = () => box.replaceChildren(tile(m, n.maker(at), makerGlyph, true), words(m, n.full(at), sub),
-      modelChip(upstream, at, (row) => { at = row; draw(); }),
-      pill(m, "Add", () => { d.close(); o.onAdd(at); }, { label: `Add ${[n.full(at), n.model(at)].filter(Boolean).join(" · ")}` }));
+      modelChip({ h: m, popover: o.popover, row: at, name: n.full(at), models, families, keeps: !!n.login(upstream), taken: present, onPick: (row) => { at = row; draw(); } }),
+      pill(m, "Add", () => { d.close(); o.onAdd(at); }, { label: `Add ${[n.full(at), n.runs(at)].filter(Boolean).join(" · ")}` }));
     draw();
     return box;
   }
@@ -96,7 +49,7 @@ export function addFallback(o) {
   function rowsOf(upstream, sub, keeps) {
     const mine = order.rows.filter((r) => r.upstream === upstream);
     const own = { upstream, model: null };
-    const first = offers(upstream).map((x) => ({ upstream, model: x.model, ...(x.levels.includes(START_EFFORT) && { effort: START_EFFORT }) })).find((row) => !present(row));
+    const first = offersOf(upstream, o).map((x) => ({ upstream, model: x.model })).find((row) => !present(row));
     const start = keeps && !present(own) && !mine.length ? own : first || (keeps && !present(own) ? own : null);
     return { held: mine.map(held), offer: start ? [offer(upstream, mine.length ? (n.login(upstream) ? "same login, another model" : "same key, another model") : sub, start)] : [] };
   }

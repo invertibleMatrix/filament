@@ -18,7 +18,7 @@ import { ICONS } from "../lib/icons.js";
 import { popover } from "../lib/ui.js";
 import { accountOrderDialog, whereNext } from "../lib/account-order.js";
 import { openFallbackPin } from "../lib/fallback-pin.js";
-import { leftWords, rowNames } from "../lib/fallback-words.js";
+import { leftWords, ordersOf, rowNames } from "../lib/fallback-words.js";
 import { VENDORS, familyName, noteWords, prettyModel, windowWords, locate, levelWords, pickable } from "../lib/families.js";
 import { makerGlyph, makerNamed, makerOf } from "../lib/makers.js";
 import { cardIcon, cardTone, cardWriters, tagOf } from "../lib/agent-cards.js";
@@ -276,9 +276,9 @@ export function chipLabelOf(meta, backing, blank) {
 
 /**
  * @typedef {{ automatic?: string | null, recovery?: boolean, session?: string, model: string,
- *   effort?: string | null, codexSpeed?: string | null, onOrder?: boolean, upstream?: string,
+ *   effort?: string | null, codexSpeed?: string | null, onOrder?: boolean, upstream?: string, preset?: string | null, presetName?: string,
  *   save: (automatic: string | null, recovery: boolean, policy: import('../../lib/accounts.js').AccountOrder | null,
- *     target?: { upstream: string, model: string, effort?: string | null }) => Promise<boolean> }} AccountChoice
+ *     target?: { upstream: string, model: string, effort?: string | null, window?: number | null }, preset?: string | null) => Promise<boolean> }} AccountChoice
  */
 
 /**
@@ -703,12 +703,13 @@ export function createModelSelect(cb = {}) {
         context.show(pin, preview);
       };
       const button = h("button", { class: "mp-account", type: "button", "data-writes": "", "aria-haspopup": "dialog", onclick: () => show(true) },
-        h("span", { class: "mp-account-name" }, choice.onOrder ? "Fallback order" : `Only ${alone.short(own)}`), h("span", { class: "mp-account-caret", "aria-hidden": "true", html: ICONS.chevronDown }));
+        h("span", { class: "mp-account-name" }, choice.onOrder ? choice.presetName || "Fallback order" : `Only ${alone.short(own)}`), h("span", { class: "mp-account-caret", "aria-hidden": "true", html: ICONS.chevronDown }));
       accountFoot.replaceChildren(h("span", {}, "Fallback"), button, words, h("button", { class: "mp-edit-order", type: "button",
         "data-writes": "", onclick: () => show(false) }, "Edit…"));
       if (focused) button.focus();
       void preview?.then(async (where) => {
-        const order = where?.now ? [] : (await api("/fallback-order")).rows || [];
+        const orders = where?.now ? [] : ordersOf(await api("/fallback-order"));
+        const order = (orders.find((x) => x.id === choice.preset) || orders[0])?.rows || [];
         if (!words.isConnected || key !== accountKey) return;
         words.replaceChildren(...whereWords(where, left, order));
         d?.place?.();

@@ -1254,9 +1254,9 @@ export function createFlowRunner({ store, archive, registry, results = () => nul
     }
   };
   const offs = [
-    // What a box's chat waited on ended with no turn of it: its stretch is over.
+    // What a box's chat waited on ended with no turn of it: its stretch is over, or it goes on after a plan limit no more.
     events.subscribe?.("compactions", (msg) => {
-      if (msg?.type === "stretch" && !msg.since) lookAt(String(msg.chainId || ""));
+      if ((msg?.type === "stretch" && !msg.since) || (msg?.type === "switch" && msg.accountRecovery?.goes === false)) lookAt(String(msg.chainId || ""));
     }),
     events.subscribe?.("turns", (msg) => {
       const chatId = msg?.type === "beside" ? String(msg.id || "") : msg?.type === "turn" || msg?.type === "ask" || msg?.type === "come-back" ? String(msg.chainId || "") : "";

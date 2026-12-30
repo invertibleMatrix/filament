@@ -20,7 +20,7 @@ import { renderYourSpace } from "../space/your-space.js";
 export function createRouter(page) {
   const { ALONE, POPPED, VIEW_CHAT_ONLY_WORDS, accountKeeper, accountWord, actOn, agentsKeeper, alertKeeper,
     askInChat, composer, continueChat, fullPage, goToCrafter, handFromSpace, installAgent, kept, modelNameOf, newChat,
-    openOverviewAt, openSession, openTour, outOfSight, projectOfChat, refreshSessionDoc, reproduceIn, sayChat, selectChat, shell,
+    openAgentOf, openOverviewAt, openSession, openTour, outOfSight, projectOfChat, refreshSessionDoc, reproduceIn, sayChat, selectChat, shell,
     sidebar, signInTo, spaceCallbacks, spaceModels, startWithWords, toast, transcript, useResetCredit, viewOnlyPage,
     views, wstore } = page;
 
@@ -291,6 +291,15 @@ export function createRouter(page) {
         history.replaceState(null, "", routeFor("task", { id: route.id }));
         void (route.act === "move" ? continueChat(`${route.id}/on-`) : actOn(route.id, route.act));
       }
+      const row = (state.sessions || []).find((s) => s.id === route.id) || { id: route.id, title: "", cwd: "" };
+      // A sub-agent of it, as a row of another machine's list, a notification or the tray's card names it: opened as the
+      // bar's own row opens one. The address is the chat's own after, so the same row pressed again opens it again.
+      if (route.agent) {
+        history.replaceState(null, "", routeFor("task", { id: route.id }));
+        page.narrowNav?.toChat();
+        openAgentOf(row, route.agent);
+        return;
+      }
       const open = chatByChain(route.id);
       if (open && open.id === state.currentId) {
         // A pane on top has the chat's address (UX10): coming back to it — from Settings, say — keeps the pane.
@@ -304,7 +313,6 @@ export function createRouter(page) {
         selectChat(open.id);
         return;
       }
-      const row = (state.sessions || []).find((s) => s.id === route.id) || { id: route.id, title: "", cwd: "" };
       openSession(row, { view: route.view });
       return;
     }

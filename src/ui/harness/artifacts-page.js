@@ -21,6 +21,7 @@ import { artifactItems } from "./artifact-acts.js";
 import { artifactPreview, artifactsPlaced } from "./artifact-frame.js";
 import { onPublished } from "./artifacts-live.js";
 import { WORDS } from "./lib/words.js";
+import { machineCrumb } from "./lib/machine-chip.js";
 
 /** @typedef {import("./lib/artifacts.js").ArtifactSeen} ArtifactSeen */
 /** @typedef {import("./lib/artifacts.js").ListAsk} ListAsk */
@@ -88,7 +89,7 @@ export function renderArtifactsPage(host, o) {
   const body = h("div", { class: "artifacts-body" });
   const page = h("div", { class: "artifacts-page" },
     h("div", { class: "settings-top" },
-      h("span", { class: "settings-crumb" }, "Artifacts"),
+      h("span", { class: "settings-crumb" }, machineCrumb(), "Artifacts"),
       h("button", { class: "ghost sm", type: "button", onclick: () => o.onClose() }, "Back to chat")),
     h("div", { class: "artifacts-scroll" },
       h("h2", { class: "set-title" }, "Artifacts"),

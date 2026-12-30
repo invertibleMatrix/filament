@@ -11,7 +11,7 @@ import { houseAuth } from "../../services/house.js";
 import { loopbackPost } from "../../services/loopback.js";
 import { closedRecord } from "../../services/records.js";
 import { localDay } from "../../services/daily-usage.js";
-import { accountOrderView, fallbackOrderErrors, isLogin, withAccountOrder } from "../../core/fallback-order.js";
+import { accountOrderView, fallbackOrderErrors, fallbackPresets, isLogin, onPreset, presetId, withAccountOrder } from "../../core/fallback-order.js";
 import { rowProblem } from "../../app/sessions/fallback.js";
 import { parseAgentModel } from "../../app/agent/turn.js";
 import { callRoom, findUpstream, aggregateModels, placeAgentRoute, turnOnAgentRoute } from "../../core/routing.js";
@@ -87,13 +87,16 @@ export function upstreamRoutes(a) {
    * @param {any} u
    */
   const listed = (u) => isAgentUpstream(u) && (u.enabled !== false || accountIsOff(u)) && !cursorSdkHeld(config.get(), u);
+  /** The orders with how each row stands: the default one's, and each preset's under its id (`presetRows`). @param {any} cfg */
   const fallbackView = (cfg) => {
     const order = cfg.sessions.fallbackOrder;
+    const presets = fallbackPresets(cfg);
     const spent = usage?.dailyStore?.spentSince(localDay().slice(0, 8) + "01");
-    return { order, rows: order.rows.map((row) => {
+    const rowsOf = (/** @type {any} */ of) => (of.rows || []).map((/** @type {any} */ row) => {
       const payment = a.payments?.view(row.upstream);
       return { ...row, reason: rowProblem(cfg, row), payment, ...(payment?.billing === "metered" && spent && { month: spent.get(row.upstream) || 0 }) };
-    }) };
+    });
+    return { order, rows: rowsOf(order), presets, presetRows: Object.fromEntries(presets.map((p) => [p.id, rowsOf(p)])) };
   };
   /**
    * An agent upstream as the accounts' readers take it: its name as the pages show it, the agent it runs, whether its
@@ -445,19 +448,23 @@ export function upstreamRoutes(a) {
       "PUT",
       "/fallback-order",
       async (r) => {
+        // The default order, or the whole list of presets (a new one, a name, one deleted), each written over what was read.
         const body = await r.json();
         const cfg = config.get();
-        if (!isDeepStrictEqual(body?.was, cfg.sessions.fallbackOrder))
+        const list = body?.presets !== undefined;
+        const [held, given] = list ? [fallbackPresets(cfg), body.presets] : [cfg.sessions.fallbackOrder, body?.order];
+        if (!isDeepStrictEqual(body?.was, held))
           return sendJson(r.res, 409, { error: "The Fallback order changed. Read it again before saving." });
-        const order = body?.order;
-        if (!Array.isArray(order?.rows)) return sendJson(r.res, 400, { error: "Give the rows in order." });
+        const orders = list ? given : [given];
+        if (!Array.isArray(orders) || orders.some((/** @type {any} */ o) => !Array.isArray(o?.rows))) return sendJson(r.res, 400, { error: "Give the rows in order." });
+        if (list) for (const p of given) if (p.id === undefined && typeof p.name === "string") p.id = presetId(p.name);
         const next = structuredClone(cfg);
-        next.sessions.fallbackOrder = order;
+        next.sessions[list ? "fallbackPresets" : "fallbackOrder"] = given;
         const errors = fallbackOrderErrors(next);
         if (errors.length) return sendJson(r.res, 400, { error: errors.join(" "), errors });
-        // A row that cannot run now and stood in the order before stays the person's to move or take out.
-        const stood = new Set((cfg.sessions.fallbackOrder?.rows || []).map((/** @type {any} */ x) => `${x.upstream}\n${x.model ?? ""}`));
-        for (const row of order.rows) {
+        // A row that cannot run now and stood in an order before stays the person's to move, copy or take out.
+        const stood = new Set([cfg.sessions.fallbackOrder, ...fallbackPresets(cfg)].flatMap((o) => o?.rows || []).map((/** @type {any} */ x) => `${x.upstream}\n${x.model ?? ""}`));
+        for (const row of orders.flatMap((/** @type {any} */ o) => o.rows)) {
           const reason = stood.has(`${row.upstream}\n${row.model ?? ""}`) ? null : rowProblem(cfg, row);
           if (reason) return sendJson(r.res, 400, { error: `${row.upstream} · ${reason}` });
         }
@@ -503,17 +510,17 @@ export function upstreamRoutes(a) {
       "/account-priorities/:agent/preview",
       async (r) => {
         const body = (await r.json()) || {};
-        const { model, effort, codexSpeed, session } = body;
+        const { model, effort, codexSpeed, session, preset } = body;
         const automatic = r.params.agent;
-        const order = () => accountOrderView(config.get(), automatic);
+        const order = () => accountOrderView(onPreset(config.get(), preset), automatic);
         const held = order();
         if (Object.hasOwn(body, "was") && !isDeepStrictEqual(body.was, held))
           return sendJson(r.res, 409, { error: "The account order changed. Reopen it before previewing." });
         if ((!model && !session) || (model != null && typeof model !== "string") || (effort != null && typeof effort !== "string") ||
-            (codexSpeed != null && typeof codexSpeed !== "string") || (session != null && typeof session !== "string"))
+            (codexSpeed != null && typeof codexSpeed !== "string") || (session != null && typeof session !== "string") || (preset != null && typeof preset !== "string"))
           return sendJson(r.res, 400, { error: "Choose a chat or model for the account preview." });
         try {
-          const result = await a.sessions.previewAccount(automatic, { session, model, effort, codexSpeed });
+          const result = await a.sessions.previewAccount(automatic, { session, model, effort, codexSpeed, preset });
           if (!isDeepStrictEqual(held, order()))
             return sendJson(r.res, 409, { error: "The account order changed. Reopen it before previewing." });
           return sendJson(r.res, 200, result);

@@ -631,8 +631,9 @@ const cardTip = { hide: hideCard };
  * shows none. It goes as the pointer leaves or presses, and once the row is off the page or not under the pointer; on a
  * button of the row's (its Pin) it gives way to that button's tooltip, and rests again once the pointer is back on the
  * row; a pointer that drags shows none. Heard through `on`, so a row `morph` keeps acts as the newest draw says, on the
- * element that stands (the event's).
- * @param {HTMLElement} el @param {{ build: () => HTMLElement | null, beside?: (row: Element) => Element | null }} o
+ * element that stands (the event's). `later`: the card anew once what it lacked is read, in its place while it shows;
+ * null where it lacks nothing.
+ * @param {HTMLElement} el @param {{ build: () => HTMLElement | null, beside?: (row: Element) => Element | null, later?: () => Promise<HTMLElement | null> | null }} o
  */
 export function hoverCard(el, o) {
   /** @param {Element} row */
@@ -647,19 +648,29 @@ export function hoverCard(el, o) {
     const r = row.getBoundingClientRect();
     const beside = o.beside?.(row)?.getBoundingClientRect();
     const bar = beside && beside.width ? beside : r;
+    /** @param {HTMLElement} c */
+    const place = (c) => {
+      const w = c.offsetWidth;
+      const ch = c.offsetHeight;
+      // Beside the bar; where the window has no room there, over the bar's own edge.
+      let left = bar.right + CARD_GAP;
+      if (left + w > window.innerWidth - CARD_GAP) left = Math.max(CARD_GAP, window.innerWidth - w - CARD_GAP);
+      let top = r.top;
+      if (top + ch > window.innerHeight - CARD_GAP) top = window.innerHeight - ch - CARD_GAP;
+      if (top < CARD_GAP) top = CARD_GAP;
+      c.style.left = `${Math.round(left)}px`;
+      c.style.top = `${Math.round(top)}px`;
+    };
     document.body.append(card);
-    const w = card.offsetWidth;
-    const ch = card.offsetHeight;
-    // Beside the bar; where the window has no room there, over the bar's own edge.
-    let left = bar.right + CARD_GAP;
-    if (left + w > window.innerWidth - CARD_GAP) left = Math.max(CARD_GAP, window.innerWidth - w - CARD_GAP);
-    let top = r.top;
-    if (top + ch > window.innerHeight - CARD_GAP) top = window.innerHeight - ch - CARD_GAP;
-    if (top < CARD_GAP) top = CARD_GAP;
-    card.style.left = `${Math.round(left)}px`;
-    card.style.top = `${Math.round(top)}px`;
+    place(card);
     cardAt.card = card;
     tipShown = cardTip;
+    void o.later?.()?.then((next) => {
+      if (!next || cardAt?.card !== card) return;
+      card.replaceWith(next);
+      place(next);
+      cardAt.card = next;
+    }, () => {});
     cardAt.watch = window.setInterval(() => {
       if (!row.isConnected || !row.matches(":hover")) hideCard();
     }, HOVER_WATCH_MS);

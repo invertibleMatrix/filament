@@ -12,7 +12,8 @@ import { VIEW_ONLY_WORDS } from "../composer/composer.js";
 import { messageContent } from "../lib/attached.js";
 import { queueState, queueAdd, turnEnded, turnSettled, queueRestored, awayNext, awayBack, queuedText, queuedFiles, queuedOverrules, queuedAnswer, queuedVia } from "../lib/queue-rules.js";
 import { keptLostWords } from "../composer/kept-queue.js";
-import { offeredId, prettyModel } from "../lib/families.js";
+import { offeredId } from "../lib/families.js";
+import { movesTo } from "../lib/switch-ask.js";
 import { noteUnseenTurn } from "../lib/release.js";
 import { toast as noticeToast } from "../lib/ui.js";
 import { agentQueuesWords, agentTakesWords, steerForkOf, STEER_FORK_USAGE, steerForkRefusal } from "../lib/labels.js";
@@ -233,7 +234,7 @@ export function createSend(page) {
     // (`moveNotMade`). A card's own message goes as it is, as it does past a compaction.
     if (!sendAsIs && !carry && !modeSwitch && movingBetween(chat) && !(fresh && opensElsewhere(chat))) {
       chat.moveWait = true;
-      const to = prettyModel(chat.switching.move.name);
+      const to = movesTo(chat.switching.move);
       if (!queued && !away) toast(queueOf(chat).paused ? `The chat moves to ${to} first — your message waits in the queue, paused: Continue sends it once that turn has ended` : `The chat moves to ${to} first — your message waits in the queue, and goes once that turn has ended`);
       return "queue";
     }

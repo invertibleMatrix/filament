@@ -1795,14 +1795,20 @@ export const CONFIG_SCHEMA = group("Filament configuration.", {
         "Your defaults for sessions.",
         "What a session takes where it has not chosen its own, in the session settings' own words (`{ context: { compaction: { thresholdPercent: 70 } } }`): the harness's Settings › Context writes it. It lies over the app's rules where both name a setting, and under a session's own choice. It never carries one session's own state (its model). Outside clients' requests keep following the rules.",
       ),
+      fallbackPresets: p(
+        "list",
+        [],
+        "Fallback orders of your own, beside the default one.",
+        "Each is a whole order under a name (`{ id, name, rows, then, goBack, goOn, paid }`, as in `sessions.fallbackOrder`), which a chat can use in the place of the default one: its message box's model picker lists them, and `model.fallbackPreset` names the one a chat is on. A preset deleted leaves its chats on the default order. For example `[{\"id\":\"night\",\"name\":\"Night\",\"rows\":[{\"upstream\":\"codex\",\"model\":\"codex/gpt-6.3\",\"effort\":\"high\"}],\"then\":\"next\",\"goBack\":true,\"goOn\":true,\"paid\":{}}]`.",
+      ),
       fallbackOrder: group(
-        "Your Fallback order: where a chat goes on when the account or model it runs on has no room. One order for every chat that uses it on this machine; a chat can instead run on one row alone.",
+        "Your Fallback order: where a chat goes on when the account or model it runs on has no room. The one every chat that uses the order is on, but for a chat on one of your presets; a chat can instead run on one row alone.",
         {
           rows: p(
             "list",
             [],
             "The order's rows, the first tried first.",
-            "Each row names a connection (`upstream`) and either `model: null` — on a coding agent's own login, the chat's own model goes on there, in place — or the model it goes on with, as the model picker names it, with its `effort` if you choose one, for example `[{\"upstream\":\"claude-code-work\",\"model\":null},{\"upstream\":\"codex\",\"model\":\"codex/gpt-6.3\",\"effort\":\"high\"}]`. A row on another model hands the chat over by the handoff order: whole when it is small, else a summary from the warm cache, else the fold. Adding a row is your consent to use it; Settings › Backups governs only a route's own backup providers. A connection removed leaves the order with it. A row whose model no longer leads to its connection is passed over, said why.",
+            "Each row names a connection (`upstream`) and either `model: null` — on a coding agent's own login, the chat's own model goes on there, in place — or the model it goes on with, as the model picker names it, with its `effort` and context `window` (tokens) where you choose them, for example `[{\"upstream\":\"claude-code-work\",\"model\":null},{\"upstream\":\"codex\",\"model\":\"codex/gpt-6.3\",\"effort\":\"high\"}]`. A row with no `effort` runs at the chat's own, as near as its model takes it, and one with no `window` in the chat's own where its model offers it; `\"effort\":\"model\"` is that model's own. A row on another model hands the chat over by the handoff order: whole when it is small, else a summary from the warm cache, else the fold. Adding a row is your consent to use it; Settings › Backups governs only a route's own backup providers. A connection removed leaves the order with it. A row whose model no longer leads to its connection is passed over, said why.",
           ),
           then: p(
             "enum",
@@ -1819,9 +1825,9 @@ export const CONFIG_SCHEMA = group("Filament configuration.", {
           ),
           goOn: p(
             "boolean",
-            false,
+            true,
             "Go on in a new turn when a plan limit cuts a turn short.",
-            "Where a confirmed plan limit cuts a coding agent's turn short and another login of the same model has room, Filament goes on with the work there in a new turn, once the work done so far is checked against the files. Onto another model the card over the box asks instead.",
+            "Where a confirmed plan limit cuts a coding agent's turn short, Filament goes on with the work in a new turn: on another login of the same model that has room, once the work done so far is checked against the files, else on the order's next row, another model's too, whose turn is told what the cut one left. Where nothing in the order has room, it waits for the first that has and goes on then; Stop ends the wait. It never pays for a row you have not approved, and with `then` on `ask` it waits for you before another model. Off: the cut turn waits for you.",
           ),
           paid: p(
             "map",

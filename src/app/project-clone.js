@@ -32,8 +32,8 @@ const AT_ONCE = 32;
 const AWAY_MS = 60 * 60_000;
 
 /**
- * What the machine a project comes from says of it: the first commit of its repository, and each folder that goes.
- * @typedef {{ repo: string, trees: { key: string, work: boolean, branch: string, commit: string }[] }} Ours
+ * What the machine a project comes from says of it: the first commit of its repository, its folder's name, and each folder that goes.
+ * @typedef {{ repo: string, name?: string, trees: { key: string, work: boolean, branch: string, commit: string }[] }} Ours
  * How a clone here can take it. `commit`: what its folder is on, for the other machine to say whether the chat's has it;
  * `names`: what a worktree of each folder is called beside it; `no`: why not into its own folder, "" where nothing here
  * says no; `why`: why it takes nothing by git at all; `bad`: why it takes no new branch of the name asked for.
@@ -59,7 +59,7 @@ export function createClones({ dataDir, copiers, arrivals, atWork, git, now = Da
     const work = ours.trees.find((t) => t.key === MAIN && t.work);
     /** @type {CloneHere[]} */
     const all = [];
-    const tops = await arrivals.clonesOf(ours.repo, folder, LOOKED);
+    const tops = await arrivals.clonesOf(ours.repo, folder, LOOKED, ours.name);
     const named = folder && tops.find((t) => same(t) === same(real(folder)));
     const looked = await Promise.all(tops.map((top) => {
       /** @type {NodeJS.Timeout | undefined} */

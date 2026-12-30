@@ -50,7 +50,7 @@ import { PROBE_WAIT_MS, agentEnv } from "../agent-process.js";
 import { gitGiven, gitReady, gitWhole } from "../../tools/git-login-env.js";
 import { passedOf, pastedFor } from "../../tools/passed-env.js";
 import { bringRollout, carryCodexHome, isAppsFolder, personalCodexHome } from "../../../files/codex-home.js";
-import { createCodexReader, powershellCommand, readsOnly } from "./items.js";
+import { createCodexReader, posixCommand, powershellCommand, readsOnly } from "./items.js";
 import { CODEX_HOOK_MOST, FILAMENT_SERVER, codexHookAnswer, codexHookFlags, hookTrustOf } from "./hooks.js";
 
 /** @typedef {import("../../../core/notes.js").Note} Note */
@@ -1300,7 +1300,8 @@ export class CodexBridge extends TurnBridge {
   /**
    * What one of Codex's approvals asks to do, as the loop's calls the session's switch judges (HarnessV3-ACP AC3-2): a
    * command is `bash` — or `powershell`, with the script alone, the program Codex names and the folder it runs in,
-   * where Codex wraps it in PowerShell (`powershellCommand`) — and the network a running command wants to reach
+   * where Codex wraps it in PowerShell (`powershellCommand`), as it does on Windows, and the same of the person's zsh,
+   * bash or sh elsewhere (`posixCommand`) — and the network a running command wants to reach
    * `web_fetch`; a file change writes each of its
    * files (`write` a new one, `edit` any other); input to a running command, and more access than the sandbox gives,
    * are judged as an MCP call is, as Codex's own tools (`mcp__codex__permissions`); an MCP server's tool as itself.
@@ -1319,7 +1320,10 @@ export class CodexBridge extends TurnBridge {
       const net = params.networkApprovalContext;
       if (net?.host) return [{ name: "web_fetch", input: { url: `${String(net.protocol || "https").replace(/^socks5.*/, "socks5")}://${net.host}` } }];
       const ps = powershellCommand(command);
-      if (ps) return [{ name: "powershell", input: { command: ps.script, program: ps.program, ...(params.cwd ? { cwd: String(params.cwd) } : {}) } }];
+      const cwd = params.cwd ? { cwd: String(params.cwd) } : {};
+      if (ps) return [{ name: "powershell", input: { command: ps.script, program: ps.program, ...cwd } }];
+      const sh = posixCommand(command);
+      if (sh) return [{ name: "bash", input: { command: sh.script, program: sh.program, ...cwd }, ...(sh.shell === "zsh" ? { shell: "zsh" } : {}) }];
       return [{ name: "bash", input: { command } }];
     }
     if (what === "file") {

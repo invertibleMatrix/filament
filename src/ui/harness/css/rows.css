@@ -119,7 +119,7 @@
 .row-on.c-pink .row-on-ic, .desk-machine-ic.c-pink { color: var(--color-sys-pink-text); }
 .row-on.c-indigo .row-on-ic, .desk-machine-ic.c-indigo { color: var(--color-sys-indigo-text); }
 .row-on.c-yellow .row-on-ic, .desk-machine-ic.c-yellow { color: var(--color-sys-yellow-text); }
-.desk-row.is-away > .sess-main, .desk-machine.is-away { opacity: 0.55; }
+.desk-row.is-away > .sess-main, .desk-machine.is-away, :is(.space-row, .space-app-row).is-away > * { opacity: 0.55; }
 .is-away > :is(.now-text, .sess-main) .row-on.is-off { opacity: 1; }
 .desk-machine { display: flex; align-items: center; gap: 6px; }
 .desk-machine-ic { display: flex; flex: none; }

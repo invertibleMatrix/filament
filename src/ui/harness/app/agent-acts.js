@@ -44,6 +44,18 @@ export function createAgentActs(page) {
     if (rail.whereIs(threadTabId(id)) === "front") page.views.show("chat");
   };
   /**
+   * An agent of a chat, opened from a list of every chat's — a row of Now, on this machine or another, a notification, the
+   * tray's card —: its chat, the agent in its tile beside it, over the chat where the window has no room for the panes,
+   * not the Agents tab (the owner's of 12-07: "clicking any sub agent from the left side bar should open that sub agent on
+   * the right side instead of opening the Agents page"). Its tile belongs to the chat just shown (`selectChat` hands the
+   * rail its chat at once), and draws the agent once the agents' list is that chat's.
+   * @param {{ id: string, title?: string, cwd?: string }} s  its chat @param {string} id @param {{ push?: boolean }} [o]
+   */
+  const openAgentOf = (s, id, { push = false } = {}) => {
+    page.openSession(s, { push, view: "chat" });
+    rail.openTab(threadTabId(id));
+  };
+  /**
    * An agent's conversation, asked for outside the chat's own rows (AG-104). A saved agent you asked opens beside the
    * chat where the window has room for the pane; any other, and that one in a narrower window, as its thread in the
    * Sub Agents tab. Nothing opens over the page. `followUp`: its box to ask again takes the keys.
@@ -342,7 +354,7 @@ export function createAgentActs(page) {
     }, (e) => toast(errText(e), "err"));
   };
 
-  return { openSubagent, stopSubagent, retrySubagent, openBeside, detachSubagent, stopAgentTask, stopCommand,
+  return { openSubagent, openAgentOf, stopSubagent, retrySubagent, openBeside, detachSubagent, stopAgentTask, stopCommand,
     readCommands, cancelComeBack, dropWakeAgain, removeThread, showBeside, commandIds, setComeBack, setIdleWake,
     setThreadWaits, setCommands, readThreadCards, setAgentTasks, setWatchers, setReviews, ownAgentMoved, subagentName,
     stopCheck };

@@ -228,6 +228,7 @@ export function withoutUpstreams(cfg, ids) {
   const next = structuredClone(cfg);
   next.upstreams = (next.upstreams || []).filter((/** @type {any} */ u) => !ids.has(u.id));
   if (next.sessions?.fallbackOrder) next.sessions.fallbackOrder = orderWithout(next.sessions.fallbackOrder, ids);
+  if (Array.isArray(next.sessions?.fallbackPresets)) next.sessions.fallbackPresets = next.sessions.fallbackPresets.map((/** @type {any} */ p) => orderWithout(p, ids));
   next.routes = (next.routes || [])
     .filter((/** @type {any} */ rt) => !ids.has(rt.upstream))
     .map((/** @type {any} */ rt) =>

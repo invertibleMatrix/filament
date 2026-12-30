@@ -352,11 +352,11 @@ describe("a machine's pages over its Browser pane", () => {
     const of = { "m-box": boxPages, "m-mac": macPages };
     const pagesOf = (/** @type {string} */ id) => of[id] ?? null;
     assert.equal(placeOnMachine({ pane, active: "m-box", pagesOf, win, zoom: 1.25, ask: { tab: "t1", rect: { x: 800, y: 40, width: 300, height: 400 }, lock: true } }), true);
-    assert.deepEqual(boxPages.placed, [["t1", win, { x: 1000, y: 50, width: 375, height: 500 }, { lock: true }]]);
+    assert.deepEqual(boxPages.placed, [["t1", win, { x: 1000, y: 50, width: 375, height: 500 }, { lock: true, by: "m-box" }]]);
     assert.deepEqual(macPages.placed, [], "never another machine's");
     const lent = { id: "m-box", bounds: { x: 10, y: 20, width: 1000, height: 700 } };
     assert.equal(placeOnMachine({ pane: lent, active: "m-box", pagesOf, win, zoom: 1, ask: { tab: "t1", rect: { x: 900, y: 0, width: 300, height: 400 } } }), true);
-    assert.deepEqual(boxPages.placed[1].slice(2), [{ x: 910, y: 20, width: 100, height: 400 }, { lock: false }], "inside its view, where its view lies");
+    assert.deepEqual(boxPages.placed[1].slice(2), [{ x: 910, y: 20, width: 100, height: 400 }, { lock: false, by: "m-box" }], "inside its view, where its view lies");
   });
 
   test("a tab its pages hold not, its view gone from sight, no pages held for it, or no rectangle: refused, its pages parked — the pane casts it", () => {

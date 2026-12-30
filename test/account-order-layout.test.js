@@ -119,7 +119,7 @@ ${HARNESS_SHEETS}
       picker.open();
       document.querySelector(".mp-account").click();
       await settled(() => document.querySelector(".fb-pins [role=radio]"), "the choices of the chat");
-      say(document.querySelector(".fb-pinmenu"), "Edit fallback order…").click();
+      say(document.querySelector(".fb-pinmenu"), "Edit orders and presets…").click();
       await settled(() => inSheet(".fb-row") && !inSheet("[inert]"), "the order");
       sheet = document.querySelector(".fb-sheet");
     } else sheet = await openSheet();

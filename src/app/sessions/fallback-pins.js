@@ -1,6 +1,6 @@
 // @ts-check
 import { isDeepStrictEqual } from "node:util";
-import { fallbackRows } from "../../core/fallback-order.js";
+import { fallbackRows, onPreset, paidUseBlock } from "../../core/fallback-order.js";
 import { placeOfName, readModelName } from "../../core/model-caps.js";
 import { isAgentUpstream } from "../../core/schema.js";
 import { localEndpoint } from "../../services/account-payments.js";
@@ -11,20 +11,24 @@ import { rowProblem } from "./fallback.js";
 /** The session owns one slot through every round. Calls crossing the loopback listener carry the chat on
  * Filament's private headers. A summary outside the turn has to take its own slot.
  * @param {{ config: () => any, payments: ReturnType<typeof import("../../services/account-payments.js").createAccountPayments>,
- *   marker: (id: string) => any }} deps */
-export function createFallbackPins({ config, payments, marker }) {
+ *   marker: (id: string) => any, preset?: (id: string) => string | null | undefined }} deps  `preset`: the preset a chat is on */
+export function createFallbackPins({ config, payments, marker, preset = () => null }) {
   const active = new Map();
   const base = (cfg, name) => readModelName(cfg, String(name).replace(/^agent\//, "")).base;
   /** @returns {Pin | null} */
   function take(id, row, turn) {
     const cfg = config();
     if (!row?.model) return null;
+    // The order the chat is on as it starts here: a preset picked meanwhile is the next turn's.
+    const on = preset(id);
     const up = placeOfName(cfg, base(cfg, row.model))?.up;
     if (isAgentUpstream(up) && up.id === row.upstream) return null;
     const { upstream } = row;
-    /** What the pin holds to: the row still in the order, and its model still leading to the same connection. */
+    const paid = !localEndpoint(up);
+    /** What the pin holds to: the row still in the order, which may pay for it, and its model still leading to the same connection. */
     const wayIn = (c) => {
-      if (!fallbackRows(c).some((r) => r.upstream === upstream && r.model === row.model) || rowProblem(c, row)) return null;
+      const order = onPreset(c, on);
+      if (!fallbackRows(order).some((r) => r.upstream === upstream && r.model === row.model) || rowProblem(c, row) || (paid && paidUseBlock(order, upstream))) return null;
       const place = placeOfName(c, base(c, row.model));
       return { up: place?.up, route: place?.route, sent: place?.sent };
     };
@@ -38,7 +42,6 @@ export function createFallbackPins({ config, payments, marker }) {
       checked = cur;
       return true;
     };
-    const paid = !localEndpoint(up);
     const slot = ready && paid ? payments.reserve(upstream, "metered") : null;
     let released = false;
     const pin = {
@@ -74,7 +77,7 @@ export function createFallbackPins({ config, payments, marker }) {
         if (held) return { ...held.pin, release() {} };
         return take(id, row, false);
       }
-      const writer = summary && fallbackRows(cfg).find((r) => r.model && base(cfg, r.model) === base(cfg, name));
+      const writer = summary && fallbackRows(onPreset(cfg, preset(id))).find((r) => r.model && base(cfg, r.model) === base(cfg, name));
       return writer ? take(id, writer, false) : null;
     },
   };

@@ -10,7 +10,7 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, realpathSync, statSync } from "node:fs";
-import { chmod, lstat, mkdtemp, open, readFile, readdir, rename, symlink, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, mkdtemp, open, readFile, readdir, rename, symlink, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, parse, posix, relative, resolve, win32 } from "node:path";
 import { setImmediate as yieldTurn, setTimeout as sleep } from "node:timers/promises";
@@ -44,6 +44,8 @@ const AT_ONCE = 32;
 const NAMED = 5;
 /** The settings git finds out about a drive and a system as it makes a repository. */
 const DRIVE_SETTINGS = Object.freeze(["filemode", "ignorecase", "symlinks", "precomposeunicode"]);
+/** What git is told of every file for one look past the project's own rules: its bytes as they stand, then all but their line ends. */
+const PLAIN = Object.freeze(["-text", "text"].map((ends) => `* ${ends} !eol -filter -ident -working-tree-encoding\n`));
 
 /**
  * @typedef {{ code: string, words: string }} Said
@@ -314,12 +316,13 @@ export async function gitThere({ git: any, lfs, extensions }) {
 
 /**
  * What git keeps of a machine in the folders that came, put right for this one. Done again it changes nothing more.
- * @param {{ roots: { key: string, was: string[], now: string }[], repositories: { dirs: string[], files: string[] }, machine: Machine, signal?: AbortSignal }} o
+ * @param {{ roots: { key: string, was: string[], now: string }[], repositories: { dirs: string[], files: string[] }, machine: Machine, known?: Record<string, readonly string[]>, signal?: AbortSignal }} o
  *   `roots`: each folder by its key, every way its path was written there and where it stands here; `repositories`: the
- *   git folders and `.git` files that came (services/move/landing.js); `machine`: what `goingWith` said of the other's
- * @returns {Promise<{ trees: string[], notes: Said[] }>}  `trees`: the working folders git reads now, as the wire names them
+ *   git folders and `.git` files that came (services/move/landing.js); `machine`: what `goingWith` said of the other's;
+ *   `known`: the working folders git read otherwise here than there, each with the files git there finds changed
+ * @returns {Promise<{ trees: string[], notes: Said[], otherwise: Record<string, Otherwise> }>}  `trees`: the working folders git reads now, as the wire names them; `otherwise`: of those in `known`, the files git finds changed on one of the two machines alone still
  */
-export async function putRight({ roots, repositories, machine, signal }) {
+export async function putRight({ roots, repositories, machine, known = {}, signal }) {
   /** @type {Said[]} */
   const notes = [];
   const say = (/** @type {string} */ code, /** @type {string} */ words) => void (notes.some((n) => n.words === words) || notes.push({ code, words }));
@@ -353,18 +356,27 @@ export async function putRight({ roots, repositories, machine, signal }) {
   }
   /** @type {string[]} */
   const standing = [];
+  /** @type {Record<string, Otherwise>} */
+  const otherwise = {};
   for (const path of trees) {
     signal?.throwIfAborted();
     const tree = now(path);
     if ((await git(["rev-parse", "--is-inside-work-tree"], { cwd: tree })).out !== "true") continue;
     standing.push(path);
+    const rules = await rulesOf(tree);
+    await rulesBack(rules);
     if (machine.platform === "win32" && process.platform !== "win32") await runMarks(tree, { signal });
     // Each file is as the index knows it, and only its times and numbers are this drive's: read once, so no status after is slow.
-    const r = await git(["update-index", "-q", "--refresh", "--ignore-submodules"], { cwd: tree, timeoutMs: REFRESH_MS, signal });
-    if (r.error || r.code > 1) throw copyFailure(`git cannot read ${tree}: ${r.error || firstLine(r.err)}`, "GIT");
+    await refreshed(tree, signal);
+    if (Object.hasOwn(known, path)) otherwise[path] = await knownAsThere(tree, known[path], rules, signal);
   }
   if (dirs.length && machine.platform === "win32" && machine.autocrlf === "true" && process.platform !== "win32") say("LINES", "text files keep the line ends of Windows, as git wrote them there");
-  return { trees: standing, notes };
+  return { trees: standing, notes, otherwise };
+}
+/** An index told of its files, by the rules that stand. @param {string} tree @param {AbortSignal} [signal] */
+async function refreshed(tree, signal) {
+  const r = await git(["update-index", "-q", "--refresh", "--ignore-submodules"], { cwd: tree, timeoutMs: REFRESH_MS, signal });
+  if (r.error || r.code > 1) throw copyFailure(`git cannot read ${tree}: ${r.error || firstLine(r.err)}`, "GIT");
 }
 
 /**
@@ -514,6 +526,86 @@ async function settings(file, { places, say, drive, lines }) {
 }
 /** The middle of a setting's name, where git keeps an address (`url.<address>.insteadOf`). @param {string} k */
 const keyPart = (k) => k.slice(k.indexOf(".") + 1, Math.max(k.lastIndexOf("."), k.indexOf(".") + 1));
+
+/** The files git finds changed in a working folder. @param {string} folder @param {AbortSignal} [signal] */
+export async function changedIn(folder, signal) {
+  /** @type {Set<string>} */
+  const out = new Set();
+  const r = await parts([...NO_LOCKS, "ls-files", "-m", "-z"], folder, (p) => void out.add(p), signal);
+  if (r.code !== 0) throw copyFailure(`git cannot read ${folder}: ${firstLine(r.err)}`, "GIT");
+  return [...out];
+}
+/** Where a repository keeps rules for its files that go before any of the project's. @param {string} tree */
+async function rulesOf(tree) {
+  const r = await git(["rev-parse", "--git-path", "info/attributes"], { cwd: tree });
+  if (r.code !== 0 || !r.out) throw copyFailure(`git cannot read ${tree}: ${r.error || firstLine(r.err)}`, "GIT");
+  return resolve(tree, r.out);
+}
+/** Where those are while others stand in their place. @param {string} file */
+const rulesAside = (file) => `${file}.filament-was`;
+/** …and put back, whatever a stop left. @param {string} file */
+async function rulesBack(file) {
+  if (existsSync(rulesAside(file))) await rename(rulesAside(file), file);
+  else if (PLAIN.includes(await read(file))) await removeFile(file);
+}
+/** The files git finds changed on one of two machines alone: on this one, or on the other. @typedef {{ here: string[], there: string[] }} Otherwise */
+/**
+ * Git here has the files of a working folder for what the other machine's had them. That one reads no file again whose
+ * time and size are those it wrote: told since then to leave line ends alone, or to change them, it says nothing of a
+ * file it would find changed if it read it. Git here has to read each, for the drive gave it another number. So it reads
+ * them once past those rules: one that holds what the index has, or that but for its line ends, is known from then on.
+ * A file that is another is found changed as ever, and so is one that machine found changed.
+ * @param {string} tree @param {readonly string[]} changed  what git finds changed there @param {string} rules  `rulesOf` it @param {AbortSignal} [signal]
+ * @returns {Promise<Otherwise>}
+ */
+async function knownAsThere(tree, changed, rules, signal) {
+  const there = new Set(changed);
+  if ((await changedIn(tree, signal)).some((p) => !there.has(p))) {
+    await mkdir(dirname(rules), { recursive: true });
+    if (existsSync(rules)) await rename(rules, rulesAside(rules));
+    try {
+      for (const rule of PLAIN) {
+        await writeFile(rules, rule);
+        await refreshed(tree, signal);
+      }
+    } finally {
+      await rulesBack(rules);
+    }
+  }
+  let now = new Set(await changedIn(tree, signal));
+  const missed = () => [...there].filter((p) => !now.has(p));
+  if (missed().length) {
+    const again = new Set(missed());
+    /** @type {string[]} */
+    const entries = [];
+    await parts([...NO_LOCKS, "ls-files", "-s", "-z"], tree, (e) => void (again.has(e.slice(e.indexOf("\t") + 1)) && entries.push(`${e}\0`)), signal);
+    // An entry written anew says nothing of its file's time: git reads that, by the project's rules.
+    if (entries.length) {
+      const r = await git(["update-index", "-z", "--index-info"], { cwd: tree, signal, input: entries.join("") });
+      if (r.code !== 0) throw copyFailure(`git cannot write the index of ${tree}: ${r.error || firstLine(r.err)}`, "GIT");
+    }
+    now = new Set(await changedIn(tree, signal));
+  }
+  const here = [...now].filter((p) => !there.has(p));
+  const lacks = await filterLacking(tree, here, signal);
+  if (lacks) throw copyFailure(`git on that machine has no filter ${lacks.filter} set up, by which the project keeps ${lacks.path}: ${lacks.filter === "lfs" ? 'run "git lfs install" there' : "set it up there"}, and try again`, "FILTER");
+  return { here, there: missed() };
+}
+/**
+ * The first of some files that git keeps by a filter it has none of here: it takes the file as it stands for what is
+ * kept, and a commit would keep that. @param {string} tree @param {readonly string[]} files @param {AbortSignal} [signal]
+ */
+async function filterLacking(tree, files, signal) {
+  if (!files.length) return null;
+  const r = await git(["check-attr", "-z", "--stdin", "filter"], { cwd: tree, signal, input: files.map((p) => `${p}\0`).join("") });
+  if (r.code !== 0) throw copyFailure(`git cannot read ${tree}: ${r.error || firstLine(r.err)}`, "GIT");
+  /** By its name, the first file of each. @type {Map<string, string>} */
+  const by = new Map();
+  const said = r.out.split("\0");
+  for (let i = 0; i + 2 < said.length; i += 3) if (!["unspecified", "unset", "set"].includes(said[i + 2]) && !by.has(said[i + 2])) by.set(said[i + 2], said[i]);
+  for (const [filter, path] of by) if (!(await Promise.all(["clean", "process"].map((k) => git(["config", "--get", `filter.${filter}.${k}`], { cwd: tree })))).some((c) => c.code === 0 && c.out)) return { filter, path };
+  return null;
+}
 
 /** The hooks a repository has, run marks set: Windows runs one without. @param {string} dir */
 async function hooksRun(dir) {

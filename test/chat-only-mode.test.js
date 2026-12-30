@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { stubDocument } from "./helpers/dom-stub.js";
+import { CHAT_KEYS } from "../src/ui/harness/lib/chat-ask.js";
 import { DESK_KEYS, chatOnlyOf, fullPageOf, themeHintOf } from "../src/ui/harness/lib/chat-only.js";
 import { DESK } from "../src/http/admin/remote.js";
 import { lift } from "./helpers/app-lift.js";
@@ -237,9 +238,8 @@ test("app.js: no sweep, tour or tips on the chat alone; what goes through the hi
   const off = /const CHAT_ONLY_OFF = new Set\(\[([^\]]*)\]\);/.exec(APP);
   assert.ok(off);
   assert.deepEqual(JSON.parse(`[${off[1]}]`).sort(), ["new", "new-task", "next-needs", "open-workspace", "sidebar", "task-next", "task-prev", "tips", "view-of-all", "view-of-chat", "welcome"]);
-  assert.match(APP, / {2}\]\.filter\(\(a\) => !CHAT_ONLY \|\| !CHAT_ONLY_OFF\.has\(a\.id\)\)\n(?: {4}[^\n]*\n)*?(?: {2}\/\/[^\n]*\n)* {2}onOpenTask:/, "Ctrl+K's actions");
+  assert.match(APP, / {2}\]\)\.filter\(\(a\) => !CHAT_ONLY \|\| !CHAT_ONLY_OFF\.has\(a\.id\)\)\n(?: {4}[^\n]*\n)*?(?: {2}\/\/[^\n]*\n)* {2}onOpenTask:/, "Ctrl+K's actions");
   assert.match(APP, / {2}if \(!run \|\| \(GUEST && !GUEST_KEYS\.has\(id\)\)\) return;\n {2}e\?\.preventDefault\(\);\n(?:[^\n]*\n){4} {2}if \(viewOnlyPage\(\) && VIEW_ONLY_KEYS_OFF\.has\(id\)\) return;\n {2}if \(CHAT_ONLY && CHAT_ONLY_OFF\.has\(id\)\) return;/, "the keys — the desk's handed to it first, where the desk shows the chat (desk-in-place.test.js)");
-  assert.match(APP, /if \(rail\.closeFocused\(\)\) return;\n {6}if \(viewOnlyPage\(\) \|\| ALONE\) return;\n {6}pushNextAddress = true;\n {6}newChat\(\);/, "Alt+W closes a pane, never the chat");
   assert.match(APP, /id: "theme", [^\n]*when: \(\) => !themeHinted\(\),/, "no theme's switch while the page wears the desk's look");
   // It is a tab of its own: it claims its chat as any page does (claimWriting's refusal is a popped pane's and a view-only page's alone).
   assert.match(APP, /function claimWriting\(how = "open"\) \{[\s\S]{0,300}?if \(POPPED \|\| viewOnlyPage\(\)\) return;/);
@@ -271,17 +271,27 @@ test("a key of the desk's list is handed to the desk, and held while a dialog of
   const opened = [];
   /** @type {any} */
   let modal = null;
+  let focused = true;
   const { onShortcutKey } = lift(["OPENS_DIALOG", "VIEW_ONLY_KEYS_OFF", "CHAT_ONLY_OFF", "onShortcutKey"], {
     CHAT_ONLY: true,
     viewOnlyPage: () => false,
     DESK_KEYS,
+    CHAT_KEYS,
+    chatThere: () => null,
+    onScreen: () => false,
+    location: { hash: "#/task/c1" },
+    deskGuest: null,
+    rail: { closeFocused: () => focused },
     toDesk: (/** @type {string} */ id) => void handed.push(id),
     document: { querySelector: (/** @type {string} */ s) => (s === '.zc-dialog[aria-modal="true"]' ? modal : null) },
     commandCenter: { open: () => void opened.push("command center") },
     openFolder: () => void opened.push("folder"),
   });
   for (const id of DESK_KEYS) onShortcutKey(null, id);
-  assert.deepEqual(handed, [...DESK_KEYS], "each handed to the desk");
+  assert.deepEqual(handed, DESK_KEYS.filter((id) => id !== "close-context" || !focused), "each handed to the desk; Alt+W closes the pane that has the keys first");
+  focused = false;
+  onShortcutKey(null, "close-context");
+  assert.equal(handed.at(-1), "close-context", "with none, the desk closes the chat, as one of its own");
   handed.length = 0;
   modal = {};
   for (const id of DESK_KEYS) onShortcutKey(null, id);

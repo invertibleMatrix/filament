@@ -498,6 +498,10 @@ describe("readOnlyPowerShell (HarnessV4_Tasks C10)", () => {
     assert.match(String(key.reason), /id_ed25519 is in a secret's file by its name, which a read past the working folder reaches only in Full access/);
     const planted = permits.judge([{ name: "powershell", input: { command: "Get-Content a.txt", program: join(root, "tools", "pwsh.exe") } }], root);
     assert.match(String(planted.reason), /leads into the working folder/);
+    // (fails before: yes — a rule that allows a command allowed it in a shell the agent may have written)
+    const allows = createAgentPermits({ rules: [{ tool: "powershell", pattern: "Remove-Item *", verdict: "allow" }], modeNow: () => "ask", learned: null });
+    assert.equal(allows.judge([{ name: "powershell", input: { command: "Remove-Item a.txt", program } }], root).verdict, "run");
+    assert.equal(allows.judge([{ name: "powershell", input: { command: "Remove-Item a.txt", program: join(root, "tools", "pwsh.exe") } }], root).verdict, "ask");
     const readOnly = createAgentPermits({ rules: [], modeNow: () => "read-only", learned: null });
     assert.equal(readOnly.judge([{ name: "powershell", input: { command: "Get-ChildItem src", program } }], root).verdict, "run");
     assert.equal(readOnly.judge([{ name: "powershell", input: { command: "Remove-Item a.txt", program } }], root).verdict, "refuse");

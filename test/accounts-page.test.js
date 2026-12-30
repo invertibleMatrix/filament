@@ -764,7 +764,7 @@ test("edits survive a refresh, keep the previous order for each save and never a
   assert.deepEqual(writes[0].was, fallbackOrderFrom({ login: list[0].priority.policy }));
   for (const [i, write] of writes.slice(1).entries()) assert.deepEqual(write.was, writes[i].order);
   assert.deepEqual(writes.at(-1).order, { rows: ["claude-code-work", "claude-code"].map(upstream => ({ upstream, model: null })),
-    goBack: true, then: "ask", goOn: false, paid: { "claude-code-work": "skip" } });
+    goBack: true, then: "ask", goOn: true, paid: { "claude-code-work": "skip" } });
   assert.deepEqual(list[0].priority.policy.order, ["claude-code", "claude-code-work"]);
   for (let i = 0; i < 2; i++) {
     row(0).dispatch("keydown", { key: "Delete" });

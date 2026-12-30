@@ -247,6 +247,6 @@ describe("the marks' clock", () => {
 
   test("the harness page starts the clock as it boots", () => {
     const app = appSource();
-    assert.match(app.slice(app.indexOf("async function boot()")), /^async function boot\(\) \{[^]*?watchTheme\(\);\n\s+startMarkClock\(\);/);
+    assert.match(app.slice(app.indexOf("async function boot()")), /^async function boot\(\) \{[^]*?watchTheme\(\);\n[^\n]*followPrefs\(\);\n\s+startMarkClock\(\);/);
   });
 });

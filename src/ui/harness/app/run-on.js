@@ -63,7 +63,8 @@ export function createRunOn(page) {
   const runOnHooks = {
     on: () => {
       const c = chatOf(state.currentId);
-      return !!c && !c.chainId && !c.making;
+      // Started through the desk: a page told of none — a browser's, a machine's not the person's own — offers none.
+      return !!c && !c.chainId && !c.making && page.sidebar.desked();
     },
     get: () => chatOf(state.currentId)?.runOn || HERE,
     set: (choice, name) => {
