@@ -15,8 +15,8 @@ export type Question = {
 export type Change = ReturnType<typeof changeSaid>;
 /** What a yes may keep for later: `kept`, each of it whole; `body`, what makes it, or `item`, the memory that waits to be confirmed. */
 export type Rule = { project: boolean; kept: readonly string[]; body: object; item: string };
-/** A way on from a plan. `back`: it sends the plan back, and its agent reads the person's words with it (`words`). */
-export type Way = Choice & { back: boolean; words: boolean };
+/** A way on from a plan. `back`: it sends the plan back, with the person's words. `hears`: its agent reads them with it. */
+export type Way = Choice & { back: boolean; hears: boolean };
 
 type Of = {
   id: string;
@@ -32,9 +32,9 @@ type Of = {
   /** Why it is answered nowhere on this phone, "" where it is. */
   stuck: string;
 };
-/** `words`: beside its Deny, they say why. `always`: its Allow lets every call like it run from then on, as `only` says. */
+/** `words`: beside its Deny, they say why; `hears`: its agent reads them with it. `always`: its Allow lets every call like it run from then on, as `only` says. */
 export type Permission = Of & {
-  kind: "permission"; tool: string; says: string; command: string; changes: readonly Change[]; more: string; words: boolean; always: boolean; only: string; rule: Rule | null;
+  kind: "permission"; tool: string; says: string; command: string; changes: readonly Change[]; more: string; words: boolean; hears: boolean; always: boolean; only: string; rule: Rule | null;
 };
 /** `form`: a coding agent's, answered as one. */
 export type Questions = Of & { kind: "question"; form: boolean; says: string; detail: string; questions: readonly Question[] };
@@ -50,7 +50,8 @@ export type Secret = Of & { kind: "secret"; label: string; host: string; note: s
 export type Ask = Permission | Questions | Plan | Leads | Secret | (Of & { kind: "other"; says: string });
 
 /** What answers one, as its chat's route takes it (src/http/admin/sessions.js). */
-export type Answer = { choice: string; words?: string } | { words: string } | { outcome: string; answers?: Record<string, { chosen: readonly string[]; words?: string }>; reason?: string };
+export type Answer = ({ choice: string; words?: string } | { words: string } | { outcome: string; answers?: Record<string, { chosen: readonly string[]; words?: string }>; reason?: string })
+  & { /** Words that its agent does not read with it: they go to the chat as the person's next. */ next?: string };
 export type Pick = { chosen: readonly string[]; words: string };
 
 /** Whose it is, where no agent of the chat's asks. */
@@ -106,13 +107,15 @@ export function askOf(machine: string, { chain, ask: raw }: Row): Ask | null {
 function asked(of: Of, raw: any, form: any): Ask {
   const says = text(raw.question);
   const judged = raw.judged ?? form?.judged;
+  // A coding agent hears them with its refusal where it says so.
+  const hears = form && raw.from !== "chat" ? judged?.hears === true : raw.words === true;
   const pressed = list(raw.options).length === 2 && ["allow", "deny"].every((id) => raw.options.some((option: any) => option.id === id));
   if (raw.kind === "permission" && (pressed || judged || of.stuck || of.part)) {
     const said = permissionSaid({ paused: { ...judged, tool: raw.tool, command: raw.command, question: text(form?.title) || says } }, { inChat: true });
     return {
       ...of, kind: "permission", tool: said.tool, says: said.words, command: said.command, changes: said.changes, more: said.more, always: judged?.always === true, only: said.only, rule: ruleOf(said),
-      // A coding agent hears them with its refusal where it says so; one that does not would never read them.
-      words: form && raw.from !== "chat" ? judged?.hears === true : raw.words === true,
+      // Those the chat's own agent does not hear go to it as a message; a sub-agent would never read them.
+      hears, words: hears || (!!form && !of.agent),
       stuck: of.stuck || (CUT.test(said.command) ? "Its command is longer than Filament shows. Read it on the computer before you allow it." : ""),
     };
   }
@@ -136,7 +139,7 @@ function asked(of: Of, raw: any, form: any): Ask {
     return {
       ...of, kind: "plan", name: text(plan.name), overview: text(plan.overview), text: planBody(plan), says: text(one?.prompt) || (form ? "" : says), question: String(one?.id ?? ""), lifts: raw.readOnly === true,
       todos: list(plan.todos).map((todo) => ({ text: text(todo.text), state: todo.status === "completed" ? "done" as const : todo.status === "in_progress" ? "doing" as const : "pending" as const })),
-      ways: list(one?.choices).map((way) => ({ ...choiceOf(way), back: /^reject/i.test(text(way.kind)), words: way.hears === true })),
+      ways: list(one?.choices).map((way) => ({ ...choiceOf(way), back: /^reject/i.test(text(way.kind)), hears: way.hears === true })),
       stuck: of.stuck || (form || of.part ? "" : UNKNOWN),
     };
   }
@@ -177,9 +180,12 @@ export function answerOf({ form, questions }: Questions, picks: Readonly<Record<
     })),
   };
 }
-/** The way taken from a plan, with the person's words where its agent reads them. No way: it is accepted, or sent back. */
+/** A no to a call, and why. */
+export const denied = ({ hears }: Permission, words: string): Answer => ({ choice: "deny", ...(hears ? { words } : { next: words }) });
+/** The way taken from a plan, and the person's words where they sent it back. No way: it is accepted, or sent back. */
 export function planAnswer({ question }: Plan, way: Way | "yes" | "no", words = ""): Answer {
   const said = words.trim();
   if (typeof way === "string") return { outcome: way === "yes" ? "accepted" : "rejected", ...(way === "no" && said ? { reason: said } : {}) };
-  return { outcome: "answered", answers: { [question]: { chosen: [way.id], ...(way.words && said ? { words: said } : {}) } } };
+  const [heard, next] = said && way.back ? (way.hears ? [{ words: said }, {}] : [{}, { next: said }]) : [{}, {}];
+  return { outcome: "answered", answers: { [question]: { chosen: [way.id], ...heard } }, ...next };
 }

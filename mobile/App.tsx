@@ -8,6 +8,7 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { Asking, Lists } from "./src/acts/doing";
 import { ChatPage } from "./src/chat/ChatPage";
+import { ChatSetup } from "./src/chat/Setup";
 import { ViewerProvider } from "./src/chat/Viewer";
 import { Bar } from "./src/chats/Bar";
 import { useLists } from "./src/chats/desk";
@@ -25,15 +26,15 @@ import { ToastProvider } from "./src/parts/Toast";
 import { useStore } from "./src/store/store";
 import { touched } from "./src/wire/phone";
 
-/** `Talk`: what a message written here goes to, where there is something yet: the samples'. */
-type Given = { theme?: "dark" | "light"; Talk?: ComponentType<{ children: ReactNode }> };
+/** `Setup`: what says what the open chat runs on, where that is not its machine: the samples' own. */
+type Given = { theme?: "dark" | "light"; Setup?: ComponentType<{ children: ReactNode }> };
 
-export default function App({ mine, theme, Talk }: Given & { mine: Mine }) {
+export default function App({ mine, theme, Setup }: Given & { mine: Mine }) {
   return (
     <GestureHandlerRootView style={styles.whole}>
       <SafeAreaProvider>
         <KeyboardProvider>
-          <MineProvider mine={mine}><Looks theme={theme}><Phone Talk={Talk} /></Looks></MineProvider>
+          <MineProvider mine={mine}><Looks theme={theme}><Phone Setup={Setup} /></Looks></MineProvider>
         </KeyboardProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
@@ -46,7 +47,7 @@ function Looks({ theme, children }: { theme?: "dark" | "light"; children: ReactN
   return <LookProvider theme={theme ?? (set || undefined)}>{children}</LookProvider>;
 }
 
-function Phone({ Talk }: Given) {
+function Phone({ Setup = ChatSetup }: Given) {
   const { c, dark } = useLook();
   const pages = (
     <PagesProvider onLeaveChat={Keyboard.dismiss}>
@@ -67,7 +68,7 @@ function Phone({ Talk }: Given) {
     <View style={[styles.whole, { backgroundColor: c.bg }]} onTouchStartCapture={touched}>
       <StatusBar style={dark ? "light" : "dark"} />
       <ToastProvider>
-        <Lists>{Talk ? <Talk>{pages}</Talk> : pages}</Lists>
+        <Lists><Setup>{pages}</Setup></Lists>
       </ToastProvider>
     </View>
   );

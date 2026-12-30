@@ -28,7 +28,7 @@ type Unfolded = { keys: ReadonlySet<string>; mine: boolean };
 type By = Readonly<Record<string, Feed>>;
 
 /** What a feed says of a chat that its words may have moved with. The step it is at is none of it. */
-function movedBy(rows: Feed["rows"], chain: string) {
+export function movedBy(rows: Feed["rows"], chain: string) {
   const row = rowIn(rows, chain);
   const asks = Object.values(rows).filter((one) => one.chain === chain && one.id.startsWith("ask:")).map((one) => one.id).sort();
   return [row?.when, row?.last?.at, rows[`now:chat:${chain}`]?.group, rows[`end:${chain}`]?.at, ...asks].join("\n");

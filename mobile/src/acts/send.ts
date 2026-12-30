@@ -4,9 +4,9 @@ import type { Reads } from "../store/store";
 import { Lost, type Line } from "../wire/line";
 import type { Wire } from "../wire/wire";
 
-/** It was not done, or nobody can say that it was: why, for the person. `body`: the machine's own answer, where it gave one. */
+/** It was not done, or nobody can say that it was: why, for the person. `body`: the machine's own answer, where it gave one. `lost`: how its line was lost, where it gave none. */
 export class Refused extends Error {
-  constructor(words: string, readonly status = 0, readonly body: any = null) {
+  constructor(words: string, readonly status = 0, readonly body: any = null, readonly lost: Lost["code"] | "" = "") {
     super(words);
   }
 }
@@ -18,13 +18,16 @@ export type Ask = {
    * the second time as the first having done it, for its answer then.
    */
   again?: { been?: (refusal: Refused) => unknown };
-  /** It begins a turn: the answer comes as the turn is taken, and the turn is the machine's from there. */
+  /** It begins a turn: the answer (`Begun`) comes as the turn is taken, and the turn is the machine's from there. */
   begins?: boolean;
   headers?: Record<string, string>;
 };
 
+/** A turn that was taken: its number in its chat, 0 where it has none yet, and its run, "" for one that runs none. */
+export type Begun = { turn: number; run: string };
+
 /** The answer did not come. The machine may have heard it. */
-const MAYBE: ReadonlySet<string> = new Set(["cut", "late"]);
+export const MAYBE: ReadonlySet<string> = new Set(["cut", "late"]);
 
 export function createSend({ wire, machines }: { wire: Pick<Wire, "at">; machines: Reads<{ all: readonly Machine[] | null }> }) {
   const nameOf = (id: string) => machines.get().all?.find((machine) => machine.id === id)?.name ?? "That computer";
@@ -32,25 +35,28 @@ export function createSend({ wire, machines }: { wire: Pick<Wire, "at">; machine
   /** As the machine's own list writes: it takes the chat over from no window that writes in it. */
   async function once(line: Line, path: string, { method = "GET", body, begins, headers }: Ask) {
     const letGo = new AbortController();
-    let taken = false;
+    let begun: Begun | null = null;
     const { status, body: text } = await line.call(`/api${path}`, {
       method, headers: { "x-filament-tab": "", ...(body ? { "content-type": "application/json" } : {}), ...headers }, body: body && JSON.stringify(body), signal: letGo.signal,
     }, {
-      head(status) {
+      head(status, said) {
         if (!begins || status < 200 || status >= 300) return;
-        taken = true;
+        begun = { turn: Number(said["x-filament-turn"]) || 0, run: said["x-filament-run"] === "1" ? said["x-filament-request-id"] ?? "" : "" };
         letGo.abort();
       },
     }).catch((why) => {
-      if (!taken) throw why;
-      return { status: 200, body: "null" };
+      if (!begun) throw why;
+      return { status: 200, body: "" };
     });
+    if (begun) return begun;
     let said: any = null;
     try {
       said = JSON.parse(text);
     } catch {}
     if (status >= 200 && status < 300) return said;
-    throw new Refused(typeof said?.error === "string" ? said.error : `${nameOf(line.id)} answered ${status}`, status, said);
+    // What a model's provider refused has its words one step in.
+    const why = said?.error?.message ?? said?.error;
+    throw new Refused(typeof why === "string" ? why : `${nameOf(line.id)} answered ${status}`, status, said);
   }
 
   async function asked(line: Line, path: string, ask: Ask) {
@@ -64,7 +70,7 @@ export function createSend({ wire, machines }: { wire: Pick<Wire, "at">; machine
     } catch (why) {
       const been = why instanceof Refused ? ask.again.been?.(why) : undefined;
       if (been !== undefined) return been;
-      if (why instanceof Lost) throw new Refused(`${nameOf(line.id)} was lost before it answered. Once it is back, its list says whether it was done.`);
+      if (why instanceof Lost) throw new Refused(`${nameOf(line.id)} was lost before it answered. Once it is back, its list says whether it was done.`, 0, null, "cut");
       throw why;
     }
   }
@@ -82,7 +88,7 @@ export function createSend({ wire, machines }: { wire: Pick<Wire, "at">; machine
         // It went on on another machine meanwhile: what the person meant is done there, where this phone has that one too.
         const to = why instanceof Refused && why.body?.away?.standing === "given" ? String(why.body.away.to?.id).toLowerCase() : "";
         if (to && !been.has(to) && wire.at(to)) at = to;
-        else throw why instanceof Lost ? new Refused(lostWords(why, nameOf(at))) : why;
+        else throw why instanceof Lost ? new Refused(lostWords(why, nameOf(at)), 0, null, why.code) : why;
       }
     }
   };

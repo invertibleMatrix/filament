@@ -6,15 +6,21 @@ import type { Row } from "../store/disk";
 import { sampleAround, sampleLoad, samplePlatform, SPENT } from "./around";
 import { sampleAnswer, sampleAsks, stopped } from "./asks";
 import { MACHINES, sampleDone, sampleOutcome, sampleRows, sampleSpaces, stepped } from "./desk";
-import { sampleRun, type SampleRun } from "./run";
-import { samplePicture, sampleSaid } from "./said";
+import { SAMPLE_ORDER, SAMPLE_WEIGHED, sampleHeld, sampleOffer } from "./held";
+import { answerTo, RUNNING, sampleRun, type SampleRun } from "./run";
+import { samplePicture, sampleSaid, turnsOf, type Said } from "./said";
 
 const PRINT = "4c1f9ae077b25d08a36ef129c48b10de53970abc621df845e9307ec1842b96af";
 const LAN = "https://192.168.1.24:20343";
 const TAILNET = "https://mac-studio.tail51c2.ts.net";
 const STEP_MS = 1300;
+const ROOM_MS = 6000;
 const after = <T>(ms: number, what: T) => new Promise<T>((done) => setTimeout(done, ms, what));
 const reply = (body: unknown, status = 200): Reply => ({ status, headers: {}, body: JSON.stringify(body), file: null });
+/** An answer that is more than what it says. */
+class Head {
+  constructor(readonly body: unknown, readonly status: number, readonly headers: Record<string, string> = {}) {}
+}
 const SAID: Record<string, unknown> = {
   "/api/remote/me": { desk: ["feed", "marks-unread"] },
   "/api/remote/lan?firewall=0": { listening: { port: 20343 }, addresses: [LAN], fingerprint: PRINT, hostOnly: null },
@@ -31,12 +37,29 @@ export function sampleTransport(paired = true, asks = false): Transport {
   for (const [id, done] of Object.entries(sampleDone())) rows[id]!.push(...done);
   for (const id of Object.keys(rows)) rows[id]!.push(sampleLoad(id));
   if (asks) rows.pc!.push(...sampleAsks("touch"));
-  /** The turns that run in chats that were opened. */
-  const runs = new Map<string, SampleRun>();
+  /** The turns that ran in each chat since the app began. The last may go on. */
+  const runs = new Map<string, SampleRun[]>();
+  const runsOf = (chain: string) => runs.get(chain) ?? [];
+  const runOf = (id: string) => runsOf(id.split(".")[0]!).find((run) => run.id === id);
+  function begin(machine: string, chat: Row, said: Said, send?: string) {
+    const chain = String(chat.chain);
+    const { title, project, ranOn } = chat;
+    const now = { key: `chat:${chain}`, thread: null, tile: "model", tone: "", model: "", under: [], ...rows[machine]!.find((row) => row.id === `now:chat:${chain}`), id: `now:chat:${chain}`, chain, title, project, ranOn };
+    const run = sampleRun(chain, turnsOf(chain, String(title)).length + runsOf(chain).length + 1, said, () => {
+      const at = Date.now();
+      told(machine, [{ ...chat, when: at }, { ...now, group: "done", fact: run.stopped() ? "stopped" : "finished", tone: "", at }, { id: `end:${chain}`, chain, turn: run.n, at, text: said.answer }]);
+    }, send);
+    runs.set(chain, [...runsOf(chain), run]);
+    if (send) told(machine, [{ ...chat, when: run.startedAt }, { ...now, group: "works", fact: "step 1", tone: "", at: run.startedAt }], [`end:${chain}`]);
+    return run;
+  }
   function aroundOf(machine: string, method: string, path: string, body: any) {
     if (path === "/api/spaces") return sampleSpaces(machine);
     if (asks && machine === "srv" && path === "/api/agent-accounts") return { agents: SPENT };
     if (path.endsWith("/reset-credit")) return { outcome: "reset" };
+    if (path.includes("/compose?")) return SAMPLE_WEIGHED;
+    if (path === "/api/fallback-order") return SAMPLE_ORDER;
+    if (path.endsWith("/payment")) return { payment: { until: Date.now() + 60 * 60_000 } };
     if (path === "/api/models?all=1") return { models: SPENT.map(({ upstream }: any) => ({ id: `${upstream}/sample`, upstream, codingAgent: true })) };
     return sampleAround(machine, method, path, body, rows[machine] ?? []);
   }
@@ -44,16 +67,12 @@ export function sampleTransport(paired = true, asks = false): Transport {
     const all = rows[machine] ?? [];
     const chain = /^\/api\/sessions\/([^/]+)\/transcript/.exec(path)?.[1] ?? "";
     const [now, chat] = [`now:chat:${chain}`, `chat:${chain}`].map((id) => all.find((row) => row.id === id));
-    if (chat && now?.group === "works" && !runs.has(chain)) {
-      const run = sampleRun(chain, String(chat.title), () => {
-        const at = Date.now();
-        told(machine, [{ ...chat, when: at }, { ...now, group: "done", fact: "finished", at }, { id: `end:${chain}`, chain, turn: run.n, at, text: run.said.answer }]);
-      });
-      runs.set(chain, run);
-    }
-    const said: any = sampleSaid(all, path, (id) => runs.get(id));
+    if (chat && now?.group === "works" && !runs.has(chain)) begin(machine, chat, RUNNING);
+    const said: any = sampleSaid(all, path, runsOf);
     return asks && chain === "crab" && said ? stopped(said) : said;
   }
+  /** What stops the making of room in a chat. */
+  const rooms = new Map<string, () => void>();
   /** The rows that a chat's Clear took out of its machine's feed. */
   const cleared = new Map<string, Row[]>();
   let all: readonly Machine[] = paired ? MACHINES : [];
@@ -81,7 +100,30 @@ export function sampleTransport(paired = true, asks = false): Transport {
       told(machine, waits ? [] : goes(), [answer.gone]);
     }
     if (answer) return answer.said;
+    const last = runsOf(chain).at(-1);
+    if (method === "POST" && path.endsWith("/turns") && body?.sendId) {
+      const been = runsOf(chain).find((one) => one.send === body.sendId);
+      if (been) return new Head({ sent: true, turn: been.n }, 409);
+      if (last && !last.over()) return new Head({ holder: { window: "harness" }, error: "A turn runs in this chat" }, 409);
+      const said = typeof body.content === "string" ? body.content : body.content.map((block: any) => block.text ?? "").join("");
+      const asked = body.sendAsIs || body.carry || body.fallback ? undefined : sampleHeld(said);
+      if (asked) return new Head(asked, 409);
+      const run = begin(machine, row(`chat:${chain}`)!, { ...answerTo(said), ...sampleOffer(said) }, body.sendId);
+      return new Head({}, 200, { "x-filament-turn": String(run.n), "x-filament-run": "1", "x-filament-request-id": run.id });
+    }
     if (method === "POST" && path.endsWith("/turns")) return told(machine, goes(), [`end:${chain}`]);
+    if (method === "POST" && path.endsWith("/compact")) return new Promise((made) => {
+      const done = setTimeout(made, ROOM_MS, { compaction: {} });
+      rooms.set(chain, () => { clearTimeout(done); made(new Head({ stopped: true, error: "stopped before anything was written" }, 409)); });
+    });
+    if (method === "POST" && path.endsWith("/compact/stop")) return void rooms.get(chain)?.();
+    if (method === "POST" && path.endsWith("/stop")) return void after(900, null).then(() => last?.stop());
+    const [, into, note] = /^\/api\/runs\/([^/]+)\/steer(?:\/(.+))?$/.exec(path) ?? [];
+    if (into) {
+      const run = runOf(into);
+      if (method === "DELETE") return run?.drop(note!) ? { ok: true } : new Head({ error: "The agent has read this already" }, 409);
+      return !run || run.over() ? new Head({ error: "no loop is running for this run" }, 409) : { ok: true, message: { id: run.note(body.text, body.sendId) } };
+    }
     if (path.includes("/changes") && path.includes("&first=1")) return { totals: { files: sampleOutcome[chain]?.added ? 2 : 0, ...sampleOutcome[chain] } };
     if (path.endsWith("/made")) return { made: Array.from({ length: sampleOutcome[chain]?.made ?? 0 }, () => ({ turn: Number(row(`end:${chain}`)?.turn) })) };
     const said = method === "GET" ? saidOf(machine, path) : null;
@@ -122,15 +164,16 @@ export function sampleTransport(paired = true, asks = false): Transport {
       const socket = open.get(id);
       if (op === "here") tell({ id, text: JSON.stringify({ key, here: true }) });
       if (op === "follow") {
-        const followed = runs.get(String(run).split(".")[0]!);
+        const followed = runOf(String(run));
         if (followed) followed.follow(key, since, (data) => tell({ id, text: JSON.stringify({ key, data }) }));
         else tell({ id, text: JSON.stringify({ key, missing: true }) });
       }
-      if (op === "stop") for (const one of runs.values()) one.leave(key);
+      if (op === "stop") for (const one of [...runs.values()].flat()) one.leave(key);
       if (op === "ask" && socket) {
         await after(250, null);
-        const said = done(socket.machine, method, path, body && JSON.parse(body));
-        for (const piece of [{ head: { status: 200, words: "OK", headers: {} } }, { text: JSON.stringify(said ?? {}) }, { end: true }]) tell({ id, text: JSON.stringify({ key, ...piece }) });
+        const said = await done(socket.machine, method, path, body && JSON.parse(body));
+        const { status, headers, body: words } = said instanceof Head ? said : new Head(said, 200);
+        for (const piece of [{ head: { status, words: "", headers } }, { text: JSON.stringify(words ?? {}) }, { end: true }]) tell({ id, text: JSON.stringify({ key, ...piece }) });
       }
       if (op !== "feed" || !socket) return;
       socket.feed = key;

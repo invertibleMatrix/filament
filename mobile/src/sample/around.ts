@@ -55,7 +55,7 @@ const LISTS: Readonly<Record<string, unknown>> = {
   "/api/artifacts": { artifacts: Array.from({ length: 47 }, (_, i) => { const [title, icon, description] = PAGES[i % PAGES.length]!; return { name: `page-${i}`, title: i < PAGES.length ? title : `${title} ${i}`, icon, description, updatedAt: now - (i + 1) * 5 * HOUR }; }) },
 };
 const REST: Readonly<Record<string, unknown>> = {
-  "/api/upstreams": { upstreams: [{ id: "anthropic", name: "Anthropic", enabled: true, key: { stored: true } }, { id: "openai", name: "OpenAI", enabled: true, key: { stored: true } }, { id: "deepseek", name: "DeepSeek", enabled: false, key: { stored: true } }] },
+  "/api/upstreams": { upstreams: [{ id: "anthropic", name: "Anthropic", enabled: true, key: { stored: true } }, { id: "openai", name: "OpenAI", enabled: true, key: { stored: true } }, { id: "openrouter", name: "OpenRouter", enabled: true, key: { stored: true } }, { id: "deepseek", name: "DeepSeek", enabled: false, key: { stored: true } }] },
   "/api/memory/models": { enabled: true, models: { summarizer: "auto", now: "claude-haiku-5-5" } },
   "/api/remote/devices": { devices: [{ id: "phone", name: "Galaxy S22 Ultra", scope: "full", kind: "app", lastSeenAt: now }, { id: "laptop", name: "Laptop's browser", scope: "view", kind: "browser", lastSeenAt: now - 2 * DAY }] },
 };

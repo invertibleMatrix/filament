@@ -1,5 +1,5 @@
 // The desktop's composer on a phone: the box, its bar and its strip, over the keyboard.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState, type RefObject } from "react";
 import { StyleSheet, TextInput, View, type TextInputInstance } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
 import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
@@ -12,9 +12,11 @@ import { digits, face, Words } from "../look/Words";
 import { usePages } from "../move/Pages";
 import { SPRING } from "../move/settle";
 import { useTouched } from "../move/touched";
+import { Button } from "../parts/Button";
 import { doneTap } from "../parts/feel";
 import { Press } from "../parts/Press";
 import { OnTile } from "./SetupTile";
+import type { Stopping } from "./outbox";
 import { MODES, type Facts, type Opens, type Setup } from "./types";
 
 /** How high the strip under the box is, with what parts it from the box: what the ride leaves behind. */
@@ -22,15 +24,20 @@ export const STRIP = 42;
 /** The box with one line in it. */
 export const BOX = 96;
 
-export function Composer({ setup, facts, hint, fresh, draft, onDraft, onSend, onStop, onOpen }: {
+export function Composer({ setup, facts, live, stopping, hint, fresh, box, draft, onDraft, onSend, onWays, onStop, onOpen }: {
   setup: Setup; facts: Facts; hint: string;
+  /** A turn runs: a message goes into it, or waits for it. `stopping`: it was asked to stop. */
+  live?: boolean; stopping?: Stopping;
   /** A new chat: nothing used yet, nothing to queue behind. */
   fresh?: boolean;
-  draft: string; onDraft: (words: string) => void; onSend: (words: string) => void; onStop: () => void; onOpen: (what: Opens) => void;
+  box: RefObject<TextInputInstance | null>;
+  draft: string; onDraft: (words: string) => void; onSend: (words: string) => void;
+  /** Send is held: how else it could go. */
+  onWays?: (words: string) => void;
+  onStop: (force: boolean) => void; onOpen: (what: Opens) => void;
 }) {
   const { c, dark } = useLook();
   const { room } = usePages();
-  const box = useRef<TextInputInstance>(null);
   const [writing, setWriting] = useState(false);
   const focus = useSharedValue(0);
   useEffect(() => {
@@ -48,7 +55,7 @@ export function Composer({ setup, facts, hint, fresh, draft, onDraft, onSend, on
     doneTap();
     onSend(draft);
   };
-  const mode = MODES.find((m) => m.id === setup.mode) ?? MODES[2];
+  const mode = MODES.find((m) => m.id === setup.mode);
   const level = setup.levels.findIndex((l) => l.id === setup.level);
   return (
     <View style={[styles.box, { backgroundColor: c.raised, borderColor: c.hair, boxShadow: `inset 0 1px 0 ${c.edge}, ${c.lift}` }]}>
@@ -74,11 +81,13 @@ export function Composer({ setup, facts, hint, fresh, draft, onDraft, onSend, on
       </GestureDetector>
       <View style={styles.bar}>
         <Pill round label="Add to the message" onPress={() => onOpen("add")}><Icon name="plus" size={18} color={c.l1} /></Pill>
-        <Pill round label={`${mode.label}. What the agent may do`} onPress={() => onOpen("mode")} back={setup.mode === "auto" ? soft(c.red, 0.14) : undefined}>
-          <Icon name={mode.icon} size={18} color={c[mode.tone]} />
-        </Pill>
+        {mode ? (
+          <Pill round label={`${mode.label}. What the agent may do`} onPress={() => onOpen("mode")} back={setup.mode === "auto" ? soft(c.red, 0.14) : undefined}>
+            <Icon name={mode.icon} size={18} color={c[mode.tone]} />
+          </Pill>
+        ) : null}
         <View style={styles.gap} />
-        {fresh ? null : (
+        {fresh || facts.used === undefined ? null : (
           <Pill bare label={`Context, ${facts.used} percent used`} onPress={() => onOpen("context")}>
             <Ring used={facts.used} />
             <Words size={13} weight={500} tone="l2" style={digits} maxFontSizeMultiplier={1.15}>{facts.used}%</Words>
@@ -91,7 +100,7 @@ export function Composer({ setup, facts, hint, fresh, draft, onDraft, onSend, on
         {setup.levels.length ? (
           <Pill label={`Effort ${setup.levels[level]?.label ?? ""}`} onPress={() => onOpen("effort")}><Bars of={setup.levels.length - 1} lit={level} fast={setup.fast} /></Pill>
         ) : null}
-        {facts.live && !lit ? <Stop onPress={onStop} /> : <Send lit={lit} onPress={send} onHold={facts.live && lit ? () => onOpen("send") : undefined} />}
+        {live && !lit ? <Stop stopping={stopping} onPress={onStop} /> : <Send lit={lit} onPress={send} onHold={live && lit && onWays ? () => onWays(draft) : undefined} />}
       </View>
     </View>
   );
@@ -134,12 +143,13 @@ function Send({ lit, onPress, onHold }: { lit: boolean; onPress: () => void; onH
   );
 }
 
-function Stop({ onPress }: { onPress: () => void }) {
+function Stop({ stopping, onPress }: { stopping?: Stopping; onPress: (force: boolean) => void }) {
   const c = useColors();
+  if (stopping?.late && !stopping.forced) return <Button small bad onPress={() => onPress(true)}>Force stop</Button>;
   return (
     <View>
       <View pointerEvents="none" style={styles.turning}><Arc size={46} width={2} color={c.blue} /></View>
-      <Press sinks label="Stop" onPress={onPress} style={[styles.send, { backgroundColor: c.stopBg }]}>
+      <Press sinks label={stopping ? "Stopping" : "Stop"} disabled={!!stopping} onPress={() => onPress(false)} style={[styles.send, { backgroundColor: c.stopBg, opacity: stopping ? 0.5 : 1 }]}>
         <View style={[styles.square, { backgroundColor: c.stopFg }]} />
       </Press>
     </View>
@@ -147,7 +157,7 @@ function Stop({ onPress }: { onPress: () => void }) {
 }
 
 /** Under the box: what is at work, the branch and what changed on it, the cache and the cost. */
-export function Strip({ facts, fresh, onOpen }: { facts: Facts; fresh?: boolean; onOpen: (what: Opens) => void }) {
+export function Strip({ facts, live, fresh, onOpen }: { facts: Facts; live?: boolean; fresh?: boolean; onOpen: (what: Opens) => void }) {
   const c = useColors();
   if (fresh)
     return (
@@ -155,12 +165,13 @@ export function Strip({ facts, fresh, onOpen }: { facts: Facts; fresh?: boolean;
         <Fact label="Where it works" onPress={() => onOpen("place")}><Icon name="gitFork" size={15} /><Words size={13} tone="l2">In the project's folder</Words></Fact>
       </View>
     );
+  const runs = facts.running ? `${facts.running} running` : "Working";
   return (
     <View style={styles.strip}>
-      {facts.live ? (
-        <Fact label={`${facts.running} running`} back={soft(c.blue, 0.15)} onPress={() => onOpen("status")}>
+      {live ? (
+        <Fact label={runs} back={soft(c.blue, 0.15)} onPress={() => onOpen("status")}>
           <Arc size={13} width={2} color={c.blue} />
-          <Words size={13} weight={600} tone="blue" style={digits}>{facts.running} running</Words>
+          <Words size={13} weight={600} tone="blue" style={digits}>{runs}</Words>
         </Fact>
       ) : <Fact label="What runs now" onPress={() => onOpen("status")}><Icon name="activity" size={15} /></Fact>}
       {facts.branch ? (

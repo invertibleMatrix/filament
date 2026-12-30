@@ -16,7 +16,7 @@ import { call, KEY, there, turn } from "./there";
 
 const measure = jest.requireMock("@shopify/flash-list/dist/recyclerview/utils/measureLayout");
 const metrics = { frame: { x: 0, y: 0, width: 412, height: 892 }, insets: { top: 40, left: 0, right: 0, bottom: 24 } };
-const does = { go: jest.fn(), copy: jest.fn(), fork: jest.fn() };
+const does = { go: jest.fn(), copy: jest.fn(), fork: jest.fn(), write: jest.fn() };
 const settle = (ms = 1500) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
 beforeEach(() => {
   jest.useFakeTimers({ now: 1_800_000_600_000 });

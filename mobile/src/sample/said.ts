@@ -79,20 +79,24 @@ const work = (n: number, steps: readonly Step[]) =>
     ...(calls.length ? { tools: calls.map((call, i) => ({ id: idOf(n, at + 1, i), name: call.name, card: cardOf(call), ...(call.preview ? { result: call.preview.slice(0, 400), resultChars: call.preview.length } : {}) })) } : {}),
   }));
 
-/** What a machine answers of one of its chats, the turn that runs in it among them: null for an address that is none of these. */
-export function sampleSaid(rows: readonly Row[], path: string, runOf: (chain: string) => SampleRun | undefined = () => undefined): unknown {
+/** What a machine answers of one of its chats, the turns that ran in it since (`runsOf`) among them: null for an address that is none of these. */
+export function sampleSaid(rows: readonly Row[], path: string, runsOf: (chain: string) => readonly SampleRun[] = () => []): unknown {
   const at = new URL(path, "https://sample");
   const row = (chain: string) => rows.find((one) => one.id === `chat:${chain}`);
-  const [, run] = /^\/api\/runs\/([^/]+)\/(?:events|changes)$/.exec(at.pathname) ?? [];
+  const [, run] = /^\/api\/runs\/([^/]+)(?:\/(?:events|changes))?$/.exec(at.pathname) ?? [];
   const [chain, runTurn] = run ? run.split(".") : [];
   const [, chat = chain ?? "", n = runTurn ?? at.searchParams.get("turn"), rest = ""] = /^\/api\/(?:memory\/)?sessions\/([^/]+)(?:\/turns\/(\d+))?\/(.+)$/.exec(at.pathname) ?? [];
   if (!chat || !row(chat)) return null;
-  const runs = runOf(chat);
-  const said = [...turnsOf(chat, String(row(chat)!.title)), ...(runs ? [runs.said] : [])];
+  const ran = runsOf(chat);
+  const runs = ran.at(-1);
+  const said = [...turnsOf(chat, String(row(chat)!.title)), ...ran.map((one) => one.said)];
   if (rest === "live-state") return { live: runs && !runs.over() ? liveOf(runs) : null };
+  const ofRun = ran.find((one) => one.id === run);
+  if (ofRun && at.pathname.endsWith(run!)) return { run: { kind: "harness", endedAt: ofRun.over() ? ofRun.endedAt() : null, events: ofRun.log.length, meta: {} } };
+  if (ofRun && at.pathname.endsWith("/events")) return { status: ofRun.over() ? "done" : "running", events: ofRun.log.filter((event) => Number(event.n) > Number(at.searchParams.get("since"))) };
   const turn = said[Number(n) - 1];
   const steps = turn?.steps ?? [];
-  if (at.pathname.endsWith("/transcript")) return transcript(chat, said, at.searchParams, Number(row(chat)!.when), runs);
+  if (at.pathname.endsWith("/transcript")) return transcript(chat, said, at.searchParams, Number(row(chat)!.when), ran);
   if (!turn) return null;
   if (rest === "work") return { n: Number(n), from: 0, next: null, total: steps.length, work: work(Number(n), steps) };
   if (at.pathname.endsWith("/events")) return { status: "done", events: Number(at.searchParams.get("since")) ? [] : eventsOf(Number(n), turn) };
@@ -123,13 +127,16 @@ const PATCH = `--- a/src/input/stick.ts
  }`;
 
 const liveOf = ({ id, startedAt }: SampleRun) => ({ window: "harness", requestId: id, startedAt });
-function transcript(chain: string, said: readonly Said[], asked: URLSearchParams, when: number, runs?: SampleRun) {
-  const began = (i: number) => (i + 1 === runs?.n ? runs.startedAt : when - (said.length - i) * 9 * MIN);
+function transcript(chain: string, said: readonly Said[], asked: URLSearchParams, when: number, ran: readonly SampleRun[]) {
+  const runs = ran.at(-1);
+  const of = (i: number) => ran.find((one) => one.n === i + 1);
+  const began = (i: number) => of(i)?.startedAt ?? when - (said.length - i) * 9 * MIN;
   const goes = !!runs && !runs.over();
   const all = said.map(({ ask, steps = [], answer, took = 0, cost, error, more }, i) => ({
     n: i + 1, turnId: i + 1, user: { role: "user", content: [{ type: "text", text: ask }] },
-    ...(error || (goes && i + 1 === runs.n) ? { open: true } : { final: { role: "assistant", content: [{ type: "text", text: answer }] }, run: true }),
-    requestIds: [`${chain}.${i + 1}`], startedAt: began(i), endedAt: began(i) + took, workCount: steps.length,
+    ...(error || (goes && i + 1 === runs.n) ? { open: true } : { final: { role: "assistant", content: [{ type: "text", text: of(i)?.stopped() ? of(i)!.words() : answer }] }, run: true }),
+    ...(of(i)?.send ? { sends: [of(i)!.send] } : {}), ...(of(i)?.stopped() ? { stopped: { by: "you" } } : {}),
+    requestIds: [`${chain}.${i + 1}`], startedAt: began(i), endedAt: of(i)?.over() ? of(i)!.endedAt() : began(i) + took, workCount: steps.length,
     tally: { calls: steps.reduce((sum, step) => sum + (step.calls?.length ?? 0), 0), legs: steps.length },
     facts: { model: "claude-opus-5-6", upstream: "anthropic", tokens: { input: 1_240, output: 3_180, cacheRead: 96_400, cacheWrite: 4_100 }, held: 101_740, durationMs: took, ...(cost ? { costUsd: cost } : {}), ...(error ? { error } : {}), changes: i ? ["The tools' results of turn 1 went as one line each"] : [] },
     ...more,

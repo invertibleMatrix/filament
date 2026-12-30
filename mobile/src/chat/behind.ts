@@ -1,6 +1,8 @@
 // What stands behind a chat's rows and is asked of its machine once the person comes to see it: what an edit changed, a
 // result whole, a picture. Each is asked for once while it is held; what came to nothing is asked again by the next look.
 import { callChangePath, callChangeSaid, holdsRound, snapshotPath, snapshotSaid, type ChangeSaid } from "../../../src/ui/harness/lib/call-change.js";
+import { ordersOf, rowNames, sameRow } from "../../../src/ui/harness/lib/fallback-words.js";
+import { sessionKind } from "../../../src/ui/harness/lib/room-ways.js";
 import type { AgentRow } from "../../../src/ui/lib/accounts.js";
 import { Lost, type Line } from "../wire/line";
 import type { Turn } from "./reading";
@@ -131,6 +133,34 @@ export function createBehind({ at, chain }: { at: () => Pick<Line, "request"> | 
         const { ok, status, json } = await ask("/api/agent-accounts");
         if (!ok) throw new Error(`It answered ${status}`);
         return { said: json?.agents ?? [], kept: false };
+      },
+    }),
+    /** What its machine's connections are called: the accounts of its coding agents, and its providers. */
+    names: (): Asked<Pick<Parameters<typeof rowNames>[0], "accounts" | "models">> => ({
+      key: "names",
+      async read() {
+        const [agents, providers] = await Promise.all([ask("/api/agent-accounts"), ask("/api/upstreams")]);
+        if (!agents.ok) throw new Error(`It answered ${agents.status}`);
+        return { said: { accounts: agents.json?.agents ?? [], models: (providers.json?.upstreams ?? []).map(({ id, name }: any) => ({ id, upstream: id, upstreamName: name })) }, kept: false };
+      },
+    }),
+    /** What the chat holds and every way to make room in it, weighed, with the kind it chose. */
+    room: (): Asked<{ preview: any; chosen: ReturnType<typeof sessionKind> }> => ({
+      key: "room",
+      async read() {
+        const of = `/api/sessions/${encodeURIComponent(chain)}`;
+        const [preview, settings] = await Promise.all([ask(`${of}/compose?dry=1&compaction=1`), ask(`${of}/settings`)]);
+        if (!preview.ok) throw new Error(`It answered ${preview.status}`);
+        return { said: { preview: preview.json, chosen: sessionKind({ settings: settings.json }) }, kept: false };
+      },
+    }),
+    /** What its machine says of the connection a message would go on with, by its Fallback order as it stands now. */
+    paid: (row: { upstream: string; model?: string | null }): Asked<any> => ({
+      key: `paid ${row.upstream} ${row.model ?? ""}`,
+      async read() {
+        const { ok, status, json } = await ask("/api/fallback-order");
+        if (!ok) throw new Error(`It answered ${status}`);
+        return { said: ordersOf(json).flatMap(({ rows }) => rows).find((one) => sameRow(one, row))?.payment ?? null, kept: false };
       },
     }),
     /** A picture as a file on this phone. */

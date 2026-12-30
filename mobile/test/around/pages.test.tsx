@@ -62,7 +62,7 @@ const show = async ({ all = MACHINES, view = {}, answers = {} }: { all?: readonl
   }
   there = machinesOf({ ...said, ...answers }, { all, view, rows });
   const { made, send, wire } = there;
-  const acts = createActs({ send, changes: made.changes, desk: made, machines: made.machines, library: made.library, lists: { again: jest.fn() } });
+  const acts = createActs({ send, changes: made.changes, box: { post: jest.fn(), hold: jest.fn() }, desk: made, machines: made.machines, library: made.library, lists: { again: jest.fn() } });
   mine = {
     acts, desk: made.desk, view: made.view, inbox: made.inbox, wire, send, said: there.said, knobs: knobsOf(there), opened: { open: opened },
     kept: { feeds: made.changes.now }, prefs: keptPrefs({ settings: {}, set: kept } as any),

@@ -11,13 +11,15 @@ import type { Row } from "../../src/chat/rows";
 import { ViewerProvider } from "../../src/chat/Viewer";
 import { ListsProvider } from "../../src/chats/desk";
 import { LookProvider } from "../../src/look/Look";
+import { MineProvider } from "../../src/machines/mine";
 import { PagesProvider } from "../../src/move/Pages";
 import { MenuProvider } from "../../src/parts/Menu";
 import { SheetProvider } from "../../src/parts/Sheet";
+import { ToastProvider } from "../../src/parts/Toast";
 import { useStore } from "../../src/store/store";
 import { Lost } from "../../src/wire/line";
 import { fakeActs, given } from "../chats/given";
-import { call, KEY, logOf, Refusal, there, turn, type Event } from "./there";
+import { call, KEY, logOf, Refusal, sends, there, turn, type Event } from "./there";
 
 const metrics = { frame: { x: 0, y: 0, width: 412, height: 892 }, insets: { top: 40, left: 0, right: 0, bottom: 24 } };
 beforeEach(() => { jest.useFakeTimers({ now: 1_800_000_600_000 }); });
@@ -28,12 +30,16 @@ afterEach(() => {
 const settle = (ms = 1000) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
 
 let made: ReturnType<typeof there>;
-const does = { go: jest.fn(), copy: jest.fn(), fork: jest.fn() };
+let to: ReturnType<typeof sends>;
+const acts = fakeActs();
+const does = { go: jest.fn(), copy: jest.fn(), fork: jest.fn(), write: jest.fn() };
 const same = (rows: readonly Row[]) => rows;
 const All = () => <>{useStore(made.chat.rows, same).map((row) => <View key={row.key} testID={`${row.kind}:${row.key}`}><ChatRow row={row} /></View>)}</>;
 async function show(o: Parameters<typeof there>[0], { more = {}, scheme = "dark", answers = {} }: { more?: Partial<Here>; scheme?: ComponentProps<typeof LookProvider>["theme"]; answers?: Record<string, unknown> } = {}) {
   for (const one of Object.values(does)) one.mockClear();
   made = there(o);
+  to?.box.close();
+  to = sends(made);
   Object.assign(made.answers, answers);
   made.chats.show(KEY);
   await settle();
@@ -41,9 +47,9 @@ async function show(o: Parameters<typeof there>[0], { more = {}, scheme = "dark"
   await settle();
   const { desk, view } = given();
   await render(
-    <GestureHandlerRootView><SafeAreaProvider initialMetrics={metrics}><LookProvider theme={scheme}><ListsProvider desk={desk} view={view} acts={fakeActs()}><PagesProvider><MenuProvider><SheetProvider><ViewerProvider>
+    <GestureHandlerRootView><SafeAreaProvider initialMetrics={metrics}><LookProvider theme={scheme}><MineProvider mine={to.mine}><ToastProvider><ListsProvider desk={desk} view={view} acts={acts}><PagesProvider><MenuProvider><SheetProvider><ViewerProvider>
       <HereProvider value={{ chat: made.chat, key: KEY, on: "Main PC", viewOnly: false, ...does, ...more }}><All /></HereProvider>
-    </ViewerProvider></SheetProvider></MenuProvider></PagesProvider></ListsProvider></LookProvider></SafeAreaProvider></GestureHandlerRootView>,
+    </ViewerProvider></SheetProvider></MenuProvider></PagesProvider></ListsProvider></ToastProvider></MineProvider></LookProvider></SafeAreaProvider></GestureHandlerRootView>,
   );
   await settle();
 }

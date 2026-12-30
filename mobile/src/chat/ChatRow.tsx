@@ -14,6 +14,7 @@ import { Call, Group, Plan } from "./Call";
 import { Fault, FilesCard, Foot, Piece, Sites } from "./Foot";
 import { useHere } from "./here";
 import { Began, Brief, LetterCard, Mine, StartedCard, Steer } from "./Message";
+import { Offer } from "./Offer";
 import { Chevron, Code, Dot, Link } from "./parts";
 import type { Row, RowOf } from "./rows";
 import { Shots } from "./Shots";
@@ -36,9 +37,9 @@ class Safe extends Component<{ row: Row; children: ReactNode }, { row: Row | nul
   }
 }
 
-/** The room after a row. In the work there is none: its line runs on, and each row has its own. */
+/** The room after a row. In the work there is none but before what the person said there: its line runs on, and each row has its own. */
 export function gapAfter(row: Row, next: Row): number {
-  if (row.step && next.step) return 0;
+  if (row.step && next.step) return next.kind === "steer" ? 8 : 0;
   if (next.kind === "mine" || next.kind === "brief" || next.kind === "capsule" || next.key.endsWith("|divider")) return 26;
   if (row.kind === "mine") return next.kind === "fold" ? 10 : 16;
   if (row.kind === "fold") return next.step ? 2 : 6;
@@ -67,6 +68,7 @@ function Kind({ row }: { row: Row }) {
     case "sites": return <Sites row={row} />;
     case "files": return <FilesCard row={row} />;
     case "fault": return <Fault row={row} />;
+    case "offer": return <Offer row={row} />;
     case "foot": return <Foot row={row} />;
     case "reading": return <Unread row={row} />;
     case "note": return <Said row={row} />;

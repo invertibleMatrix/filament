@@ -1,17 +1,20 @@
-// The third page: what was said, under the chat's own bar. Where the phone can write in the chat, its composer rides the
-// keyboard over the end of it.
-import { useCallback, useEffect, useMemo, useRef } from "react";
-import { Linking, StyleSheet, View } from "react-native";
+// The third page: what was said, under the chat's own bar. Its composer rides the keyboard over the end of it.
+import { useCallback, useEffect, useMemo, useRef, type RefObject } from "react";
+import { Linking, StyleSheet, View, type TextInputInstance } from "react-native";
 import { useSharedValue, withTiming, type SharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { chatKey } from "../../../src/ui/rules/family.js";
 import { AskDock } from "../asks/AskDock";
+import { ownAsk } from "../asks/waiting";
 import { useDesk, useLists, useView } from "../chats/desk";
 import { BOX, Composer, Strip, STRIP } from "../composer/Composer";
 import { EffortSheet } from "../composer/EffortSheet";
 import { ModelSheet } from "../composer/ModelSheet";
 import { ModeSheet } from "../composer/ModeSheet";
+import type { Row } from "../composer/outbox";
+import { SendSheet } from "../composer/SendSheet";
 import type { Opens } from "../composer/types";
+import { Waiting } from "../composer/Waiting";
 import { soft } from "../look/colors";
 import { useColors } from "../look/Look";
 import { Words } from "../look/Words";
@@ -19,19 +22,22 @@ import { useMine } from "../machines/mine";
 import { usePages } from "../move/Pages";
 import { Riding, useRide } from "../move/Riding";
 import { useSheet } from "../parts/Sheet";
+import { useToast } from "../parts/Toast";
 import { Top } from "../parts/Top";
+import { useStore } from "../store/store";
 import { ChatHead } from "./ChatHead";
-import { HereProvider, type Here } from "./here";
-import { useMaybeTalk, useTalk, useTalks } from "./talk";
+import { HereProvider, useHere, type Here } from "./here";
+import { useTalk, useTalks } from "./talk";
 import { Transcript } from "./Transcript";
 
 /** The chat's page and its panes: on either, the chat is before the person. */
 const CHAT_PAGE = 2;
 
 export function ChatPage() {
-  const key = useView((view) => view.chat);
-  const there = useDesk((desk) => !!desk.chats[key]);
-  if (!there) return <None />;
+  const opened = useView((view) => view.chat);
+  // One that went on on another machine is read there.
+  const key = useDesk((desk) => desk.chats[opened]?.key);
+  if (!key) return <None />;
   return <Open key={key} chat={key} />;
 }
 
@@ -40,11 +46,11 @@ function None() {
 }
 
 function Open({ chat: key }: { chat: string }) {
-  const { chats, wire } = useMine();
+  const { box, chats, wire } = useMine();
   const { acts } = useLists();
   const shown = usePages().here >= CHAT_PAGE;
   const on = useDesk((desk) => desk.machines?.find((machine) => machine.id === desk.chats[key]?.machine)?.name) ?? "its computer";
-  const writes = !!useMaybeTalk();
+  const input = useRef<TextInputInstance>(null);
   const here = useMemo<Here | null>(() => {
     const chat = chats.at(key);
     if (!chat) return null;
@@ -53,9 +59,14 @@ function Open({ chat: key }: { chat: string }) {
       chat, key, on, viewOnly: wire.at(machine)?.machine().scope !== "full",
       go: (goes) => ("web" in goes ? void Linking.openURL(goes.web).catch(() => {}) : acts.ask("chat", chatKey(machine, goes.chat))),
       copy: (words) => acts.copy(words, "the answer"),
+      write(words, between = "\n\n") {
+        const was = box.draft(chat.place);
+        box.write(chat.place, was.trim() ? words + between + was : words);
+        input.current?.focus();
+      },
       fork: (turn) => acts.forkAt(key, turn.n),
     };
-  }, [acts, chats, key, on, wire]);
+  }, [acts, box, chats, key, on, wire]);
   useEffect(() => {
     chats.show(shown ? key : "");
     return () => chats.show("");
@@ -64,15 +75,22 @@ function Open({ chat: key }: { chat: string }) {
   return (
     <HereProvider value={here}>
       <View style={styles.whole}>
-        {writes ? <Writes /> : <Looks />}
+        <Said input={input} />
         <Top><ChatHead chat={key} /></Top>
       </View>
     </HereProvider>
   );
 }
 
+function Said({ input }: { input: RefObject<TextInputInstance | null> }) {
+  const { chat, on, viewOnly } = useHere();
+  const gone = useStore(chat.now, (now) => now.state === "gone");
+  if (viewOnly || gone) return <Looks words={gone ? "" : `${on} lets this phone look, not write`} />;
+  return <Writes input={input} />;
+}
+
 /** A card came to stand over the foot, or went: that much is no line of words more or less. */
-const A_CARD = 48;
+const A_CARD = 44;
 const GLIDE_MS = 220;
 /** How much of the page its foot takes, as it is laid out: what stands over it glides to where that leaves it. */
 function useHigh(first: number): [SharedValue<number>, (points: number) => void] {
@@ -85,21 +103,36 @@ function useHigh(first: number): [SharedValue<number>, (points: number) => void]
   }];
 }
 
-function Writes() {
+/** The turns among which one that was begun here just now is. */
+const NEWEST = 12;
+function Writes({ input }: { input: RefObject<TextInputInstance | null> }) {
+  const { chat, key } = useHere();
+  const { box } = useMine();
   const { up, part, under } = useRide(STRIP);
   const [high, setHigh] = useHigh(0);
-  const after = useTalks((now) => now.said);
+  const sending = useStore(box.words, () => box.sending(chat.place));
+  const turns = useStore(chat.now, (now) => now.turns);
+  const known = useMemo(() => {
+    const last = turns.at(-1)?.n ?? 0;
+    return new Set<string>([...turns.slice(-NEWEST).flatMap((turn) => turn.sends ?? []), ...sending.filter((m) => m.over && m.turn! <= last).map(({ id }) => id)]);
+  }, [sending, turns]);
+  useEffect(() => box.shown(chat.place, known), [box, chat, known, sending]);
+  const after = useMemo(() => sending.filter(({ id }) => !known.has(id)), [sending, known]);
+  // By the chat's record, by its machine's feed until that is read, or because it was just begun here.
+  const read = useStore(chat.now, (now) => !!now.live);
+  const works = useDesk((desk) => !!desk.chats[key]?.running);
+  const live = read || works || sending.some((m) => m.state === "taken" && !m.over);
   return (
     <>
       <Transcript high={high} foot={BOX + STRIP} under={under} up={up} after={after} />
-      <Riding up={up} part={part} foot={<Under />} onHigh={setHigh}><AskDock /><Box /></Riding>
+      <Riding up={up} part={part} foot={<Under live={live} />} onHigh={setHigh}><AskDock /><Waiting live={live} /><Box input={input} live={live} /></Riding>
     </>
   );
 }
 
 const LOOKS = 44;
-/** Until the phone can write in a chat. */
-function Looks() {
+/** A chat the phone can only read, and why. */
+function Looks({ words }: { words: string }) {
   const c = useColors();
   const { bottom } = useSafeAreaInsets();
   const [high, setHigh] = useHigh(LOOKS + bottom);
@@ -110,48 +143,67 @@ function Looks() {
         <View pointerEvents="none" style={[styles.back, { backgroundImage: `linear-gradient(180deg, ${soft(c.bg, 0)}, ${c.bg} 26px)` }]} />
         <AskDock />
         <View pointerEvents="none" style={[styles.later, { height: LOOKS + bottom, paddingBottom: bottom }]}>
-          <Words size={13} tone="l3">Writing in a chat comes with the next part</Words>
+          <Words size={13} tone="l3">{words}</Words>
         </View>
       </View>
     </>
   );
 }
 
-/** The sheets the composer has itself; what else its buttons open is the page's to ask for. */
+/** The sheets the composer has itself, where there is something to pick; what else its buttons open is the page's to ask for. */
 function useOpens() {
-  const { acts } = useTalk();
+  const { talk, acts } = useTalk();
   const { open } = useSheet();
   return useCallback((what: Opens) => {
-    if (what === "mode") open(<ModeSheet />);
-    else if (what === "model") open(<ModelSheet />);
-    else if (what === "effort") open(<EffortSheet />);
+    const picks = talk.get().sources.length > 0;
+    if (picks && what === "mode") open(<ModeSheet />);
+    else if (picks && what === "model") open(<ModelSheet />);
+    else if (picks && what === "effort") open(<EffortSheet />);
     else acts.ask(what);
-  }, [acts, open]);
+  }, [acts, open, talk]);
 }
 
-function Box() {
-  const { talk, acts } = useTalk();
+function Box({ input, live }: { input: RefObject<TextInputInstance | null>; live: boolean }) {
+  const { chat: { place } } = useHere();
+  const { box, waits } = useMine();
+  const say = useToast();
+  const { open } = useSheet();
   const setup = useTalks((now) => now.setup);
   const facts = useTalks((now) => now.facts);
-  const draft = useTalks((now) => now.draft);
-  const open = useOpens();
+  const draft = useStore(box.words, () => box.draft(place));
+  const stopping = useStore(box.stops, () => box.stopping(place));
+  const acts = useMemo(() => {
+    const told = (done: void | Promise<void>) => void Promise.resolve(done).catch((why: Error) => say(why.message));
+    return {
+      send(words: string, row?: Row) {
+        box.write(place, "");
+        // The question that stands over the box is one they saw: these words are its answer, where no turn takes them.
+        told(box.post(place, words.trim(), row, { answers: ownAsk(waits(place).get()) }));
+      },
+      stop: (force = false) => told(box.stop(place, force)),
+    };
+  }, [box, place, say, waits]);
   return (
     <Composer
       setup={setup}
       facts={facts}
-      hint={facts.live ? "Write to it while it works" : "Ask for follow-up changes"}
+      live={live}
+      stopping={stopping}
+      hint={stopping ? "Stopping…" : live ? "Write to it while it works" : "Ask for follow-up changes"}
+      box={input}
       draft={draft}
-      onDraft={(words) => talk.set({ draft: words })}
+      onDraft={(words) => box.write(place, words)}
       onSend={acts.send}
+      onWays={(words) => open(<SendSheet at={place} onSend={(row) => acts.send(words, row)} onStop={acts.stop} />)}
       onStop={acts.stop}
-      onOpen={open}
+      onOpen={useOpens()}
     />
   );
 }
 
-function Under() {
+function Under({ live }: { live: boolean }) {
   const facts = useTalks((now) => now.facts);
-  return <Strip facts={facts} onOpen={useOpens()} />;
+  return <Strip facts={facts} live={live} onOpen={useOpens()} />;
 }
 
 const styles = StyleSheet.create({

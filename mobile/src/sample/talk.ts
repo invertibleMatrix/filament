@@ -57,10 +57,10 @@ export function setupOn(choice: Choice, was?: Setup): Setup {
   };
 }
 
-export function sampleTalk(chat: Pick<Chat, "on" | "running" | "badge" | "where">): Talk {
+export function sampleTalk(chat: Pick<Chat, "on" | "running" | "badge" | "where">): Talk & { setup: Setup } {
   const model = SOURCES.flatMap((s) => s.choices).find((c) => c.on?.model === chat.on.model && c.id === chat.on.model) ?? SOURCES[2].choices[0];
   return {
-    said: [], draft: "", sources: SOURCES, setup: setupOn(model), fallback: "If it runs out: Codex, then OpenRouter",
-    facts: { running: chat.running || chat.badge === "needs" ? 2 : 0, live: chat.running || chat.badge === "needs", used: 31, branch: chat.where || "main", added: 212, cache: "96.7%", cost: "$4.24" },
+    sources: SOURCES, setup: setupOn(model), fallback: "If it runs out: Codex, then OpenRouter",
+    facts: { running: chat.running || chat.badge === "needs" ? 2 : 1, used: 31, branch: chat.where || "main", added: 212, cache: "96.7%", cost: "$4.24" },
   };
 }

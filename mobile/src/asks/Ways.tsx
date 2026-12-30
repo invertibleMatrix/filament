@@ -5,7 +5,7 @@ import { useLists } from "../chats/desk";
 import { Button } from "../parts/Button";
 import { useSheet } from "../parts/Sheet";
 import { useToast } from "../parts/Toast";
-import { planAnswer, type Ask, type Leads, type Permission, type Plan, type Secret, type Way } from "./ask";
+import { denied, planAnswer, type Ask, type Leads, type Permission, type Plan, type Secret, type Way } from "./ask";
 import { Buttons, More, Option, Options, Small, toChat, type Does } from "./parts";
 import { Asked } from "./Questions";
 import { RuleSheet, SecretSheet } from "./sheets";
@@ -31,7 +31,7 @@ function Permit({ ask, does, onOpen }: Given<Permission>) {
   const { acts } = useLists();
   const { open } = useSheet();
   const { rule } = ask;
-  const why = () => open(<WordsSheet of={ask.id} title="Deny, and say why" sub={ask.command || ask.changes.map((change) => change.file).join("\n") || ask.says} label="What should it do instead?" yes="Deny" onSay={(words) => acts.answer(ask, { choice: "deny", words })} />);
+  const why = () => open(<WordsSheet of={ask.id} title="Deny, and say why" sub={ask.command || ask.changes.map((change) => change.file).join("\n") || ask.says} label="What should it do instead?" yes="Deny" onSay={(words) => acts.answer(ask, denied(ask, words))} />);
   return (
     <Buttons>
       <Button onPress={() => does(() => acts.answer(ask, { choice: "deny" }))}>Deny</Button>
@@ -45,7 +45,7 @@ function Permit({ ask, does, onOpen }: Given<Permission>) {
   );
 }
 
-/** Its agent's own ways on, the first yes chosen as it comes, or a yes and a no. A no takes the person's words where its agent reads them with it. */
+/** Its agent's own ways on, the first yes chosen as it comes, or a yes and a no. A no takes the person's words, but to a sub-agent that would not read them. */
 function Decide({ ask, does, onOpen }: Given<Plan>) {
   const { acts } = useLists();
   const { open } = useSheet();
@@ -72,7 +72,7 @@ function Decide({ ask, does, onOpen }: Given<Plan>) {
       <Options>{ways.map((one) => <Option key={one.id} choice={one} on={one === way} onPress={() => setPicked(one.id)} />)}</Options>
       {lifts}
       <Buttons>
-        <Button main grow onPress={() => (way.words && way.back ? say(way) : does(() => take(way)))}>{way.back ? "Send it back" : "Go on"}</Button>
+        <Button main grow onPress={() => (way.back && (way.hears || !ask.agent) ? say(way) : does(() => take(way)))}>{way.back ? "Send it back" : "Go on"}</Button>
         <More items={toChat(onOpen)} />
       </Buttons>
     </>

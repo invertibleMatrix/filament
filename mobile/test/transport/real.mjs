@@ -27,6 +27,8 @@ console.log = console.info = console.warn = () => {};
 // LAUNCH, it starts a sub-agent that waits for a yes.
 let answer = null;
 let broken = false;
+/** By a word that names a chat in all that is said there. */
+const heard = new Map();
 const uses = (name, input, { id = "c1", says = "" } = {}) => anthropicReply("", { model: "m-1", stop: "tool_use", blocks: [...(says ? [{ type: "text", text: says }] : []), { type: "tool_use", id, name, input }] });
 async function* spoken(blocks, stop) {
   const event = (type, more = {}) => Buffer.from(`event: ${type}\ndata: ${JSON.stringify({ type, ...more })}\n\n`);
@@ -56,6 +58,8 @@ const model = await fakeUpstream(async (call) => {
   if (call.kind !== "anthropic") return undefined;
   const said = JSON.stringify(call.body?.messages?.at(-1) ?? "");
   const all = JSON.stringify(call.body?.messages ?? "");
+  const [chat] = /chat-\w+/.exec(all) ?? [];
+  if (chat) heard.set(chat, all.match(/chat-\w+ \w+/g).map((words) => words.split(" ")[1]));
   if (all.includes("SLOWLY") && call.body.stream) {
     const at = all.split('"type":"tool_result"').length - 1;
     return { body: ReadableStream.from(spoken(SLOWLY[at], at < 2 ? "tool_use" : "end_turn")) };
@@ -133,6 +137,7 @@ const TELL = {
   "/mode": async (id) => (await ask("GET", "/api/sessions/" + id + "/settings")).effective.loop.permissions,
   "/listed": async (id) => (await ask("GET", "/api/sessions/" + id + "/asks")).asks,
   "/key": () => app.app.config.upstreams.find((one) => one.id === "keyed").apiKey,
+  "/loop": async () => (await ask("POST", "/api/sessions", { cwd: mkdtempSync(join(scratch, "work-")), model: "agent/m-1", preset: "plain" })).id,
   // A chat of Filament's own agent, given that to do.
   "/agent": async (words) => {
     const { id } = await ask("POST", "/api/sessions", { cwd: scratch, model: "agent/m-1", preset: "plain" });
@@ -177,6 +182,8 @@ const TELL = {
   // How many pictures the newest message of a chat holds.
   "/pictures": async (id) => (await ask("GET", "/api/sessions/" + id + "/transcript?work=0&limit=1")).turns.at(-1).user.content.filter((block) => block.type === "image").length,
   "/broken": (on) => void (broken = on === "yes"),
+  // The person's words in a chat, in the order its model was last given them.
+  "/heard": (id) => heard.get(id) ?? [],
   "/turns": async (id) => (await ask("GET", "/api/sessions/" + id + "/transcript?work=0")).turns.length,
   // The transcript of a loop's round, which is no chat of the person's.
   "/round": async () => {

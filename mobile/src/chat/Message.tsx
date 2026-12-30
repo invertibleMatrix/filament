@@ -3,13 +3,16 @@ import { Fragment, memo } from "react";
 import { StyleSheet, View } from "react-native";
 import type { Capsule } from "../../../src/ui/harness/lib/turn-words.js";
 import { exactWords } from "../../../src/ui/harness/lib/thread-letters.js";
+import { MAYBE, type Refused } from "../acts/send";
 import type { Colors } from "../look/colors";
 import { Icon } from "../look/Icon";
 import { useColors } from "../look/Look";
 import { makerOf, Mark } from "../look/Mark";
 import type { IconName } from "../look/shapes";
 import { Words } from "../look/Words";
+import { useMine } from "../machines/mine";
 import { Press } from "../parts/Press";
+import { useToast } from "../parts/Toast";
 import { useHere, useUnfolded } from "./here";
 import { Card, Chevron, Dot, headOf, Link } from "./parts";
 import type { RowOf } from "./rows";
@@ -17,7 +20,7 @@ import { Shots } from "./Shots";
 
 /** Words of anyone's, whole where they are short: a pasted log is not laid out before it is asked for. */
 const LINES = 18;
-function Said({ id, text, size = 15.5, line = 23, tone }: { id: string; text: string; size?: number; line?: number; tone?: keyof Colors }) {
+export function Said({ id, text, size = 15.5, line = 23, tone }: { id: string; text: string; size?: number; line?: number; tone?: keyof Colors }) {
   const [all, showAll] = useUnfolded(`${id} whole`);
   const head = headOf(text, LINES);
   return (
@@ -54,8 +57,18 @@ export const Mine = memo(function Mine({ row: { said, key } }: { row: RowOf<"min
 });
 
 /** A message sent into its work. */
-export const Steer = memo(function Steer({ row: { said, key } }: { row: RowOf<"steer"> }) {
+export const Steer = memo(function Steer({ row: { said, key, turn } }: { row: RowOf<"steer"> }) {
   const c = useColors();
+  const { chat: { place }, viewOnly, write } = useHere();
+  const { box } = useMine();
+  const say = useToast();
+  const take = () => box.back(place, turn.runId!, said.id);
+  const told = (why: Error) => say(why.message);
+  const edit = () => void take().then(() => write(said.text), (why: Refused) => {
+    // It may be taken back, and is shown no more then: its words are not lost with it.
+    if (MAYBE.has(why.lost)) write(said.text);
+    told(why);
+  });
   if (said.action) return <View style={styles.note}><Icon name="cornerDownLeft" size={14} color={c.l3} /><Words size={13.5} tone="l2">{said.text}</Words><Words size={13} tone="l3" style={styles.shrink}>{said.state}</Words></View>;
   return (
     <View style={styles.mine}>
@@ -66,6 +79,13 @@ export const Steer = memo(function Steer({ row: { said, key } }: { row: RowOf<"s
         <Files files={said.files} />
       </View>
       <Words size={12} line={17} tone={said.tone === "unread" || said.tone === "undelivered" ? "needs" : "l3"} style={styles.mark}>{said.state}</Words>
+      {said.waits && !viewOnly ? (
+        <View style={styles.ways}>
+          <Link onPress={edit}>Edit</Link>
+          <Link onPress={() => void take().catch(told)}>Delete</Link>
+        </View>
+      ) : null}
+      {said.left && !viewOnly ? <View style={styles.ways}><Link onPress={() => write(said.text)}>Write it again</Link></View> : null}
       {said.answer ? <Card><Said id={`${key} answer`} text={said.answer} size={14.5} line={21} /></Card> : null}
     </View>
   );
@@ -183,6 +203,7 @@ const styles = StyleSheet.create({
   mark: { textAlign: "right", paddingHorizontal: 4 },
   file: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", maxWidth: "100%", gap: 6, height: 28, paddingHorizontal: 10, borderRadius: 14 },
   shrink: { flexShrink: 1 },
+  ways: { flexDirection: "row", gap: 18, paddingHorizontal: 4 },
   fill: { flex: 1, minWidth: 0 },
   note: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 30 },
   began: { gap: 8 },

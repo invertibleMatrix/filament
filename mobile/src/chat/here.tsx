@@ -16,6 +16,8 @@ export type Here = {
   viewOnly: boolean;
   go: (goes: Goes) => void;
   copy: (text: string) => void;
+  /** Puts words in the box, before what is there with `between` them, and the person at them. */
+  write: (words: string, between?: string) => void;
   /** A second chat from the end of that turn. */
   fork: (turn: Turn) => void;
 };

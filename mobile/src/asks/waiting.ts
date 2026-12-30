@@ -10,6 +10,11 @@ export type Waits = Ask | Offer;
 export const isOffer = (one: Waits): one is Offer => one.kind === "held" || one.kind === "side" || one.kind === "worker";
 /** The row of its machine's feed that says it. */
 export const rowOf = (one: Waits) => `${isOffer(one) ? "card" : "ask"}:${one.id}`;
+/** The question of the chat's own that the person's next message would answer, by that row. */
+export function ownAsk(waits: readonly Waits[]) {
+  const one = waits.find((one) => !isOffer(one) && !one.agent);
+  return one && rowOf(one);
+}
 
 /** A feed's rows are looked through once for what waits, however often another machine's move. */
 const found = new WeakMap<Feed["rows"], Row[]>();

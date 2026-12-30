@@ -5,6 +5,8 @@ import { PatchLines, patchLines } from "../chat/parts";
 import { soft, type Colors } from "../look/colors";
 import { Icon } from "../look/Icon";
 import { useColors } from "../look/Look";
+import { Tile } from "../look/Mark";
+import type { IconName } from "../look/shapes";
 import { digits, Words } from "../look/Words";
 import { Button } from "../parts/Button";
 import { MenuItems, rectOf, useMenu, type MenuItem } from "../parts/Menu";
@@ -29,6 +31,22 @@ export function More({ items }: { items: readonly MenuItem[] }) {
   return items.length ? <Button ref={at} icon="ellipsis" label="More ways" onPress={() => menu.open({ at: rectOf(at.current), body: <MenuItems items={[...items]} /> })} /> : null;
 }
 export const toChat = (onOpen?: () => void): MenuItem[] => (onOpen ? [{ label: "Open the chat", icon: "messagesSquare", onPress: onOpen }] : []);
+
+/** A question that stands in the chat itself, with the ways to answer it. `note`: why the last answer came to nothing. */
+export function Question({ icon, title, words, note, children }: { icon: IconName; title: string; words: string; note?: string; children: ReactNode }) {
+  const c = useColors();
+  return (
+    <View testID="question" style={[styles.question, asks(c)]}>
+      <View style={styles.head}>
+        <Tile icon={icon} tone="blue" size={30} />
+        <Words accessibilityRole="header" size={15} weight={600} line={20.5} style={styles.fill}>{title}</Words>
+      </View>
+      {note ? <View accessibilityLiveRegion="polite"><Small warns>{note}</Small></View> : null}
+      {words ? <Small>{words}</Small> : null}
+      {children}
+    </View>
+  );
+}
 
 export const Buttons = ({ children }: { children: ReactNode }) => <View style={styles.buttons}>{children}</View>;
 export const Small = ({ children, warns }: { children: ReactNode; warns?: boolean }) => <Words size={13} tone={warns ? "needs" : "l2"} line={18.5} style={styles.small}>{children}</Words>;
@@ -72,18 +90,19 @@ export function Changes({ changes, cut }: { changes: readonly Change[]; cut?: bo
   );
 }
 
-/** One of a few to choose from, or of several that may be chosen together. */
-export function Option({ choice: { label, line, best }, on, several, onPress }: { choice: Pick<Choice, "label" | "line" | "best">; on: boolean; several?: boolean; onPress: () => void }) {
+/** One of a few to choose from, or of several that may be chosen together. `tag`: a word beside its name. `off`: it cannot be chosen now, as its line says. */
+export function Option({ choice: { label, line, best, tag }, on, several, off, onPress }: { choice: Pick<Choice, "label" | "line" | "best"> & { tag?: string }; on: boolean; several?: boolean; off?: boolean; onPress: () => void }) {
   const c = useColors();
   return (
-    <Press label={[label, best ? "recommended" : "", line].filter(Boolean).join(", ")} state={{ checked: on }} onPress={onPress} style={[styles.option, on ? { backgroundColor: soft(c.blue, 0.14) } : null]}>
+    <Press label={[label, best ? "recommended" : tag, line].filter(Boolean).join(", ")} state={{ checked: on }} disabled={off} onPress={onPress} style={[styles.option, on ? { backgroundColor: soft(c.blue, 0.14) } : null, off ? styles.off : null]}>
       {several
         ? <View style={[styles.mark, styles.box, on ? { borderColor: c.blue, backgroundColor: c.blue } : { borderColor: c.l3 }]}>{on ? <Icon name="check" size={14} color="#fff" stroke={3} /> : null}</View>
         : <View style={[styles.mark, on ? { borderWidth: 6, borderColor: c.blue, backgroundColor: "#fff" } : { borderColor: c.l3 }]} />}
       <View style={styles.fill}>
         <View style={styles.named}>
           <Words size={15} weight={600} line={21} style={styles.cuts}>{label}</Words>
-          {best ? <View style={[styles.best, { backgroundColor: soft(c.blue, 0.16) }]}><Words size={11} weight={600} tone="blue">Recommended</Words></View> : null}
+          {best ? <View style={[styles.best, { backgroundColor: soft(c.blue, 0.16) }]}><Words size={11} weight={600} tone="blue">Recommended</Words></View>
+            : tag ? <View style={[styles.best, { backgroundColor: c.ctl }]}><Words size={11} weight={600} tone="l2">{tag}</Words></View> : null}
         </View>
         {line ? <Words size={13} tone="l2" line={18}>{line}</Words> : null}
       </View>
@@ -103,6 +122,8 @@ export function OnMachine({ icon, color, words }: { icon: Parameters<typeof Icon
 }
 
 const styles = StyleSheet.create({
+  question: { paddingTop: 13, paddingHorizontal: 14, paddingBottom: 12, borderRadius: 22, borderWidth: 1 },
+  head: { flexDirection: "row", alignItems: "center", gap: 11 },
   buttons: { flexDirection: "row", gap: 8, marginTop: 12 },
   small: { marginTop: 8 },
   exact: { marginTop: 10, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 13, borderWidth: 1 },
@@ -113,6 +134,7 @@ const styles = StyleSheet.create({
   where: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 8 },
   options: { marginTop: 8, marginHorizontal: -4 },
   option: { flexDirection: "row", gap: 11, paddingVertical: 9, paddingHorizontal: 10, borderRadius: 13 },
+  off: { opacity: 0.5 },
   mark: { width: 20, height: 20, marginTop: 1, borderRadius: 10, borderWidth: 1.7, alignItems: "center", justifyContent: "center" },
   box: { borderRadius: 6 },
   fill: { flex: 1, minWidth: 0 },

@@ -1,7 +1,7 @@
 /** @jest-environment node */
 // Every kind of ask as the phone reads it, and its answers as the machine's own rules take them (src/adapters/agents/asks.js).
 import { checkAnswer, fromCodexQuestion, fromCursorPlan, fromCursorQuestion, fromElicitation, fromGrokQuestion } from "../../../src/adapters/agents/asks.js";
-import { answerOf, askOf, firstPick, planAnswer, problemOf, type Ask, type Plan, type Questions } from "../../src/asks/ask";
+import { answerOf, askOf, denied, firstPick, planAnswer, problemOf, type Ask, type Permission, type Plan, type Questions } from "../../src/asks/ask";
 import { offerOf } from "../../src/asks/offer";
 import { isOffer, rowOf, waitsOn, type Waits } from "../../src/asks/waiting";
 import { isLong, longOf, readWhole } from "../../src/asks/whole";
@@ -77,11 +77,13 @@ describe("a permission", () => {
     expect(rule({ keeps: { commands: ["git push", "npm test"] } })).toMatchObject({ project: false, kept: ["git push", "npm test"], body: { keeps: { commands: ["git push", "npm test"] } } });
   });
 
-  it("takes why with a no only where its agent hears it", () => {
-    const words = (more: object) => (read({ ...PERMIT, ...more }) as any).words;
-    expect(words({ from: "coding-agent", form: { judged: { hears: true } } })).toBe(true);
-    expect(words({ from: "coding-agent", form: { judged: {} } })).toBe(false);
-    expect(words({ from: "sa_1", id: "sa_1.2" })).toBe(true);
+  it("takes why with a no: with the answer where its agent hears it, else as the chat's next message, and not for a sub-agent that would not read it", () => {
+    const why = (more: object) => { const one = read({ ...PERMIT, ...more }) as Permission; return one.words && denied(one, "Too wide"); };
+    expect(why({})).toEqual({ choice: "deny", words: "Too wide" });
+    expect(why({ from: "coding-agent", form: { judged: { hears: true } } })).toEqual({ choice: "deny", words: "Too wide" });
+    expect(why({ from: "coding-agent", form: { judged: {} } })).toEqual({ choice: "deny", next: "Too wide" });
+    expect(why({ from: "sa_1", id: "sa_1.2" })).toEqual({ choice: "deny", words: "Too wide" });
+    expect(why({ from: "sa_1", id: "sa_1.2", form: { judged: {} } })).toBe(false);
   });
 
   it("is not allowed where the machine cut its command", () => {
@@ -228,14 +230,15 @@ describe("a plan", () => {
     const plan = formed(form) as Plan;
     const [go, no] = plan.ways;
     expect([
-      [go!.back, go!.words],
-      [no!.back, no!.words],
+      [go!.back, go!.hears],
+      [no!.back, no!.hears],
     ]).toEqual([
       [false, false],
       [true, true],
     ]);
     expect(planAnswer(plan, go!, "lost")).toEqual({ outcome: "answered", answers: { way: { chosen: ["go"] } } });
     expect(planAnswer(plan, no!, "Smaller")).toEqual({ outcome: "answered", answers: { way: { chosen: ["no"], words: "Smaller" } } });
+    expect(planAnswer(plan, { ...no!, hears: false }, "Smaller")).toEqual({ outcome: "answered", answers: { way: { chosen: ["no"] } }, next: "Smaller" });
     for (const way of [go!, no!]) expect(checkAnswer(form as any, planAnswer(plan, way, "Smaller") as any)).toBe("");
   });
 });

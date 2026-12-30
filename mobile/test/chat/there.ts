@@ -1,9 +1,14 @@
 // A chat on a machine, both played: its turns as the machine would answer them (src/http/admin/sessions.js), their runs'
 // logs, and every address the phone asked.
-import { createOpenChats } from "../../src/chat/open";
+import { Refused, type Send } from "../../src/acts/send";
+import { createWaits } from "../../src/asks/waiting";
+import { createOpenChats, movedBy } from "../../src/chat/open";
 import type { Picture, Row } from "../../src/chat/rows";
+import { createOutbox } from "../../src/composer/outbox";
+import type { Mine } from "../../src/machines/mine";
 import type { Feed } from "../../src/store/feeds";
 import { createStore } from "../../src/store/store";
+import { createWritten } from "../../src/store/written";
 import type { Line } from "../../src/wire/line";
 import { feedOf } from "../chats/given";
 
@@ -97,6 +102,25 @@ export function there({ turns = [turn(1)], logs = {}, works = {}, bounds = [], c
       feeds.set(({ by }) => ({ by: { ...by, pc: feedOf([{ id: "chat:c", chain: "c", when }]) } }));
     },
   };
+}
+
+/** What the phone sends to that machine, through its own outbox. `says`: its answers by the end of what is asked, a refusal among them once. */
+export function sends({ feeds }: Pick<ReturnType<typeof there>, "feeds">) {
+  const asked: { ask: string; body: any }[] = [];
+  const says: Record<string, unknown> = {};
+  const send: Send = async (machine, path, { method = "GET", body } = {}) => {
+    const ask = `${method} ${path}`;
+    if (method !== "GET") asked.push({ ask, body });
+    const key = Object.keys(says).find((end) => ask.endsWith(end));
+    const said = key === undefined ? undefined : says[key];
+    if (said instanceof Refused) {
+      delete says[key!];
+      throw said;
+    }
+    return { at: machine, said: (await said) ?? (path.endsWith("/turns") ? { turn: 9, run: "r9" } : {}) };
+  };
+  const box = createOutbox({ written: createWritten({ words: [], write: async () => {} } as never), send, feeds, moved: movedBy });
+  return { box, says, mine: { box, send, waits: createWaits(feeds) } as unknown as Mine, /** What was sent since. */ did: () => asked.splice(0).map(({ ask, body }) => [ask.replace("/sessions/c/", ""), body]) };
 }
 
 /** Everything that is under way, come to its end: the phone's waits are played. */

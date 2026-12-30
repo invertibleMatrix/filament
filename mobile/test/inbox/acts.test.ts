@@ -8,7 +8,9 @@ let made: ReturnType<typeof given>;
 let asked: { machine: string; path: string; ask: Ask }[];
 let answers: Record<string, unknown>;
 let acts: ReturnType<typeof createActs>;
+const box = { post: jest.fn(), hold: jest.fn() };
 beforeEach(() => {
+  jest.clearAllMocks();
   jest.useFakeTimers({ now: 1_800_000_000_000 });
   made = given();
   asked = [];
@@ -20,7 +22,7 @@ beforeEach(() => {
     if (answer instanceof Error) throw answer;
     return { at: machine, said: answer };
   };
-  acts = createActs({ send, changes: made.changes, desk: made, machines: made.machines, library: made.library, lists: { again: () => {} } });
+  acts = createActs({ send, changes: made.changes, box, desk: made, machines: made.machines, library: made.library, lists: { again: () => {} } });
 });
 afterEach(() => {
   made.close();
@@ -104,6 +106,18 @@ it("sends the pictures of a failed message again with its words, and whose answe
   const { content, overrules } = asked.at(-1)!.ask.body as any;
   expect(content).toEqual(expect.arrayContaining([expect.objectContaining(picture), { type: "text", text: "Like this" }]));
   expect(overrules).toMatchObject([{ agentId: "sa_1", exchange: 2, name: "PM" }]);
+});
+
+it("leaves a message in its chat with what its machine asks before it goes again", async () => {
+  answers["/sessions/crab/transcript"] = failed({ overrules: [{ agentId: "sa_1", exchange: 2, name: "PM" }] });
+  const cold = new Refused("The cache has gone cold.", 409, { resumeQuestion: { why: "cold" } });
+  answers["/sessions/crab/turns"] = cold;
+  expect((await acts.again(crab, 3)).words).toMatch(/asks you something first/);
+  expect(box.hold.mock.calls).toEqual([[crab, "Make it bigger", cold, { continues: 3, overrules: [expect.objectContaining({ agentId: "sa_1" })] }]]);
+  // The phone cannot keep a picture with it.
+  answers["/sessions/crab/transcript"] = failed({ user: { role: "user", content: [{ type: "image", source: { type: "base64", media_type: "image/png", data: "AAAA" } }, { type: "text", text: "Like this" }] } });
+  await expect(acts.again(crab, 3)).rejects.toThrow("The cache has gone cold.");
+  expect(box.hold).toHaveBeenCalledTimes(1);
 });
 
 it("puts a failed chat's card back where its message was refused", async () => {

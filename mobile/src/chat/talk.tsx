@@ -1,16 +1,12 @@
-// The open chat as its page draws it: what was said, what its next message runs on, and what a press does.
+// What the open chat's next message runs on, and what a press on one of the composer's buttons picks of it.
 import { createContext, use, useMemo, type ReactNode } from "react";
 import type { Choice, Facts, Opens, Setup, Source } from "../composer/types";
-import { useStore, type Store } from "../store/store";
-import type { Live } from "../words/live";
+import { useStore, type Reads } from "../store/store";
 
-/** `live`: an answer that is written now; its words are there until it ends. */
-export type Said = { id: string; mine?: boolean; words: string; note?: string; live?: Live };
 export type Talk = {
-  said: readonly Said[];
-  draft: string;
   setup: Setup;
   facts: Facts;
+  /** What it could run on instead. Empty while the phone cannot say: nothing is picked then. */
   sources: readonly Source[];
   /** What takes over where its plan runs out. */
   fallback?: string;
@@ -19,12 +15,10 @@ export type Talk = {
 export type TalkActs = {
   tune: (change: Partial<Pick<Setup, "mode" | "level" | "fast" | "window">>) => void;
   pick: (choice: Choice) => void;
-  send: (words: string) => void;
-  stop: () => void;
   /** One of the composer's buttons whose sheet is not the composer's own. */
   ask: (what: Opens | "fallback" | "panes") => void;
 };
-type Open = { talk: Store<Talk>; acts: TalkActs };
+type Open = { talk: Reads<Talk>; acts: TalkActs };
 const Current = createContext<Open | null>(null);
 
 export function TalkProvider({ talk, acts, children }: Open & { children: ReactNode }) {
@@ -37,6 +31,4 @@ export function useTalk() {
   if (!open) throw new Error("No open chat around this");
   return open;
 }
-/** Null where the phone cannot write in the chat. */
-export const useMaybeTalk = () => use(Current);
 export const useTalks = <P,>(pick: (now: Talk) => P) => useStore(useTalk().talk, pick);

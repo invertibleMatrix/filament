@@ -28,6 +28,8 @@ export function createWritten(disk: Disk) {
     }));
 
   return {
+    /** The chats with words of these kinds. */
+    chats: (kinds: readonly Kind[]) => [...places].flatMap(([key, { machine, chat, kind }]) => (kinds.includes(kind as Kind) && now.get()[key] !== undefined ? [{ machine, chat }] : [])),
     now: now as Reads<Record<string, unknown>>,
     get: <T>(machine: string, chat: string, kind: Kind) => now.get()[keyOf({ machine, chat, kind })] as T | undefined,
     /** Resolves once it is on the disk, or could not be. Undefined takes it away. */

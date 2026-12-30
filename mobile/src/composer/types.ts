@@ -20,23 +20,24 @@ export type Setup = {
   /** Its context windows, where it has more than one. */
   windows?: readonly number[];
   window?: number;
-  mode: Mode;
+  /** Until its machine says it, there is none to show. */
+  mode?: Mode;
   /** The line under its name in the effort sheet: whose plan pays, and how much of it is used. */
   paid?: string;
 };
 /** What the composer says of its chat. */
 export type Facts = {
-  /** Agents and commands at work; with none and `live`, the turn alone. */
-  running: number;
-  live: boolean;
-  used: number;
+  /** Agents and commands at work. */
+  running?: number;
+  /** How much of its context, in percent. */
+  used?: number;
   branch?: string;
   added?: number;
   cache?: string;
   cost?: string;
 };
 /** What a press on one of the composer's buttons opens. */
-export type Opens = "add" | "mode" | "context" | "model" | "effort" | "send" | "status" | "changes" | "so-far" | "place";
+export type Opens = "add" | "mode" | "context" | "model" | "effort" | "status" | "changes" | "so-far" | "place";
 
 export type Choice = { id: string; name: string; detail: string; on: RanOn | null };
 export type Source = { id: string; name: string; sub?: string; on?: RanOn; icon?: IconName; choices: readonly Choice[] };

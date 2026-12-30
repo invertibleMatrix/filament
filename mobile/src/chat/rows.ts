@@ -47,7 +47,7 @@ type Kinds = {
   group: { calls: any[]; rev: string; family: string; open: boolean };
   plan: { items: any[]; live: boolean };
   /** A message sent into its work. */
-  steer: { said: { text: string; state: string; tone: string; from: string; action: boolean; files: string[]; pictures: Picture[]; answer: string } };
+  steer: { said: { /** Its name in its run, and whether the person can still take it back. */ id: string; waits: boolean; /** It did not come to its agent, or may not have, and nobody sends it again by itself. */ left: boolean; text: string; state: string; tone: string; from: string; action: boolean; files: string[]; pictures: Picture[]; answer: string } };
   letter: { letter: Letter; open: boolean };
   threads: { started: Started };
   pictures: { pictures: Picture[] };
@@ -57,6 +57,8 @@ type Kinds = {
   files: { said: NonNullable<ReturnType<typeof treeSaid>>; open: boolean };
   /** `limit`: what of its agent's plan stopped it. `again`: its message is the person's to send again. */
   fault: { said: ReturnType<typeof failureWords>; limit: PlanLimit | null; again: boolean; open: boolean };
+  /** What its agent asks for once its turn is over: a message drawn as a workflow, a plan first, a go for the plan it made, the chat on another machine. `stands`: the person wrote nothing since. */
+  offer: { offer: { what: "flow" | "ready" | "move"; words: string } | { what: "plan"; depth: string }; stands: boolean };
   foot: { said: ReturnType<typeof footSaid> };
   /** Work that is not read yet: read as this row is drawn where `more`. */
   reading: { said: { words: string; action: string; more: boolean } };

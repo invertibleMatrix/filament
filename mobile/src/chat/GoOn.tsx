@@ -6,6 +6,7 @@ import { limitGroups, limitSaid, type LimitGroup, type PlanLimit } from "../../.
 import { summaryWords } from "../../../src/ui/lib/accounts.js";
 import { SureSheet } from "../acts/sheets";
 import { useLists, useNow } from "../chats/desk";
+import { useMine } from "../machines/mine";
 import { Button } from "../parts/Button";
 import { MenuItems, rectOf, useMenu } from "../parts/Menu";
 import { useSheet } from "../parts/Sheet";
@@ -24,8 +25,11 @@ export const limitNow = (limit: PlanLimit, now: number, rows = NONE, credited = 
 export function GoOn({ turn, limit, again }: { turn: Turn; limit: PlanLimit | null; again: boolean }) {
   const { acts } = useLists();
   const { chat } = useHere();
+  const { box } = useMine();
   const { open } = useSheet();
   const now = useNow();
+  // Its machine asks something before it goes again: that card has the ways on.
+  const goes = useStore(box.words, () => box.sending(chat.place).some((m) => m.continues === turn.n));
   const { said: rows = NONE } = useAsked(limit ? chat.behind.accounts() : null);
   const [busy, setBusy] = useState(false);
   const name = `${chat.place.machine}/${limit?.upstream} ${limit?.freeAt}`;
@@ -45,7 +49,7 @@ export function GoOn({ turn, limit, again }: { turn: Turn; limit: PlanLimit | nu
   const retry = again && (!limit || said?.retry);
   /** A plan that was just reset: the same message there is the way on. */
   const leads = !!said?.retry?.primary;
-  if (!groups.length && !retry && !credit) return null;
+  if (goes || (!groups.length && !retry && !credit)) return null;
   return (
     <View style={styles.ways}>
       {groups.map((group) => <Go key={group.went} group={group} main={group.primary && !leads} now={now} busy={busy} onGo={(row) => run(acts.goOn(chat.place, turn.n, { upstream: row.upstream, name: row.name, went: `${group.went} ${row.name}` }))} />)}

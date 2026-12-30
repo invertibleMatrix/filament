@@ -1,21 +1,24 @@
-// The ways on under a chat's last turn that failed, as the phone draws them, and what a press on one asks for.
+// The ways on under a chat's last turn, where it failed and where its agent offers one, as the phone draws them, and what a press on one asks for.
 import { act, render, screen } from "@testing-library/react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
+import { Refused } from "../../src/acts/send";
 import { ChatRow } from "../../src/chat/ChatRow";
 import { HereProvider } from "../../src/chat/here";
 import type { Row } from "../../src/chat/rows";
 import { ListsProvider } from "../../src/chats/desk";
 import { LookProvider } from "../../src/look/Look";
+import { MineProvider } from "../../src/machines/mine";
 import { PagesProvider } from "../../src/move/Pages";
 import { MenuProvider } from "../../src/parts/Menu";
 import { SheetProvider } from "../../src/parts/Sheet";
+import { ToastProvider } from "../../src/parts/Toast";
 import { SPENT } from "../../src/sample/around";
 import { stopped } from "../../src/sample/asks";
 import { useStore } from "../../src/store/store";
 import { fakeActs, given } from "../chats/given";
 import { has, laid, press, settle } from "../asks/there";
-import { KEY, there, turn } from "./there";
+import { KEY, sends, there, turn } from "./there";
 
 const metrics = { frame: { x: 0, y: 0, width: 412, height: 892 }, insets: { top: 40, left: 0, right: 0, bottom: 24 } };
 const HOUR = 3_600_000;
@@ -25,21 +28,22 @@ beforeEach(() => { jest.useFakeTimers(); });
 afterEach(() => { jest.useRealTimers(); });
 
 const same = (rows: readonly Row[]) => rows;
-async function show(turns: any[], { agents = SPENT as readonly object[], viewOnly = false } = {}) {
+async function show(turns: any[], { agents = SPENT as readonly object[], viewOnly = false, write = jest.fn() } = {}) {
   const made = there({ turns });
   made.answers["/api/agent-accounts"] = { agents };
   const acts = fakeActs();
+  const to = sends(made);
   const { desk, view } = given();
   made.chats.show(KEY);
   await settle();
   const All = () => <>{useStore(made.chat.rows, same).map((row) => <ChatRow key={row.key} row={row} />)}</>;
   await render(
-    <GestureHandlerRootView><SafeAreaProvider initialMetrics={metrics}><LookProvider theme="dark"><ListsProvider desk={desk} view={view} acts={acts}><PagesProvider><MenuProvider><SheetProvider>
-      <HereProvider value={{ chat: made.chat, key: KEY, on: "Main PC", viewOnly, go: jest.fn(), copy: jest.fn(), fork: jest.fn() }}><All /></HereProvider>
-    </SheetProvider></MenuProvider></PagesProvider></ListsProvider></LookProvider></SafeAreaProvider></GestureHandlerRootView>,
+    <GestureHandlerRootView><SafeAreaProvider initialMetrics={metrics}><LookProvider theme="dark"><MineProvider mine={to.mine}><ToastProvider><ListsProvider desk={desk} view={view} acts={acts}><PagesProvider><MenuProvider><SheetProvider>
+      <HereProvider value={{ chat: made.chat, key: KEY, on: "Main PC", viewOnly, go: jest.fn(), copy: jest.fn(), fork: jest.fn(), write }}><All /></HereProvider>
+    </SheetProvider></MenuProvider></PagesProvider></ListsProvider></ToastProvider></MineProvider></LookProvider></SafeAreaProvider></GestureHandlerRootView>,
   );
   await settle();
-  return { ...made, acts };
+  return { ...made, acts, to };
 }
 const spent = (turns = [turn(1, FAILED)]) => stopped({ turns }).turns;
 const WAYS = ["Switch to Codex · Work", "Continue with Claude Code", "Retry", "Use a reset credit"];
@@ -133,4 +137,85 @@ it.each<[string, any[], object, string]>([
   await show(turns, o);
   expect(screen.getByText(head)).toBeTruthy();
   expect(ways()).toEqual([]);
+});
+
+it("has the ways on in the card of what its machine asks before the message goes again", async () => {
+  const { to } = await show([turn(1, FAILED)]);
+  expect(ways()).toEqual(["Retry"]);
+  await act(async () => to.box.hold(place, "Ask 1", new Refused("Its cache has gone cold.", 409, { resumeQuestion: { why: "cold" } }), { continues: 1 }));
+  expect(ways()).toEqual([]);
+  await act(async () => void to.box.take(place, to.box.sending(place)[0]!.id));
+  expect(ways()).toEqual(["Retry"]);
+});
+
+describe("what its agent offers as the turn ends", () => {
+  const sent = async (more: Record<string, unknown>, name: string, o = {}) => {
+    const { to } = await show([turn(1, more)], o);
+    await press(screen, name);
+    const did = to.did().map(([ask, body]) => [ask, (body as any)?.content?.[0].text]);
+    return [did, has(screen, name)];
+  };
+  it("is a workflow of the message", async () => {
+    const { to } = await show([turn(1, { flowOffer: true })]);
+    await press(screen, "Run as a workflow");
+    expect(to.did()).toEqual([["POST turns", expect.objectContaining({ flow: true, content: [{ type: "text", text: "Ask 1" }] })]]);
+    expect(has(screen, "Run as a workflow")).toBe(false);
+  });
+
+  it("is to plan it first, as deep as the person says, or to just do it", async () => {
+    const planOffer = { depth: "light" };
+    expect(await sent({ planOffer }, "Plan")).toEqual([[["POST turns", "/plan light"]], false]);
+    await screen.unmount();
+    expect(await sent({ planOffer }, "Just do it")).toEqual([[["POST turns", "Just do it, no planning first."]], false]);
+    await screen.unmount();
+    const { to } = await show([turn(1, { planOffer })]);
+    await press(screen, /^Deep/);
+    await press(screen, "Plan");
+    expect(to.did()).toEqual([["POST turns", expect.objectContaining({ plan: true, content: [{ type: "text", text: "/plan deep" }] })]]);
+  });
+
+  it("is a go for the plan it made, or words that change it", async () => {
+    const planReady = { tasks: 4, steps: 0, goal: "Ship the crab" };
+    expect(await sent({ planReady }, "Approve")).toEqual([[["POST turns", "Go — the plan is approved."]], false]);
+    await screen.unmount();
+    const write = jest.fn();
+    const { to } = await show([turn(1, { planReady })], { write });
+    expect(screen.getByText(/Ship the crab/)).toBeTruthy();
+    await press(screen, "Amend");
+    expect(write).toHaveBeenCalledWith("/plan ", "");
+    // They are writing it already.
+    to.box.write(place, "/plan smaller");
+    await press(screen, "Amend");
+    expect(write).toHaveBeenLastCalledWith("", "");
+  });
+
+  it("is the chat on another machine", async () => {
+    const moveOffer = { to: { name: "MacBook" } };
+    const { acts, to } = await show([turn(1, { moveOffer })]);
+    expect(screen.getByText(/go on with this chat on MacBook/)).toBeTruthy();
+    await press(screen, "See how it moves");
+    expect(acts.ask).toHaveBeenCalledWith("move-on", KEY);
+    await press(screen, "Not now");
+    expect(to.did()).toEqual([["DELETE move-offer", undefined]]);
+  });
+
+  it.each([["was stopped", { stopped: { by: "you" } }], ["failed before it said", FAILED]])("is none of these where the turn %s", async (_, more) => {
+    for (const offer of [{ flowOffer: true }, { planReady: { tasks: 4, steps: 0 } }]) {
+      const { chat } = await show([turn(1, { ...offer, ...more })]);
+      expect(chat.rows.get().filter(({ kind }) => kind === "offer")).toEqual([]);
+      await screen.unmount();
+    }
+    const { chat } = await show([turn(1, { moveOffer: { to: { name: "MacBook" } }, stopped: { by: "you" } })]);
+    expect(chat.rows.get().filter(({ kind }) => kind === "offer")).toEqual([]);
+  });
+
+  it("has no buttons on a phone that only looks, and none once the person wrote on", async () => {
+    await show([turn(1, { flowOffer: true })], { viewOnly: true });
+    expect(screen.getByText("Run this as a workflow?")).toBeTruthy();
+    expect(has(screen, "Run as a workflow")).toBe(false);
+    await screen.unmount();
+    await show([turn(1, { planReady: { tasks: 4, steps: 0 } }), turn(2)]);
+    expect(screen.getByText(/^Your plan is ready/)).toBeTruthy();
+    expect(has(screen, "Approve")).toBe(false);
+  });
 });

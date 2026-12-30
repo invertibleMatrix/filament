@@ -1,7 +1,7 @@
 // What was said in a chat, from its end up: only what is near the screen is drawn, however long the chat. Older turns
 // come before it as they are neared, and what is looked at stays where it is. What is written now stands under the list,
 // which its words then never touch. The end follows the composer, on the keyboard and as the box grows, by the same number.
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, View, type NativeSyntheticEvent } from "react-native";
 import { FlashList, type FlashListRef, type ViewToken } from "@shopify/flash-list";
 import Animated, { FadeIn, FadeOut, useAnimatedStyle, useDerivedValue, useSharedValue, type SharedValue } from "react-native-reanimated";
@@ -11,11 +11,11 @@ import { useDesk } from "../chats/desk";
 import { useColors } from "../look/Look";
 import { Arc } from "../look/Mark";
 import { digits, Words } from "../look/Words";
+import type { Going } from "../composer/outbox";
 import { useMine } from "../machines/mine";
 import { Round } from "../parts/Button";
 import { TOP_ROOM } from "../parts/Top";
 import { useStore, type Reads } from "../store/store";
-import { Answer } from "../words/Answer";
 import { useFollow } from "./follow";
 import { useHere } from "./here";
 import { Link } from "./parts";
@@ -24,7 +24,7 @@ import { Rider, type RiderProps } from "./Rider";
 import { ChatRow, gapAfter } from "./ChatRow";
 import type { Row } from "./rows";
 import type { LiveLine } from "./running";
-import type { Said } from "./talk";
+import { Sent } from "./Sent";
 
 const same = <T,>(now: T) => now;
 const keyOf = (row: Row) => row.key;
@@ -36,19 +36,24 @@ const Gap = ({ leadingItem, trailingItem }: { leadingItem: Row; trailingItem: Ro
 /** Work that is on its way to where something was unfolded. */
 const comes = (row: Row) => row.kind === "reading" && !row.said.action;
 const IN_SIGHT = { itemVisiblePercentThreshold: 1 };
-const NONE: readonly Said[] = [];
+const NONE: readonly Going[] = [];
 const [COMES, GOES] = [FadeIn.duration(140), FadeOut.duration(140)];
 
 /**
  * `high`: how much of the page the composer takes, `foot` how much of that it takes at rest. `under`: how much of a
- * keyboard's height the page saves it, `up` how far the composer stands up on it. `after`: what was said since, that its
- * machine has not told yet.
+ * keyboard's height the page saves it, `up` how far the composer stands up on it. `after`: what was sent here since, that
+ * the chat's own record does not have yet.
  */
-export function Transcript({ high, foot: rests, under, up, after = NONE }: { high: SharedValue<number>; foot: number; under: number; up?: SharedValue<number>; after?: readonly Said[] }) {
+export function Transcript({ high, foot: rests, under, up, after: sent = NONE }: { high: SharedValue<number>; foot: number; under: number; up?: SharedValue<number>; after?: readonly Going[] }) {
   const { top, bottom } = useSafeAreaInsets();
   const { chat } = useHere();
   const all = useStore(chat.rows, same);
   const { rows, written, gap } = useMemo(() => atComing(all), [all]);
+  // One that the turn has is drawn by its run, once that is followed.
+  const after = useMemo(() => {
+    const told = new Set(all.flatMap((row) => (row.kind === "steer" ? [`${row.turn.runId} ${row.said.id}`] : [])));
+    return sent.filter((m) => m.state !== "in" || !told.has(`${m.run} ${m.note}`));
+  }, [all, sent]);
   const list = useRef<FlashListRef<Row>>(null);
   const { away, heard, onContentInsetChange, hold, opened, take } = useFollow(list);
   const foot = rests + bottom;
@@ -62,12 +67,12 @@ export function Transcript({ high, foot: rests, under, up, after = NONE }: { hig
   const room = useMemo(() => ({ paddingHorizontal: 18, paddingTop: top + TOP_ROOM, paddingBottom: foot + 14 }), [top, foot]);
   const scroller = useCallback((props: RiderProps) => <Rider {...props} offset={under} extraContentPadding={more} freeze={opening} onContentInsetChange={onContentInsetChange} />, [under, more, opening, onContentInsetChange]);
   // What was just sent is looked at, wherever the chat was scrolled to.
-  const mine = after.findLast((s) => s.mine)?.id;
-  const sent = useRef(mine);
+  const newest = sent.at(-1)?.at ?? 0;
+  const looked = useRef(newest);
   useEffect(() => {
-    if (sent.current !== mine) take();
-    sent.current = mine;
-  }, [mine, take]);
+    if (newest > looked.current) take();
+    looked.current = Math.max(newest, looked.current);
+  }, [newest, take]);
   useEffect(() => chat.unfolded.subscribe(() => { if (chat.unfolded.get().mine) hold(() => chat.rows.get().some(comes)); }), [chat, hold]);
   const page = useRef(0);
   const tall = useRef(0);
@@ -156,8 +161,8 @@ function Earlier() {
   );
 }
 
-/** Under the list: what is written now and stands after it, what is said since, what its agent does, and why nothing newer could be read. */
-function Now({ written, gap, after }: { written: readonly Row[]; gap: number; after: readonly Said[] }) {
+/** Under the list: what is written now and stands after it, what its agent does, what was sent since, and why nothing newer could be read. */
+function Now({ written, gap, after }: { written: readonly Row[]; gap: number; after: readonly Going[] }) {
   const c = useColors();
   const { chat, key, on } = useHere();
   const running = useDesk((desk) => !!desk.chats[key]?.running);
@@ -170,8 +175,9 @@ function Now({ written, gap, after }: { written: readonly Row[]; gap: number; af
     <>
       {written.map((row, i) => <View key={row.key} style={{ marginTop: i ? gapAfter(written[i - 1]!, row) : gap }}><ChatRow row={row} /></View>)}
       <View style={styles.now}>
-        {after.map((said) => <Since key={said.id} said={said} />)}
-        {live ? <Works live={live} /> : running && !after.some((said) => said.live) ? (
+        {live ? <Works live={live} /> : null}
+        {after.map((m, i) => <Sent key={m.id} m={m} held={after.slice(0, i).some((one) => one.state === "stopped")} />)}
+        {!live && (running || after.some((m) => m.state === "taken" && !m.over)) ? (
           <View style={styles.works}><Arc size={15} color={c.blue} /><Words size={14.5} weight={500}>Working</Words><Words size={14.5} tone="l3" style={digits}>{told?.running ? told.fact : ""}</Words></View>
         ) : null}
         {gone ? <Words size={13} line={19} tone="l3">{`This chat is on ${on} no more. These are the words this phone kept of it.`}</Words>
@@ -215,18 +221,6 @@ function Nothing() {
   );
 }
 
-const Since = memo(function Since({ said: { mine, words, note, live } }: { said: Said }) {
-  const c = useColors();
-  const { go } = useHere();
-  if (live) return <Answer live={live} onOpen={go} />;
-  if (!mine) return <Answer words={words} onOpen={go} />;
-  return (
-    <View style={[styles.mine, { backgroundColor: c.bubble }]}>
-      <Words selectable line={23}>{words}</Words>
-      {note ? <Words size={12} tone="l3" style={styles.note}>{note}</Words> : null}
-    </View>
-  );
-});
 
 const styles = StyleSheet.create({
   earlier: { height: 40, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 9 },
@@ -236,6 +230,4 @@ const styles = StyleSheet.create({
   down: { position: "absolute", right: 16, bottom: 12 },
   nothing: { flex: 1, alignItems: "center", justifyContent: "center", gap: 14, paddingHorizontal: 44 },
   middle: { textAlign: "center" },
-  mine: { alignSelf: "flex-end", maxWidth: "84%", marginTop: 14, marginBottom: 6, paddingVertical: 10, paddingHorizontal: 15, borderRadius: 20 },
-  note: { marginTop: 2 },
 });

@@ -43,6 +43,16 @@ describe("a command and a change", () => {
     expect(made.did()).toEqual([answered("a3", { choice: "deny", words: "Only the unit tests" })]);
   });
 
+  it("is denied without the words where its agent hears none with it: they go into its turn by themselves", async () => {
+    made = await show([command({ from: "coding-agent", form: { kind: "permission", judged: {} } })]);
+    await pick("Deny, and say why…");
+    await laid();
+    await write("What should it do instead?", "Only the unit tests");
+    await press(sheet(), "Deny");
+    expect(made.did()).toEqual([answered("a3", { choice: "deny" })]);
+    expect(made.box.post.mock.calls).toEqual([[expect.objectContaining({ machine: "pc", chain: "c" }), "Only the unit tests", "next-step"]]);
+  });
+
   it("is allowed only once all of it was read: the sheet has the whole of it, and its answers", async () => {
     made = await show([all.a1!]);
     expect([has(dock(), "Allow once"), has(dock(), "Deny"), has(dock(), "See all of it")]).toEqual([false, true, true]);
@@ -255,6 +265,19 @@ describe("a plan", () => {
     await write("What should change?", "Smaller steps");
     await press(sheet(), "Send it back");
     expect(made.did()).toEqual([answered("run.a5", { outcome: "answered", answers: { way: { chosen: ["no"], words: "Smaller steps" } } })]);
+  });
+
+  it("goes back without the words where its agent hears none with it: they are the chat's next message", async () => {
+    made = await show([ways([GO, { ...NO, hears: false }])]);
+    await press(dock(), "Read the plan");
+    await laid();
+    await press(sheet(), "No, keep planning");
+    await press(sheet(), "Send it back");
+    await laid();
+    await write("What should change?", "Smaller steps");
+    await press(sheet(), "Send it back");
+    expect(made.did()).toEqual([answered("run.a5", { outcome: "answered", answers: { way: { chosen: ["no"] } } })]);
+    expect(made.box.post.mock.calls).toEqual([[expect.objectContaining({ chain: "c" }), "Smaller steps", "when-done"]]);
   });
 
   it("with no ways of its own is accepted or sent back", async () => {

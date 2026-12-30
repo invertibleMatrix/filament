@@ -45,10 +45,11 @@ export async function show(rows: readonly Row[], { viewOnly = false, answers = {
     if (said instanceof Error) throw said;
     return { at: machine, said };
   };
-  const acts = createActs({ send, changes: made.changes, desk: made, machines: made.machines, library: made.library, lists: { again: jest.fn() } });
+  const box = { post: jest.fn(), hold: jest.fn() };
+  const acts = createActs({ send, changes: made.changes, box, desk: made, machines: made.machines, library: made.library, lists: { again: jest.fn() } });
   const mine = { acts, desk: made.desk, view: made.view, waits: createWaits(made.changes.now), wire: { at: () => chat } } as unknown as Mine;
   const tidied = tidyDrafts(made.changes.now);
-  const here = { chat: chat.chat, key: KEY, on: "Main PC", viewOnly, go: jest.fn(), copy: jest.fn(), fork: jest.fn() };
+  const here = { chat: chat.chat, key: KEY, on: "Main PC", viewOnly, go: jest.fn(), copy: jest.fn(), fork: jest.fn(), write: jest.fn() };
   await render(
     <GestureHandlerRootView><SafeAreaProvider initialMetrics={metrics}><LookProvider theme="dark"><MineProvider mine={mine}><ToastProvider>
       <Lists><PagesProvider><MenuProvider><SheetProvider><DeepPages><HereProvider value={here}><Asking /><AskDock /></HereProvider></DeepPages></SheetProvider></MenuProvider></PagesProvider></Lists>
@@ -56,7 +57,7 @@ export async function show(rows: readonly Row[], { viewOnly = false, answers = {
   );
   await settle();
   return {
-    answers, chat,
+    answers, chat, box,
     say: (changed: Parameters<typeof made.say>[1], gone?: readonly string[]) => act(async () => made.say("pc", changed, gone)),
     stand: (current: boolean) => act(async () => made.stand("pc", current)),
     /** What was asked of the machine since, but for what is only read. */

@@ -49,7 +49,7 @@ const show = async (o: Parameters<typeof given>[0] = {}) => {
     if (said instanceof Error) throw said;
     return { at: machine, said };
   };
-  const acts = createActs({ send, changes: made.changes, desk: made, machines: made.machines, library: made.library, lists: { again: jest.fn() } });
+  const acts = createActs({ send, changes: made.changes, box: { post: jest.fn(), hold: jest.fn() }, desk: made, machines: made.machines, library: made.library, lists: { again: jest.fn() } });
   const mine = {
     acts, desk: made.desk, view: made.view,
     machines: { now: createStore({ ...made.machines.get(), about: {}, gone: null }), phone: async () => "Galaxy" },

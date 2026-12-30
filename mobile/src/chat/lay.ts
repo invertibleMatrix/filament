@@ -4,7 +4,7 @@ import { cardStands, heldWords, isOwnDuring, ownRowOf } from "../../../src/ui/ha
 import { STATE_WORDS, waitWords } from "../../../src/ui/harness/lib/agent-words.js";
 import { failureWords } from "../../../src/ui/harness/lib/failure.js";
 import {
-  askWaitWords, boxSteers, callRev, chatTagWords, foldHeader, foldWords, isPicture, liveWords, openTurnWords, ownCompacted, pauseOf, picturesApart, replyTextOf, canResumeLimit, sentOnce, shimLineOf, splitNote, steerFromWords, steerWords,
+  askWaitWords, boxSteers, callRev, canTakeBack, chatTagWords, foldHeader, foldWords, isPicture, liveWords, openTurnWords, ownCompacted, pauseOf, picturesApart, replyTextOf, canResumeLimit, sentOnce, shimLineOf, splitNote, steerFromWords, steerWords,
   tookStop, websiteCardsFrom,
 } from "../../../src/ui/harness/lib/labels.js";
 import { cardKey, leftAfter } from "../../../src/ui/harness/lib/thread-letters.js";
@@ -117,7 +117,7 @@ export function layTurn(turn: Turn, { open, divider, stands, paused }: Around, l
       if (shot?.ref) pictures.push({ alt: name, ref: String(shot.ref) });
       else files.push(name);
     });
-    return row("steer", `steer:${s.id}`, { said: { text: text || (files.length ? "(pictures)" : ""), state, tone, action, from: s.from ? steerFromWords(s) : "", files, pictures, answer: String(s.answer ?? "") }, step });
+    return row("steer", `steer:${s.id}`, { said: { id: String(s.id), waits: canTakeBack(s, !live), left: tone === "unread" && !s.from && !!s.delivery, text: text || (files.length ? "(pictures)" : ""), state, tone, action, from: s.from ? steerFromWords(s) : "", files, pictures, answer: String(s.answer ?? "") }, step });
   }
   const pieceOf = (what: "drawing" | "page", id: string, title: string, round?: number): Made => ({
     kind: what === "page" ? "artifact" : "visual", round, rows: () => [row("piece", `piece:${id}`, { piece: { what, id, title }, step: 0 })],
@@ -271,7 +271,7 @@ export function layTurn(turn: Turn, { open, divider, stands, paused }: Around, l
   const sites = over ? websiteCardsFrom(texts).map(({ url, title }) => ({ url, title })) : [];
   const changed = over ? turnTree(turn, al, live) : null;
   const memory = over ? memorySaid(turn.facts?.memory?.related) : null;
-  const offer = offerNote(turn, stands);
+  const offer = offerIn(turn, stands);
   const unused = over ? unusedWords(turn as {}) : "";
   const waits = turn.waiting?.length ? askWaitWords(turn.waiting) : paused ? waitWords(pauseOf(paused)) : "";
   const foot = over ? footSaid(turn) : null;
@@ -290,7 +290,7 @@ export function layTurn(turn: Turn, { open, divider, stands, paused }: Around, l
     tree: changed ? [row("files", "files", { said: changed, open: isOpen("files"), step: 0 })] : [],
     shim: shimRows(),
     unused: unused ? [note("unused", { words: unused })] : [],
-    offer: offer ? [note("offer", offer)] : [],
+    offer: offer ? [row("offer", "offer", { offer, stands: stands || offer.what === "flow", step: 0 })] : [],
     closing: closing ? rowsOf(closing as Segment, 0) : [],
     foot: [...(sites.length ? [row("sites", "sites", { sites, step: 0 })] : []), ...(foot ? [row("foot", "foot", { said: foot, step: 0 })] : [])],
   };
@@ -356,12 +356,16 @@ function turnTree(turn: Turn, al: any, live: boolean) {
   return said && { ...said, added: "", removed: "", note: "", rows: said.rows.map((file) => ({ ...file, letter: "", added: "", removed: "" })) };
 }
 
-function offerNote(turn: Turn, stands: boolean): Note | null {
-  if (flowOffered(turn)) return { icon: "waypoints", words: "Its agent offers to run this as a workflow" };
-  if (planOffered(turn, stands)) return { icon: "listTodo", words: "Its agent offers to plan this first" };
-  if (turn.moveOffer && stands) return { icon: "laptop", words: "Its agent offers to go on with this chat on another machine" };
+/** One at most, as the desktop has them. */
+function offerIn(turn: Turn, stands: boolean): RowOf<"offer">["offer"] | null {
+  const flow = flowOffered(turn);
+  if (flow) return { what: "flow", words: flow };
+  const plan = planOffered(turn, stands);
+  if (plan) return { what: "plan", depth: plan.depth };
+  const ended = turn.status === "done" || turn.status === "error" || (turn.status === "open" && turn.cutOff === true);
+  if (turn.moveOffer && stands && ended && !turn.stopped) return { what: "move", words: turn.moveOffer.to?.name || "another machine" };
   const left = planLeft(turn);
-  return left ? { icon: "listTodo", words: left } : null;
+  return left ? { what: "ready", words: left } : null;
 }
 
 /** The parts of each turn that stand unfolded, by the turn's name. */
@@ -421,7 +425,7 @@ export function createLaying(reading: Reads<Read>, open: Reads<{ keys: ReadonlyS
       const of = keyOf(turn);
       const divider = dividers.get(turn);
       const paused = i === turns.length - 1 ? rest.paused : null;
-      const stands = !!(turn.planOffer || turn.moveOffer) && cardStands(turns as Turn[], turn);
+      const stands = !!(turn.planOffer || turn.moveOffer || turn.planReady) && cardStands(turns as Turn[], turn);
       const rows = between ? [...betweenKeys(turn).values()].filter((key) => keys.has(key)).join("\n") : "";
       lay(of, turn, [revOf(turn), divider?.words, stands, paused?.kind, opened.get(of), rows].join("\n"), (left, turned) => {
         try {
