@@ -26,9 +26,13 @@ import { useToast } from "../parts/Toast";
 import { Top } from "../parts/Top";
 import { useStore } from "../store/store";
 import { ChatHead } from "./ChatHead";
+import { ContextSheet } from "./ContextSheet";
 import { HereProvider, useHere, type Here } from "./here";
-import { useTalk, useTalks } from "./talk";
+import { SoFarSheet } from "./SoFarSheet";
+import { StatusSheet } from "./StatusSheet";
+import { useFacts, useTalk, useTalks } from "./talk";
 import { Transcript } from "./Transcript";
+import { Watch } from "./Watch";
 
 /** The chat's page and its panes: on either, the chat is before the person. */
 const CHAT_PAGE = 2;
@@ -75,6 +79,7 @@ function Open({ chat: key }: { chat: string }) {
   return (
     <HereProvider value={here}>
       <View style={styles.whole}>
+        {shown ? <Watch /> : null}
         <Said input={input} />
         <Top><ChatHead chat={key} /></Top>
       </View>
@@ -150,7 +155,7 @@ function Looks({ words }: { words: string }) {
   );
 }
 
-const SHEETS: Partial<Record<Opens, ComponentType>> = { mode: ModeSheet, model: ModelSheet, effort: EffortSheet };
+const SHEETS: Partial<Record<Opens, ComponentType>> = { mode: ModeSheet, model: ModelSheet, effort: EffortSheet, context: ContextSheet, status: StatusSheet, "so-far": SoFarSheet };
 /** The composer's own sheets; what else its buttons open is the page's to ask for. */
 function useOpens() {
   const { acts } = useTalk();
@@ -168,7 +173,7 @@ function Box({ input, live }: { input: RefObject<TextInputInstance | null>; live
   const say = useToast();
   const { open } = useSheet();
   const setup = useTalks((now) => now.setup);
-  const facts = useTalks((now) => now.facts);
+  const facts = useFacts((now) => now);
   const draft = useStore(box.words, () => box.draft(place));
   const stopping = useStore(box.stops, () => box.stopping(place));
   const acts = useMemo(() => {
@@ -201,7 +206,7 @@ function Box({ input, live }: { input: RefObject<TextInputInstance | null>; live
 }
 
 function Under({ live }: { live: boolean }) {
-  const facts = useTalks((now) => now.facts);
+  const facts = useFacts((now) => now);
   return <Strip facts={facts} live={live} onOpen={useOpens()} />;
 }
 

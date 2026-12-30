@@ -7,7 +7,7 @@ import { state, chatOf } from "../state.js";
 import { VIEW_ONLY_WORDS } from "../composer/composer.js";
 import { sessionMethod } from "../lib/room-ways.js";
 import { repaintContextHow } from "../how-sheet.js";
-import { compactionWords, compactionFacts } from "../lib/labels.js";
+import { compactionWords, compactionFacts, COMPACTION_STOPPED, stepCompactWords } from "../lib/labels.js";
 import { holdsRow, afterCompactionUndo, completeCompaction, newerCompaction, withCopy, turnNumbered } from "../conversation/history.js";
 import { onBus } from "../lib/bus.js";
 
@@ -48,9 +48,7 @@ export function createCompact(page) {
     if (live && chat.live === live && live.runId) {
       try {
         await api(`/runs/${encodeURIComponent(live.runId)}/steer`, { method: "POST", body: { kind: "compact", text: "", from: "harness" } });
-        const said = sessionMethod(chat.view) === "fold" ? "Folding at the loop's next step: this turn's older rounds fold with no model call, the newest stays whole"
-          : "Compacting at the loop's next step — this turn's older rounds fold into one summary, the newest stay whole";
-        toast(`${said}${method ? " (a method choice applies to a compaction between turns)" : ""}`);
+        toast(`${stepCompactWords(sessionMethod(chat.view) === "fold")}${method ? " (a method choice applies to a compaction between turns)" : ""}`);
         return true;
       } catch (e) {
         toast(errText(e), "err");
@@ -136,7 +134,7 @@ export function createCompact(page) {
       // was refused as nothing to compact, for good).
       if (sending && /** @type {any} */ (e)?.body?.covered === true) return true;
       if (sending) return stopped ? "Stopped: nothing was compacted, and your message waits here." : `Room was not made: ${errText(e)}. Your message waits here.`;
-      if (stopped) toast("Compaction stopped: nothing was written");
+      if (stopped) toast(COMPACTION_STOPPED);
       else toast(errText(e), "err");
       return false;
     }

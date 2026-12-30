@@ -9,6 +9,7 @@ import { createStreamPace } from "../../../src/ui/harness/lib/stream-pace.js";
 import { liveLineOf, tallyOf } from "../../../src/ui/harness/lib/turn-words.js";
 import { createStore, type Reads } from "../store/store";
 import type { Line } from "../wire/line";
+import type { GaugeOf } from "./gauge";
 import type { Turn } from "./reading";
 
 /** The events one page of its log holds, at most and at least. */
@@ -77,8 +78,10 @@ export function carryNames(from: readonly Block[], to: readonly Block[]) {
   }
 }
 
-export function createRunning({ at, chain, ask, drawn, reread, began }: {
+export function createRunning({ at, chain, ask, gauge, drawn, reread, began }: {
   at: () => Pick<Line, "follow"> | undefined; chain: string; ask: (path: string) => Promise<any>;
+  /** What its figures are is told to it. */
+  gauge: Pick<GaugeOf, "begin" | "met" | "hears" | "wrote" | "over">;
   /** Its turn is laid anew. */
   drawn: (turn: Turn) => void;
   /** Its own word is over: the chat says how it ended. */
@@ -147,6 +150,7 @@ export function createRunning({ at, chain, ask, drawn, reread, began }: {
       behind = false;
       if (data.gap) run!.holed = true;
       if (!data.run) return;
+      gauge.met(data.run);
       const events = Number(data.run.events) || 0;
       far = events - run!.at > FAR;
       replay.begin(events, events - run!.at > SEVERAL ? 0 : run!.at);
@@ -163,6 +167,7 @@ export function createRunning({ at, chain, ask, drawn, reread, began }: {
     // A run that is over tells its words no more: fewer than were here, or none, are not all of them.
     if (frame.blocks) run!.whole = frame.blocks.length > 0 && frame.blocks.length >= was;
     else if (frame.piece && !was) run!.whole = true;
+    gauge.wrote(blocks, !!frame.piece);
     const last = blocks.length - 1;
     // How long it thought is known of a thought whose beginning and end both came as it was followed.
     for (let i = frame.blocks ? 0 : Math.max(0, was - 1); i <= last; i++) {
@@ -195,6 +200,7 @@ export function createRunning({ at, chain, ask, drawn, reread, began }: {
         run!.holed = true;
       }
       moved = true;
+      gauge.hears(event);
       counts(run!.moves, event);
       replay.heard(run!.at);
     }
@@ -317,12 +323,14 @@ export function createRunning({ at, chain, ask, drawn, reread, began }: {
         behind = false;
         run = null;
         replay.end();
+        gauge.over();
         if (turn && turn.status !== "open") settle(was, turn);
       }
       if (!runs) return;
       const first = !run;
       run ??= { turnId: runs.turnId, id, turn: runs, startedAt: 0, phase: null, at: 0, cache: {}, moves: { all: 0, rounds: new Map(), newest: 0 }, reply: null, coming: null, met: false, shown: false, whole: false, holed: false, over: false };
       if (first) {
+        gauge.begin(Number(live!.startedAt) || Date.now());
         alignOnto(run.cache, []);
         replay = held();
         size = PAGE;

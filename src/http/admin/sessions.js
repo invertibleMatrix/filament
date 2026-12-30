@@ -1654,7 +1654,9 @@ export function sessionRoutes(a) {
         const store = artifacts ? { ...artifacts, list: () => listed } : artifacts;
         const made = madeIn(store, t.chainId);
         const helpers = helpersMade(store, t.chainId);
-        return send(r.res, 200, { ...t, ...(made.length ? { artifacts: made } : {}), ...(helpers.length ? { helpersMade: helpers } : {}) });
+        // When Filament tries again a turn of its own that failed here, as the holders read says it of every chat.
+        const again = wakesAgain?.now().find((/** @type {any} */ w) => w.chainId === t.chainId)?.wakeAgain;
+        return send(r.res, 200, { ...t, ...(made.length ? { artifacts: made } : {}), ...(helpers.length ? { helpersMade: helpers } : {}), ...(again ? { wakeAgain: again } : {}) });
       }),
     ],
     // A chat's cards of its threads, as its transcript's rows say them (the owner's design of 11-30): its letters with its

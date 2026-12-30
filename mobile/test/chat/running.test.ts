@@ -3,6 +3,7 @@ import v8 from "node:v8";
 import vm from "node:vm";
 import type { Row } from "../../src/chat/rows";
 import { createLaying } from "../../src/chat/lay";
+import { createGauge } from "../../src/chat/gauge";
 import { createRunning } from "../../src/chat/running";
 import { random, RUN, runs, turnOf, type Did } from "./run";
 import { call, KEY, said, settle, type Event } from "./there";
@@ -450,7 +451,7 @@ it("holds no more after an hour than what its calls did", () => {
   v8.setFlagsFromString("--expose-gc");
   const gc = vm.runInNewContext("gc") as () => void;
   let ears = {} as { frame: (data: object) => void };
-  const running = createRunning({ at: () => ({ follow: (_run, _o, to) => { ears = to; return () => {}; } }), chain: "c", ask: async () => ({}), drawn: () => {}, reread: () => {}, began: () => {} });
+  const running = createRunning({ gauge: createGauge(), at: () => ({ follow: (_run, _o, to) => { ears = to; return () => {}; } }), chain: "c", ask: async () => ({}), drawn: () => {}, reread: () => {}, began: () => {} });
   const open: any = { turnId: 1, status: "open", requestIds: [RUN], blocks: [], past: true };
   running.meet([open], { requestId: RUN, startedAt: 1 });
   running.back();

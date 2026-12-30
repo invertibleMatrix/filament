@@ -1,18 +1,13 @@
 // The card of a message that its machine stopped with a question: whether room is made first and how, what a new session
 // starts from, or the account it goes on with. The questions, their ways and their words are the desktop's
 // (lib/room-ask.js, lib/switch-ask.js, lib/fallback-words.js). The message waits on the phone until one is chosen.
-import { useEffect, useMemo, useReducer, useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { useMemo, useReducer, useState } from "react";
 import { goOnWords, noneWords, rowNames, stopWords } from "../../../src/ui/harness/lib/fallback-words.js";
-import { askNever, askOf, askQuestion, roomCard, type Ask, type AskKept, type RoomRow } from "../../../src/ui/harness/lib/room-ask.js";
-import { choiceCompaction, roomOptions } from "../../../src/ui/harness/lib/room-ways.js";
-import { carryChoices, switchAsked, switchChoices, switchSends, type SwitchKept } from "../../../src/ui/harness/lib/switch-ask.js";
+import { askNever, askOf, askQuestion, type Ask, type AskKept } from "../../../src/ui/harness/lib/room-ask.js";
+import { switchAsked, switchChoices, switchSends, type SwitchKept } from "../../../src/ui/harness/lib/switch-ask.js";
 import { Buttons, More, Option, Options, Question, Small } from "../asks/parts";
 import { useNow } from "../chats/desk";
 import type { Going, With } from "../composer/outbox";
-import { useColors } from "../look/Look";
-import { Arc } from "../look/Mark";
-import { Words } from "../look/Words";
 import { useMine } from "../machines/mine";
 import { Button } from "../parts/Button";
 import type { MenuItem } from "../parts/Menu";
@@ -20,7 +15,7 @@ import { useSheet } from "../parts/Sheet";
 import { useToast } from "../parts/Toast";
 import { useAsked, useHere } from "./here";
 import { PaidSheet } from "./PaidSheet";
-import { Link } from "./parts";
+import { RoomWays, roomOf, useRoomCard } from "./Room";
 
 const CAN = { options: true, sendAsIs: true, neverAsk: true, carryOptions: true };
 /** What the person chose on a card, by the question it was asked with: a card that comes back with why it could not be done stands as it was left. */
@@ -48,41 +43,15 @@ export function Held({ m }: { m: Going }) {
   return !ask ? <Next {...shown} /> : ask.kind === "switched" ? <Switch {...shown} ask={ask} /> : <Room {...shown} ask={ask} />;
 }
 
-/** What a way leaves, costs and takes; the one that is chosen says what it does too. */
-const Way = ({ row: { label, tag, line, title, figures, on, off }, onPress }: { row: RoomRow; onPress: () => void }) => {
-  const brief = off ? "" : title || figures.join(" · ");
-  return <Option choice={{ label, best: tag === "Recommended", tag, line: (on || !brief ? [line, brief] : [brief]).filter(Boolean).join("\n") }} on={on} off={off} onPress={onPress} />;
-};
-
 function Room({ m, ask, go, leave, notNow }: Shown & { ask: Ask }) {
-  const c = useColors();
   const { chat } = useHere();
   const { send } = useMine();
   const say = useToast();
   const words = String(m.asks.error || m.why);
-  const [card] = useState(() => {
-    const card = roomCard(words, ask, CAN, keptOf(m.asks));
-    if (card.weighsForms && ask.forms) card.tookForms(carryChoices(null, ask));
-    return card;
-  });
-  const [, draw] = useReducer((n: number) => n + 1, 0);
-  const [more, setMore] = useState(false);
-  const { said, failed, again } = useAsked(chat.behind.room());
-  useEffect(() => {
-    const ways = said && roomOptions(said.preview, ask, { agentName: ask.reads?.name, chosen: said.chosen, now: Date.now() });
-    if (!ways) return;
-    card.took(ways);
-    draw();
-  }, [ask, card, said]);
-  const pick = (id: string) => { card.pick(id); draw(); };
-  const face = card.face();
+  const room = useRoomCard({ words, ask, can: CAN, kept: keptOf(m.asks), behind: chat.behind, who: ask.reads?.name });
+  const { card, face } = room;
   const carry = ask.kind === "lost" ? card.carries() : ask.carry;
-  const act = () => {
-    if (card.sends()) return go({ sendAsIs: true, carry });
-    const { way: chosen, once: by, carry: form } = card.compacts();
-    const { method, way, once } = choiceCompaction(chosen, by?.model);
-    go({ carry: ask.kind === "lost" ? form : ask.carry, room: { ...(method ? { method } : {}), ...(way ? { way } : {}), ...(once ? { once } : {}), words: card.working() } });
-  };
+  const act = () => (card.sends() ? go({ sendAsIs: true, carry }) : go({ carry: ask.kind === "lost" ? card.compacts().carry : ask.carry, room: { ...roomOf(card), words: card.working() } }));
   const never = () => {
     const { keeps, sends, said } = askNever(ask.kind);
     void send(chat.place.machine, `/sessions/${encodeURIComponent(chat.place.chain)}/settings`, { method: "PATCH", body: { patch: { context: { compaction: keeps } } }, again: {} })
@@ -90,13 +59,7 @@ function Room({ m, ask, go, leave, notNow }: Shown & { ask: Ask }) {
   };
   return (
     <Question icon="scale" title={card.title} words={face.sentence} note={m.why === words ? "" : m.why}>
-      {face.forms.length ? <Small>The new session carries the turns as</Small> : null}
-      {face.forms.length ? <Options>{face.forms.map((form) => <Option key={form.id} choice={{ label: form.label, line: form.sub, best: false, tag: form.tag }} on={form.on} onPress={() => { card.pickForm(form.id); draw(); }} />)}</Options> : null}
-      <Options>{[...face.ways, ...(more ? face.rest : [])].map((row) => <Way key={row.id} row={row} onPress={() => pick(row.id)} />)}</Options>
-      {said ? null : failed ? <View style={styles.line}><Small>What each way leaves and costs could not be read.</Small><Link onPress={again}>Try again</Link></View>
-        : <View style={styles.weighs}><Arc size={14} color={c.l3} /><Words accessibilityLiveRegion="polite" size={13} tone="l2" line={18} style={styles.fill}>{card.weighing()}</Words></View>}
-      {face.rest.length ? <View style={styles.line}><Link onPress={() => setMore(!more)}>{more ? "Fewer ways" : face.more!}</Link></View> : null}
-      {face.facts.length ? <Small>{face.facts.join(" · ")}</Small> : null}
+      <RoomWays {...room} />
       <Buttons>
         <Button onPress={notNow}>Not now</Button>
         <Button main grow disabled={face.act.off} onPress={act}>{face.act.label}</Button>
@@ -158,9 +121,3 @@ function Next({ m, go, leave, notNow }: Shown) {
     </Question>
   );
 }
-
-const styles = StyleSheet.create({
-  fill: { flex: 1, minWidth: 0 },
-  line: { alignItems: "flex-start", marginTop: 6 },
-  weighs: { flexDirection: "row", alignItems: "center", gap: 9, marginTop: 9 },
-});

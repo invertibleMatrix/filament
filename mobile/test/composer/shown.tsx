@@ -16,7 +16,7 @@ import { ListsProvider } from "../../src/chats/desk";
 import { createOutbox } from "../../src/composer/outbox";
 import { LookProvider } from "../../src/look/Look";
 import { MineProvider, type Mine } from "../../src/machines/mine";
-import { PagesProvider } from "../../src/move/Pages";
+import { PagesProvider, usePages } from "../../src/move/Pages";
 import { MenuProvider } from "../../src/parts/Menu";
 import { SheetProvider } from "../../src/parts/Sheet";
 import { ToastProvider } from "../../src/parts/Toast";
@@ -61,9 +61,15 @@ export const holds = async (name: RegExp | string) => {
 };
 export const writes = (words: string) => fireEvent.changeText(screen.getByTestId("composer"), words);
 
-/** `run`: what is known of the turn that works there. `answers`: what the machine says of these, by the beginning of `<method> <path>`. */
-type Given = { run?: Record<string, unknown> | null; ranOn?: object; answers?: Record<string, unknown> };
-export async function show({ run = null, ranOn, answers = {} }: Given = {}) {
+let reach: ReturnType<typeof usePages>;
+function Reach() {
+  reach = usePages();
+  return null;
+}
+
+/** `run`: what is known of the turn that works there. `answers`: what the machine says of these, by the beginning of `<method> <path>`. `beside`: what it says of the chat itself, by the beginning of what is asked of it. */
+type Given = { run?: Record<string, unknown> | null; ranOn?: object; answers?: Record<string, unknown>; beside?: Record<string, unknown> };
+export async function show({ run = null, ranOn, answers = {}, beside = {} }: Given = {}) {
   const made = given({ view: { chat: "m:mac/chat:store" } });
   if (ranOn) made.say("mac", [{ id: "chat:store", ranOn }]);
   if (run) made.say("mac", [{ ...WORKS, at: Date.now() }]);
@@ -73,9 +79,12 @@ export async function show({ run = null, ranOn, answers = {} }: Given = {}) {
   /** What was asked of the chats' machines, but for what only reads. */
   const asked: { at: string; ask: string; body: any; headers: any }[] = [];
   const book = createBook();
-  const page = { made, looked, asked, answers, run };
-  // What is said in it is another test's (test/chat): this one's machine only takes messages.
-  const lines = Object.fromEntries(["pc", "mac", "srv"].map((id) => [id, { machine: () => ({ scope: "full" }), standing: createStore(LIVE), request: async () => ({ status: 404, body: "{}" }) }]));
+  const page = { made, looked, asked, answers, run, beside };
+  // What is said in it is another test's (test/chat): this one's machine says of it what the test gives.
+  const lines = Object.fromEntries(["pc", "mac", "srv"].map((id) => [id, { machine: () => ({ scope: "full" }), standing: createStore(LIVE), follow: () => () => {}, request: async (path: string) => {
+    const key = Object.keys(beside).find((one) => path.startsWith(`/api/sessions/store/${one}`) || path.startsWith(one));
+    return key === undefined ? { status: 404, body: "{}" } : { status: 200, body: JSON.stringify(typeof beside[key] === "function" ? (beside[key] as () => unknown)() : beside[key]) };
+  } }]));
   const wire = { at: (id: string) => (looked.push(id), lines[id]), show: async () => null };
   const kept = { page: async () => null, keepPage: async () => {} };
   const send: Send = async (at, path, { method = "GET", body, headers } = {}) => {
@@ -103,10 +112,12 @@ export async function show({ run = null, ranOn, answers = {} }: Given = {}) {
   await render(
     <GestureHandlerRootView><SafeAreaProvider initialMetrics={metrics}><LookProvider theme="dark"><MineProvider mine={mine}><ToastProvider>
       <ListsProvider desk={desk} view={view} acts={fakeActs()}><ChatSetup>
-        <PagesProvider><MenuProvider><SheetProvider><ChatPage /></SheetProvider></MenuProvider></PagesProvider>
+        <PagesProvider><MenuProvider><SheetProvider><ChatPage /><Reach /></SheetProvider></MenuProvider></PagesProvider>
       </ChatSetup></ListsProvider>
     </ToastProvider></MineProvider></LookProvider></SafeAreaProvider></GestureHandlerRootView>,
   );
+  // Its words, and what stands beside them, are read once its page is the one before the person.
+  if (Object.keys(beside).length) await act(async () => reach.go(2));
   await settle();
   return Object.assign(page, {
     box, mine, ends: () => made.say("mac", [], [WORKS.id]),

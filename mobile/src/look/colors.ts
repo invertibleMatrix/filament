@@ -4,7 +4,7 @@ export type Colors = {
   bg: string; bar: string; panel: string; raised: string; glass: string; sheet: string;
   hair: string; hair2: string; edge: string; ctl: string; ctl2: string; press: string;
   l1: string; l2: string; l3: string; bubble: string; code: string; card: string;
-  blue: string; indigo: string; purple: string; pink: string; red: string; orange: string; yellow: string; green: string; teal: string; gray: string;
+  blue: string; indigo: string; purple: string; pink: string; red: string; orange: string; yellow: string; green: string; teal: string; cyan: string; gray: string;
   /** Filled, under dark words: a count that waits for you. */
   fill: string;
   needs: string; err: string; unread: string; tree: string;
@@ -12,12 +12,12 @@ export type Colors = {
   /** One boxShadow for what floats: the dock, a held menu. */
   lift: string;
 };
-export type Tone = keyof Pick<Colors, "blue" | "indigo" | "purple" | "pink" | "red" | "orange" | "yellow" | "green" | "teal" | "gray">;
+export type Tone = keyof Pick<Colors, "blue" | "indigo" | "purple" | "pink" | "red" | "orange" | "yellow" | "green" | "teal" | "cyan" | "gray">;
 
 /** Under white: a tile has one hue in both looks. */
 export const tiles: Record<Tone, string> = {
   blue: "#0a84ff", indigo: "#5e5ce6", purple: "#bf5af2", pink: "#ff375f", red: "#ff453a", orange: "#ff9f0a",
-  yellow: "#e0b000", green: "#30b852", teal: "#30a8c0", gray: "#8e8e93",
+  yellow: "#e0b000", green: "#30b852", teal: "#30a8c0", cyan: "#4ab4ea", gray: "#8e8e93",
 };
 
 export const dark: Colors = {
@@ -27,7 +27,7 @@ export const dark: Colors = {
   l1: "rgba(255,255,255,0.93)", l2: "rgba(235,235,245,0.62)", l3: "rgba(235,235,245,0.38)",
   bubble: "#2c2c2e", code: "rgba(255,255,255,0.045)", card: "rgba(255,255,255,0.045)",
   blue: "#0a84ff", indigo: "#7d7aff", purple: "#bf5af2", pink: "#ff5c7c", red: "#ff453a", orange: "#ff9f0a",
-  yellow: "#ffd60a", green: "#30d158", teal: "#40c8e0", gray: "#98989d",
+  yellow: "#ffd60a", green: "#30d158", teal: "#40c8e0", cyan: "#64d2ff", gray: "#98989d",
   fill: "#ff9f0a", needs: "#ffb340", err: "#ff6d63", unread: "#38bdf8", tree: "rgba(255,255,255,0.15)",
   askBg: "#2b2620", askLine: "rgba(255,159,10,0.42)",
   stopBg: "rgba(255,255,255,0.93)", stopFg: "#1c1c1e", scrim: "rgba(0,0,0,0.5)",
@@ -41,7 +41,7 @@ export const light: Colors = {
   l1: "rgba(0,0,0,0.88)", l2: "rgba(60,60,67,0.86)", l3: "rgba(60,60,67,0.7)",
   bubble: "#e0e0e7", code: "rgba(0,0,0,0.04)", card: "#ffffff",
   blue: "#0060df", indigo: "#4744c4", purple: "#7f3cc4", pink: "#b8143a", red: "#c0261c", orange: "#a04f00",
-  yellow: "#805c00", green: "#0b7531", teal: "#0a6f80", gray: "#636368",
+  yellow: "#805c00", green: "#0b7531", teal: "#0a6f80", cyan: "#036c95", gray: "#636368",
   fill: "#f28a00", needs: "#9a4a00", err: "#c21d12", unread: "#0ea5e9", tree: "rgba(0,0,0,0.18)",
   askBg: "#fff8ec", askLine: "rgba(160,79,0,0.38)",
   stopBg: "#1c1c1e", stopFg: "#ffffff", scrim: "rgba(20,20,30,0.28)",

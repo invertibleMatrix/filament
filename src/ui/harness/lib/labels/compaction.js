@@ -299,6 +299,13 @@ export function compactionFacts(b) {
   return parts.map((p) => ` · ${p}`).join("");
 }
 
+/** What Compact now says where the person stopped it. */
+export const COMPACTION_STOPPED = "Compaction stopped: nothing was written";
+/** What a running turn of Filament's loop does once it is asked to make room. @param {boolean} folds  the chat's method is the instant fold */
+export const stepCompactWords = (folds) => (folds
+  ? "Folding at the loop's next step: this turn's older rounds fold with no model call, the newest stays whole"
+  : "Compacting at the loop's next step — this turn's older rounds fold into one summary, the newest stay whole");
+
 /**
  * What Send without it does, by the wait it lets go — the button's tooltip (HarnessV4_Tasks U1): the summary Filament
  * writes is folded instead; memory's recall is gone without; a worktree's copy carries

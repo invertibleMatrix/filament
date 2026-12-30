@@ -22,7 +22,8 @@ import { keepingFocus } from "../lib/keep-focus.js";
 import { MARKS } from "../lib/marks.js";
 import { atWork, state } from "../state.js";
 import { groupsOf } from "../lib/graph-boxes.js";
-import { drawnView, pageOf, stepsOnGraph } from "../lib/plan-state.js";
+import { drawnView, pageOf, planOf, stepsOnGraph } from "../lib/plan-state.js";
+export { planOf };
 import { PLANNER_WORDS, drawGraph, huntBusyWords, huntGoTitle, huntGoWords, hunterLine, huntWhat, planText, runningNow, stateChanges } from "./task-graph.js";
 import { createModelSelect } from "../composer/model.js";
 import { askSentence, openSideRunSheet, sideStartedWords } from "./side-run-sheet.js";
@@ -344,27 +345,6 @@ const countOf = (n, one, more = `${one}s`) => (n ? `${n} ${n === 1 ? one : more}
 
 /** How the list works, on the ⓘ of the Still open card. */
 export const OPEN_INFO = "What this chat has waiting, running and left behind. Filament keeps the list itself and tells the agent again after every compaction, so nothing is lost in a summary. A row goes when what it names ends. The agent can dismiss a row that no longer holds, but not an envelope it has not opened; it comes back if that changes, and Undo puts it back now.";
-
-/**
- * What the view draws for a chat: the newest turn's checklist; the graph — the newest of the running turn's newest
- * `graph` event, the session's answer once it has landed for the chat as it stands (until then the newest one a turn's
- * events carried), and the one the page's feed brought (`graphLive`): each carries the graph's rev, so an older one
- * never draws over a newer one (HarnessV3-TaskGraph G2-10); and which way to plan the agent used last.
- * @param {any} chat @param {any} answer  the session's answer, or null while it is asked for
- * @returns {{ plan: any[], graph: any, planned: "plan" | "graph" | null }}
- */
-export function planOf(chat, answer) {
-  /** @type {any[]} the turns whose run events are aligned, newest first */
-  const turns = [...(chat?.turns || [])].reverse().filter((t) => t?.aligned);
-  const live = chat?.live?.turn?.aligned ? chat.live.turn : null;
-  if (live && !turns.includes(live)) turns.unshift(live);
-  /** @param {any} t @param {"plan" | "graph"} key */
-  const newest = (t, key) => [...t.aligned.byRound.values()].map((x) => x[key]).filter((v) => v && (key === "graph" || v.length)).at(-1) || null;
-  const ran = turns.map((t) => newest(t, "graph")).find(Boolean) || null;
-  const rev = (/** @type {any} */ g) => Number(g.rev) || 0;
-  const graph = [live ? newest(live, "graph") : null, answer ? answer.inForce?.graph || null : ran, chat?.graphLive || null].reduce((best, g) => (g && (!best || rev(g) > rev(best)) ? g : best), null);
-  return { plan: turns.length ? newest(turns[0], "plan") || [] : [], graph, planned: turns.map((t) => t.aligned.planned).find(Boolean) || null };
-}
 
 /**
  * What the Plan tab counts (HarnessV3-Views VW-D1): done of all while something is open — the graph's tasks, the

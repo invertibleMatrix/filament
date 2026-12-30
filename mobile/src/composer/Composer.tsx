@@ -87,12 +87,7 @@ export function Composer({ setup, facts, live, stopping, hint, fresh, box, draft
           </Pill>
         ) : null}
         <View style={styles.gap} />
-        {fresh || facts.used === undefined ? null : (
-          <Pill bare label={`Context, ${facts.used} percent used`} onPress={() => onOpen("context")}>
-            <Ring used={facts.used} />
-            <Words size={13} weight={500} tone="l2" style={digits} maxFontSizeMultiplier={1.15}>{facts.used}%</Words>
-          </Pill>
-        )}
+        {fresh || !facts.ring ? null : <Context ring={facts.ring} onPress={() => onOpen("context")} />}
         <Pill cuts label={`${setup.name}. Pick a model`} onPress={() => onOpen("model")}>
           <Tile maker={makerOf(setup.on)} size={18} />
           <Words size={14} weight={500} numberOfLines={1} style={styles.cuts} maxFontSizeMultiplier={1.15}>{setup.short}</Words>
@@ -105,6 +100,16 @@ export function Composer({ setup, facts, live, stopping, hint, fresh, box, draft
         {live && !lit ? <Stop stopping={stopping} onPress={onStop} /> : <Send lit={lit} onPress={send} onHold={live && lit && onWays ? () => onWays(draft) : undefined} />}
       </View>
     </View>
+  );
+}
+
+/** How full its context is, and where its line stands on that. */
+function Context({ ring: { text, fill, tone, line }, onPress }: { ring: NonNullable<Facts["ring"]>; onPress: () => void }) {
+  return (
+    <Pill bare label={`Context, ${text.replace("≈", "about ").replace("<", "under ").replace("%", " percent")}${fill === null ? " held" : " used"}${tone === "error" ? ", past your line" : tone === "warn" ? ", near your line" : ""}`} onPress={onPress}>
+      <Ring used={(fill ?? 0) * 100} tone={tone} line={line} />
+      <Words size={13} weight={500} tone="l2" style={digits} maxFontSizeMultiplier={1.15}>{text}</Words>
+    </Pill>
   );
 }
 
@@ -158,6 +163,10 @@ function Stop({ stopping, onPress }: { stopping?: Stopping; onPress: (force: boo
   );
 }
 
+/** The words' color for each state of a chat, and what lights their back. */
+const SAYS = {
+  idle: ["l2", null], working: ["blue", "blue"], asks: ["needs", "fill"], room: ["teal", "teal"], stopped: ["err", "red"], later: ["l2", null],
+} as const;
 /** Under the box: what is at work, the branch and what changed on it, the cache and the cost. */
 export function Strip({ facts, live, fresh, onOpen }: { facts: Facts; live?: boolean; fresh?: boolean; onOpen: (what: Opens) => void }) {
   const c = useColors();
@@ -167,25 +176,29 @@ export function Strip({ facts, live, fresh, onOpen }: { facts: Facts; live?: boo
         <Fact label="Where it works" onPress={() => onOpen("place")}><Icon name="gitFork" size={15} /><Words size={13} tone="l2">In the project's folder</Words></Fact>
       </View>
     );
-  const runs = facts.running ? `${facts.running} running` : "Working";
+  const { status, branch, files = 0, added = 0, removed = 0 } = facts;
+  // A turn begun here just now is known before the chat's machine says what goes on.
+  const { state, words, title } = status && status.state !== "idle" ? status : live ? { state: "working" as const, words: "Working", title: "Working" } : { state: "idle" as const, words: "", title: "What runs now" };
+  const [tone, back] = SAYS[state];
+  const lines = [added ? `${added} added` : "", removed ? `${removed} removed` : ""].filter(Boolean).join(", ");
   return (
     <View style={styles.strip}>
-      {live ? (
-        <Fact label={runs} back={soft(c.blue, 0.15)} onPress={() => onOpen("status")}>
-          <Arc size={13} width={2} color={c.blue} />
-          <Words size={13} weight={600} tone="blue" style={digits}>{runs}</Words>
+      {words ? (
+        <Fact label={title} back={back ? soft(c[back], 0.15) : c.ctl} onPress={() => onOpen("status")}>
+          {state === "working" || state === "room" ? <Arc size={13} width={2} color={c[tone]} /> : state === "later" ? <Icon name="clock3" size={14} color={c.l2} /> : null}
+          <Words size={13} weight={600} tone={tone} style={digits}>{words}</Words>
         </Fact>
-      ) : <Fact label="What runs now" onPress={() => onOpen("status")}><Icon name="activity" size={15} /></Fact>}
-      {facts.branch ? (
-        <Fact label={`Branch ${facts.branch}, ${facts.added ?? 0} lines added`} back={c.ctl} cuts onPress={() => onOpen("changes")}>
+      ) : <Fact label={title} onPress={() => onOpen("status")}><Icon name="activity" size={15} /></Fact>}
+      {branch ? (
+        <Fact label={`Branch ${branch}${files ? `, ${files} ${files === 1 ? "file" : "files"} changed` : ""}${lines ? `, lines: ${lines}` : ""}`} back={c.ctl} cuts onPress={() => onOpen("changes")}>
           <Icon name="gitBranch" size={15} />
-          <Words size={13} weight={500} numberOfLines={1} style={styles.cuts}>{facts.branch}</Words>
-          {facts.added ? <Words size={13} weight={600} tone="green" style={digits}>+{facts.added}</Words> : null}
+          <Words size={13} weight={500} numberOfLines={1} style={styles.cuts}>{branch}</Words>
+          {added ? <Words size={13} weight={600} tone="green" style={digits}>+{added}</Words> : removed ? <Words size={13} weight={600} tone="err" style={digits}>−{removed}</Words> : null}
         </Fact>
       ) : null}
       <View style={styles.gap} />
-      {facts.cache ? <Fact label={`Cache ${facts.cache}`} onPress={() => onOpen("so-far")}><Icon name="zap" size={15} color={c.green} /><Words size={13} tone="l2" style={digits}>{facts.cache}</Words></Fact> : null}
-      {facts.cost ? <Fact label={`Cost ${facts.cost}`} onPress={() => onOpen("so-far")}><Words size={13} tone="l2" style={digits}>{facts.cost}</Words></Fact> : null}
+      {facts.cache ? <Fact label={`Cache ${facts.cache}`} onPress={() => onOpen("so-far")}><Icon name="zap" size={15} color={facts.cold ? c.l3 : c.green} /><Words size={13} tone="l2" style={digits}>{facts.cache}</Words></Fact> : null}
+      {facts.cost ? <Fact label={`Cost ${facts.cost}${facts.listed ? " at list price" : ""}`} onPress={() => onOpen("so-far")}><Words size={13} tone="l2" style={digits}>{facts.cost}</Words></Fact> : null}
     </View>
   );
 }

@@ -127,11 +127,10 @@ function onTick(tick: () => void) {
     timer = undefined;
   };
 }
+const time = () => Math.floor(Date.now() / EVERY) * EVERY;
 /** The time by that clock. */
-export function useNow() {
-  const read = () => Math.floor(Date.now() / EVERY) * EVERY;
-  return useSyncExternalStore(onTick, read, read);
-}
+export const clock: Reads<number> = { get: time, subscribe: onTick };
+export const useNow = () => useSyncExternalStore(onTick, time, time);
 /** "now", "12m", "3d", or "in 18m" for one whose agent comes back by itself: as the desktop's left bar says it. */
 export function useAge(at: number, due?: ComeBack) {
   const read = () => (due ? comeBackInShort(due, Date.now()) : at ? sessionAge(new Date(at).toISOString()) : "");

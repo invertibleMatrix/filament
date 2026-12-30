@@ -57,7 +57,7 @@ function known(b: any, divider: boolean): Note | null | undefined {
   if (b.type === "side") return { icon: "layers", words: "Its agent offered to run tasks side by side" };
   if (b.type === "held")
     return { icon: "bot", head: heldTitle(b), words: b.state === "waiting" ? "It waits for your answer" : heldAnsweredWords(b), under: b.launches.map((l: any) => `${l.description}\n${heldLaunchSub(l)}`).join("\n\n"), called: b.launches.length === 1 ? "what it asked" : "each of them" };
-  if (b.type === "compaction") return { ...signed(compactionRowWords(b)), ...(b.text ? { under: String(b.text), called: b.method === "fold" ? "fold" : "summary" } : {}) };
+  if (b.type === "compaction") return { ...signed(compactionRowWords(b)), ...(b.text ? { under: String(b.text), called: b.method === "fold" ? "fold" : "summary" } : {}), ...(b.undoable && b.id != null ? { undo: Number(b.id) } : {}) };
   if (b.type === "moved") return { icon: "gitFork", words: movedWords(b) };
   if (b.type === "machine") {
     const { text, title, notes } = machineRowWords(b);

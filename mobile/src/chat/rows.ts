@@ -26,6 +26,8 @@ export type Note = {
   under?: string;
   called?: string;
   goes?: Goes;
+  /** The compaction it tells of, by its id, where that can be taken back. */
+  undo?: number;
 };
 export type Letter = { way: string; name: string; subject: string; machine: string; text: string; note: string; at: number; chat: string };
 export type Started = { head: string; mode: string; threads: { id: string; title: string; sub: string; on: RanOn }[] };

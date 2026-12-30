@@ -17,9 +17,9 @@ it("keeps the desktop's own hues", () => {
   const same = (token: keyof Colors, sheet: string, name: string, where: Colors, at: number) =>
     expect([token, where[token]]).toEqual([token, given(sheet, name)[at]]);
   for (const hue of ["blue", "purple", "green", "orange", "red"] as const) same(hue, base, `--color-sys-${hue}`, dark, 0);
-  for (const hue of ["teal", "yellow", "gray"] as const) same(hue, instruments, `--color-sys-${hue}`, dark, 0);
+  for (const hue of ["teal", "cyan", "yellow", "gray"] as const) same(hue, instruments, `--color-sys-${hue}`, dark, 0);
   for (const hue of ["indigo", "purple", "green", "orange"] as const) same(hue, base, `--color-sys-${hue}-text`, light, 0);
-  for (const hue of ["teal", "pink", "yellow", "gray"] as const) same(hue, instruments, `--color-sys-${hue}-text`, light, 0);
+  for (const hue of ["teal", "cyan", "pink", "yellow", "gray"] as const) same(hue, instruments, `--color-sys-${hue}-text`, light, 0);
   const aqua = css("harness/aqua.css");
   for (const [token, name] of [["needs", "--aq-needs-text"], ["err", "--aq-error-text"], ["bubble", "--aq-bubble"], ["panel", "--aq-panel-solid"]] as const) {
     same(token, aqua, name, dark, 0);

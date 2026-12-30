@@ -20,7 +20,7 @@ import { ACCOUNTS, checkAccount, lineOf, nameOf, planAt, plansOf, spending, tagW
 import { namesOf, saidWords, useListed, useSaid } from "./parts";
 
 /** The plans of the machines that are listed now, or of the one named, and what each has to say where it did not tell them. */
-function usePlans(at?: string) {
+export function usePlans(at?: string) {
   const machines = useListed(at);
   const said = useSaid(machines.map(({ id }) => id), ACCOUNTS);
   const { said: store } = useMine();

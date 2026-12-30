@@ -18,6 +18,7 @@ import { Offer } from "./Offer";
 import { Chevron, Code, Dot, Link } from "./parts";
 import type { Row, RowOf } from "./rows";
 import { Shots } from "./Shots";
+import { useTalk } from "./talk";
 
 /** Work stands on a line down its side; what is folded in a row of it, a step further in. */
 export const ChatRow = memo(function ChatRow({ row }: { row: Row }) {
@@ -148,10 +149,16 @@ const Unread = memo(function Unread({ row: { said, turn } }: { row: RowOf<"readi
   );
 });
 
+/** The room made is given back: only where the chat is written to. */
+function Uncompact({ id }: { id: number }) {
+  const { acts } = useTalk();
+  return <View style={styles.undo}><Link label="Undo this compaction" onPress={() => acts.uncompact(id)}>Undo</Link></View>;
+}
+
 const Said = memo(function Said({ row: { note, open, key, step } }: { row: RowOf<"note"> }) {
   const c = useColors();
-  const { chat, go } = useHere();
-  const { icon, tone, head, words, facts, under, called, goes } = note;
+  const { chat, go, viewOnly } = useHere();
+  const { icon, tone, head, words, facts, under, called, goes, undo } = note;
   const tint = tone === "ok" ? c.green : tone === "warn" ? c.needs : tone === "err" ? c.err : tone === "accent" ? c.blue : c.l3;
   // A few words are read at a glance; more of them take the lines they need once the row is opened, where it opens.
   const lines = under && !goes && !open ? 3 : undefined;
@@ -166,6 +173,7 @@ const Said = memo(function Said({ row: { note, open, key, step } }: { row: RowOf
         </Words>
         {goes ? <Icon name="chevronRight" size={14} color={c.l3} /> : under ? <View accessibilityLabel={called ? `Show ${called}` : undefined}><Chevron open={open} size={14} /></View> : null}
       </Press>
+      {undo !== undefined && !viewOnly ? <Uncompact id={undo} /> : null}
       {open && under?.trim() ? <View style={styles.opened}><Code id={key} text={under} tone="l2" /></View> : null}
     </>
   );
@@ -180,6 +188,7 @@ const styles = StyleSheet.create({
   among: { paddingVertical: 6 },
   line: { flexDirection: "row", alignItems: "center", gap: 9, minHeight: 34, marginLeft: -6, marginRight: -8, paddingLeft: 6, paddingRight: 8, borderRadius: 10 },
   opened: { paddingTop: 3, paddingBottom: 9 },
+  undo: { alignItems: "flex-start", paddingLeft: 33, paddingBottom: 6 },
   note: { flexDirection: "row", gap: 9, minHeight: 32, marginLeft: -6, marginRight: -8, paddingLeft: 6, paddingRight: 8, paddingVertical: 6, borderRadius: 10 },
   broke: { paddingVertical: 7 },
   apart: { marginLeft: 0, marginRight: 0, paddingLeft: 2, paddingRight: 2 },

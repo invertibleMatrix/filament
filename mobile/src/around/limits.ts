@@ -49,7 +49,9 @@ export function lineOf(plan: Plan, now: number, who: boolean): { words: string; 
   const spent = !window && account?.spent ? tagOf(account)?.text : "";
   if (!account || !window) return { words: [first, spent || quietWords(row)].filter(Boolean).join(" · "), used: spent ? 100 : 0 };
   const back = resetLine(account, window, now);
-  return { words: [first, tagOf(account)?.text, back.charAt(0).toLowerCase() + back.slice(1)].filter(Boolean).join(" · "), used: window.state === "spent" ? 100 : Number(window.usedPercent) || 0 };
+  // A time is not broken over two lines.
+  const whole = (back.charAt(0).toLowerCase() + back.slice(1)).replace(/(?<=\d) (?=[A-Za-z])|(?<=[hd]) (?=\d)|(?<=\bin) (?=\d)/g, "\u00a0");
+  return { words: [first, tagOf(account)?.text, whole].filter(Boolean).join(" · "), used: window.state === "spent" ? 100 : Number(window.usedPercent) || 0 };
 }
 
 /** What spends these plans now, as each machine's own Now says it. */

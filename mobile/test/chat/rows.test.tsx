@@ -177,6 +177,13 @@ it("reads the rest of a cut result as its call is opened, and draws it as its he
   expect(screen.queryByText(/could not be read/)).toBeNull();
 });
 
+it("gives no compaction back where the phone may only look", async () => {
+  const bounds = [{ type: "compaction", id: 7, afterTurn: 1, fromTurn: 1, toTurn: 1, kind: "plain", method: "fold", undoable: true }];
+  await show({ turns: [turn(1)], bounds }, { more: { viewOnly: true } });
+  expect(screen.getByText(/instant fold|folded/i)).toBeTruthy();
+  expect(screen.queryByText("Undo")).toBeNull();
+});
+
 it("shows whole a note that opens to nothing, and offers no press on it", async () => {
   await show({ turns: [turn(1, { open: true, final: null, run: false, cutOff: true })] });
   const note = screen.getByText(/cut/i);

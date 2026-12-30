@@ -7,18 +7,24 @@ import type { Kept } from "../store/kept";
 import { createStore, derive, type Reads } from "../store/store";
 import type { Wire } from "../wire/wire";
 import { createBehind, type Behind } from "./behind";
+import { createBeside } from "./beside";
 import { createLaying, keyOf } from "./lay";
 import { createReading, type Read, type Turn } from "./reading";
 import type { Row } from "./rows";
+import { createWeighing } from "./weigh";
 
 /** How many are held: going back to a chat shows it as it was left. */
 const HELD = 4;
 
-export type OpenChat = Pick<ReturnType<typeof createReading>, "older" | "near" | "words" | "again" | "left"> & {
+export type OpenChat = Pick<ReturnType<typeof createReading>, "gauge" | "older" | "near" | "words" | "again" | "left"> & {
   place: Place;
   now: Reads<Read>;
   rows: Reads<readonly Row[]>;
   behind: Behind;
+  beside: ReturnType<typeof createBeside>;
+  weighing: ReturnType<typeof createWeighing>;
+  /** The folder it works in. */
+  folder: () => string;
   /** The parts of it that stand unfolded, by their rows' keys. `mine`: the person did it last. */
   unfolded: Reads<Unfolded>;
   /** Unfolds a part of it by its row's key, or folds it. */
@@ -51,8 +57,10 @@ export function createOpenChats({ wire, kept, feeds }: { wire: Pick<Wire, "at" |
     };
     const reading = createReading({ at: () => wire.at(machine), chain, began, page: { read: () => kept.page(machine, chain), keep: (page) => void kept.keepPage(machine, chain, page).catch(() => {}) } });
     const rows = derive([reading.now, unfolded], createLaying(reading.now, unfolded));
+    const folder = () => String(rowIn(feeds.get().by[machine]?.rows ?? {}, chain)?.cwd ?? "");
     return {
-      ...reading, rows, unfolded, place: { machine, chain }, behind: createBehind({ at: () => wire.at(machine), chain }),
+      ...reading, rows, unfolded, folder, place: { machine, chain }, behind: createBehind({ at: () => wire.at(machine), chain }),
+      beside: createBeside({ ask: reading.ask, chain, folder }), weighing: createWeighing((path) => reading.ask(`/api/sessions/${encodeURIComponent(chain)}${path}`)),
       turn(key: string) {
         if (key === work) work = "";
         const opens = !unfolded.get().keys.has(key);

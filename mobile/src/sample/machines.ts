@@ -6,6 +6,7 @@ import type { Row } from "../store/disk";
 import { sampleAround, sampleLoad, samplePlatform, SPENT } from "./around";
 import { sampleAnswer, sampleAsks, stopped } from "./asks";
 import { MACHINES, sampleDone, sampleOutcome, sampleRows, sampleSpaces, stepped } from "./desk";
+import { createBeside } from "./beside";
 import { SAMPLE_WEIGHED, sampleHeld, sampleOffer } from "./held";
 import { answerTo, RUNNING, sampleRun, type SampleRun } from "./run";
 import { samplePicture, sampleSaid, turnsOf, type Said } from "./said";
@@ -37,6 +38,7 @@ export function sampleTransport(paired = true, asks = false): Transport {
   for (const [id, done] of Object.entries(sampleDone())) rows[id]!.push(...done);
   for (const id of Object.keys(rows)) rows[id]!.push(sampleLoad(id));
   if (asks) rows.pc!.push(...sampleAsks("touch"));
+  const beside = createBeside();
   /** The turns that ran in each chat since the app began. The last may go on. */
   const runs = new Map<string, SampleRun[]>();
   const runsOf = (chain: string) => runs.get(chain) ?? [];
@@ -57,7 +59,9 @@ export function sampleTransport(paired = true, asks = false): Transport {
     if (path === "/api/spaces") return sampleSpaces(machine);
     if (asks && machine === "srv" && path === "/api/agent-accounts") return { agents: SPENT };
     if (path.endsWith("/reset-credit")) return { outcome: "reset" };
-    if (path.includes("/compose?")) return SAMPLE_WEIGHED;
+    if (path.includes("/compose?")) return path.includes("compaction=1") ? SAMPLE_WEIGHED : {};
+    const more = beside(method, path, body, rows[machine] ?? []);
+    if (more) return more;
     if (asks && path === "/api/models?all=1") return { models: SPENT.map(({ upstream }: any) => ({ id: `${upstream}/sample`, upstream, codingAgent: true })) };
     return sampleAround(machine, method, path, body, rows[machine] ?? []);
   }
@@ -111,9 +115,12 @@ export function sampleTransport(paired = true, asks = false): Transport {
     }
     if (method === "POST" && path.endsWith("/turns")) return told(machine, goes(), [`end:${chain}`]);
     if (method === "POST" && path.endsWith("/compact")) return new Promise((made) => {
-      const done = setTimeout(made, ROOM_MS, { compaction: {} });
+      const turn = turnsOf(chain, String(row(`chat:${chain}`)?.title)).length + runsOf(chain).length;
+      const compaction = { id: 7, type: "compaction", method: body?.method ?? "summary", fromTurn: 1, toTurn: turn, afterTurn: turn, detail: { before: 131_000, after: 9_000, exact: false, ms: ROOM_MS, model: "claude-opus-5-6" } };
+      const done = setTimeout(made, ROOM_MS, { compaction, boundary: { ...compaction, undoable: true } });
       rooms.set(chain, () => { clearTimeout(done); made(new Head({ stopped: true, error: "stopped before anything was written" }, 409)); });
     });
+    if (method === "POST" && /\/compactions\/\d+\/undo$/.test(path)) return { undone: { fromTurn: 1, toTurn: 2 }, undoable: null };
     if (method === "POST" && path.endsWith("/compact/stop")) return void rooms.get(chain)?.();
     if (method === "POST" && path.endsWith("/stop")) return void after(900, null).then(() => last?.stop());
     const [, into, note] = /^\/api\/runs\/([^/]+)\/steer(?:\/(.+))?$/.exec(path) ?? [];

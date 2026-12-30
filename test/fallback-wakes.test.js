@@ -64,17 +64,20 @@ async function setup(t) {
 
 // (fails before: yes — each was refused as if a turn held the chat, 40 times in 20 seconds, then dropped)
 test("every connection of the order held: a wake and a goal's round wait for the soonest reset, and go once one is free", async (t) => {
-  const { sessions, health, memory, waits, one: woken, two: driven, soon, heard, report, drive } = await setup(t);
+  const { shim, sessions, health, memory, waits, one: woken, two: driven, soon, heard, report, drive } = await setup(t);
   report(woken);
   assert.ok(Math.abs(Number(await until(() => waits.get(woken) || null, "the wake to wait")) - soon) < 1000, "until the soonest reset");
   await drive(driven);
   assert.ok(Math.abs(Number(await until(() => waits.get(driven) || null, "the goal's round to wait")) - soon) < 1000, "until the soonest reset");
   assert.ok(sessions.goalOwed(driven), "the round is owed still");
   assert.equal(heard(), 0);
+  const said = async () => (await (await shim.api(`/api/sessions/${woken}/transcript`)).json()).wakeAgain;
+  assert.deepEqual(await said(), { at: waits.get(woken) }, "a page that opens the chat reads when it is tried again");
   health.liftWall("u0");
   await until(() => heard() === 1 || null, "the report to reach the agent");
   await until(() => memory.goalFor(driven)?.drive?.halted?.kind === "done" || null, "the goal's round to run");
   assert.deepEqual([waits.get(woken), waits.get(driven)], [null, null], "the page hears that neither waits");
+  assert.equal(await said(), undefined);
 });
 
 // (fails before: yes — the chat read as at work while its round waited, the round of a goal held was still tried for,

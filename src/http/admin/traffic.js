@@ -142,7 +142,11 @@ export function trafficRoutes(a) {
       "/requests/:id*",
       (r) => {
         const d = usage.detail(r.params.id);
-        return d ? sendJson(r.res, 200, d) : sendJson(r.res, 404, { error: "not found" });
+        if (!d) return sendJson(r.res, 404, { error: "not found" });
+        if (r.url.searchParams.get("bodies") !== "0") return sendJson(r.res, 200, d);
+        // What its figures are read from alone: a phone pays for the way of every body.
+        const { inboundBody, shapedBody, translation, shapedHeaders, memoryTrace, ...figures } = d;
+        return sendJson(r.res, 200, figures);
       },
     ],
     [

@@ -92,6 +92,10 @@ describe("Phase FC on the live app: the preset composes, the mute silences recal
     assert.ok(row?.requestIds?.length, "the turn reached the pipeline");
     const rec = await recordOf(row.requestIds.at(-1));
     assert.equal(rec.model, "m-1-high", `the composed request carried the chat's effort (${rec.model})`);
+    // Its figures alone, for a reader that pays for the way of every byte.
+    const { inboundBody, shapedBody, translation, shapedHeaders, memoryTrace, ...figures } = rec;
+    assert.ok(Object.keys(figures).length < Object.keys(rec).length, "it keeps some of them here");
+    assert.deepEqual(await (await shim.api(`/api/requests/${encodeURIComponent(rec.id)}?bodies=0`)).json(), figures);
     assert.equal(t.settings.sources["model.effort"], "session");
   });
 

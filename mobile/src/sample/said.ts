@@ -92,7 +92,7 @@ export function sampleSaid(rows: readonly Row[], path: string, runsOf: (chain: s
   const said = [...turnsOf(chat, String(row(chat)!.title)), ...ran.map((one) => one.said)];
   if (rest === "live-state") return { live: runs && !runs.over() ? liveOf(runs) : null };
   const ofRun = ran.find((one) => one.id === run);
-  if (ofRun && at.pathname.endsWith(run!)) return { run: { kind: "harness", endedAt: ofRun.over() ? ofRun.endedAt() : null, events: ofRun.log.length, meta: {} } };
+  if (ofRun && at.pathname.endsWith(run!)) return { run: { kind: "coding-agent", endedAt: ofRun.over() ? ofRun.endedAt() : null, events: ofRun.log.length, meta: { model: "claude-opus-5-6", upstream: "claude" } } };
   if (ofRun && at.pathname.endsWith("/events")) return { status: ofRun.over() ? "done" : "running", events: ofRun.log.filter((event) => Number(event.n) > Number(at.searchParams.get("since"))) };
   const turn = said[Number(n) - 1];
   const steps = turn?.steps ?? [];
@@ -138,7 +138,7 @@ function transcript(chain: string, said: readonly Said[], asked: URLSearchParams
     ...(of(i)?.send ? { sends: [of(i)!.send] } : {}), ...(of(i)?.stopped() ? { stopped: { by: "you" } } : {}),
     requestIds: [`${chain}.${i + 1}`], startedAt: began(i), endedAt: of(i)?.over() ? of(i)!.endedAt() : began(i) + took, workCount: steps.length,
     tally: { calls: steps.reduce((sum, step) => sum + (step.calls?.length ?? 0), 0), legs: steps.length },
-    facts: { model: "claude-opus-5-6", upstream: "anthropic", tokens: { input: 1_240, output: 3_180, cacheRead: 96_400, cacheWrite: 4_100 }, held: 101_740, durationMs: took, ...(cost ? { costUsd: cost } : {}), ...(error ? { error } : {}), changes: i ? ["The tools' results of turn 1 went as one line each"] : [] },
+    facts: { model: "claude-opus-5-6", upstream: "anthropic", tokens: { input: 1_240, output: 3_180, cacheRead: 96_400, cacheWrite: 4_100 }, held: 63_100, context: { source: "agent", held: 63_100, window: 200_000 }, durationMs: took, ...(cost ? { costUsd: cost } : {}), ...(error ? { error } : {}), changes: i ? ["The tools' results of turn 1 went as one line each"] : [] },
     ...more,
   }));
   const from = Number(asked.get("from")) || 0;
@@ -159,6 +159,9 @@ export function eventsOf(n: number, { steps = [], took = 0, answer }: Said): Rec
     const round = at + 1;
     const tell = (event: Record<string, unknown>) => all.push({ round, ...event });
     tell({ type: "round-start", blocksBefore: blocks });
+    tell({ type: "round-cache", input: 900, cacheRead: 63_000 + at * 6_400, cacheWrite: 6_100, ttlMs: 5 * MIN });
+    tell({ type: "held", tokens: 70_000 + at * 6_400, window: 200_000 });
+    tell({ type: "speed", tps: 58 + ((at * 7) % 20) });
     blocks += Number(!!thinks) + Number(!!says);
     if (thinks) tell({ type: "round-thinking" });
     if (says) tell({ type: "round-text" });

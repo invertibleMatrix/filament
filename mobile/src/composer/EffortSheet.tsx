@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import { StyleSheet, View } from "react-native";
 import { fastWords, levelWords } from "../../../src/ui/harness/lib/families.js";
 import { autoOffered, codexSpeedOffer, footWords, isCapped, levelCaption, levelShort, speedOptions, speedWords, thinkingWords, wantLevel, wantThinking, wantWindow, windowOffer } from "../../../src/ui/harness/lib/tuning.js";
-import { useTalk, useTalks } from "../chat/talk";
+import { useFacts, useTalk, useTalks } from "../chat/talk";
 import { soft } from "../look/colors";
 import { Icon } from "../look/Icon";
 import { useColors } from "../look/Look";
@@ -25,7 +25,7 @@ type Of = { family: Family; tuning: Tuning; onTune: Tune };
 export function EffortSheet() {
   const { acts } = useTalk();
   const { name, paid, family, tuning, from, face } = useTalks((now) => now.setup);
-  const last = useTalks((now) => now.facts.codexSpeed);
+  const last = useFacts((now) => now.codexSpeed);
   useEffect(acts.look, [acts]);
   const onTune: Tune = (want, changed) => {
     pickTap();

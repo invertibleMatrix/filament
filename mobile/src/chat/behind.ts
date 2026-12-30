@@ -154,6 +154,24 @@ export function createBehind({ at, chain }: { at: () => Pick<Line, "request"> | 
         return { said: { preview: preview.json, chosen: sessionKind({ settings: settings.json }) }, kept: false };
       },
     }),
+    /** What fills its coding agent's window, null where nothing of it was read. */
+    window: (): Asked<any> => ({
+      key: "window",
+      async read() {
+        const { ok, status, json } = await ask(`/api/sessions/${encodeURIComponent(chain)}/window`);
+        if (!ok) throw new Error(`It answered ${status}`);
+        return { said: json?.window ?? null, kept: false };
+      },
+    }),
+    /** What a request was made of, null for one whose machine keeps no record of it any more. */
+    record: (id: string): Asked<any> => ({
+      key: `record ${id}`,
+      async read() {
+        const { ok, status, json } = await ask(`/api/requests/${encodeURIComponent(id)}?bodies=0`);
+        if (!ok && status !== 404) throw new Error(`It answered ${status}`);
+        return { said: ok ? json : null, kept: true };
+      },
+    }),
     /** What its machine says of the connection a message would go on with, by its Fallback order as it stands now. */
     paid: (row: { upstream: string; model?: string | null }): Asked<any> => ({
       key: `paid ${row.upstream} ${row.model ?? ""}`,

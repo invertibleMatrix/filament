@@ -28,6 +28,8 @@ import type { Feed } from "../store/feeds";
 import type { Known } from "../store/library";
 import type { Reads } from "../store/store";
 import { besideIn, rowIn, type Change, type Changes, type Place } from "./changes";
+import { createRoom } from "./room";
+import { createRuns } from "./runs";
 import { Refused, type Send } from "./send";
 
 /** What was done, for the person to read, and how it is taken back where it can be. */
@@ -575,6 +577,8 @@ export function createActs({ send, changes, desk, machines, library, lists, box 
       const { said } = await send(machine, `/agent-accounts/${encodeURIComponent(upstream)}/reset-credit`, { method: "POST" });
       return { words: resetOutcomeWords(said?.outcome), free: said?.outcome === "reset" || said?.outcome === "alreadyRedeemed" };
     },
+    ...createRoom({ send }),
+    ...createRuns({ send }),
     /** What a finished turn of a chat's changed and made. */
     async outcome(chat: Place, turn: number): Promise<Outcome> {
       // Nothing to read is nothing; a machine that did not answer is asked another time.

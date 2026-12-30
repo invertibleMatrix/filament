@@ -30,6 +30,27 @@ export function pageOf({ plan, graph, planned }, older) {
 }
 
 /**
+ * What the view draws for a chat: the newest turn's checklist; the graph — the newest of the running turn's newest
+ * `graph` event, the session's answer once it has landed for the chat as it stands (until then the newest one a turn's
+ * events carried), and the one the page's feed brought (`graphLive`): each carries the graph's rev, so an older one
+ * never draws over a newer one (HarnessV3-TaskGraph G2-10); and which way to plan the agent used last.
+ * @param {any} chat @param {any} answer  the session's answer, or null while it is asked for
+ * @returns {{ plan: any[], graph: any, planned: "plan" | "graph" | null }}
+ */
+export function planOf(chat, answer) {
+  /** @type {any[]} the turns whose run events are aligned, newest first */
+  const turns = [...(chat?.turns || [])].reverse().filter((t) => t?.aligned);
+  const live = chat?.live?.turn?.aligned ? chat.live.turn : null;
+  if (live && !turns.includes(live)) turns.unshift(live);
+  /** @param {any} t @param {"plan" | "graph"} key */
+  const newest = (t, key) => [...t.aligned.byRound.values()].map((x) => x[key]).filter((v) => v && (key === "graph" || v.length)).at(-1) || null;
+  const ran = turns.map((t) => newest(t, "graph")).find(Boolean) || null;
+  const rev = (/** @type {any} */ g) => Number(g.rev) || 0;
+  const graph = [live ? newest(live, "graph") : null, answer ? answer.inForce?.graph || null : ran, chat?.graphLive || null].reduce((best, g) => (g && (!best || rev(g) > rev(best)) ? g : best), null);
+  return { plan: turns.length ? newest(turns[0], "plan") || [] : [], graph, planned: turns.map((t) => t.aligned.planned).find(Boolean) || null };
+}
+
+/**
  * @typedef {{ agent: string, round: number, tool: { name: string, args: string } | null,
  *   asking?: { tool: string, args: string } | null }} TaskProgress  a running sub-agent's or worker's newest
  *   step, from its run: its round, its newest tool, and the call that waits for your answer

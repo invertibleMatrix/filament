@@ -1,6 +1,7 @@
 // What the made-up machines' chats can run on and are set to: a recorded list of models, folded by the server's own
 // rules (test/model-book.test.js), and each chat's own settings, which stand while the app runs.
 import type { Row } from "../store/disk";
+import { sampleFigures } from "./beside";
 import book from "./models.json";
 
 const on = (path: string, value: unknown) => path.split(".").reduceRight<unknown>((all, key) => ({ [key]: all }), value);
@@ -10,7 +11,7 @@ export const flatten = (patch: object, at = ""): [string, unknown][] =>
   Object.entries(patch).flatMap(([key, value]) => (isSection(value) ? flatten(value, `${at}${key}.`) : [[at + key, value] as [string, unknown]]));
 
 const PAID = { billing: "metered", until: null as number | null, review: "sample", reason: "", busy: false };
-const FIRST = { "loop.permissions": "ask", "model.effort": "high", "model.fallbackOrder": true };
+const FIRST = { "loop.permissions": "ask", "model.effort": "high", "model.fallbackOrder": true, "context.compaction.thresholdPercent": 85, "context.compaction.mode": "ask", "context.compaction.agent": "suggested" };
 /** The model a chat's row names without its source, as the list has it. */
 const listed = ({ model, upstream }: { model: string; upstream?: string }) => {
   const all = book.answer.models.filter((one) => one.id === model || one.id.endsWith(`/${model}`));
@@ -26,11 +27,16 @@ export function createBook() {
   const orders = () => ({ order, presets, rows: rowsOf(order), presetRows: Object.fromEntries(presets.map((one) => [one.id, rowsOf(one)])) });
   /** What each chat is set to that its machine's defaults do not say, and the rules it forgot. */
   const own = new Map<string, Record<string, unknown>>();
+  /** The window the person said of a chat's model. */
+  const windows = new Map<string, number>();
   const forgot = new Set<string>();
   function settingsOf(row: Row) {
     const mine = own.get(row.chain as string) ?? {};
     const flat: Record<string, unknown> = { "model.name": listed(row.ranOn as { model: string }), ...FIRST, ...mine };
+    const figures = sampleFigures(row, String(flat["model.name"]));
+    const said = windows.get(String(flat["model.name"]));
     return {
+      ...figures, ...(said ? { window: { ...figures.window, tokens: said, source: "you", own: true } } : {}),
       flat, effective: Object.entries(flat).reduce((all, [path, value]) => merged(all, on(path, value)), {}), sources: Object.fromEntries(Object.keys(flat).map((path) => [path, path in mine ? "session" : "global"])),
       rulesInForce: [{ tool: "bash", pattern: "npm test", verdict: "allow", from: "chat" }, { tool: "bash", pattern: "rm *", verdict: "deny", from: "project" }].filter(({ pattern }) => !forgot.has(`${row.chain} ${pattern}`)),
       orderAgent: flat["model.fallbackOrder"] ? "claude-code" : null, hash: JSON.stringify(flat),
@@ -47,10 +53,16 @@ export function createBook() {
       if (method === "PUT" && body.presets) presets = body.presets.map((one: any) => ({ id: `${one.name}`.toLowerCase(), ...one }));
       return orders();
     }
-    const [, chain = "", what] = /^\/api\/sessions\/([^/]+)\/(settings|fallback|rules\/forget)(?:$|\?)/.exec(path) ?? [];
+    const [, chain = "", what] = /^\/api\/sessions\/([^/]+)\/(settings|fallback|window|rules\/forget)(?:$|\?)/.exec(path) ?? [];
     const row = rows.find((one) => one.id === `chat:${chain}`);
-    if (!row) return;
+    if (!row || (what === "window" && method !== "PUT")) return;
     const now = settingsOf(row);
+    if (what === "window") {
+      const model = String(now.flat["model.name"]);
+      if (body.tokens === null) windows.delete(model);
+      else windows.set(model, body.tokens);
+      return settingsOf(row);
+    }
     if (what === "fallback") {
       const at = book.answer.models.find(({ id }) => id === now.flat["model.name"])?.upstream ?? "claude";
       const all = rowsOf(order);

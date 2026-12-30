@@ -8,6 +8,7 @@ import { withReadRuns } from "../../../src/ui/harness/lib/turn-reads.js";
 import { transcriptWhole, writtenSince } from "../../../src/ui/rules/transcript-since.js";
 import { createStore, steady, type Reads } from "../store/store";
 import { Lost, type Line } from "../wire/line";
+import { createGauge } from "./gauge";
 import { carryNames, createRunning, type LiveLine } from "./running";
 
 /** The turns read as a chat opens, and with each page before them. */
@@ -82,7 +83,8 @@ export function createReading({ at, chain, page, began }: {
     for (const turn of turns) revs.set(turn, revOf(turn) + 1);
     now.set(({ moved, live }) => ({ moved: moved + 1, live: steady(live, running.line()) }));
   }
-  const running = createRunning({ at, chain, ask, drawn: bump, reread: () => again(), began });
+  const gauge = createGauge();
+  const running = createRunning({ at, chain, ask, gauge, drawn: bump, reread: () => again(), began });
 
   /**
    * What the desktop reads anew and a phone need not: the log of a turn that was cut off, which is made anew at each
@@ -305,6 +307,9 @@ export function createReading({ at, chain, page, began }: {
 
   return {
     now: now as Reads<Read>,
+    gauge: gauge.now,
+    /** What its machine answers, by the whole path. */
+    ask,
     /** The chat is looked at, something in it moved, or its machine is there again. */
     again() {
       seen = true;
@@ -325,6 +330,7 @@ export function createReading({ at, chain, page, began }: {
       clearTimeout(due);
       jobs.length = 0;
       running.leave();
+      gauge.close();
     },
   };
 }
