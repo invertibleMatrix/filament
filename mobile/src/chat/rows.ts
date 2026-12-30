@@ -9,6 +9,7 @@ import type { RanOn } from "../look/Mark";
 import type { IconName } from "../look/shapes";
 import { steady } from "../store/store";
 import type { Turn } from "./reading";
+import type { Coming } from "./running";
 
 /** Where a row leads. */
 export type Goes = { chat: string } | { web: string };
@@ -38,6 +39,8 @@ type Kinds = {
   fold: { said: { words: string; counts: string }; open: boolean; bare: boolean };
   text: { words: string; by: "agent" | "filament" };
   thought: { words: string; took: string; open: boolean };
+  /** The text or the thought that is written now. The rows after it stand under it as it grows. */
+  coming: { coming: Coming; open: boolean };
   /** `round`: the one of its run it was made in, where that is known. */
   call: { call: any; rev: string; round: number | null; live: boolean; open: boolean };
   group: { calls: any[]; rev: string; family: string; open: boolean };
@@ -61,16 +64,17 @@ export type RowOf<K extends Row["kind"]> = Extract<Row, { kind: K }>;
 export type { CallRow };
 
 /** The run's own objects, known by identity: a call holds maps, and may be long. */
-const OWN = new Set(["turn", "call", "calls", "items"]);
-const alike = (a: unknown, b: unknown) => Object.is(a, b) || (Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((one, i) => Object.is(one, b[i])));
+const OWN = new Set(["turn", "call", "calls", "items", "coming"]);
+/** The same thing, or a list of the same things. */
+export const alike = (a: unknown, b: unknown) => Object.is(a, b) || (Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((one, i) => Object.is(one, b[i])));
 
-/** The rows with each that says what it did before being the one it was. */
+/** The rows with each that says what it did before being the one it was. One that is that already costs no more than a look. */
 export function standing(was: readonly Row[] | undefined, now: Row[]): Row[] {
   if (!was?.length) return now;
-  const had = new Map(was.map((row) => [row.key, row as Record<string, any>]));
-  const rows = now.map((row) => {
-    const old = had.get(row.key);
-    if (!old || old.kind !== row.kind) return row;
+  const had = new Map(was.filter((row, i) => row !== now[i]).map((row) => [row.key, row as Record<string, any>]));
+  const rows = now.map((row, i) => {
+    const old = row === was[i] ? row : had.get(row.key);
+    if (!old || old === row || old.kind !== row.kind) return row;
     const next = row as Record<string, any>;
     let stands = true;
     for (const name of Object.keys(next)) {

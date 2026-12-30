@@ -4,6 +4,7 @@ import { createOpenChats } from "../../src/chat/open";
 import type { Picture, Row } from "../../src/chat/rows";
 import type { Feed } from "../../src/store/feeds";
 import { createStore } from "../../src/store/store";
+import type { Line } from "../../src/wire/line";
 import { feedOf } from "../chats/given";
 
 export const KEY = "m:pc/chat:c";
@@ -36,10 +37,10 @@ const message = ({ says, thinks, calls = [] }: Work[number]) => ({
   ...(calls.length ? { tools: calls.map((id) => ({ id, name: "Bash", card: { kind: "shell", title: "Bash" }, result: "kept", resultChars: 4 })) } : {}),
 });
 
-export function there({ turns = [turn(1)], logs = {}, works = {}, bounds = [], changes = {}, rest = {}, page }: {
-  turns?: any[]; logs?: Record<number, Event[]>; works?: Record<number, Work>; bounds?: any[]; changes?: Record<number, unknown>; rest?: Record<string, unknown>; /** What the phone kept of it. */ page?: unknown;
+export function there({ turns = [turn(1)], logs = {}, works = {}, bounds = [], changes = {}, rest = {}, page, line: by }: {
+  turns?: any[]; logs?: Record<number, Event[]>; works?: Record<number, Work>; bounds?: any[]; changes?: Record<number, unknown>; rest?: Record<string, unknown>; /** What the phone kept of it. */ page?: unknown; /** The line a run is followed on, and whose standing it is. */ line?: Pick<Line, "standing" | "follow">;
 } = {}) {
-  const has = { turns, logs, works, bounds, changes, rest, version: 1 };
+  const has = { turns, logs, works, bounds, changes, rest, version: 1, /** How long an answer takes. */ slow: 0 };
   const asked: string[] = [];
   /** The turns there were at each version it told. */
   const told = new Map<string, any[]>();
@@ -47,11 +48,11 @@ export function there({ turns = [turn(1)], logs = {}, works = {}, bounds = [], c
   const standing = createStore<{ state: string }>({ state: "live" });
   const feeds = createStore<{ by: Record<string, Feed> }>({ by: { pc: feedOf([{ id: "chat:c", chain: "c", when: 1 }]) } });
   const pages: unknown[] = page ? [page] : [];
-  /** Answers of a test's own, by the start of their address. An error is a line that broke; undefined, nothing there. */
+  /** Answers of a test's own, by the start of their address, or what makes one of it. An error is a line that broke; undefined, nothing there. */
   const answers: Record<string, unknown> = {};
   function answer(path: string): unknown {
     const own = Object.keys(answers).find((start) => path.startsWith(start));
-    if (own !== undefined) return answers[own];
+    if (own !== undefined) return typeof answers[own] === "function" ? answers[own](path) : answers[own];
     const at = new URL(path, "https://c");
     const n = Number(/\/turns\/(\d+)\//.exec(at.pathname)?.[1] ?? /\/runs\/r(\d+)\//.exec(at.pathname)?.[1] ?? at.searchParams.get("turn"));
     if (at.pathname.endsWith("/transcript")) {
@@ -71,9 +72,11 @@ export function there({ turns = [turn(1)], logs = {}, works = {}, bounds = [], c
     return undefined;
   }
   const line = {
-    standing,
+    standing: by?.standing ?? standing,
+    follow: by?.follow,
     async request(path: string, { file = false } = {}) {
       asked.push(path);
+      if (has.slow) await new Promise((done) => setTimeout(done, has.slow));
       const said = await answer(path);
       if (said instanceof Error) throw said;
       if (said instanceof Refusal) return { status: said.status, headers: {}, body: "{}", file: null };
@@ -109,6 +112,7 @@ export function said(row: Row): string {
       case "fold": return [row.said.words, row.said.counts].filter(Boolean).join(" · ");
       case "text":
       case "thought": return row.words;
+      case "coming": return `${row.coming.block.type}, ${row.coming.now.get().words}`;
       case "call": return `${row.call.id} ${row.call.state}`;
       case "group": return row.calls.map((one) => one.id).join(" ");
       case "plan": return row.items.map((item) => item.text ?? item.content).join(" / ");

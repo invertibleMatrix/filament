@@ -10,7 +10,7 @@ const chat = async ({ opens = true } = {}) => {
   const scrollToEnd = jest.fn();
   const list = { current: { getNativeScrollRef: () => ({ scrollToEnd }) } };
   const { result } = await renderHook(() => useFollow(list as never));
-  const { heard, onContentInsetChange, hold, opened, take } = result.current;
+  const { away, heard, onContentInsetChange, hold, opened, take } = result.current;
   let high = 3000;
   let y = high - PAGE;
   const event = () => ({ nativeEvent: { contentOffset: { x: 0, y }, contentSize: { width: 400, height: high }, layoutMeasurement: { width: 400, height: PAGE } } }) as never;
@@ -35,6 +35,7 @@ const chat = async ({ opens = true } = {}) => {
     room: (bottom: number) => onContentInsetChange({ top: 0, left: 0, right: 0, bottom }),
     hold,
     take,
+    away: () => away.get().on,
   };
 };
 
@@ -142,5 +143,25 @@ describe("a chat that is being written", () => {
     expect(page.grow()).toBe("slid");
     clock += 1000;
     expect(page.grow()).toBe("went");
+  });
+
+  it("tells once it was let go of for a moment, and at once as it follows again", async () => {
+    jest.useFakeTimers({ doNotFake: ["Date"] });
+    const page = await chat();
+    page.pull(-300);
+    expect(page.away()).toBe(false);
+    page.to(2200);
+    jest.advanceTimersByTime(1000);
+    expect(page.away()).toBe(false);
+    page.pull(-300);
+    jest.advanceTimersByTime(300);
+    expect(page.away()).toBe(true);
+    page.take();
+    expect(page.away()).toBe(false);
+    page.hold();
+    page.grow(500);
+    jest.advanceTimersByTime(300);
+    expect(page.away()).toBe(true);
+    jest.useRealTimers();
   });
 });

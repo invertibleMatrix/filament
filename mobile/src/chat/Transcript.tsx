@@ -1,18 +1,20 @@
 // What was said in a chat, from its end up: only what is near the screen is drawn, however long the chat. Older turns
-// come before it as they are neared, and what is looked at stays where it is. Its end follows the composer, on the
-// keyboard and as the box grows, by the same number.
-import { memo, useCallback, useEffect, useMemo, useRef } from "react";
+// come before it as they are neared, and what is looked at stays where it is. What is written now stands under the list,
+// which its words then never touch. The end follows the composer, on the keyboard and as the box grows, by the same number.
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, View, type NativeSyntheticEvent } from "react-native";
 import { FlashList, type FlashListRef, type ViewToken } from "@shopify/flash-list";
-import { useDerivedValue, useSharedValue, type SharedValue } from "react-native-reanimated";
+import Animated, { FadeIn, FadeOut, useAnimatedStyle, useDerivedValue, useSharedValue, type SharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { formatWorkedFor } from "../../../src/ui/harness/lib/labels.js";
 import { useDesk } from "../chats/desk";
 import { useColors } from "../look/Look";
 import { Arc } from "../look/Mark";
 import { digits, Words } from "../look/Words";
 import { useMine } from "../machines/mine";
+import { Round } from "../parts/Button";
 import { TOP_ROOM } from "../parts/Top";
-import { useStore } from "../store/store";
+import { useStore, type Reads } from "../store/store";
 import { Answer } from "../words/Answer";
 import { useFollow } from "./follow";
 import { useHere } from "./here";
@@ -21,6 +23,7 @@ import type { Turn } from "./reading";
 import { Rider, type RiderProps } from "./Rider";
 import { ChatRow, gapAfter } from "./ChatRow";
 import type { Row } from "./rows";
+import type { LiveLine } from "./running";
 import type { Said } from "./talk";
 
 const same = <T,>(now: T) => now;
@@ -34,17 +37,20 @@ const Gap = ({ leadingItem, trailingItem }: { leadingItem: Row; trailingItem: Ro
 const comes = (row: Row) => row.kind === "reading" && !row.said.action;
 const IN_SIGHT = { itemVisiblePercentThreshold: 1 };
 const NONE: readonly Said[] = [];
+const [COMES, GOES] = [FadeIn.duration(140), FadeOut.duration(140)];
 
 /**
  * `high`: how much of the page the composer takes, `foot` how much of that it takes at rest. `under`: how much of a
- * keyboard's height the page saves it. `after`: what was said since, that its machine has not told yet.
+ * keyboard's height the page saves it, `up` how far the composer stands up on it. `after`: what was said since, that its
+ * machine has not told yet.
  */
-export function Transcript({ high, foot: rests, under, after = NONE }: { high: SharedValue<number>; foot: number; under: number; after?: readonly Said[] }) {
+export function Transcript({ high, foot: rests, under, up, after = NONE }: { high: SharedValue<number>; foot: number; under: number; up?: SharedValue<number>; after?: readonly Said[] }) {
   const { top, bottom } = useSafeAreaInsets();
   const { chat } = useHere();
-  const rows = useStore(chat.rows, same);
+  const all = useStore(chat.rows, same);
+  const { rows, written, gap } = useMemo(() => atComing(all), [all]);
   const list = useRef<FlashListRef<Row>>(null);
-  const { heard, onContentInsetChange, hold, opened, take } = useFollow(list);
+  const { away, heard, onContentInsetChange, hold, opened, take } = useFollow(list);
   const foot = rests + bottom;
   const more = useDerivedValue(() => Math.max(0, high.value - foot));
   // Until it stands at its end, a composer that grows does not move it: it would count from the top.
@@ -62,7 +68,7 @@ export function Transcript({ high, foot: rests, under, after = NONE }: { high: S
     if (sent.current !== mine) take();
     sent.current = mine;
   }, [mine, take]);
-  useEffect(() => chat.unfolded.subscribe(() => hold(() => chat.rows.get().some(comes))), [chat, hold]);
+  useEffect(() => chat.unfolded.subscribe(() => { if (chat.unfolded.get().mine) hold(() => chat.rows.get().some(comes)); }), [chat, hold]);
   const page = useRef(0);
   const tall = useRef(0);
   /** What stands behind the turns within a screen of sight is read, as on the desktop: come later, it would move what is looked at. */
@@ -95,30 +101,45 @@ export function Transcript({ high, foot: rests, under, after = NONE }: { high: S
   }, [earlier]);
   if (!rows.length && !after.length) return <Nothing />;
   return (
-    <FlashList
-      ref={list}
-      testID="said"
-      data={rows}
-      renderItem={render}
-      keyExtractor={keyOf}
-      getItemType={kindOf}
-      ItemSeparatorComponent={Gap}
-      contentContainerStyle={room}
-      initialScrollIndex={rows.length - 1}
-      renderScrollComponent={scroller}
-      ListHeaderComponent={<Earlier />}
-      ListFooterComponent={<Now after={after} />}
-      {...heard}
-      onLayout={(e: NativeSyntheticEvent<{ layout: { height: number } }>) => { page.current = e.nativeEvent.layout.height; }}
-      onContentSizeChange={grown}
-      onViewableItemsChanged={seen}
-      viewabilityConfig={IN_SIGHT}
-      onStartReached={chat.older}
-      onStartReachedThreshold={2}
-      drawDistance={900}
-      onLoad={stands}
-    />
+    <>
+      <FlashList
+        ref={list}
+        testID="said"
+        data={rows}
+        renderItem={render}
+        keyExtractor={keyOf}
+        getItemType={kindOf}
+        ItemSeparatorComponent={Gap}
+        contentContainerStyle={room}
+        initialScrollIndex={rows.length - 1}
+        renderScrollComponent={scroller}
+        ListHeaderComponent={<Earlier />}
+        ListFooterComponent={<Now written={written} gap={gap} after={after} />}
+        {...heard}
+        onLayout={(e: NativeSyntheticEvent<{ layout: { height: number } }>) => { page.current = e.nativeEvent.layout.height; }}
+        onContentSizeChange={grown}
+        onViewableItemsChanged={seen}
+        viewabilityConfig={IN_SIGHT}
+        onStartReached={chat.older}
+        onStartReachedThreshold={2}
+        drawDistance={900}
+        onLoad={stands}
+      />
+      <Down away={away} high={high} up={up} onPress={take} />
+    </>
   );
+}
+/** The rows in the list, and those from what is written now on, with the room before them. */
+function atComing(all: readonly Row[]) {
+  const at = all.findLastIndex((row) => row.kind === "coming");
+  return at < 0 ? { rows: all, written: [], gap: 0 } : { rows: all.slice(0, at), written: all.slice(at), gap: at ? gapAfter(all[at - 1]!, all[at]!) : 0 };
+}
+
+/** Back to its end, over the composer, once the chat was scrolled up from there. */
+function Down({ away, high, up, onPress }: { away: Reads<{ on: boolean }>; high: SharedValue<number>; up?: SharedValue<number>; onPress: () => void }) {
+  const on = useStore(away, (now) => now.on);
+  const over = useAnimatedStyle(() => ({ transform: [{ translateY: -high.value - (up?.value ?? 0) }] }));
+  return <Animated.View pointerEvents="box-none" style={[styles.down, over]}>{on ? <Animated.View entering={COMES} exiting={GOES}><Round icon="arrowDown" label="To the end" size={38} iconSize={18} onPress={onPress} /></Animated.View> : null}</Animated.View>;
 }
 
 /** Over the first turn that is here. As high whatever it says, so that nothing under it moves. */
@@ -135,24 +156,45 @@ function Earlier() {
   );
 }
 
-/** Under the last turn: what is said since, whether its agent works, and why nothing newer could be read. */
-function Now({ after }: { after: readonly Said[] }) {
+/** Under the list: what is written now and stands after it, what is said since, what its agent does, and why nothing newer could be read. */
+function Now({ written, gap, after }: { written: readonly Row[]; gap: number; after: readonly Said[] }) {
   const c = useColors();
   const { chat, key, on } = useHere();
   const running = useDesk((desk) => !!desk.chats[key]?.running);
   const told = useDesk((desk) => desk.told[key]);
+  const live = useStore(chat.now, (now) => now.live);
   const why = useStore(chat.now, (now) => now.why);
   const gone = useStore(chat.now, (now) => now.state === "gone");
   const away = useDesk((desk) => !!desk.machines?.find((machine) => machine.id === chat.place.machine)?.away);
   return (
-    <View style={styles.now}>
-      {after.map((said) => <Since key={said.id} said={said} />)}
-      {running && !after.some((said) => said.live) ? (
-        <View style={styles.works}><Arc size={15} color={c.blue} /><Words size={14.5} weight={500}>Working</Words><Words size={14.5} tone="l3" style={digits}>{told?.running ? told.fact : ""}</Words></View>
-      ) : null}
-      {gone ? <Words size={13} line={19} tone="l3">{`This chat is on ${on} no more. These are the words this phone kept of it.`}</Words>
-        : away ? <Words size={13} line={19} tone="l3">{`${on} does not answer. This is how the chat stood when it last did.`}</Words>
-        : why ? <Link onPress={chat.again}>{`${why}. Try again`}</Link> : null}
+    <>
+      {written.map((row, i) => <View key={row.key} style={{ marginTop: i ? gapAfter(written[i - 1]!, row) : gap }}><ChatRow row={row} /></View>)}
+      <View style={styles.now}>
+        {after.map((said) => <Since key={said.id} said={said} />)}
+        {live ? <Works live={live} /> : running && !after.some((said) => said.live) ? (
+          <View style={styles.works}><Arc size={15} color={c.blue} /><Words size={14.5} weight={500}>Working</Words><Words size={14.5} tone="l3" style={digits}>{told?.running ? told.fact : ""}</Words></View>
+        ) : null}
+        {gone ? <Words size={13} line={19} tone="l3">{`This chat is on ${on} no more. These are the words this phone kept of it.`}</Words>
+          : away ? <Words size={13} line={19} tone="l3">{`${on} does not answer. This is how the chat stood when it last did.`}</Words>
+          : why ? <Link onPress={chat.again}>{`${why}. Try again`}</Link> : null}
+      </View>
+    </>
+  );
+}
+
+/** What the turn that runs does now, and for how long it has: by the desktop's own words (lib/turn-words.js). */
+function Works({ live: { asks, state, startedAt, sentAt } }: { live: LiveLine }) {
+  const c = useColors();
+  const [now, tick] = useState(Date.now);
+  useEffect(() => {
+    const clock = setInterval(() => tick(Date.now()), 1000);
+    return () => clearInterval(clock);
+  }, []);
+  return (
+    <View style={styles.works}>
+      <Arc size={15} color={asks ? c.needs : c.blue} />
+      <Words size={14.5} weight={500}>{asks ? "Waiting" : "Working"}</Words>
+      <Words size={14.5} tone="l3" numberOfLines={1} style={[digits, styles.does]}>{[formatWorkedFor(Math.max(0, now - startedAt)), state || (sentAt ? "its agent has it" : "")].filter(Boolean).join(" · ")}</Words>
     </View>
   );
 }
@@ -190,6 +232,8 @@ const styles = StyleSheet.create({
   earlier: { height: 40, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 9 },
   now: { gap: 12, paddingTop: 12 },
   works: { flexDirection: "row", alignItems: "center", gap: 9, height: 32 },
+  does: { flex: 1, minWidth: 0 },
+  down: { position: "absolute", right: 16, bottom: 12 },
   nothing: { flex: 1, alignItems: "center", justifyContent: "center", gap: 14, paddingHorizontal: 44 },
   middle: { textAlign: "center" },
   mine: { alignSelf: "flex-end", maxWidth: "84%", marginTop: 14, marginBottom: 6, paddingVertical: 10, paddingHorizontal: 15, borderRadius: 20 },

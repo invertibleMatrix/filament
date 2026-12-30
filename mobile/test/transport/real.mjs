@@ -7,6 +7,7 @@ import http from "node:http";
 import { once } from "node:events";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as after } from "node:timers/promises";
 
 // By its real name: a Mac's own temporary folder is a link, and the machine says where a thing truly is.
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "filament-phone-")));
@@ -20,15 +21,41 @@ const say = console.log;
 console.log = console.info = console.warn = () => {};
 
 // Its model says one thing, once told to where the message asks it to wait. Told to RUN, it asks to run a command whose
-// result makes it wait; told to PICK, it asks a question; told to WRITE, it says so, writes a file and reads it again; and
-// one message has it fail for as long as it is broken.
+// result makes it wait; told to PICK, it asks a question; told to WRITE, it says so, writes a file and reads it again; told
+// to do so SLOWLY, its words come one by one; and one message has it fail for as long as it is broken.
 let answer = null;
 let broken = false;
 const uses = (name, input, { id = "c1", says = "" } = {}) => anthropicReply("", { model: "m-1", stop: "tool_use", blocks: [...(says ? [{ type: "text", text: says }] : []), { type: "tool_use", id, name, input }] });
+async function* spoken(blocks, stop) {
+  const event = (type, more = {}) => Buffer.from(`event: ${type}\ndata: ${JSON.stringify({ type, ...more })}\n\n`);
+  yield event("message_start", { message: { id: "msg", type: "message", role: "assistant", model: "m-1", content: [], stop_reason: null, usage: { input_tokens: 10, output_tokens: 1 } } });
+  for (const [index, { type, words, input, ...block }] of blocks.entries()) {
+    yield event("content_block_start", { index, content_block: { type, ...block, ...(input ? { input: {} } : { [type]: "" }) } });
+    if (input) yield event("content_block_delta", { index, delta: { type: "input_json_delta", partial_json: JSON.stringify(input) } });
+    else for (const word of words.split(/(?<= )/)) {
+      yield event("content_block_delta", { index, delta: { type: `${type}_delta`, [type]: word } });
+      await after(15);
+    }
+    yield event("content_block_stop", { index });
+  }
+  yield event("message_delta", { delta: { stop_reason: stop, stop_sequence: null }, usage: { output_tokens: 5 } });
+  yield event("message_stop");
+}
+const LONG = Array.from({ length: 120 }, (_, i) => `word${i}`).join(" ");
+const SLOWLY = [
+  [{ type: "thinking", words: "Where is it kept? I look before I write." }, { type: "text", words: "I write it down first." }, { type: "tool_use", id: "w9", name: "write", input: { path: "slowly.txt", content: "One\nTwo\n" } }],
+  [{ type: "text", words: "Now I read it again." }, { type: "tool_use", id: "r9", name: "read", input: { path: "slowly.txt" } }],
+  [{ type: "text", words: `It is done: ${LONG}` }],
+];
 const NOTES = Array.from({ length: 500 }, (_, i) => `Line ${i + 1} of the notes`).join("\n");
 const model = await fakeUpstream(async (call) => {
   if (call.kind !== "anthropic") return undefined;
   const said = JSON.stringify(call.body?.messages?.at(-1) ?? "");
+  const all = JSON.stringify(call.body?.messages ?? "");
+  if (all.includes("SLOWLY") && call.body.stream) {
+    const at = all.split('"type":"tool_result"').length - 1;
+    return { body: ReadableStream.from(spoken(SLOWLY[at], at < 2 ? "tool_use" : "end_turn")) };
+  }
   if (said.includes("BREAK") && broken) return { status: 400, json: { type: "error", error: { type: "invalid_request_error", message: "The model is broken" } } };
   if (!said.includes("tool_result")) {
     if (said.includes("RUN")) return uses("bash", { command: `node -e "console.log('wait')"` });
@@ -75,6 +102,13 @@ const TELL = {
   "/say": async (words) => {
     const [, id, content] = /^(\S+) (.*)$/.exec(words);
     await ask("POST", "/api/sessions/" + id + "/turns", { content, stream: false });
+  },
+  // One whose agent does the same, and is heard as it writes.
+  "/slowly": async () => {
+    const { id } = await ask("POST", "/api/sessions", { cwd: mkdtempSync(join(scratch, "work-")), model: "agent/m-1", preset: "plain" });
+    const says = await fetch(`${app.url}/api/sessions/${id}/turns`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ content: "SLOWLY", stream: true }) });
+    void says.text().catch(() => {});
+    return id;
   },
   // Another effort for the turns to come.
   "/effort": (id) => ask("PATCH", "/api/sessions/" + id + "/settings", { model: { effort: "high" } }),

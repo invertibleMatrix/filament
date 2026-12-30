@@ -4,7 +4,7 @@ import { cardStands, heldWords, isOwnDuring, ownRowOf } from "../../../src/ui/ha
 import { STATE_WORDS, waitWords } from "../../../src/ui/harness/lib/agent-words.js";
 import { failureWords } from "../../../src/ui/harness/lib/failure.js";
 import {
-  askWaitWords, boxSteers, callRev, chatTagWords, foldHeader, foldWords, isPicture, openTurnWords, ownCompacted, pauseOf, picturesApart, replyTextOf, shimLineOf, splitNote, steerFromWords, steerWords,
+  askWaitWords, boxSteers, callRev, chatTagWords, foldHeader, foldWords, isPicture, liveWords, openTurnWords, ownCompacted, pauseOf, picturesApart, replyTextOf, shimLineOf, splitNote, steerFromWords, steerWords,
   tookStop, websiteCardsFrom,
 } from "../../../src/ui/harness/lib/labels.js";
 import { cardKey, leftAfter } from "../../../src/ui/harness/lib/thread-letters.js";
@@ -16,11 +16,12 @@ import {
   afterRound, archivedSegments, boxCell, boxesOf, boxSegment, compactedSegment, heldRounds, laidOut, placeBoxes, receiptKey, receiptsIn, roundsToDraw, threadCardsOf, turnFiles, underWork, unplaced,
   type Segment,
 } from "../../../src/ui/harness/lib/turn-order.js";
-import { afterSaid, capsuleOf, flowOffered, foldsSaid, messageMarks, planLeft, planOffered, sentOf, tallySaid, unusedWords, type FoldPart } from "../../../src/ui/harness/lib/turn-words.js";
+import { afterSaid, capsuleOf, flowOffered, foldsSaid, messageMarks, planLeft, planOffered, sentOf, tallyOf, tallySaid, unusedWords, type FoldPart } from "../../../src/ui/harness/lib/turn-words.js";
 import type { Reads } from "../store/store";
 import { boundaryNote, compactedNote, dividerNote, letterOf, noticeNote, roundNotes, startedOf } from "./notes";
 import { revOf, type Read, type Turn } from "./reading";
-import { standing, type Note, type Picture, type Row } from "./rows";
+import { alike, standing, type Note, type Picture, type Row, type RowOf } from "./rows";
+import { nameOf, type Moves } from "./running";
 
 /** What of the chat a turn's rows are made with, besides the turn. */
 type Around = {
@@ -33,6 +34,11 @@ type Around = {
 };
 /** Rows that are made once they are drawn: those of a closed fold never are. `steers`: the messages among them, by their ids. */
 type Made = Segment & { rows: () => Row[]; steers?: readonly string[] };
+/** The calls of some rounds as they were laid last. `rev`: NaN where more than its own rounds may move it. */
+type Box = { rounds: readonly number[]; rev: number; rows: Row[]; made: Made[] | null };
+/** What the laying of a turn leaves to its next one, so that a step of a long turn costs what moved in it. */
+export type Left = { turn: Turn; live: boolean; boxes: Map<number, Box>; words: WeakMap<object, { row: RowOf<"text" | "thought">; name: string; ended: unknown }> };
+const NONE: ReadonlySet<string> = new Set();
 
 export const keyOf = (turn: Turn) => String(turn.requestIds?.[0] ?? turn.turnId);
 const pictureOf = ({ src, alt }: { src: string; alt: string }): Picture => (src.startsWith("data:") ? { alt, data: src } : { alt, path: src });
@@ -52,9 +58,11 @@ function betweenKeys({ boundaries, boundariesAfter }: Turn): Map<any, string> {
   }));
 }
 
-export function layTurn(turn: Turn, { open, divider, stands, paused }: Around): Row[] {
+/** `left`: by its last laying. `turned`: the parts opened and closed since. */
+export function layTurn(turn: Turn, { open, divider, stands, paused }: Around, left?: Left, turned = NONE): { rows: Row[]; left: Left } {
   const of = keyOf(turn);
   const live = turn.status === "streaming" || turn.status === "paused";
+  const { boxes, words: worded } = (left = left?.turn === turn && left.live === live ? left : { turn, live, boxes: new Map(), words: new WeakMap() });
   const lead = turn.engine?.kind === "team";
   const over = turn.status === "done" || turn.status === "stopped" || turn.status === "error";
   type Given<K extends Row["kind"]> = Omit<Extract<Row, { kind: K }>, "kind" | "key" | "turn">;
@@ -67,7 +75,9 @@ export function layTurn(turn: Turn, { open, divider, stands, paused }: Around): 
   // ---- the turn's work, each part of it where it happened
   const al = turn.aligned;
   /** The agents its run started, as the run left them. */
-  const agents = new Map<string, any>([...(al?.byRound.values() ?? [])].flatMap((c: any) => [...c.tools.values()]).flatMap(({ sub }: any) => (sub?.agentId ? [[String(sub.agentId), sub]] : [])));
+  let agents: Map<string, any> | null = null;
+  const agent = (id: string) =>
+    (agents ??= new Map<string, any>([...al.byRound.values()].flatMap((c: any) => [...c.tools.values()]).flatMap(({ sub }: any) => (sub?.agentId ? [[String(sub.agentId), sub]] : [])))).get(id);
   const callRow = (call: any, step: Row["step"], round: unknown) =>
     row("call", `call:${call.id}`, { call, rev: String(callRev(call)), round: Number(call.round ?? round) || null, live, open: isOpen(`call:${call.id}`), step });
   function callRows(cell: any, step: Row["step"]): Row[] {
@@ -92,7 +102,7 @@ export function layTurn(turn: Turn, { open, divider, stands, paused }: Around): 
     return [
       ...callRows(cell, 1),
       ...(cell.plan?.length ? [row("plan", `plan:${name}`, { items: cell.plan, live, step: 1 })] : []),
-      ...roundNotes(cell, lead, (id) => agents.get(id)).map(([kind, said]) => note(`${kind}:${name}`, said, 1)),
+      ...roundNotes(cell, lead, agent).map(([kind, said]) => note(`${kind}:${name}`, said, 1)),
       ...heardIn(cell).map((s) => steerRow(s, 1)),
     ];
   }
@@ -114,17 +124,26 @@ export function layTurn(turn: Turn, { open, divider, stands, paused }: Around): 
   });
   const boxNote = (name: string, said: Note, segment: Segment): Made => ({ ...segment, rows: () => [note(name, said, 1)] });
 
-  const blocks = splitNote(turn.blocks, turn.note);
+  const blocks: any[] = turn.coming ? turn.blocks : splitNote(turn.blocks, turn.note);
   const answers = blocks.findLastIndex((b) => b.type === "text");
-  /** Named from the end of what it said: its work, read later, comes before the answer. */
+  /** One that was followed has its name from then. The others' are counted from the end of what it said: its work, read later, comes before the answer. */
   const blockRow = (b: any, i: number, step: Row["step"]) => {
-    const name = i === answers ? "answer" : `said:${blocks.length - i}`;
-    if (b.type === "thinking") return row("thought", name, { words: String(b.text ?? ""), took: b.startedAt && b.endedAt ? thoughtDuration(b.endedAt - b.startedAt) : "", open: isOpen(name), step });
-    return row("text", name, { words: String(b.text ?? ""), by: "agent", step });
+    const name = nameOf(b) ?? (i === answers ? "answer" : `end:${blocks.length - i}`);
+    if (live && b === turn.coming?.block) return row("coming", name, { coming: turn.coming, open: isOpen(name), step });
+    const words = String(b.text ?? "");
+    const was = worded.get(b);
+    if (was && was.name === name && was.ended === b.endedAt && was.row.step === step && was.row.words === words && !turned.has(was.row.key)) return was.row;
+    const made = b.type === "thinking"
+      ? row("thought", name, { words, took: b.startedAt && b.endedAt ? thoughtDuration(b.endedAt - b.startedAt) : "", open: isOpen(name), step })
+      : row("text", name, { words, by: "agent", step });
+    worded.set(b, { row: made as RowOf<"text" | "thought">, name, ended: b.endedAt });
+    return made;
   };
   let segments: Segment[] = blocks.map((block, i) => ({ kind: "block", block, at: i }));
   const unread = heldWords(turn.held);
-  if (unread) segments.push({ kind: "held", rows: () => [row("reading", "reading", { said: { words: unread.text, action: unread.action, more: !!unread.more || (!turn.held.next && !turn.held.reading && !turn.held.failed) }, step: 1 })] });
+  /** What it did before it was tried again, while it is: its work is under way anew, and stands after it. */
+  const tried: Segment[] = live && turn.held ? recorded(turn.held.parts.flatMap(({ block }: any) => (block ? [{ kind: "block", block, at: -1 }] : [])), turn.held.parts) : [];
+  if (unread) (live ? tried : segments).push({ kind: "held", rows: () => [row("reading", "reading", { said: { words: unread.text, action: unread.action, more: !!unread.more || (!turn.held.next && !turn.held.reading && !turn.held.failed) }, step: 1 })] });
 
   /** The rows after the turn that stand in its work instead. */
   const here = new Set<string>();
@@ -139,9 +158,20 @@ export function layTurn(turn: Turn, { open, divider, stands, paused }: Around): 
     const threads = threadCardsOf(turn, al);
     const newest = [...al.byRound.values()].flatMap((c: any) => (c.compactions || []).filter(ownCompacted)).at(-1);
     const chatRow = ownRowOf(turn);
+    const moves: Moves | null = turn.status === "streaming" ? turn.moves : null;
+    const asRun = (rounds: readonly number[]) => byRound === al.byRound || rounds.every((r) => byRound.get(r) === al.byRound.get(r));
     placeBoxes(segments, al.byRound, boxesOf(segments, byRound, drawn, live, { held, threads }), (rounds) => {
+      const rev = moves ? rounds.reduce((sum, r) => sum + (moves.rounds.get(r) ?? 0), moves.all) : revOf(turn);
+      const was = boxes.get(rounds[0]!);
+      if (was?.rev === rev && alike(was.rounds, rounds) && asRun(rounds) && !(turned.size && was.rows.some((one) => turned.has(one.key)))) return was.made;
       const { cell, own } = boxCell(rounds, byRound);
-      const rows = boxRows(cell, String(rounds.at(-1)));
+      const rows = standing(was?.rows, boxRows(cell, String(rounds.at(-1))));
+      const alone = !own.length && !cell.reports?.length && asRun(rounds);
+      const made = boxMade(rounds, cell, own, rows);
+      boxes.set(rounds[0]!, { rounds, rev: alone ? rev : NaN, rows, made });
+      return made;
+    });
+    function boxMade(rounds: number[], cell: any, own: any[], rows: Row[]): Made[] | null {
       const pieces = rounds.flatMap((r) => {
         const c: any = al.byRound.get(r);
         return [...(c?.visuals ?? []).map((v: any) => pieceOf("drawing", String(v.id), String(v.title ?? ""), r)), ...(c?.artifacts ?? []).map((a: any) => pieceOf("page", String(a.id), String(a.title ?? ""), r))];
@@ -155,7 +185,7 @@ export function layTurn(turn: Turn, { open, divider, stands, paused }: Around): 
           return boxNote(`compacted:${rounds.at(-1)}:${i}`, compactedNote(k, k === newest ? chatRow : null), compactedSegment(k, Number(rounds.at(-1)) || 0));
         }),
       ];
-    });
+    }
     for (const b of turn.boundariesAfter) {
       const round = b.type === "held" ? held.get(String(b.id)) : undefined;
       const at = round == null ? -1 : afterRound(segments, round);
@@ -171,9 +201,11 @@ export function layTurn(turn: Turn, { open, divider, stands, paused }: Around): 
   }
   const apart: Row[] = al && !live ? [...al.byRound.values()].flatMap((c: any) => c.order.map((id: string) => c.tools.get(id)).filter(standsApart).map((call: any) => callRow(call, 0, c.round))) : [];
   // Its run is not read, or is kept no more: what the chat's own record holds of its calls stands in.
-  if (!segments.some((s) => s.kind === "cards" || s.kind === "compacted") && !apart.length)
-    segments = archivedSegments(segments, turn.held?.parts ?? [], {
-      drew: (turn.visuals ?? []).filter((v: any) => !v.by),
+  if (!live && !segments.some((s) => s.kind === "cards" || s.kind === "compacted") && !apart.length) segments = recorded(segments, turn.held?.parts ?? [], (turn.visuals ?? []).filter((v: any) => !v.by));
+  segments = [...tried, ...segments];
+  function recorded(words: Segment[], parts: readonly any[], drew: readonly any[] = []): Segment[] {
+    return archivedSegments(words, parts, {
+      drew,
       box: (part, i) => ({
         kind: "cards", round: 0,
         rows: () => {
@@ -183,7 +215,8 @@ export function layTurn(turn: Turn, { open, divider, stands, paused }: Around): 
       }),
       visual: (v) => pieceOf("drawing", String(v.id), String(v.title ?? "")),
       page: (a) => pieceOf("page", String(a.call), String(a.title ?? "")),
-    }) ?? segments;
+    }) ?? words;
+  }
   function cardRows(b: any, step: Row["step"]): Row[] {
     if (b.type === "letter") return [row("letter", cardKey(b), { letter: letterOf(b), open: isOpen(cardKey(b)), step })];
     return b.threads?.length ? [row("threads", cardKey(b), { started: startedOf(b), step })] : [];
@@ -213,10 +246,11 @@ export function layTurn(turn: Turn, { open, divider, stands, paused }: Around): 
     return [row("fold", name, { said: { words, counts }, open: shown, bare, step: 0 }), ...(shown ? all(laid.inside, 1) : [])];
   }
   const own = foldHeader(turn, parts.head.filter((s) => !isPicture(s)).length);
-  const tally = head ? head.tally : typeof turn.toolLegs === "number" ? { legs: turn.toolLegs, calls: Number(turn.toolCalls) || 0 } : null;
+  const tally = head ? head.tally : live ? al && tallyOf(al) : typeof turn.toolLegs === "number" ? { legs: turn.toolLegs, calls: Number(turn.toolCalls) || 0 } : null;
   const work: Row[] = [
     ...all(parts.before, 0),
-    ...(own.hidden ? [] : foldRows("fold", head?.words ?? foldWords(turn).text, tallySaid(tally).words, parts.head, own.bare)),
+    // Closed while it runs, it says what its agent does now: what stands in it cannot.
+    ...(own.hidden || (live && own.bare) ? [] : foldRows("fold", live ? "The work so far" : head?.words ?? foldWords(turn).text, (live && !isOpen("fold") && al && liveWords(al)) || tallySaid(tally).words, parts.head, own.bare)),
     ...parts.after.flatMap((part, i) => {
       const fold: FoldPart | null | undefined = later[i];
       const words = fold && afterSaid(fold);
@@ -274,7 +308,7 @@ export function layTurn(turn: Turn, { open, divider, stands, paused }: Around): 
     const words = boundaryNote(b, side === "before" && !!divider);
     return words ? [noted(b, words, 0)] : [];
   };
-  return [
+  const rows = [
     ...turn.boundaries.flatMap((b) => between(b, "before")),
     ...(divider ? [note("divider", dividerNote(divider, turn.startedAt))] : []),
     ...headRows(),
@@ -283,6 +317,7 @@ export function layTurn(turn: Turn, { open, divider, stands, paused }: Around): 
     ...underWork(live).flatMap((name) => under[name] ?? []),
     ...rest.flatMap((b) => between(b, "after")),
   ];
+  return { rows, left };
 
   function headRows(): Row[] {
     if (turn.brief) return [row("brief", "brief", { said: { from: turn.brief.title || "another chat", chat: turn.brief.machine ? "" : String(turn.brief.from ?? ""), machine: turn.brief.machine?.name ?? "", text: String(turn.brief.text ?? "") }, open: isOpen("brief"), step: 0 })];
@@ -339,12 +374,19 @@ function openIn(keys: ReadonlySet<string>): Map<string, string> {
   return new Map([...by].map(([of, some]) => [of, some.sort().join("\n")]));
 }
 
+/** The parts that stand unfolded in one of the two and not in the other. */
+function turnedIn(was: string, now: string): ReadonlySet<string> {
+  if (was === now) return NONE;
+  const [before, after] = [new Set(was.split("\n")), new Set(now.split("\n"))];
+  return new Set([...[...before].filter((key) => !after.has(key)), ...[...after].filter((key) => !before.has(key))]);
+}
+
 /**
  * The chat's rows, each turn laid anew as it moves alone. A chat is read back through thousands of turns, and moves at
  * every one that nears the screen: the turns that stand cost no more than a look.
  */
 export function createLaying(reading: Reads<Read>, open: Reads<{ keys: ReadonlySet<string> }>) {
-  type Laid = { of: string; turn: Turn; sig: string; rows: Row[] };
+  type Laid = { of: string; turn: Turn; sig: string; rows: Row[]; opens: string; left?: Left };
   let kept = new Map<string, Laid>();
   let last: { read: Read; keys: ReadonlySet<string>; laid: readonly Laid[]; rows: Row[] } | null = null;
   let opened = new Map<string, string>();
@@ -356,9 +398,12 @@ export function createLaying(reading: Reads<Read>, open: Reads<{ keys: ReadonlyS
     const { turns, rest } = read;
     const dividers = engineDividers(turns as Turn[]);
     const laid: Laid[] = [];
-    const lay = (of: string, turn: Turn, sig: string, make: () => Row[]) => {
+    const lay = (of: string, turn: Turn, sig: string, make: (left: Left | undefined, turned: ReadonlySet<string>) => { rows: Row[]; left?: Left }) => {
       const was = kept.get(of);
-      laid.push(was?.turn === turn && was.sig === sig ? was : { of, turn, sig, rows: standing(was?.rows, make()) });
+      if (was?.turn === turn && was.sig === sig) return void laid.push(was);
+      const opens = opened.get(of) ?? "";
+      const { rows, left } = make(was?.left, turnedIn(was?.opens ?? "", opens));
+      laid.push({ of, turn, sig, opens, left, rows: standing(was?.rows, rows) });
     };
     const lines = new Set<string>();
     const between = opened.has("between");
@@ -370,7 +415,7 @@ export function createLaying(reading: Reads<Read>, open: Reads<{ keys: ReadonlyS
       if (line && !lines.has(line)) {
         lines.add(line);
         const words = lineWords(turn.rewound, turn.n).replace(/^↺ /, "");
-        lay(name, turn, `${shows}\n${words}`, () => [{ kind: "note", key: name, turn, step: 0, open: shows, note: { icon: "rotateCcw", words, called: "them", under: " " } }]);
+        lay(name, turn, `${shows}\n${words}`, () => ({ rows: [{ kind: "note", key: name, turn, step: 0, open: shows, note: { icon: "rotateCcw", words, called: "them", under: " " } }] }));
       }
       if (!shows) return;
       const of = keyOf(turn);
@@ -378,11 +423,11 @@ export function createLaying(reading: Reads<Read>, open: Reads<{ keys: ReadonlyS
       const paused = i === turns.length - 1 ? rest.paused : null;
       const stands = !!(turn.planOffer || turn.moveOffer) && cardStands(turns as Turn[], turn);
       const rows = between ? [...betweenKeys(turn).values()].filter((key) => keys.has(key)).join("\n") : "";
-      lay(of, turn, [revOf(turn), divider?.words, stands, paused?.kind, opened.get(of), rows].join("\n"), () => {
+      lay(of, turn, [revOf(turn), divider?.words, stands, paused?.kind, opened.get(of), rows].join("\n"), (left, turned) => {
         try {
-          return layTurn(turn, { open: keys, divider, stands, paused });
+          return layTurn(turn, { open: keys, divider, stands, paused }, left, turned);
         } catch {
-          return plainTurn(turn);
+          return { rows: plainTurn(turn) };
         }
       });
     });

@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createReplayHold, REPLAY_MAX_MS, REPLAY_QUIET_MS } from "../src/ui/harness/lib/replay-hold.js";
 import { createRunDraw } from "../src/ui/harness/lib/run-draw.js";
-import { liveLineOf } from "../src/ui/harness/conversation/live-line.js";
+import { liveLineOf } from "../src/ui/harness/lib/turn-words.js";
 import { appSource } from "./helpers/page-source.js";
 
 /** A clock the test moves by hand, its timers with it. */

@@ -76,7 +76,7 @@ function Writes() {
   const after = useTalks((now) => now.said);
   return (
     <>
-      <Transcript high={high} foot={BOX + STRIP} under={under} after={after} />
+      <Transcript high={high} foot={BOX + STRIP} under={under} up={up} after={after} />
       <Riding up={up} part={part} foot={<Under />} onHigh={(points) => { high.value = points; }}><Box /></Riding>
     </>
   );

@@ -5,6 +5,7 @@ import type { Machine, Reply, SocketEvent, Transport } from "../../modules/filam
 import type { Row } from "../store/disk";
 import { sampleAround, sampleLoad, samplePlatform } from "./around";
 import { MACHINES, sampleDone, sampleOutcome, sampleRows, sampleSpaces, stepped } from "./desk";
+import { sampleRun, type SampleRun } from "./run";
 import { samplePicture, sampleSaid } from "./said";
 
 const PRINT = "4c1f9ae077b25d08a36ef129c48b10de53970abc621df845e9307ec1842b96af";
@@ -28,6 +29,21 @@ export function sampleTransport(paired = true): Transport {
   const rows = sampleRows();
   for (const [id, done] of Object.entries(sampleDone())) rows[id]!.push(...done);
   for (const id of Object.keys(rows)) rows[id]!.push(sampleLoad(id));
+  /** The turns that run in chats that were opened. */
+  const runs = new Map<string, SampleRun>();
+  function saidOf(machine: string, path: string) {
+    const all = rows[machine] ?? [];
+    const chain = /^\/api\/sessions\/([^/]+)\/transcript/.exec(path)?.[1] ?? "";
+    const [now, chat] = [`now:chat:${chain}`, `chat:${chain}`].map((id) => all.find((row) => row.id === id));
+    if (chat && now?.group === "works" && !runs.has(chain)) {
+      const run = sampleRun(chain, String(chat.title), () => {
+        const at = Date.now();
+        told(machine, [{ ...chat, when: at }, { ...now, group: "done", fact: "finished", at }, { id: `end:${chain}`, chain, turn: run.n, at, text: run.said.answer }]);
+      });
+      runs.set(chain, run);
+    }
+    return sampleSaid(all, path, (id) => runs.get(id));
+  }
   /** The rows that a chat's Clear took out of its machine's feed. */
   const cleared = new Map<string, Row[]>();
   let all: readonly Machine[] = paired ? MACHINES : [];
@@ -53,7 +69,7 @@ export function sampleTransport(paired = true): Transport {
     if (method === "POST" && path.endsWith("/turns")) return told(machine, goes(), [`end:${chain}`]);
     if (path.includes("/changes") && path.includes("&first=1")) return { totals: { files: sampleOutcome[chain]?.added ? 2 : 0, ...sampleOutcome[chain] } };
     if (path.endsWith("/made")) return { made: Array.from({ length: sampleOutcome[chain]?.made ?? 0 }, () => ({ turn: Number(row(`end:${chain}`)?.turn) })) };
-    const said = method === "GET" ? sampleSaid(rows[machine] ?? [], path) : null;
+    const said = method === "GET" ? saidOf(machine, path) : null;
     if (said) return said;
     const unread = body?.patch?.display?.unread;
     if (unread === false) {
@@ -80,16 +96,22 @@ export function sampleTransport(paired = true): Transport {
       return all.find((one) => one.id === id)!;
     },
     forget: async (id) => void (all = all.filter((one) => one.id !== id)),
-    request: (_id, machine, { path, file }) => file ? after(300, { ...reply(null), body: "", file: samplePicture(path) }) : after(200, reply((path === "/api/spaces" ? sampleSpaces(machine) : sampleAround(machine, "GET", path, null, rows[machine] ?? []) ?? sampleSaid(rows[machine] ?? [], path)) ?? (machine === "studio" || path === "/api/remote/me" ? SAID[path] : path === "/api/remote/tailscale" ? { platform: samplePlatform[machine] } : undefined) ?? {})),
+    request: (_id, machine, { path, file }) => file ? after(300, { ...reply(null), body: "", file: samplePicture(path) }) : after(200, reply((path === "/api/spaces" ? sampleSpaces(machine) : sampleAround(machine, "GET", path, null, rows[machine] ?? []) ?? saidOf(machine, path)) ?? (machine === "studio" || path === "/api/remote/me" ? SAID[path] : path === "/api/remote/tailscale" ? { platform: samplePlatform[machine] } : undefined) ?? {})),
     async connect(id, machine) {
       open.set(id, { machine, feed: null });
       await after(300, null);
       if (open.has(id)) tell({ id, open: true });
     },
     async send(id, text) {
-      const { op, key, method, path, body } = JSON.parse(text);
+      const { op, key, method, path, body, run, since } = JSON.parse(text);
       const socket = open.get(id);
       if (op === "here") tell({ id, text: JSON.stringify({ key, here: true }) });
+      if (op === "follow") {
+        const followed = runs.get(String(run).split(".")[0]!);
+        if (followed) followed.follow(key, since, (data) => tell({ id, text: JSON.stringify({ key, data }) }));
+        else tell({ id, text: JSON.stringify({ key, missing: true }) });
+      }
+      if (op === "stop") for (const one of runs.values()) one.leave(key);
       if (op === "ask" && socket) {
         await after(250, null);
         const said = done(socket.machine, method, path, body && JSON.parse(body));

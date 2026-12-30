@@ -96,6 +96,47 @@ it("shows a picture the person sent, from where its machine keeps it", async () 
   expect((await phone.wire.at(phone.all[0]!.id)!.request((picture as { path: string }).path)).status).toBe(200);
 });
 
+it("follows a turn that runs as it is written, left and come back to, to what its record says of it", async () => {
+  const id: string = await there.tell("/slowly");
+  const key = `m:${phone.all[0]!.id}/chat:${id}`;
+  await until("the chat", () => phone.row(id));
+  const slow = chats.at(key)!;
+  const kept: { rows: readonly Row[]; over: boolean }[] = [];
+  const stop = slow.rows.subscribe(() => kept.push({ rows: slow.rows.get(), over: slow.now.get().live === null }));
+  chats.show(key);
+  const written = await until("its answer as it is written", () => slow.rows.get().find((one): one is Extract<Row, { kind: "coming" }> => one.kind === "coming" && one.coming.now.get().words.startsWith("It is done")));
+  const heard: string[] = [];
+  written.coming.now.subscribe(() => heard.push(written.coming.now.get().words));
+  await until("more of it", () => heard.length > 2);
+  chats.show("");
+  await new Promise((done) => setTimeout(done, 400));
+  const left = heard.length;
+  chats.show(key);
+  await until("more of it once back", () => heard.length > left + 2);
+  asked.length = 0;
+  await until("its end", () => slow.now.get().turns.at(-1)!.status === "done");
+  stop();
+  const whole = `It is done: ${Array.from({ length: 120 }, (_, i) => `word${i}`).join(" ")}`;
+  expect(heard.every((words, i) => whole.startsWith(words) && words.length >= (heard[i - 1]?.length ?? 0))).toBe(true);
+  // What stood as it ended stands under the same names, and nothing of it was read again.
+  slow.near(slow.now.get().turns);
+  await new Promise((done) => setTimeout(done, 300));
+  const last = kept.findLast((one) => !one.over)!.rows.map((one) => one.key);
+  expect(slow.rows.get().map((one) => one.key).slice(0, last.length)).toEqual(last);
+  expect(asked.filter((path) => /\/work|\/events/.test(path))).toEqual([]);
+  // One who comes later reads the same.
+  const later = createOpenChats({ wire: { at: phone.wire.at, show: async () => null } as never, kept: { page: async () => null, keepPage: async () => {} } as never, feeds: phone.kept.feeds });
+  const anew = later.at(key)!;
+  later.show(key);
+  await until("its words", () => anew.now.get().state === "there");
+  anew.near(anew.now.get().turns);
+  anew.turn((await until("its work", () => anew.rows.get().find((one) => one.kind === "fold"))).key);
+  await until("all of its work", () => !anew.now.get().turns.at(-1)!.held?.next && anew.rows.get().filter((one) => one.kind === "call").length === 2 && anew.rows.get().some((one) => one.kind === "files") && slow.rows.get().some((one) => one.kind === "files"));
+  expect(slow.rows.get().map(said)).toEqual(anew.rows.get().map(said));
+  expect(slow.rows.get().map(said)).toEqual(expect.arrayContaining(["  thought: Where is it kept? I look before I write.", "  text: I write it down first.", "  call: w9 done", "  text: Now I read it again.", "  call: r9 done", `text: ${whole}`]));
+  later.close();
+});
+
 it("opens at once with what it kept, where its machine is away", async () => {
   await until("the newest page kept", async () => ((await phone.kept.page(phone.all[0]!.id, chain)) as { turns?: unknown[] } | null)?.turns?.length === 12);
   const away = createOpenChats({ wire: { at: () => undefined, show: async () => null }, kept: phone.kept, feeds: phone.kept.feeds });

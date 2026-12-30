@@ -2,12 +2,13 @@
 // some, only what moved since. A turn is an object of the desktop's own making (conversation/history.js) that stays the
 // same one while what was read of it holds; `rev` moves as anything in it does, by which the page knows what to lay anew.
 import { BETWEEN, takeWork, transcriptTurns, withReadWork } from "../../../src/ui/harness/conversation/history.js";
-import { alignOnto, letGoOfLog } from "../../../src/ui/harness/lib/labels.js";
+import { alignOnto, letGoOfLog, splitNote } from "../../../src/ui/harness/lib/labels.js";
 import { TREE_ROWS } from "../../../src/ui/harness/lib/turn-foot.js";
 import { withReadRuns } from "../../../src/ui/harness/lib/turn-reads.js";
 import { transcriptWhole, writtenSince } from "../../../src/ui/rules/transcript-since.js";
-import { createStore, type Reads } from "../store/store";
+import { createStore, steady, type Reads } from "../store/store";
 import { Lost, type Line } from "../wire/line";
+import { carryNames, createRunning, type LiveLine } from "./running";
 
 /** The turns read as a chat opens, and with each page before them. */
 const FIRST = 12;
@@ -39,6 +40,8 @@ export type Read = {
   older: "" | "reading" | "failed";
   /** Why the last reading came to nothing, "" where it did not. */
   why: string;
+  /** What the turn that runs does now, where it is followed here. */
+  live: LiveLine | null;
   /** Moves with every turn that does. */
   moved: number;
 };
@@ -49,15 +52,18 @@ class Answered extends Error {
 }
 const revs = new WeakMap<Turn, number>();
 export const revOf = (turn: Turn) => revs.get(turn) ?? 0;
-const over = (turn: Turn) => turn.status !== "open" || !!turn.cutOff;
+const over = (turn: Turn) => turn.status !== "streaming" && (turn.status !== "open" || !!turn.cutOff);
+const answerOf = (turn: Turn) => splitNote(turn.held?.tail.blocks ?? turn.blocks, turn.note);
 const isHeld = (page: any): page is Held => typeof page?.version === "string" && Array.isArray(page.turns) && Array.isArray(page.bounds);
 
-export function createReading({ at, chain, page }: {
-  at: () => Pick<Line, "request" | "standing"> | undefined; chain: string;
+export function createReading({ at, chain, page, began }: {
+  at: () => Pick<Line, "request" | "standing" | "follow"> | undefined; chain: string;
   /** The newest page as the phone kept it, and where it is kept. */
   page: { read: () => Promise<unknown>; keep: (page: unknown) => void };
+  /** A turn runs in it that did not as it was last read. */
+  began: (turn: Turn) => void;
 }) {
-  const now = createStore<Read>({ state: "reading", turns: [], rest: {}, earlier: 0, older: "", why: "", moved: 0 });
+  const now = createStore<Read>({ state: "reading", turns: [], rest: {}, earlier: 0, older: "", why: "", live: null, moved: 0 });
   const root = `/api/sessions/${encodeURIComponent(chain)}`;
   let held: Held | null = null;
   let shut = false;
@@ -74,12 +80,13 @@ export function createReading({ at, chain, page }: {
   /** Something in these turns is another thing now. */
   function bump(...turns: Turn[]) {
     for (const turn of turns) revs.set(turn, revOf(turn) + 1);
-    now.set(({ moved }) => ({ moved: moved + 1 }));
+    now.set(({ moved, live }) => ({ moved: moved + 1, live: steady(live, running.line()) }));
   }
+  const running = createRunning({ at, chain, ask, drawn: bump, reread: () => again(), began });
 
   /**
    * What the desktop reads anew and a phone need not: the log of a turn that was cut off, which is made anew at each
-   * reading, and that a turn changed no file.
+   * reading, that a turn changed no file, and the names of an answer's parts.
    */
   function carry(turns: readonly Turn[], was: readonly Turn[]) {
     const had = new Map(was.map((turn) => [turn.turnId, turn]));
@@ -92,6 +99,7 @@ export function createReading({ at, chain, page }: {
         if (old.note) turn.note = old.note;
       }
       if (turn.tree === undefined && old.tree !== undefined) turn.tree = old.tree;
+      if (over(old)) carryNames(answerOf(old), answerOf(turn));
     }
   }
   /** The boundary rows a turn had as it was laid last: they are placed anew at each reading. */
@@ -103,12 +111,13 @@ export function createReading({ at, chain, page }: {
     carry(turns, was);
     // Rows of a newer Filament's, which the desktop's own placing leaves out: said after the turn they came in.
     for (const b of next.bounds) if (!BETWEEN.has(b.type)) (turns.findLast((turn) => turn.n <= Number(b.afterTurn ?? b.beforeTurn - 1)) ?? turns[0])?.boundariesAfter.push(b);
+    running.meet(turns, next.rest.live);
     for (const turn of turns) {
       const rows = JSON.stringify([turn.boundaries, turn.boundariesAfter]);
       if (placed.has(turn) && placed.get(turn) !== rows) revs.set(turn, revOf(turn) + 1);
       placed.set(turn, rows);
     }
-    now.set(({ moved }) => ({ state: "there", turns, rest: next.rest, earlier: next.earlier, why: "", moved: moved + 1 }));
+    now.set(({ moved, live }) => ({ state: "there", turns, rest: next.rest, earlier: next.earlier, why: "", live: steady(live, running.line()), moved: moved + 1 }));
     look();
   }
   const heldOf = ({ turns, boundaries, earlier, version, ...rest }: any): Held => ({ version: String(version), turns, bounds: boundaries ?? [], rest, earlier: Number(earlier) || 0 });
@@ -131,8 +140,9 @@ export function createReading({ at, chain, page }: {
     take(whole);
     page.keep(kept(whole));
   }
-  /** What the phone keeps: the newest turns alone, with what stands among them. */
-  const kept = (all: Held): Held => {
+  /** What the phone keeps: the newest turns alone, with what stands among them. What ran then is no word of what runs. */
+  const kept = ({ rest: { live: _, ...rest }, ...read }: Held): Held => {
+    const all = { ...read, rest };
     if (all.turns.length <= FIRST) return all;
     const turns = all.turns.slice(-FIRST);
     const first = turns[0].n;
@@ -286,7 +296,9 @@ export function createReading({ at, chain, page }: {
         // A reading of the chat meanwhile may have made the turn anew: what was read goes onto the one that stands.
         const stands = now.get().turns.find((t) => t.turnId === turn.turnId);
         if (stands && stands !== turn) withReadWork([stands], [turn]);
-        if (stands) bump(stands);
+        if (!stands) return;
+        running.dressed(stands);
+        bump(stands);
       });
     bump(turn);
   }
@@ -298,18 +310,21 @@ export function createReading({ at, chain, page }: {
       seen = true;
       again();
       look();
+      running.back();
     },
     older,
     near,
     /** The person left it: what waits to be read of it waits until they are back. */
     left() {
       seen = false;
+      running.leave();
     },
     words,
     close() {
       shut = true;
       clearTimeout(due);
       jobs.length = 0;
+      running.leave();
     },
   };
 }

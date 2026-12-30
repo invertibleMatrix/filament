@@ -1,11 +1,11 @@
 // @ts-check
 // What a turn says around its work, in plain values: what the person sent and the marks under it, what began a turn
-// Filament or an agent sent, its folds' words and counts, and what its reply offers. The conversation
+// Filament or an agent sent, its folds' words and counts, what its reply offers, and what it does while it runs. The conversation
 // (conversation/turn.js) draws these on the desktop, the phone's app natively; neither says a word of its own. Pure.
 import { listed } from "../../lib/format.js";
 import { listOf } from "../../lib/lists.js";
 import { comeBackNote } from "./come-back.js";
-import { foldSaysStopped, FLOW_BACK_WORDS, FLOW_DRIVE_WORDS, FLOW_END_WORDS, FLOW_ON_WORDS, goalRoundWords, GONE_ON_TIP, GONE_ON_WORDS, GUIDED_WORDS, IDLE_TOLD, isPicture, movedOnWords, partSpans, partWords, RESUMED_WORDS, steerFromWords, SYNCED_WORDS, TEAM_RESULT_WORDS, tookOverWords, UNANSWERED_WORDS, WATCHED_WORDS, wokeWords } from "./labels.js";
+import { foldSaysStopped, FLOW_BACK_WORDS, FLOW_DRIVE_WORDS, FLOW_END_WORDS, FLOW_ON_WORDS, goalRoundWords, GONE_ON_TIP, GONE_ON_WORDS, GUIDED_WORDS, IDLE_TOLD, isPicture, movedOnWords, partSpans, partWords, placeName, RESUMED_WORDS, steerFromWords, SYNCED_WORDS, TEAM_RESULT_WORDS, tookOverWords, turnPhaseWords, turnStateWords, UNANSWERED_WORDS, waitingWords, WATCHED_WORDS, wokeWords } from "./labels.js";
 import { overruleMark } from "./overrules.js";
 import { PLAN_DEPTH_CHOICES, planReadyWords } from "./plan-ask.js";
 
@@ -456,4 +456,30 @@ export function planLeft(turn) {
   if (!ready || !(Number(ready.tasks) + Number(ready.steps) > 0) || turn.status !== "done" || turn.stopped) return "";
   const goal = String(ready.goal || "").trim();
   return `${planReadyWords(ready)}${goal ? ` — ${goal}` : ""}`;
+}
+
+/**
+ * What the line says of a running turn: whether it waits for you, what it does now — a wait, what it waits for
+ * (`waitingWords`); a call that runs, its own row above says —, the folder it works in where that is not the chat's,
+ * when it started, and when it reached its coding agent (null before, or for
+ * a turn Filament's loop runs).
+ * While the page reads what a turn opened from elsewhere did so far (`loading`, lib/replay-hold.js), it says so: what
+ * it holds aligned is still the replay's start.
+ * @param {any} turn  the running turn: its `phase`, `aligned`, `startedAt`, `paused`, `loading`
+ * @returns {{ asks: boolean, state: string, startedAt: number, sentAt: number | null }}
+ */
+export function liveLineOf(turn) {
+  const al = turn?.loading ? null : turn?.aligned || null;
+  const asks = !!turn?.paused || !!al?.waiting?.length;
+  const st = al?.turnState;
+  // That the turn reached its agent the line's end says, and a retry's or a queue's reason its own row.
+  const now = st?.to === "sent" ? "" : waitingWords(st) || (st?.to === "waiting" ? "waiting" : turnStateWords(st));
+  const doing = asks ? "for your answer" : turn?.loading ? "loading what it did so far" : turnPhaseWords(turn?.phase) || now;
+  const state = [!asks && al?.place ? `in ${placeName(al.place.place)}` : "", doing].filter(Boolean).join(" · ");
+  return {
+    asks,
+    state,
+    startedAt: Number(turn?.startedAt) || Date.now(),
+    sentAt: Number(al?.sentAt) > 0 ? Number(al.sentAt) : null,
+  };
 }

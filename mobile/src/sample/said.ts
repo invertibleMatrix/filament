@@ -2,6 +2,7 @@
 // the log of a turn's run, its work and what it changed. One chat holds everything a turn can; the others a few plain ones.
 import type { Row } from "../store/disk";
 import { LONG_ANSWER } from "./answer";
+import type { SampleRun } from "./run";
 
 type Call = {
   name: string; kind: string; title: string; subject?: string; said?: string; args?: unknown; preview?: string; ms?: number; exit?: number;
@@ -9,7 +10,7 @@ type Call = {
 };
 /** One round of a turn: what it said or thought first, then its calls, then what else its run told of it. */
 type Step = { says?: string; thinks?: string; calls?: Call[]; tells?: Record<string, unknown>[] };
-type Said = { ask: string; steps?: Step[]; answer: string; took?: number; cost?: number; changed?: readonly [string, string, number, number][]; error?: string; more?: Record<string, unknown> };
+export type Said = { ask: string; steps?: Step[]; answer: string; took?: number; cost?: number; changed?: readonly [string, string, number, number][]; error?: string; more?: Record<string, unknown> };
 
 const read = (file: string, lines: number): Call => ({ name: "Read", kind: "read", title: "Read", subject: file, preview: `${lines} lines`, ms: 90 });
 const find = (what: string, hits: string): Call => ({ name: "Grep", kind: "search", title: "Search", subject: what, preview: hits, ms: 140 });
@@ -61,7 +62,7 @@ const plain = (ask: string, i: number): Said => ({
 const MANY: Record<string, number> = { mob: 240, arena: 60 };
 const FOLLOWS = ["And the small phones?", "What about the boss?", "Try it with two fingers.", "Good. Tidy the names.", "Does it hold on an old phone?"];
 
-function turnsOf(chain: string, title: string): readonly Said[] {
+export function turnsOf(chain: string, title: string): readonly Said[] {
   if (chain === "touch") return TOUCH;
   if (chain === "crab") return [plain(title, 0), plain("And its claws too.", 1), { ask: "Make the crab boss twice as big, and keep the fight fair.", answer: "", error: "DeepSeek stopped answering after 40 s" }];
   if (chain === "store") return [{ ...plain("Make the store page: screenshots, feature graphic and the words.", 0), answer: "The page is ready to paste in. I shot the **left bar, a running chat and the Inbox**, since those say what the app is in three pictures.", took: 840_000, cost: 2.18, steps: [{ calls: [{ name: "mcp__phone__screenshot", kind: "mcp", title: "Take screenshots", subject: "the Inbox", images: 15, preview: "15 screenshots", ms: 4_000 }], tells: [{ type: "artifact", id: "art-1", name: "store", v: 2, title: "Store page" }, { type: "visual", id: "vis-1", title: "feature_graphic" }] }], changed: [] }];
@@ -78,21 +79,23 @@ const work = (n: number, steps: readonly Step[]) =>
     ...(calls.length ? { tools: calls.map((call, i) => ({ id: idOf(n, at + 1, i), name: call.name, card: cardOf(call), ...(call.preview ? { result: call.preview.slice(0, 400), resultChars: call.preview.length } : {}) })) } : {}),
   }));
 
-/** What a machine answers of one of its chats: null for an address that is none of these. */
-export function sampleSaid(rows: readonly Row[], path: string): unknown {
+/** What a machine answers of one of its chats, the turn that runs in it among them: null for an address that is none of these. */
+export function sampleSaid(rows: readonly Row[], path: string, runOf: (chain: string) => SampleRun | undefined = () => undefined): unknown {
   const at = new URL(path, "https://sample");
   const row = (chain: string) => rows.find((one) => one.id === `chat:${chain}`);
   const [, run] = /^\/api\/runs\/([^/]+)\/(?:events|changes)$/.exec(at.pathname) ?? [];
   const [chain, runTurn] = run ? run.split(".") : [];
   const [, chat = chain ?? "", n = runTurn ?? at.searchParams.get("turn"), rest = ""] = /^\/api\/(?:memory\/)?sessions\/([^/]+)(?:\/turns\/(\d+))?\/(.+)$/.exec(at.pathname) ?? [];
   if (!chat || !row(chat)) return null;
-  const said = turnsOf(chat, String(row(chat)!.title));
+  const runs = runOf(chat);
+  const said = [...turnsOf(chat, String(row(chat)!.title)), ...(runs ? [runs.said] : [])];
+  if (rest === "live-state") return { live: runs && !runs.over() ? liveOf(runs) : null };
   const turn = said[Number(n) - 1];
   const steps = turn?.steps ?? [];
-  if (at.pathname.endsWith("/transcript")) return transcript(chat, said, at.searchParams, Number(row(chat)!.when));
+  if (at.pathname.endsWith("/transcript")) return transcript(chat, said, at.searchParams, Number(row(chat)!.when), runs);
   if (!turn) return null;
   if (rest === "work") return { n: Number(n), from: 0, next: null, total: steps.length, work: work(Number(n), steps) };
-  if (at.pathname.endsWith("/events")) return { status: "done", events: Number(at.searchParams.get("since")) ? [] : events(Number(n), turn) };
+  if (at.pathname.endsWith("/events")) return { status: "done", events: Number(at.searchParams.get("since")) ? [] : eventsOf(Number(n), turn) };
   if (rest === "changes") {
     const files = (turn.changed ?? []).map(([path, status, added, removed]) => ({ path, status, added, removed }));
     return { totals: { files: files.length, added: files.reduce((sum, file) => sum + file.added, 0), removed: files.reduce((sum, file) => sum + file.removed, 0) }, files };
@@ -119,11 +122,13 @@ const PATCH = `--- a/src/input/stick.ts
    return { angle: Math.atan2(y, x), power: Math.min(1, (far / reach) ** 2) };
  }`;
 
-function transcript(chain: string, said: readonly Said[], asked: URLSearchParams, when: number) {
-  const began = (i: number) => when - (said.length - i) * 9 * MIN;
+const liveOf = ({ id, startedAt }: SampleRun) => ({ window: "harness", requestId: id, startedAt });
+function transcript(chain: string, said: readonly Said[], asked: URLSearchParams, when: number, runs?: SampleRun) {
+  const began = (i: number) => (i + 1 === runs?.n ? runs.startedAt : when - (said.length - i) * 9 * MIN);
+  const goes = !!runs && !runs.over();
   const all = said.map(({ ask, steps = [], answer, took = 0, cost, error, more }, i) => ({
     n: i + 1, turnId: i + 1, user: { role: "user", content: [{ type: "text", text: ask }] },
-    ...(error ? { open: true } : { final: { role: "assistant", content: [{ type: "text", text: answer }] }, run: true }),
+    ...(error || (goes && i + 1 === runs.n) ? { open: true } : { final: { role: "assistant", content: [{ type: "text", text: answer }] }, run: true }),
     requestIds: [`${chain}.${i + 1}`], startedAt: began(i), endedAt: began(i) + took, workCount: steps.length,
     tally: { calls: steps.reduce((sum, step) => sum + (step.calls?.length ?? 0), 0), legs: steps.length },
     facts: { model: "claude-opus-5-6", upstream: "anthropic", tokens: { input: 1_240, output: 3_180, cacheRead: 96_400, cacheWrite: 4_100 }, held: 101_740, durationMs: took, ...(cost ? { costUsd: cost } : {}), ...(error ? { error } : {}), changes: i ? ["The tools' results of turn 1 went as one line each"] : [] },
@@ -136,10 +141,10 @@ function transcript(chain: string, said: readonly Said[], asked: URLSearchParams
     { type: "settings", beforeTurn: 2, at: began(1), changes: [{ path: "model.name", from: "claude-sonnet-5-6", to: "claude-opus-5-6" }] },
     { type: "letter", id: "lt_1", afterTurn: 2, at: began(1) + 90_000, way: "in", subject: "The arena uses the same stick now", text: "I took your stick for the arena level. It needs **no change** on your side.\n\nOne thing: at 320 px it covers the score.", chars: 118, words: true, with: { id: "arena", title: "Arena level" } },
   ] : [];
-  return { version: "sample.1", turns: some, earlier: (some[0]?.n ?? 1) - 1, boundaries: boundaries.filter((b) => some.some((turn) => turn.n === (b.beforeTurn ?? b.afterTurn))) };
+  return { version: "sample.1", ...(goes ? { live: liveOf(runs) } : {}), turns: some, earlier: (some[0]?.n ?? 1) - 1, boundaries: boundaries.filter((b) => some.some((turn) => turn.n === (b.beforeTurn ?? b.afterTurn))) };
 }
 
-function events(n: number, { steps = [], took = 0, answer }: Said) {
+export function eventsOf(n: number, { steps = [], took = 0, answer }: Said): Record<string, unknown>[] {
   const all: Record<string, unknown>[] = [{ type: "run-start" }];
   /** What was said and thought before a round, by which its calls find their place. */
   let blocks = 0;

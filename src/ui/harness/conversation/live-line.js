@@ -6,35 +6,10 @@
 // the turn made so far is on the line over the box (seen-line.js).
 import { h } from "../../lib/dom.js";
 import { ICONS } from "../lib/icons.js";
-import { formatWorkedFor, placeName, turnPhaseWords, turnStateWords, waitingWords } from "../lib/labels.js";
+import { formatWorkedFor } from "../lib/labels.js";
+import { liveLineOf } from "../lib/turn-words.js";
 import { agoShort } from "../../lib/format.js";
 import { ticking } from "./turn.js";
-
-/**
- * What the line says of a running turn: whether it waits for you, what it does now — a wait, what it waits for
- * (`waitingWords`); a call that runs, its own row above says —, the folder it works in where that is not the chat's,
- * when it started, and when it reached its coding agent (null before, or for
- * a turn Filament's loop runs).
- * While the page reads what a turn opened from elsewhere did so far (`loading`, lib/replay-hold.js), it says so: what
- * it holds aligned is still the replay's start.
- * @param {any} turn  the running turn: its `phase`, `aligned`, `startedAt`, `paused`, `loading`
- * @returns {{ asks: boolean, state: string, startedAt: number, sentAt: number | null }}
- */
-export function liveLineOf(turn) {
-  const al = turn?.loading ? null : turn?.aligned || null;
-  const asks = !!turn?.paused || !!al?.waiting?.length;
-  const st = al?.turnState;
-  // That the turn reached its agent the line's end says, and a retry's or a queue's reason its own row.
-  const now = st?.to === "sent" ? "" : waitingWords(st) || (st?.to === "waiting" ? "waiting" : turnStateWords(st));
-  const doing = asks ? "for your answer" : turn?.loading ? "loading what it did so far" : turnPhaseWords(turn?.phase) || now;
-  const state = [!asks && al?.place ? `in ${placeName(al.place.place)}` : "", doing].filter(Boolean).join(" · ");
-  return {
-    asks,
-    state,
-    startedAt: Number(turn?.startedAt) || Date.now(),
-    sentAt: Number(al?.sentAt) > 0 ? Number(al.sentAt) : null,
-  };
-}
 
 /** When the turn reached its agent, as the line says it: "just now", "17m ago". @param {number} ms */
 const reachedWords = (ms) => {

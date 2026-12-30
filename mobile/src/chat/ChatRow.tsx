@@ -1,12 +1,15 @@
 // The rows of a chat's page, each drawn by its kind, and the room between two of them.
-import { Component, memo, useEffect, type ReactNode } from "react";
+import { Component, memo, useEffect, useMemo, type ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
+import { lastThinkingLine } from "../../../src/ui/harness/lib/labels.js";
 import { Icon } from "../look/Icon";
 import { useColors } from "../look/Look";
 import { Arc } from "../look/Mark";
 import { digits, Words } from "../look/Words";
 import { Press } from "../parts/Press";
+import { useStore } from "../store/store";
 import { Answer } from "../words/Answer";
+import { liveAnswer } from "../words/live";
 import { Call, Group, Plan } from "./Call";
 import { Fault, FilesCard, Foot, Piece, Sites } from "./Foot";
 import { useHere } from "./here";
@@ -52,6 +55,7 @@ function Kind({ row }: { row: Row }) {
     case "fold": return <Fold row={row} />;
     case "text": return <Text row={row} />;
     case "thought": return <Thought row={row} />;
+    case "coming": return row.coming.block.type === "thinking" ? <Thinking row={row} /> : <Writing row={row} />;
     case "call": return <Call row={row} />;
     case "group": return <Group row={row} />;
     case "plan": return <Plan row={row} />;
@@ -92,6 +96,36 @@ const Thought = memo(function Thought({ row: { words, took, open, key } }: { row
         <Dot icon="brain" tone="purple" />
         <Words size={14.5} weight={600} style={styles.fill}>Thought{took ? <Words size={13.5} tone="l3">{`  ${took}`}</Words> : null}</Words>
         {words ? <Chevron open={open} /> : null}
+      </Press>
+      {open ? <View style={styles.opened}><Words selectable size={14} line={21} tone="l2">{words}</Words></View> : null}
+    </>
+  );
+});
+
+/** A text that is written now: each piece of it goes to its view by itself, and nothing else is drawn for it. */
+const Writing = memo(function Writing({ row: { coming, step } }: { row: RowOf<"coming"> }) {
+  const { go } = useHere();
+  const live = useMemo(() => liveAnswer(coming.now.get().words), [coming]);
+  useEffect(() => {
+    const say = () => live.say(coming.now.get().words);
+    say();
+    return coming.now.subscribe(say);
+  }, [coming, live]);
+  return <View style={step ? styles.among : null}><Answer live={live} onOpen={go} /></View>;
+});
+
+/** A thought that is thought now: folded, its newest words. */
+const Thinking = memo(function Thinking({ row: { coming, open, key } }: { row: RowOf<"coming"> }) {
+  const c = useColors();
+  const { chat } = useHere();
+  const words = useStore(coming.now, (now) => now.words);
+  return (
+    <>
+      <Press state={{ expanded: open }} onPress={() => chat.turn(key)} style={styles.line}>
+        <Dot tone="purple"><Arc size={13} color={c.purple} /></Dot>
+        <Words size={14.5} weight={600}>Thinking</Words>
+        <Words size={13.5} tone="l3" numberOfLines={1} ellipsizeMode="head" style={styles.fill}>{open ? "" : lastThinkingLine(words)}</Words>
+        <Chevron open={open} />
       </Press>
       {open ? <View style={styles.opened}><Words selectable size={14} line={21} tone="l2">{words}</Words></View> : null}
     </>

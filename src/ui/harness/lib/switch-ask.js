@@ -349,7 +349,7 @@ export function switchAsked(ask, kept = {}) {
  */
 
 /**
- * What the running turn does now, for when its next step comes (live-line.js `liveLineOf`): it waits for the person's
+ * What the running turn does now, for when its next step comes (turn-words.js `liveLineOf`): it waits for the person's
  * answer, a call of its runs, or it thinks.
  * @typedef {"asks" | "acting" | "thinking"} SwitchWaits
  */

@@ -7,8 +7,8 @@ import type { Kept } from "../store/kept";
 import { createStore, derive, type Reads } from "../store/store";
 import type { Wire } from "../wire/wire";
 import { createBehind, type Behind } from "./behind";
-import { createLaying } from "./lay";
-import { createReading, type Read } from "./reading";
+import { createLaying, keyOf } from "./lay";
+import { createReading, type Read, type Turn } from "./reading";
 import type { Row } from "./rows";
 
 /** How many are held: going back to a chat shows it as it was left. */
@@ -19,11 +19,12 @@ export type OpenChat = Pick<ReturnType<typeof createReading>, "older" | "near" |
   now: Reads<Read>;
   rows: Reads<readonly Row[]>;
   behind: Behind;
-  /** The parts of it that stand unfolded, by their rows' keys. */
-  unfolded: Reads<{ keys: ReadonlySet<string> }>;
+  /** The parts of it that stand unfolded, by their rows' keys. `mine`: the person did it last. */
+  unfolded: Reads<Unfolded>;
   /** Unfolds a part of it by its row's key, or folds it. */
   turn: (key: string) => void;
 };
+type Unfolded = { keys: ReadonlySet<string>; mine: boolean };
 type By = Readonly<Record<string, Feed>>;
 
 /** What a feed says of a chat that its words may have moved with. The step it is at is none of it. */
@@ -40,12 +41,20 @@ export function createOpenChats({ wire, kept, feeds }: { wire: Pick<Wire, "at" |
   let stops: (() => void)[] = [];
 
   function make({ machine, chain }: Place) {
-    const reading = createReading({ at: () => wire.at(machine), chain, page: { read: () => kept.page(machine, chain), keep: (page) => void kept.keepPage(machine, chain, page).catch(() => {}) } });
-    const unfolded = createStore<{ keys: ReadonlySet<string> }>({ keys: new Set() });
+    const unfolded = createStore<Unfolded>({ keys: new Set(), mine: false });
+    /** The work of the turn that ran last: it stands open as it comes, and until the next turn begins, unless the person folds it. */
+    let work = "";
+    const began = (turn: Turn) => {
+      const was = work;
+      work = `${keyOf(turn)}|fold`;
+      unfolded.set(({ keys }) => ({ keys: new Set([...keys, work].filter((key) => key === work || key !== was)), mine: false }));
+    };
+    const reading = createReading({ at: () => wire.at(machine), chain, began, page: { read: () => kept.page(machine, chain), keep: (page) => void kept.keepPage(machine, chain, page).catch(() => {}) } });
     const rows = derive([reading.now, unfolded], createLaying(reading.now, unfolded));
     return {
       ...reading, rows, unfolded, place: { machine, chain }, behind: createBehind({ at: () => wire.at(machine), chain }),
       turn(key: string) {
+        if (key === work) work = "";
         const opens = !unfolded.get().keys.has(key);
         const row = opens ? rows.get().find((one) => one.key === key) : null;
         // What it said while it worked is read as any part of the work is opened, whichever part the words are in.
@@ -53,7 +62,7 @@ export function createOpenChats({ wire, kept, feeds }: { wire: Pick<Wire, "at" |
         unfolded.set(({ keys }) => {
           const next = new Set(keys);
           if (!next.delete(key)) next.add(key);
-          return { keys: next };
+          return { keys: next, mine: true };
         });
       },
     };
