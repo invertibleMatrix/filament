@@ -4,6 +4,7 @@
 // is what it was worth. A figure nobody knows is "–", never $0. When the two agree (billed per token at the card) one
 // figure is said.
 import { cacheWriteCost } from "./cache-facts.js";
+import { usd as dollars } from "./figures.js";
 import { fmt } from "./format.js";
 
 /**
@@ -66,4 +67,25 @@ export function spendSplit(u, price) {
     { key: "input", label: "New input", usd: u.parts?.input ?? at(u.input, price.input), color: "var(--color-sys-blue)" },
   ];
   return parts.some((p) => p.usd > 0) ? parts : null;
+}
+
+/**
+ * What a chat has cost, as its Spend says it: `teams` what the teams beside it spent and how many ran; `total` paid,
+ * theirs with it, and `listTotal` the same at list price, none where the ledger keeps no list figure; `unknown`, the
+ * chat has requests and none of them has a price, paid or at list, and no team beside it spent — a chat that has made
+ * no request has spent nothing, which is known; `covered`, a plan paid for all of it: $0 says nothing of the work, and
+ * its list price is the figure; `words` that figure.
+ * @param {any} usage  the session view's `settings.usage`, or null
+ */
+export function spentOf(usage) {
+  const teams = usage?.teams || { usd: 0, listUsd: 0, runs: 0 };
+  const total = (Number(usage?.usd) || 0) + (Number(teams.usd) || 0);
+  /** @type {number | undefined} */
+  const listTotal = typeof usage?.listUsd === "number" ? Number(usage.listUsd) + (Number(teams.listUsd) || 0) : undefined;
+  const n = Number(usage?.requests) || 0;
+  const unknown = n > 0 && Math.max(Number(usage?.unpriced) || 0, Number(usage?.listUnpriced) || 0) >= n && !(total > 0) && !(Number(listTotal) > 0);
+  const covered = !(total > 0) && Number(listTotal) > 0;
+  const missing = usage?.missing;
+  const words = unknown ? (missing ? "Unpriced · Set price" : "—") : dollars(covered ? Number(listTotal) : total) + (missing ? " + unpriced" : "");
+  return { teams, total, listTotal, unknown, covered, words };
 }

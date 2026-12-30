@@ -34,8 +34,7 @@ describe("the meter's live figure", () => {
   test("the page feeds the meter from each round-start, and a finished turn's record clears the live figure", async () => {
     const { readFileSync } = await import("node:fs");
     const app = appSource();
-    assert.match(app, /if \(e\?\.type === "round-start" && Number\(e\.context\) > 0\) live\.meter = \{ tokens: Number\(e\.context\), base: live\.out \|\| 0 \};/);
-    assert.match(app, /if \(chat\.live === live && chatOf\(state\.currentId\) === chat\) composer\.setLiveHeld\(live\.meter\.tokens, live\.meter\);/, "the turn's own figure, shown while its chat is");
+    assert.match(app, /if \(chat\.live !== live \|\| chatOf\(state\.currentId\) !== chat\) return;\n[^}]*else if \(moved === "held"\) composer\.setLiveHeld\(live\.meter\.tokens, live\.meter\);/, "the turn's own figure, shown while its chat is");
     assert.equal((app.match(/^\s*meterHears\(chat, live, e\);/gm) || []).length, 2, "the sending page's run events and a followed turn's alike");
     const composer = readFileSync(new URL("../src/ui/harness/composer/composer.js", import.meta.url), "utf8");
     assert.match(composer, /setRecord\(rec, usage\) \{ setFigures\(\{[^}]*liveHeld: 0/, "the turn's record takes over from the live figure");

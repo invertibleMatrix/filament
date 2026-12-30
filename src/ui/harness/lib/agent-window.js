@@ -1,8 +1,9 @@
 // @ts-check
 // What fills a coding agent's window, as the server reads it (src/app/agent-window): the parts as the Context popover
-// and the page beside the chat draw them, and the newest answer for each chat, kept until the page lets the chat go.
+// and the page beside the chat draw them (lib/agent-parts.js), and the newest answer for each chat, kept until the page lets the chat go.
 import { api } from "./api.js";
 import { releasesWithChat } from "./release.js";
+export { DRAWN_PARTS, drawnParts } from "./agent-parts.js";
 
 /**
  * The server's answer, as the page reads it: `Piece`, one piece of the window, `ref` the place its words are asked by
@@ -15,32 +16,6 @@ import { releasesWithChat } from "./release.js";
  *   cuts: number, more: boolean, last: { at: number, turn: number | null, trigger: string, before: number, after: number, back: number, summary: number } | null,
  *   pieces?: Piece[], stretches?: Cut[] }} WindowNow
  */
-/**
- * The parts as they are drawn, each of one or more kinds of piece, in the colour the loop's meter gives the like of it.
- * @typedef {{ id: string, parts: readonly string[], color: string, label: (who: string) => string, title: string }} DrawnPart
- */
-/** @type {readonly DrawnPart[]} */
-export const DRAWN_PARTS = Object.freeze([
-  { id: "own", parts: ["own", "tools"], color: "var(--color-sys-gray)", label: (who) => `${who}'s own`, title: "Its own instructions and reminders, and its own tools" },
-  { id: "files", parts: ["files"], color: "var(--color-sys-yellow)", label: () => "Files it reads by itself", title: "The instruction files and skills it reads as it starts: AGENTS.md, CLAUDE.md" },
-  { id: "filament", parts: ["filament"], color: "var(--color-sys-pink)", label: () => "From Filament", title: "What Filament put in: its context, memory, its tools, and each note as the agent worked" },
-  { id: "mcp", parts: ["mcp"], color: "var(--color-sys-indigo)", label: () => "MCP servers' tools", title: "The tools of the MCP servers this chat uses" },
-  { id: "summary", parts: ["summary"], color: "var(--color-sys-teal)", label: () => "Summary of earlier turns", title: "What its last compaction left of the turns before it" },
-  { id: "messages", parts: ["person", "agent"], color: "var(--color-sys-blue)", label: () => "Messages", title: "Yours, and its answers" },
-  { id: "work", parts: ["work"], color: "var(--color-sys-cyan)", label: () => "Tool work", title: "Each tool call and what came back" },
-  { id: "thinking", parts: ["thinking"], color: "var(--color-sys-purple)", label: () => "Thinking", title: "Its own thinking, as it carries it on" },
-  { id: "rest", parts: ["rest"], color: "", label: () => "Not itemised", title: "What it counts beyond what Filament can see" },
-]);
-
-/** The drawn parts that hold anything, each with its tokens. @param {WindowNow | null | undefined} w @returns {(DrawnPart & { tokens: number, n: number })[]} */
-export function drawnParts(w) {
-  if (!w) return [];
-  return DRAWN_PARTS.map((d) => {
-    const of = w.parts.filter((p) => d.parts.includes(p.part));
-    return { ...d, tokens: of.reduce((n, p) => n + p.tokens, 0), n: of.reduce((n, p) => n + p.n, 0) };
-  }).filter((d) => d.tokens > 0);
-}
-
 /** @typedef {{ last: WindowNow | null, at: number, asked: Promise<WindowNow | null> | null }} Kept */
 /** @type {Map<string, Kept>} */
 const kept = new Map();

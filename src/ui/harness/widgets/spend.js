@@ -13,7 +13,7 @@
 // and nothing said what — has no pill and no "$0.00", and the cache's share and savings are said where its requests'
 // usage said their cache numbers (lib/cache-facts.js) and their models had a price.
 import { h, morphChildren } from "../../lib/dom.js";
-import { listDiffers, byModelRows, spendSplit } from "../../lib/cost.js";
+import { listDiffers, byModelRows, spendSplit, spentOf } from "../../lib/cost.js";
 import { planTag } from "../../lib/accounts.js";
 import { hitOf, promptOf, seenPrompt } from "../../lib/cache-facts.js";
 import { prettyModel } from "../lib/families.js";
@@ -37,31 +37,16 @@ export function spendWidget(ctx, io = {}) {
   /** Draws the open popover's body again. @type {(() => void) | null} */
   let painter = null;
   const usage = () => ctx.view()?.settings?.usage || null;
-  /** The teams beside the chat: what their chats spent, and how many ran. */
-  const teams = () => usage()?.teams || { usd: 0, listUsd: 0, runs: 0 };
-  const total = () => (Number(usage()?.usd) || 0) + (Number(teams().usd) || 0);
-  /** The same at list price; none where the ledger keeps no list figure. @returns {number | undefined} */
-  const listTotal = () => (typeof usage()?.listUsd === "number" ? Number(usage()?.listUsd) + (Number(teams().listUsd) || 0) : undefined);
-  /**
-   * The total is not known: the chat has requests and none of them has a price, paid or at list, and no team beside it
-   * spent. A chat that has made no request has spent nothing, which is known.
-   */
-  const unknown = () => {
-    const u = usage();
-    const n = Number(u?.requests) || 0;
-    return n > 0 && Math.max(Number(u?.unpriced) || 0, Number(u?.listUnpriced) || 0) >= n && !(total() > 0) && !(Number(listTotal()) > 0);
-  };
-  /** A plan paid for all of it: $0 says nothing of the work, and its list price is the figure. */
-  const covered = () => !(total() > 0) && Number(listTotal()) > 0;
+  const spent = () => spentOf(usage());
+  const teams = () => spent().teams;
+  const total = () => spent().total;
+  const listTotal = () => spent().listTotal;
+  const unknown = () => spent().unknown;
+  const covered = () => spent().covered;
+  const totalWords = () => spent().words;
   const planWords = () => {
     const plan = planTag(ctx.accounts?.session()?.account?.identity);
     return `your ${plan ? `${plan} ` : ""}plan`;
-  };
-  /** The total as the pill, the hero and the tile say it. */
-  const totalWords = () => {
-    const missing = usage()?.missing;
-    if (unknown()) return missing ? "Unpriced · Set price" : "—";
-    return usd(covered() ? Number(listTotal()) : total()) + (missing ? " + unpriced" : "");
   };
 
   /** @param {typeof h} m @param {() => void} close */

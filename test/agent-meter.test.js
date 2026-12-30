@@ -13,6 +13,7 @@ import { createAgentRun } from "../src/app/agent-run.js";
 import { heldFigure, windowFacts, windowFace, lineWindowOf, contextSources, windowParts, factsAfterCompaction, factsAfterBoundary, factsOfFreshStart } from "../src/ui/harness/lib/context-figures.js";
 import { predictNextRead } from "../src/ui/harness/lib/cache-words.js";
 import { WIDGETS } from "../src/ui/harness/widgets/registry.js";
+import { gaugeHeard, wroteNow } from "../src/ui/harness/lib/live-gauge.js";
 import { createSpeedMeter, speedNumber, speedWords, EASE_MS, LIVE_MS, pausesWriting } from "../src/ui/harness/lib/speed.js";
 import { fakeH, fakeDrawIn, textOf, buttonsOf } from "./helpers/fake-dom.js";
 import { stubDocument } from "./helpers/dom-stub.js";
@@ -588,21 +589,20 @@ describe("the speed gauge (AH-S1)", () => {
 
   test("the page: each turn keeps its own figures; the meter and the gauge are the shown chat's; a command keeps the speed before it", () => {
     const app = appSource();
-    assert.match(app, /else if \(e\?\.type === "held" && Number\(e\.tokens\) > 0\) live\.meter = \{ tokens: Number\(e\.tokens\), window: e\.window \?\? null, exact: e\.exact !== false, base: live\.out \|\| 0 \};/);
     assert.doesNotMatch(app, /\blive\.held = /, "the meter's figure never takes the place of the messages the turn holds (`live.held`)");
     assert.match(app, /paintMeter\(chat\);\n {2}paintSpeed\(chat\);/, "a chat shown again: its meter and its gauge");
     const meter = app.slice(app.indexOf("function paintMeter(chat)"), app.indexOf("function meterBack(live)"));
     assert.match(meter, /composer\.setUsedAt\(chat\.live\?\.usedAt \|\| null\);\n {2}if \(chat\.live\) meterBack\(chat\.live\);/, "every meter repaint restores the running turn's own figures");
     // Each model call's prompt is kept on its chat, past the turn's end, and is the Cache's last request where it shows.
-    assert.match(app, /if \(e\?\.type === "round-cache"\) \{\n\s+const call = callOf\(e\);\n\s+if \(!call\) return;\n\s+chat\.lastCall = call;\n\s+if \(chatOf\(state\.currentId\) === chat\) composer\.setCall\(call\);\n\s+return;\n\s+\}/);
+    assert.match(app, /if \(moved === "call"\) \{\n\s+chat\.lastCall = live\.call;\n\s+if \(chatOf\(state\.currentId\) === chat\) composer\.setCall\(live\.call\);\n/);
     assert.match(app, /composer\.setRecord\(rec, [^\n]+\);\n {2}composer\.setCall\(chat\.lastCall \|\| null\);/, "a chat shown again: its own newest call, never another chat's");
     // (fails before: yes — the owner's of 12-19: the gauge measured on its own; the run's figure is the tray's)
-    assert.match(app, /if \(e\?\.type === "speed"\) \{\n\s+speedOf\(chat, live\)\.heard\(Number\(e\.tps\), Date\.now\(\)\);\n\s+paintSpeed\(chat\);\n\s+return;\n\s+\}/);
+    assert.match(app, /else if \(moved === "speed"\) \{\n\s+speedOf\(chat, live\)\.heard\(live\.tps, Date\.now\(\)\);\n\s+paintSpeed\(chat\);\n/);
     assert.doesNotMatch(app, /\.wrote\(|\.sample\(|createSpeedWindow/, "nothing of the page's own measure is left");
     assert.equal((app.match(/measureReply\(chat, live\);/g) || []).length, 3, "the sending page's stream and a followed turn's alike, and the calls a round writes");
     // (fails before: yes — the owner's report of 10-27: the meter stood still while an agent wrote a file — a call's input
     // never reached the page)
-    assert.match(app, /if \(e\?\.type === "round-writing"\) \{\n\s+\(live\.callChars \|\|= \{\}\)\[String\(e\.round\)\] = Number\(e\.chars\) \|\| 0;\n\s+measureReply\(chat, live\);/);
+    assert.match(app, /else if \(moved === "chars"\) measureReply\(chat, live\);/);
     assert.match(app, /return \(live\.speed \|\|= createSpeedMeter\(chat\.speedOn === speedKey\(live\) \? chat\.speed \|\| null : null\)\);/, "the chat's figure on the model that runs the reply is where it starts");
     assert.match(app, /chat\.speed = settled;\n\s+chat\.speedOn = speedKey\(live\);/);
     assert.match(app, /live\.speedTick = setTimeout\(\(\) => \{\n\s+live\.speedTick = 0;\n\s+if \(chat\.live === live\) paintSpeed\(chat\);\n\s+\}, SPEED_TICK_MS\);/, "drawn again on its own while the reply runs, so it glides");
@@ -614,6 +614,38 @@ describe("the speed gauge (AH-S1)", () => {
     const composer = source("src/ui/harness/composer/composer.js");
     assert.match(composer, /const coder = !!viewSettings\?\.engine\?\.coder && !!inForce && \(effortLane\(inForce\)\?\.base \|\| inForce\) === raw;\n\s+modelIsAgent = coder \|\| modelRows\.some/);
   });
+});
+
+test("a turn's events move its figures, each its own, and what says nothing leaves them as they were", () => {
+  /** @type {any} */
+  const live = {};
+  const heard = (/** @type {any} */ e) => gaugeHeard(live, e);
+  assert.equal(heard({ type: "round-start", round: 1 }), "", "a round that says no measure");
+  assert.equal(heard({ type: "round-start", round: 1, context: 4000 }), "held");
+  assert.deepEqual(live.meter, { tokens: 4000, base: 0 });
+  // What it wrote: its words, its thinking and the input of the calls it writes, each call once however often it is said.
+  assert.equal(heard({ type: "round-writing", round: 1, chars: 200 }), "chars");
+  assert.equal(heard({ type: "round-writing", round: 1, chars: 600 }), "chars");
+  assert.equal(wroteNow(live, [{ text: "a".repeat(100) }, { text: "b".repeat(100) }, {}]), 800);
+  assert.ok(live.out > 0);
+  // An agent's own count, with what was written until it came.
+  assert.equal(heard({ type: "held", tokens: 9000, window: 200_000 }), "held");
+  assert.deepEqual(live.meter, { tokens: 9000, window: 200_000, exact: true, base: live.out });
+  assert.equal(heard({ type: "held", tokens: 9500, exact: false }), "held");
+  assert.equal(live.meter.exact, false);
+  assert.equal(heard({ type: "held", tokens: 0 }), "", "no count is no figure: the one before it stands");
+  assert.equal(live.meter.tokens, 9500);
+  assert.equal(heard({ type: "window", window: 1_000_000, source: "listed" }), "window");
+  assert.deepEqual(live.window, { window: 1_000_000, source: "listed", usable: null });
+  assert.equal(heard({ type: "switched", model: "codex/gpt-6-terra" }), "model");
+  assert.equal(live.model, "codex/gpt-6-terra");
+  assert.equal(heard({ type: "round-cache", input: 10, cacheRead: 90, ts: 5 }), "call");
+  assert.deepEqual(live.call, { input: 10, cacheRead: 90, cacheWrite: 0, at: 5 });
+  assert.equal(heard({ type: "round-cache" }), "", "a call that counted no prompt");
+  assert.equal(live.call.at, 5);
+  assert.equal(heard({ type: "speed", tps: 42 }), "speed");
+  assert.equal(live.tps, 42);
+  assert.equal(heard({ type: "tool-start" }), "");
 });
 
 // (fails before: yes — the Hunter's find of 10-27: only a round's tools and its next round stopped the writing, so the

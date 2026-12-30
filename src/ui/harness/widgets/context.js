@@ -25,7 +25,7 @@ import { prettyModel } from "../lib/families.js";
 import { menu } from "../lib/ui.js";
 import { head, ringSvg, legend, link, note, slider, icon, tok, pct, ago, kids, stackBar, barStrip } from "./kit.js";
 import { drawnParts } from "../lib/agent-window.js";
-import { agentPointOf, factsHeld, heldFromUsage, lineFromWords, lineSentence, lineWindowOf, LINE_STOPS, moveSentence, NO_LIVE, onBand, roomChoices, stopOffered, windowAsk, windowFace, windowFacts, windowParts, windowTokensOf } from "../lib/context-figures.js";
+import { agentCountNote, agentPointOf, factsHeld, heldFromUsage, lineFromWords, lineSentence, lineWindowOf, LINE_STOPS, moveSentence, NO_LIVE, onBand, roomChoices, roomSaid, stopOffered, windowAsk, windowFace, windowFacts, windowParts, windowTokensOf } from "../lib/context-figures.js";
 import { foldColumns } from "../lib/overview.js";
 import { LINE_MIN, LINE_MAX, foldOfferWords, isClientView } from "../lib/room-ways.js";
 import { compactionParts } from "./compaction.js";
@@ -128,62 +128,11 @@ export function contextWidget(ctx, io = {}) {
   /** The side that answered last, as the page names it: a coding agent by its login's title, a model as the pickers
    *  name it; null before the move says it. @param {import("./registry.js").MeterMove} mv */
   const movedFrom = (mv) => (!mv.from ? null : mv.fromAgent ? mv.from : modelName(mv.from));
-  /** The room before the line, in the words a person would use: the pill's title, and the popover's sentence where it
-   *  draws no line (no window known, no line, nothing counted yet) — or, where the next message moves the chat to another
-   *  reader, that move (X12 D2). */
   const loopEstimate = "Filament estimates new material and uses the provider’s count for unchanged history when available.";
-  const roomSentence = () => {
-    const moving = moveWords();
-    if (moving) return moving;
-    // A move weighed again: the figure is the side that answered last's, and no line of its judges it.
-    if (face().next) return "";
-    const f = figure();
-    const wf = facts();
-    const l = line();
-    // An agent that has counted nothing yet has no room to speak of.
-    if (agent() && !f.known) return "";
-    // No window: a draft needs no sentence (the legend says what the count is); a session's model without one does.
-    if (!wf.window) return !f.known ? "" : agent() ? `${tok(f.tokens)} tokens held — the agent hasn't named its window.` : `${tok(f.tokens)} tokens held — this model's window isn't known, so there's no line to measure against.`;
-    if (!l) return `${tok(Math.max(0, wf.window - f.tokens))} left in the window.`;
-    const room = l.tokens - f.tokens;
-    if (room <= 0) return ask()
-      ? `Past the compaction line (${l.percent}%) — your next message asks how to make room first.`
-      : `Past the compaction line (${l.percent}%) — your next message makes room first.`;
-    return `${tok(room)} of room before compaction at ${l.percent}%.`;
-  };
+  const roomSentence = () => roomSaid(ctx.view(), live(), { ask: ask(), moving: moveWords() });
 
-  /**
-   * What the figure is in an agent's session (HarnessV3-ACP AC3-5; after a compaction, AC5-8): `note`, where it changes
-   * what a person would do — nothing counted, a compaction that named nothing, Filament's copy after a switch — in the
-   * popover's body; `how`, how an ordinary count is counted, the figure's title (HarnessV4_Tasks U3, V4-D212: a paragraph
-   * on every open said what the number already showed).
-   * @param {any} l  the live figures @param {{ known: boolean, estimated?: boolean }} f
-   * @returns {{ note: string, how: string }}
-   */
-  const agentNote = (l, f) => {
-    if (!l.rec && l.facts?.unsaid) return { note: "The agent compacted its context and didn't say what it holds now — it counts again at its next turn.", how: "" };
-    if (!f.known) return { note: "The agent counts its context after its first model call.", how: "" };
-    // After a turn that filled the agent's context (the owner's of 12-03): the figure is Filament's copy, which the
-    // agent's fresh session starts from.
-    if (!l.rec && l.facts?.freshStart) {
-      const who = String(ctx.accounts?.session?.()?.agentName || "the agent");
-      const carry = nameIn(CARRY_WORDS, String(ctx.view()?.settings?.effective?.context?.carry || "plain"));
-      return { note: `An estimate: ${who}'s context filled up, so that session can go on no further. Its next turn starts a fresh session from Filament's copy, earlier turns carried as ${carry}; it adds its own prompt and tools.`, how: "" };
-    }
-    if (!l.rec && l.facts?.afterCompaction)
-      return {
-        note: l.facts.context?.source === "agent"
-          ? l.facts.context.estimated
-            ? "About what the agent holds after its compaction: its own figure and what its prompt and tools took last time. Its next request counts it."
-            : "What the agent holds after its compaction."
-          : "An estimate after the compaction: the agent's next turn starts afresh from it, as Filament composes it — the agent adds its own prompt and tools.",
-        how: "",
-      };
-    if (f.estimated) return { note: "", how: "An estimate — this agent doesn't report its context, so Filament counts it from what it saw go in." };
-    if (l.streaming && Number(l.liveHeld) > 0) return { note: "", how: "The agent's own count as of its newest model call, and what it has written since. Its count at the turn's end replaces it." };
-    if (l.streaming) return { note: "", how: "Where the agent's last turn ended, and what it has written since — its count for this turn arrives as it works." };
-    return { note: "", how: "The agent's own count, as its last turn ended." };
-  };
+  /** How its count was made, or what changes what a person would do (`agentCountNote`). @param {any} l  the live figures @param {{ known: boolean, estimated?: boolean }} f */
+  const agentNote = (l, f) => agentCountNote(l, f, { who: String(ctx.accounts?.session?.()?.agentName || "the agent"), carry: String(ctx.view()?.settings?.effective?.context?.carry || "plain") });
 
   const flat = () => ctx.view()?.settings?.flat || {};
   const eff = () => ctx.view()?.settings?.effective?.context || {};

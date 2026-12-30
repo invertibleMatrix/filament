@@ -1,11 +1,10 @@
 // @ts-check
 // The context meter and the reply's speed: how full the chat's window is after each turn and as the next is composed, what
 // each part weighs, and how fast words come.
-import { fmt } from "../../lib/format.js";
 import { api } from "../lib/api.js";
 import { state, chatOf } from "../state.js";
 import { VISIT } from "../lib/visit.js";
-import { callOf } from "../lib/cache-words.js";
+import { gaugeHeard, wroteNow } from "../lib/live-gauge.js";
 import { recordHeld, factsHeld, factsAfterCompaction, factsAfterBoundary, factsOfFreshStart } from "../lib/context-figures.js";
 import { turnRecord } from "../lib/labels.js";
 import { createSpeedMeter, pausesWriting } from "../lib/speed.js";
@@ -152,44 +151,19 @@ export function createMeter(page) {
    * @param {any} chat @param {any} live @param {any} e  one of the turn's run events
    */
   function meterHears(chat, live, e) {
-    if (e?.type === "round-cache") {
-      const call = callOf(e);
-      if (!call) return;
-      chat.lastCall = call;
-      if (chatOf(state.currentId) === chat) composer.setCall(call);
-      return;
-    }
-    // How fast the turn's model writes, as the server measures it for the tray too (lib/speed.js).
-    if (e?.type === "speed") {
-      speedOf(chat, live).heard(Number(e.tps), Date.now());
-      paintSpeed(chat);
-      return;
-    }
-    // The calls a round writes, as the model writes their input (a file's whole text, an edit): writing all the same, so
-    // the gauge measures it with the words (the owner's word of 10-27).
-    if (e?.type === "round-writing") {
-      (live.callChars ||= {})[String(e.round)] = Number(e.chars) || 0;
-      measureReply(chat, live);
-      return;
-    }
-    // What the turn runs on, as its run says it: the model its rounds go to from a switch it took, and the window it runs
-    // against, said at its start and again at that switch (the owner's of 12-05).
-    if (e?.type === "switched" || e?.type === "window") {
-      const shown = chat.live === live && chatOf(state.currentId) === chat;
-      if (e.type === "switched") {
-        if (typeof e.model === "string" && e.model) live.model = e.model;
-        if (shown) runMoved();
-        return;
-      }
-      live.window = { window: Number(e.window) > 0 ? Number(e.window) : null, source: e.source ?? null, usable: Number(e.usable) > 0 ? Number(e.usable) : null };
-      if (shown) composer.setRunWindow(live.window);
-      return;
-    }
+    const moved = gaugeHeard(live, e);
     if (pausesWriting(e)) live.speed?.pause();
-    if (e?.type === "round-start" && Number(e.context) > 0) live.meter = { tokens: Number(e.context), base: live.out || 0 };
-    else if (e?.type === "held" && Number(e.tokens) > 0) live.meter = { tokens: Number(e.tokens), window: e.window ?? null, exact: e.exact !== false, base: live.out || 0 };
-    else return;
-    if (chat.live === live && chatOf(state.currentId) === chat) composer.setLiveHeld(live.meter.tokens, live.meter);
+    if (moved === "call") {
+      chat.lastCall = live.call;
+      if (chatOf(state.currentId) === chat) composer.setCall(live.call);
+    } else if (moved === "speed") {
+      speedOf(chat, live).heard(live.tps, Date.now());
+      paintSpeed(chat);
+    } else if (moved === "chars") measureReply(chat, live);
+    if (chat.live !== live || chatOf(state.currentId) !== chat) return;
+    if (moved === "model") runMoved();
+    else if (moved === "window") composer.setRunWindow(live.window);
+    else if (moved === "held") composer.setLiveHeld(live.meter.tokens, live.meter);
   }
 
   /** The chats whose Browser pane opened by itself, on their agent's first browser call: once each (BR-D11). @type {Set<string>} */
@@ -243,9 +217,7 @@ export function createMeter(page) {
 
   /** The streaming reply, measured now: its words and thinking, and the input of the calls its rounds wrote. @param {any} chat @param {any} live */
   function measureNow(chat, live) {
-    const calls = Object.values(live.callChars || {}).reduce((/** @type {number} */ n, /** @type {any} */ c) => n + (Number(c) || 0), 0);
-    const chars = calls + (live.reply?.blocks || []).reduce((/** @type {number} */ n, /** @type {any} */ b) => n + (b.text || "").length, 0);
-    live.out = fmt.tokens(chars);
+    const chars = wroteNow(live, live.reply?.blocks);
     const at = Date.now();
     // The model writing is the cache in use: the Cache instrument counts its life from the newest moment, to the second.
     if (chars !== (live.measuredChars ?? 0) && at - (Number(live.usedAt) || 0) >= 1000) live.usedAt = at;

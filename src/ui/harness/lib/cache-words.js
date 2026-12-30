@@ -1,10 +1,14 @@
 // @ts-check
 // How warm a chat's cache is and what its next turn reads of it, in figures and words, for the Cache instrument
 // (widgets/cache.js) and for the phone's app.
-import { promptOf } from "../../lib/cache-facts.js";
-import { clock } from "../../lib/figures.js";
+import { cacheSaid, cacheTouched, hitOf, promptOf, reportedCacheTtlMs, seenPrompt } from "../../lib/cache-facts.js";
+import { clock, spanWords, usd } from "../../lib/figures.js";
+import { ranTurns } from "./overview.js";
 
 export const FIVE_MIN_MS = 300_000;
+export const HOUR_MS = 3_600_000;
+/** A share of the session's prompt, to a tenth: 99.3% and 99.9% are not one thing. */
+export const sessionPercent = new Intl.NumberFormat("en-US", { style: "percent", minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 /**
  * A model call's prompt as its run said it (`round-cache`), and when — the log's time, else the page's now: the Cache
@@ -74,4 +78,164 @@ export function warmthOf(s, lastAt, now, o = {}) {
   const left = Number(lastAt) + ttlMs - now;
   if (left > 0 && s?.state !== "cold") return warm(left);
   return cold();
+}
+
+/**
+ * What the page knows of a chat's cache, read each time it is asked: `usage` its ledger and `setting` its lifetime, as
+ * its settings say them (`settings.usage`, `settings.cache`); `live` the composer's live figures; `turns` its turns;
+ * `state` the main agent's cache state.
+ * @param {{ usage: () => any, setting: () => any, live: () => any, turns: () => readonly any[], state: () => any }} o
+ */
+export function cacheOf({ usage, setting, live, turns, state }) {
+  /**
+   * Whether the chat's next request goes elsewhere than its ledger's last one went — another model, another agent —,
+   * as its settings say of that very request (`cache.same`, its `at` the request's): what that request left in a cache
+   * is not the next one's to read. Not known of a request newer than the settings' answer.
+   */
+  const moved = () => {
+    const s = setting()?.same;
+    const booked = usage()?.last;
+    return !!s && s.is === false && !!booked && Number(s.at) === Number(booked.at);
+  };
+  /**
+   * The last request's tokens: the newest model call the page knows — the running turn's, as its run says each one
+   * (`round-cache`, kept on the chat after the turn; a run says the calls whose usage carried their cache numbers), or
+   * the session ledger's newest, whichever came later — else, with neither, the reply's own record (a turn's record
+   * sums its calls, so it stands in only where nothing else counted). Null while a turn runs where the chat moved to
+   * and no call of its own has been said: its requests are the newest, and nothing has said their numbers.
+   */
+  const last = () => {
+    const now = live();
+    const call = now?.call || null;
+    const booked = usage()?.last || null;
+    const ledger = booked && promptOf(booked) > 0 ? booked : null;
+    if (call && !(Number(ledger?.at) > Number(call.at))) return { ...call, cacheSeen: true };
+    if (ledger && now?.streaming && moved()) return null;
+    if (ledger) return ledger;
+    const rec = now?.rec;
+    return rec?.tokens && promptOf(rec.tokens) > 0 ? rec.tokens : booked;
+  };
+  /**
+   * When the newest request the page knows of ran — and, while a turn runs, its newest use of the cache: its start and
+   * each moment its model wrote (`usedAt`). A read refreshes the cache's lifetime, so its warmth runs from it.
+   */
+  const lastAt = () => {
+    const now = live();
+    return Math.max(Number(now?.call?.at) || 0, Number(usage()?.last?.at) || 0, now?.streaming ? Number(now.usedAt) || 0 : 0) || null;
+  };
+  /** The newest request said its cache numbers, so the card has a ring to draw. */
+  const said = () => cacheSaid(last());
+  /** The turns the charts draw whose usage said cache numbers. */
+  const saidTurns = () => ranTurns(turns()).filter((x) => cacheSaid(x.facts?.tokens));
+  /** Some request of the chat said its cache numbers: Overview keeps the tile, and the card has a record to show. */
+  const ever = () => said() || cacheSaid(usage()) || saidTurns().length > 0;
+  const lastHit = () => hitOf(last());
+  /** The share read from the cache over the session, of the requests that said theirs. */
+  const sessionHit = () => hitOf(usage());
+  /** Whether every prompt token of the session came with cache numbers: the average is the session's, else of those that did. */
+  const whole = () => {
+    const u = usage();
+    return !!u && seenPrompt(u) >= promptOf(u);
+  };
+  /** What the cache saved, where the ledger can say: the calls whose saving is known (one begun before that count says a figure alone). */
+  const saved = () => {
+    const u = usage();
+    return u && (u.savedRequests ?? Number(u.savedUsd)) ? usd(u.savedUsd) : null;
+  };
+  /** The session's model is a coding agent's: it keeps its own conversation, and Filament never shapes it. */
+  const agent = () => !!live()?.agent;
+  /**
+   * No request has gone where the chat's next one goes — none yet, or the chat has moved since a newest one that gave
+   * no numbers — and that request is one Filament's own agent marks for its provider's cache (the chat's setting can
+   * choose its lifetime). The card can set the lifetime before the first request.
+   */
+  const ahead = () => !said() && !agent() && !!setting()?.settable && (!(Number(usage()?.requests) > 0) || moved());
+  /** The lifetime the newest request's writes asked for, where its run or the ledger said (a coding agent's own markers). */
+  const callTtl = () => Number(last()?.ttlMs) || 0;
+  /**
+   * The life of the cache the newest turn that wrote one left, as its provider split its writes (`cacheWrite1h`), of
+   * the turns the newest one's model and upstream answered; 0 where none says, and where the chat has moved since: a
+   * turn of another model says nothing of this one's cache. A lifetime chosen since moves only the next turn's.
+   */
+  const writtenTtl = () => {
+    if (moved()) return 0;
+    const ran = ranTurns(turns()).reverse();
+    const on = ran[0]?.facts;
+    for (const x of ran) {
+      if (x.facts?.model !== on?.model || x.facts?.upstream !== on?.upstream) break;
+      const t = x.facts?.tokens;
+      const ms = reportedCacheTtlMs(t);
+      if (ms) return ms;
+    }
+    return 0;
+  };
+  /**
+   * How long the provider keeps the cache the newest request touched, where something says: the request's own calls,
+   * else what the last writes had, else the markers Filament's own agent adds (the chat's setting, where it can
+   * choose). 0 where nothing does — a coding agent that says none, a provider that caches by itself.
+   */
+  const life = () => callTtl() || writtenTtl() || (!agent() && setting()?.settable ? (setting().ttl === "1h" ? HOUR_MS : FIVE_MIN_MS) : 0);
+  /** The newest request is the ledger's, and the chat has moved since: its figures are another model's cache. */
+  const stale = () => moved() && !!usage()?.last && last() === usage().last;
+  /**
+   * Whether the newest request's cache has a clock and a prediction: it said its numbers, it read or wrote the cache,
+   * the chat's next request goes where it went, and something says how long that cache is kept.
+   */
+  const timed = () => {
+    const t = last();
+    return cacheSaid(t) && cacheTouched(t) && !stale() && life() > 0;
+  };
+  /**
+   * The longest the cache the newest request touched can be kept, where nothing says its lifetime: a coding agent's,
+   * as the chat's settings say it (`cache.atMost`: the longest any provider keeps one, the clock the question before a
+   * message into an idle session asks by). 0 where its lifetime is said, and where nothing bounds it.
+   */
+  const atMost = () => (life() > 0 ? 0 : Number(setting()?.atMost) || 0);
+  /** How long ago the newest request ran. */
+  const idle = () => Math.max(0, Date.now() - Number(lastAt()));
+  /**
+   * The newest request's cache is gone whichever lifetime it had: it said its numbers and touched the cache, the
+   * chat's next request goes where it went, nothing says how long that cache is kept — and it ran longer ago than any
+   * is. Not while a turn runs: its requests read the cache as they go, and say what they found.
+   */
+  const lapsed = () => {
+    const t = last();
+    return atMost() > 0 && lastAt() != null && !live()?.streaming && cacheSaid(t) && cacheTouched(t) && !stale() && idle() >= atMost();
+  };
+  /** Why the newest request's cache has no clock, in the card's words and the tile's; none where it has one. */
+  const untimed = () => {
+    const t = last();
+    if (!cacheSaid(t) || timed()) return null;
+    if (stale()) return { words: "The chat has moved to another model since this request, so its next turn reads none of this cache.", short: "the chat moved to another model" };
+    if (!cacheTouched(t)) return { words: "This request read nothing from the cache and wrote nothing to it.", short: "nothing was cached" };
+    if (lapsed()) return { words: `This request ran ${spanWords(idle())} ago, and no provider keeps a prompt cache longer than ${spanWords(atMost())}: it has gone cold, so the next turn writes the whole prompt again.`, short: `idle ${spanWords(idle())}` };
+    return { words: "Nothing says how long this cache is kept, so there is no countdown and no forecast.", short: "its lifetime is not known" };
+  };
+  const warmth = () => {
+    const snapshot = state();
+    const inFlight = !!live()?.streaming;
+    const newer = inFlight && live()?.call && callTtl() && callTtl() !== Number(snapshot.ttlMs);
+    return warmthOf(newer ? { state: "none", ttlMs: 0, leftMs: 0 } : snapshot, lastAt(), Date.now(), { inFlight, ttlMs: life() });
+  };
+  /** The cache has expired since the last request: the pill's rate is history, not what the next turn will get. */
+  const coldNow = () => (timed() && !warmth().warm) || lapsed();
+  /** That it is cold, in the words its clock gives — or, with no clock, how long it has been idle. */
+  const coldWords = () => (lapsed() ? `Cold — idle ${spanWords(idle())}` : warmth().words);
+  /** The first request writes the cache, so a low rate only warns after it. @param {number | null} hit */
+  const poor = (hit) => hit != null && hit < 0.5 && (Number(usage()?.requests) || 0) > 1;
+
+  /** The session's hit rate in words; "—" where none of its requests said theirs. */
+  const average = () => {
+    const x = sessionHit();
+    return x == null ? "—" : sessionPercent.format(x);
+  };
+  /** How long it stays warm, in the pill's words, in minutes: the strip is drawn again every five seconds, and a clock there would jump. */
+  const kept = () => {
+    if (lapsed()) return "gone cold";
+    if (!timed()) return "";
+    const w = warmth();
+    return w.warm ? `warm ${Math.max(1, Math.ceil(w.leftMs / 60_000))} min` : "gone cold";
+  };
+
+  return { moved, average, kept, last, lastAt, said, ever, lastHit, sessionHit, whole, saved, agent, ahead, callTtl, writtenTtl, stale, timed, lapsed, untimed, warmth, coldNow, coldWords, poor };
 }

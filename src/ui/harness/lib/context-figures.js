@@ -520,3 +520,61 @@ export function stopOffered(s) {
   if (s.point?.step && (own == null || s.line.tokens < own)) return false;
   return !(own != null && s.held >= own);
 }
+
+/**
+ * The room before the line, in the words a person would use, where no line is drawn (no window known, no line, nothing
+ * counted yet) — or, where the next message moves the chat to another reader, that move (X12 D2).
+ * @param {any} view  the session view @param {any} live  the composer's live figures
+ * @param {{ ask: boolean, moving: string }} o  `ask`: a message past the line asks first; `moving`: the move that waits, in words (`moveSentence`)
+ */
+export function roomSaid(view, live, { ask, moving }) {
+  if (moving) return moving;
+  const f = windowFace(view, live);
+  const agent = !!live?.agent;
+  // A move weighed again: the figure is the side that answered last's, and no line of its judges it.
+  if (f.next) return "";
+  // An agent that has counted nothing yet has no room to speak of.
+  if (agent && !f.known) return "";
+  // No window: a draft needs no sentence (the legend says what the count is); a session's model without one does.
+  if (!f.window) return !f.known ? "" : agent ? `${tok(f.tokens)} tokens held — the agent hasn't named its window.` : `${tok(f.tokens)} tokens held — this model's window isn't known, so there's no line to measure against.`;
+  const l = f.line;
+  if (!l) return `${tok(Math.max(0, f.window - f.tokens))} left in the window.`;
+  const room = l.tokens - f.tokens;
+  if (room <= 0) return ask
+    ? `Past the compaction line (${l.percent}%) — your next message asks how to make room first.`
+    : `Past the compaction line (${l.percent}%) — your next message makes room first.`;
+  return `${tok(room)} of room before compaction at ${l.percent}%.`;
+}
+
+/**
+ * What the figure is in an agent's session (HarnessV3-ACP AC3-5; after a compaction, AC5-8): `note`, where it changes
+ * what a person would do — nothing counted, a compaction that named nothing, Filament's copy after a switch — in the
+ * popover's body; `how`, how an ordinary count is counted, the figure's title (HarnessV4_Tasks U3, V4-D212: a paragraph
+ * on every open said what the number already showed).
+ * @param {any} l  the live figures @param {{ known: boolean, estimated?: boolean }} f
+ * @param {{ who: string, carry: string }} o  the agent's name, and the form its next session carries the earlier turns in
+ * @returns {{ note: string, how: string }}
+ */
+export function agentCountNote(l, f, { who, carry: form }) {
+  if (!l.rec && l.facts?.unsaid) return { note: "The agent compacted its context and didn't say what it holds now — it counts again at its next turn.", how: "" };
+  if (!f.known) return { note: "The agent counts its context after its first model call.", how: "" };
+  // After a turn that filled the agent's context (the owner's of 12-03): the figure is Filament's copy, which the
+  // agent's fresh session starts from.
+  if (!l.rec && l.facts?.freshStart) {
+    const carry = nameIn(CARRY_WORDS, form);
+    return { note: `An estimate: ${who}'s context filled up, so that session can go on no further. Its next turn starts a fresh session from Filament's copy, earlier turns carried as ${carry}; it adds its own prompt and tools.`, how: "" };
+  }
+  if (!l.rec && l.facts?.afterCompaction)
+    return {
+      note: l.facts.context?.source === "agent"
+        ? l.facts.context.estimated
+          ? "About what the agent holds after its compaction: its own figure and what its prompt and tools took last time. Its next request counts it."
+          : "What the agent holds after its compaction."
+        : "An estimate after the compaction: the agent's next turn starts afresh from it, as Filament composes it — the agent adds its own prompt and tools.",
+      how: "",
+    };
+  if (f.estimated) return { note: "", how: "An estimate — this agent doesn't report its context, so Filament counts it from what it saw go in." };
+  if (l.streaming && Number(l.liveHeld) > 0) return { note: "", how: "The agent's own count as of its newest model call, and what it has written since. Its count at the turn's end replaces it." };
+  if (l.streaming) return { note: "", how: "Where the agent's last turn ended, and what it has written since — its count for this turn arrives as it works." };
+  return { note: "", how: "The agent's own count, as its last turn ended." };
+}
