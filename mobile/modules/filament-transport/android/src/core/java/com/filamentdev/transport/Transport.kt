@@ -32,6 +32,7 @@ import okhttp3.WebSocketListener
 import okio.Buffer
 import okio.BufferedSink
 import okio.ByteString.Companion.encodeUtf8
+import okio.ByteString.Companion.toByteString
 import okio.sink
 import org.json.JSONObject
 
@@ -51,10 +52,13 @@ private const val PAIR_MS = 20_000L
 
 /** Where a machine is met for the first time: `print` is its certificate's, which an address on the tailnet does without. */
 internal data class Target(val origin: String, val print: String?)
-/** `limit`: how long it may take, in milliseconds; 0 for as long as it does. `file`: its answer is kept in a file. */
+/**
+ * `carries`: each name in here stands in `body` for its file's bytes in base64. `limit`: how long it may take, in
+ * milliseconds; 0 for as long as it does. `file`: its answer is kept in a file. `head`: a good answer is its head alone.
+ */
 internal data class Ask(
   val origin: String, val method: String, val path: String, val headers: Map<String, String> = emptyMap(),
-  val body: String? = null, val limit: Long = 30_000, val file: Boolean = false,
+  val body: String? = null, val carries: Map<String, File> = emptyMap(), val limit: Long = 30_000, val file: Boolean = false, val head: Boolean = false,
 )
 internal data class Reply(val status: Int, val headers: Map<String, String>, val body: String, val file: File? = null)
 /** A pairing's end: the machine, or the refusal in the machine's own words. */
@@ -69,6 +73,41 @@ private class Once(private val bytes: ByteArray) : RequestBody() {
   override fun contentLength() = bytes.size.toLong()
   override fun isOneShot() = true
   override fun writeTo(sink: BufferedSink) { sink.write(bytes) }
+}
+
+/** The words with each name's file in its place, read as it is sent: together they may be more than the app has room for. */
+private class Carrying(words: String, carries: Map<String, File>) : RequestBody() {
+  /** A text's bytes, or a file. */
+  private val pieces = buildList<Any> {
+    var left = words
+    while (true) {
+      val (name, file) = carries.entries.filter { it.key in left }.minByOrNull { left.indexOf(it.key) } ?: break
+      if (!file.canRead()) throw Fault("invalid", "A file it carries could not be read")
+      add(left.substringBefore(name).toByteArray())
+      add(file)
+      left = left.substringAfter(name)
+    }
+    add(left.toByteArray())
+  }
+  private val size = pieces.sumOf { if (it is File) (it.length() + 2) / 3 * 4 else (it as ByteArray).size.toLong() }
+  override fun contentType() = "application/json".toMediaType()
+  override fun contentLength() = size
+  override fun isOneShot() = true
+  override fun writeTo(sink: BufferedSink) {
+    for (piece in pieces) {
+      if (piece is ByteArray) sink.write(piece)
+      else (piece as File).inputStream().use { bytes ->
+        // Of three bytes each, so that none but the last is filled up.
+        val some = ByteArray(3 * 64 * 1024)
+        while (true) {
+          var n = 0
+          while (n < some.size) n += bytes.read(some, n, some.size - n).takeIf { it > 0 } ?: break
+          if (n == 0) break
+          sink.writeUtf8(some.toByteString(0, n).base64())
+        }
+      }
+    }
+  }
 }
 
 /**
@@ -364,9 +403,10 @@ internal class Transport(private val book: Book, private val files: File, privat
   fun request(id: String, machine: String, ask: Ask, done: (Result<Reply>) -> Unit) = asked(done) {
     val (client, request) = signed(book.get(machine), ask.origin, ask.path, ask.headers)
     if (!ask.method.matches(Regex("[A-Z]+"))) throw Fault("invalid", "That is no method")
-    if (ask.method == "GET") request.get() else request.method(ask.method, Once((ask.body ?: "").toByteArray()))
+    if (ask.method == "GET") request.get() else request.method(ask.method, if (ask.carries.isEmpty()) Once((ask.body ?: "").toByteArray()) else Carrying(ask.body ?: "", ask.carries))
     go(id, machine, client, request, ask.limit, done) { response ->
-      if (ask.file && response.isSuccessful) saved(response, File(folder(machine), ask.path.encodeUtf8().sha256().hex())) else text(response)
+      if (ask.head && response.isSuccessful) Reply(response.code, said(response), "")
+      else if (ask.file && response.isSuccessful) saved(response, File(folder(machine), ask.path.encodeUtf8().sha256().hex())) else text(response)
     }
   }
 

@@ -18,6 +18,8 @@ export type Ask = {
    * the second time as the first having done it, for its answer then.
    */
   again?: { been?: (refusal: Refused) => unknown };
+  /** Files whose bytes the body carries: each name in here stands in it for those of its file, by its address. */
+  carries?: Record<string, string>;
   /** It begins a turn: the answer (`Begun`) comes as the turn is taken, and the turn is the machine's from there. */
   begins?: boolean;
   headers?: Record<string, string>;
@@ -33,11 +35,11 @@ export function createSend({ wire, machines }: { wire: Pick<Wire, "at">; machine
   const nameOf = (id: string) => machines.get().all?.find((machine) => machine.id === id)?.name ?? "That computer";
 
   /** As the machine's own list writes: it takes the chat over from no window that writes in it. */
-  async function once(line: Line, path: string, { method = "GET", body, begins, headers }: Ask) {
+  async function once(line: Line, path: string, { method = "GET", body, carries, begins, headers }: Ask) {
     const letGo = new AbortController();
     let begun: Begun | null = null;
     const { status, body: text } = await line.call(`/api${path}`, {
-      method, headers: { "x-filament-tab": "", ...(body ? { "content-type": "application/json" } : {}), ...headers }, body: body && JSON.stringify(body), signal: letGo.signal,
+      method, headers: { "x-filament-tab": "", ...(body ? { "content-type": "application/json" } : {}), ...headers }, body: body && JSON.stringify(body), signal: letGo.signal, carries, head: begins,
     }, {
       head(status, said) {
         if (!begins || status < 200 || status >= 300) return;

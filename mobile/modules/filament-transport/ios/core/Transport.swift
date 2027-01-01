@@ -12,15 +12,18 @@ struct Target {
   let print: String?
 }
 
-/// `limit`: how long it may take, in milliseconds; 0 for as long as it does. `file`: its answer is kept in a file.
+/// `carries`: each name in here stands in `body` for its file's bytes in base64. `limit`: how long it may take, in
+/// milliseconds; 0 for as long as it does. `file`: its answer is kept in a file. `head`: a good answer is its head alone.
 struct Ask {
   let origin: String
   var method = "GET"
   let path: String
   var headers: [String: String] = [:]
   var body: String?
+  var carries: [String: URL] = [:]
   var limit = 30_000
   var file = false
+  var head = false
 }
 
 struct Reply {
@@ -98,11 +101,11 @@ final class Transport {
   }
 
   private func go(
-    _ id: String, _ machine: String?, _ line: Line, _ request: URLRequest, body: Data? = nil, limit: Int, to file: URL? = nil, most: Int = textMost,
+    _ id: String, _ machine: String?, _ line: Line, _ request: URLRequest, body: Said.Body? = nil, limit: Int, to file: URL? = nil, head: Bool = false, most: Int = textMost,
     _ done: @escaping (Result<Reply, Fault>) -> Void
   ) throws {
     guard going[id] == nil else { throw Fault("invalid", "That id is another call's") }
-    going[id] = line.ask(request, body: body, limit: limit, to: file, most: most, of: machine) { [weak self] in
+    going[id] = line.ask(request, body: body, limit: limit, to: file, head: head, most: most, of: machine) { [weak self] in
       self?.going[id] = nil
       done($0)
     }
@@ -146,7 +149,7 @@ final class Transport {
       var request = URLRequest(url: try url(origin, "/api/remote/claim"))
       request.httpMethod = "POST"
       let claim = try JSONEncoder().encode(["code": code, "name": name])
-      try go(id, nil, line(origin, pin), request, body: claim, limit: pairLimit, most: whoMost) { [self] result in
+      try go(id, nil, line(origin, pin), request, body: .words(claim), limit: pairLimit, most: whoMost) { [self] result in
         let reply: Reply
         switch result {
         case .failure(let fault): return done(.failure(fault))
@@ -226,7 +229,7 @@ final class Transport {
     var request = URLRequest(url: url)
     request.httpMethod = "POST"
     request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-    _ = line.ask(request, body: Data(), limit: pairLimit, to: nil, most: textMost, of: nil) { _ in }
+    _ = line.ask(request, body: .words(Data()), limit: pairLimit, to: nil, head: false, most: textMost, of: nil) { _ in }
   }
 
   /// Each machine, and whether its token can be opened.
@@ -269,9 +272,38 @@ final class Transport {
       guard !ask.method.isEmpty, ask.method.allSatisfy({ ("A"..."Z").contains($0) }) else { throw Fault("invalid", "That is no method") }
       var (line, request) = try signed(book.get(machine), ask.origin, ask.path, ask.headers)
       request.httpMethod = ask.method
-      let body = ask.method == "GET" ? nil : Data((ask.body ?? "").utf8)
+      let words = ask.body ?? ""
+      let body: Said.Body? = ask.method == "GET" ? nil : ask.carries.isEmpty ? .words(Data(words.utf8)) : try written(words, ask.carries)
       let file = ask.file ? folder(machine).appendingPathComponent(sha256(Data(ask.path.utf8))) : nil
-      try go(id, machine, line, request, body: body, limit: ask.limit, to: file, done)
+      try go(id, machine, line, request, body: body, limit: ask.limit, to: file, head: ask.head, done)
+    }
+  }
+
+  /// The words with each name's file in its place, written to a file: together they may be more than the app has room for.
+  private func written(_ words: String, _ carries: [String: URL]) throws -> Said.Body {
+    let files = FileManager.default
+    let to = files.temporaryDirectory.appendingPathComponent("said-\(UUID().uuidString)")
+    guard files.createFile(atPath: to.path, contents: nil), let out = try? FileHandle(forWritingTo: to) else { throw Fault("full", "There is no room to send it from") }
+    defer { try? out.close() }
+    do {
+      var left = words[...]
+      while let (at, file) = carries.compactMap({ name, file in left.range(of: name).map { ($0, file) } }).min(by: { $0.0.lowerBound < $1.0.lowerBound }) {
+        try out.write(contentsOf: Data(left[..<at.lowerBound].utf8))
+        let bytes = try FileHandle(forReadingFrom: file)
+        defer { try? bytes.close() }
+        // Of three bytes each, so that none but the last is filled up.
+        while try autoreleasepool(invoking: {
+          guard let piece = try bytes.read(upToCount: 3 * 256 * 1024), !piece.isEmpty else { return false }
+          try out.write(contentsOf: piece.base64EncodedData())
+          return true
+        }) {}
+        left = left[at.upperBound...]
+      }
+      try out.write(contentsOf: Data(left.utf8))
+      return .file(to, size: Int(try out.offset()))
+    } catch {
+      try? files.removeItem(at: to)
+      throw Fault("invalid", "A file it carries could not be read")
     }
   }
 

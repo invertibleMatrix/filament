@@ -8,6 +8,11 @@ private let upgradeLimit = 12_000
 
 /// What comes on a socket, its end last and once.
 enum Said {
+  /// What a request says: words, or a file of them, which goes once they are sent.
+  enum Body {
+    case words(Data)
+    case file(URL, size: Int)
+  }
   case open
   case text(String)
   case end(String, status: Int)
@@ -24,6 +29,10 @@ final class Going {
   fileprivate var bytes = Data()
   fileprivate var file: (to: URL, part: URL, out: FileHandle)?
   fileprivate var to: URL?
+  fileprivate var says: URL?
+  /// Whether a good answer is over with its head, and that it was.
+  fileprivate var head = false
+  fileprivate var headed = false
   fileprivate var most = 0
   fileprivate var limit: DispatchWorkItem?
   fileprivate var opened = false
@@ -108,16 +117,23 @@ final class Line: NSObject, URLSessionDataDelegate, URLSessionWebSocketDelegate 
 
   /// `body`: of a request that changes something there. It is sent once: the system tries some again by itself, and asks
   /// for the body anew as it does, which it is not given.
-  func ask(_ request: URLRequest, body: Data?, limit: Int, to file: URL?, most: Int, of machine: String?, _ done: @escaping (Result<Reply, Fault>) -> Void) -> Going {
+  func ask(_ request: URLRequest, body: Said.Body?, limit: Int, to file: URL?, head: Bool, most: Int, of machine: String?, _ done: @escaping (Result<Reply, Fault>) -> Void) -> Going {
     var request = request
+    var says: URL?
     if let body {
-      request.httpBodyStream = InputStream(data: body)
-      request.setValue(String(body.count), forHTTPHeaderField: "Content-Length")
-      if !body.isEmpty { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
+      let size: Int
+      switch body {
+      case .words(let words): (request.httpBodyStream, size) = (InputStream(data: words), words.count)
+      case .file(let file, let long): (request.httpBodyStream, size, says) = (InputStream(url: file), long, file)
+      }
+      request.setValue(String(size), forHTTPHeaderField: "Content-Length")
+      if size > 0 { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
     }
     let mine = follow(session.dataTask(with: request), of: machine, limit: limit, Fault("late", "No whole answer in time"))
     mine.ended = done
     mine.to = file
+    mine.says = says
+    mine.head = head
     mine.most = most
     mine.task.resume()
     return mine
@@ -167,8 +183,11 @@ final class Line: NSObject, URLSessionDataDelegate, URLSessionWebSocketDelegate 
   // A call's answer.
 
   func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse, completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
-    defer { completionHandler(.allow) }
-    guard let mine = of(dataTask), let to = mine.to, let response = response as? HTTPURLResponse, (200...299).contains(response.statusCode) else { return }
+    let mine = of(dataTask)
+    let good = (response as? HTTPURLResponse).map { (200...299).contains($0.statusCode) } == true
+    mine?.headed = good && mine?.head == true
+    defer { completionHandler(mine?.headed == true ? .cancel : .allow) }
+    guard let mine, good, !mine.headed, let to = mine.to else { return }
     let folder = to.deletingLastPathComponent()
     let part = folder.appendingPathComponent("part-\(UUID().uuidString)")
     let files = FileManager.default
@@ -198,7 +217,8 @@ final class Line: NSObject, URLSessionDataDelegate, URLSessionWebSocketDelegate 
     guard let mine = going.removeValue(forKey: task) else { return }
     mine.limit?.cancel()
     try? mine.file?.out.close()
-    let fault = error.map { mine.fault ?? why($0 as NSError, sent: mine.sent) }
+    mine.says.map { try? FileManager.default.removeItem(at: $0) }
+    let fault = mine.headed ? nil : error.map { mine.fault ?? why($0 as NSError, sent: mine.sent) }
     if let told = mine.told { return told(ended(mine, fault, task.response as? HTTPURLResponse)) }
     mine.ended?(answer(mine, fault, task.response as? HTTPURLResponse))
   }

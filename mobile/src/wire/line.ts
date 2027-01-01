@@ -26,6 +26,8 @@ const REST_MS = 10_000;
 const LOCKED_MS = 25_000;
 /** The most one message carries: a larger call goes as a request of its own. */
 const CARRIED = 8 * 1024 * 1024;
+/** How long a turn that goes so may take to be taken: what it carries is on its way first. */
+const HEAD_MS = 10 * 60_000;
 /** Said by a machine that does not let the phone in any more, and by nothing else. */
 const STRANGER = "x-filament-stranger";
 export const saysOut = (reply: Pick<Reply, "status" | "headers">) => reply.status === 403 && reply.headers[STRANGER] === "1";
@@ -61,7 +63,8 @@ export type CastEars = {
   frame: (frame: { tab: string; seq: number; data: string; width: number; height: number; way?: string }) => void;
   refused: (why: string) => void;
 };
-export type Call = { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal };
+/** `carries`: files whose bytes the body carries (`Ask`). `head`: a good answer is over with its head. */
+export type Call = { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal } & Pick<Ask, "carries" | "head">;
 export type Answer = { status: number; headers: Record<string, string>; body: string };
 /** The answer as it comes. With `text` its body is handed over piece by piece, and not kept. */
 export type CallEars = { head?: (status: number, headers: Record<string, string>) => void; text?: (piece: string) => void };
@@ -296,13 +299,13 @@ export function createLine(transport: Transport, first: Machine, tab: string, to
    * A call that answers over time: a turn, a compaction. Lost with `cut` it may have been done, and is never sent twice
    * here. Lost with `unreachable` nothing left the phone.
    */
-  async function call(path: string, { method = "POST", headers = {}, body, signal }: Call = {}, ears: CallEars = {}): Promise<Answer> {
+  async function call(path: string, { method = "POST", headers = {}, body, signal, carries: files, head }: Call = {}, ears: CallEars = {}): Promise<Answer> {
     if (signal?.aborted) throw new Lost("cancelled");
     const up = await ready();
     if (signal?.aborted) throw new Lost("cancelled");
     if (!up) throw new Lost("unreachable");
-    if (!carries || (body?.length ?? 0) > CARRIED) {
-      const reply = await request(path, { method, headers, body, signal, limit: 0 });
+    if (!carries || files || (body?.length ?? 0) > CARRIED) {
+      const reply = await request(path, { method, headers, body, signal, ...(files ? { carries: files } : {}), ...(head ? { head, limit: HEAD_MS } : { limit: 0 }) });
       ears.head?.(reply.status, reply.headers);
       ears.text?.(reply.body);
       return { ...reply, body: ears.text ? "" : reply.body };

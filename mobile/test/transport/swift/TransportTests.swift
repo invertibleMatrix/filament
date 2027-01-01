@@ -139,6 +139,28 @@ final class TransportTests: XCTestCase {
     XCTAssertEqual(phone.next()["open"] as? Bool, true)
   }
 
+  func testFilesGoInTheBodyWhereTheirNamesStand() throws {
+    let folder = FileManager.default.temporaryDirectory
+    // One that ends within three bytes, over the edge of a piece, and one of none.
+    let (large, empty) = (folder.appendingPathComponent("large"), folder.appendingPathComponent("empty"))
+    let bytes = Data((0..<(3 * 256 * 1024 + 70_001)).map { UInt8(truncatingIfNeeded: $0 &* 31) })
+    try bytes.write(to: large)
+    try Data().write(to: empty)
+    let ask = Ask(origin: at, method: "POST", path: "/api/echo", body: #"["é","<two>","<one>","end"]"#, carries: ["<one>": large, "<two>": empty])
+    let said = try JSONSerialization.jsonObject(with: Data(phone.ask(machine, ask).body.utf8)) as! [String: Any]
+    XCTAssertEqual(said["body"] as! String, #"["é","","\#(bytes.base64EncodedString())","end"]"#)
+    XCTAssertEqual((said["headers"] as! [String: Any])["content-type"] as! String, "application/json")
+    XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.hasPrefix("said-") }, [])
+    XCTAssertEqual(why { _ = try phone.ask(machine, Ask(origin: at, method: "POST", path: "/api/echo", body: "<one>", carries: ["<one>": folder.appendingPathComponent("none")])) }, "invalid")
+  }
+
+  func testAnAnswerIsOverWithItsHeadWhereThatIsAskedFor() throws {
+    let begun = try phone.ask(machine, Ask(origin: at, method: "POST", path: "/api/begins", body: "{}", limit: 5000, head: true))
+    XCTAssertEqual([begun.headers["x-filament-turn"], begun.body], ["7", ""])
+    // A refusal says why all the same.
+    XCTAssertEqual(try phone.ask(machine, Ask(origin: at, path: "/api/say?status=409&body=no", head: true)).body, "no")
+  }
+
   func testASocketCarriesWordsBothWaysAndSaysHowItEnded() throws {
     open("one")
     for n in 1...200 { say("one", "word \(n) é") }

@@ -277,6 +277,20 @@ describe("a call that answers over time", () => {
     expect(now.play.took("stop")).toHaveLength(1);
   });
 
+  it("goes as a request of its own with files, and may be over with its answer's head", async () => {
+    make();
+    await pass();
+    now.play.answer = () => reply("", 200);
+    const carries = { "carried-a": "own:1.png" };
+    const heads: number[] = [];
+    await line.call("/api/a", { body: "{}", carries, head: true }, { head: (status) => heads.push(status) });
+    expect(now.play.took("ask")).toEqual([]);
+    expect(now.play.asked.at(-1)).toMatchObject({ path: "/api/a", body: "{}", carries, head: true, limit: 600_000 });
+    await line.call("/api/a", { body: "{}", carries });
+    expect(now.play.asked.at(-1)).toMatchObject({ carries, limit: 0 });
+    expect(heads).toEqual([200]);
+  });
+
   it("tells a call that may have arrived from one that never left", async () => {
     make();
     await pass();

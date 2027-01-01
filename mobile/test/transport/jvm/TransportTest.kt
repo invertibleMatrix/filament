@@ -110,6 +110,25 @@ class TransportTest {
     assertEquals("0", JSONObject(phone.ask(machine, Ask(host.origin, "DELETE", "/api/echo")).body).getJSONObject("headers").getString("content-length"))
   }
 
+  @Test fun `files go in the body where their names stand`() {
+    // One that ends within three bytes, over the edge of a piece, and one of none.
+    val bytes = ByteArray(3 * 64 * 1024 + 70_001) { (it * 31).toByte() }
+    val large = java.io.File.createTempFile("large", null).apply { writeBytes(bytes) }
+    val empty = java.io.File.createTempFile("empty", null)
+    val said = JSONObject(phone.ask(machine, Ask(host.origin, "POST", "/api/echo", body = """["é","<two>","<one>","end"]""", carries = mapOf("<one>" to large, "<two>" to empty))).body)
+    assertEquals("""["é","","${java.util.Base64.getEncoder().encodeToString(bytes)}","end"]""", said.getString("body"))
+    assertEquals("application/json", said.getJSONObject("headers").getString("content-type"))
+    large.delete()
+    assertEquals("invalid", why { phone.ask(machine, Ask(host.origin, "POST", "/api/echo", body = "<one>", carries = mapOf("<one>" to large))) })
+  }
+
+  @Test fun `an answer is over with its head where that is asked for`() {
+    val begun = phone.ask(machine, Ask(host.origin, "POST", "/api/begins", body = "{}", limit = 5000, head = true))
+    assertEquals("7" to "", begun.headers["x-filament-turn"] to begun.body)
+    // A refusal says why all the same.
+    assertEquals("no", phone.ask(machine, Ask(host.origin, "GET", "/api/say?status=409&body=no", head = true)).body)
+  }
+
   // Who it speaks with.
 
   @Test fun `the token goes nowhere but to the machine`() {

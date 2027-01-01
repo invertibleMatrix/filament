@@ -74,6 +74,10 @@ async function answer(req, res) {
       res.writeHead(200, { "content-length": "1000" });
       res.write("half");
       return void setTimeout(() => res.destroy(), 50);
+    case "/api/begins":
+      await read(req);
+      res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "x-filament-turn": "7" });
+      return void res.write("event: on\n\n");
     case "/api/hang-up":
       await read(req);
       return req.socket.destroy();

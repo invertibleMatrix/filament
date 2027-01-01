@@ -14,9 +14,11 @@ struct AskRecord: Record {
   @Field var path = ""
   @Field var headers: [String: String] = [:]
   @Field var body: String?
+  @Field var carries: [String: URL] = [:]
   @Field var limit = 30_000
   @Field var file = false
-  var ask: Ask { Ask(origin: origin, method: method, path: path, headers: headers, body: body, limit: limit, file: file) }
+  @Field var head = false
+  var ask: Ask { Ask(origin: origin, method: method, path: path, headers: headers, body: body, carries: carries, limit: limit, file: file, head: head) }
 }
 
 extension Machine {

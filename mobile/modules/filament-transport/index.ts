@@ -15,10 +15,14 @@ export type Ask = {
   path: string;
   headers?: Record<string, string>;
   body?: string;
+  /** Each name in here stands in `body` for the bytes of its file, by its address, in base64: read as it is sent, and never by this side. */
+  carries?: Record<string, string>;
   /** The most it may take, in milliseconds: 30 s unless said, 0 for no limit. */
   limit?: number;
   /** Keep a good answer's bytes in a file, unread. */
   file?: boolean;
+  /** A good answer is over with its head: what comes after is not waited for. */
+  head?: boolean;
 };
 export type Paired = { machine: Machine; refused: null } | { machine: null; refused: Reply };
 

@@ -23,9 +23,11 @@ class AskRecord : Record {
   @Field val path: String = ""
   @Field val headers: Map<String, String> = emptyMap()
   @Field val body: String? = null
+  @Field val carries: Map<String, String> = emptyMap()
   @Field val limit: Long = 30_000
   @Field val file: Boolean = false
-  internal fun ask() = Ask(origin, method, path, headers, body, limit, file)
+  @Field val head: Boolean = false
+  internal fun ask() = Ask(origin, method, path, headers, body, carries.mapValues { File(Uri.parse(it.value).path ?: "") }, limit, file, head)
 }
 
 private fun Machine.said(open: Boolean) =
