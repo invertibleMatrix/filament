@@ -14,6 +14,7 @@ import { Press } from "../../parts/Press";
 
 /** How high the row of keys is. */
 export const ROW = 48;
+/** "Paste" puts in what the phone holds copied. */
 export type RowKey = { key: string; label: string; icon?: IconName; /** It holds for the next one. */ on?: boolean };
 /** The field there that takes what is written, as it is said after each press: "" for none. `n`: which press. */
 export type Field = { kind: string; n: number };
@@ -106,11 +107,10 @@ export function Typing({ writes, keys, field, kind, label, testID, always, onUp,
         <Animated.View style={[styles.row, { backgroundColor: c.bar, borderTopColor: c.hair }, rides]}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always" contentContainerStyle={styles.keys}>
             {keys.map(({ key: name, label, icon, on }) => (
-              <Press key={name} sinks label={label} state={on === undefined ? undefined : { selected: on }} onPress={() => key(name)} style={[styles.key, { backgroundColor: on ? c.blue : c.ctl2 }]}>
+              <Press key={name} sinks label={name === "Paste" ? name : label} state={on === undefined ? undefined : { selected: on }} onPress={() => (name === "Paste" ? void paste() : key(name))} style={[styles.key, { backgroundColor: on ? c.blue : c.ctl2 }]}>
                 {icon ? <Icon name={icon} size={17} color={on ? "#fff" : c.l1} /> : <Words size={14} weight={500} color={on ? "#fff" : undefined}>{label}</Words>}
               </Press>
             ))}
-            <Press sinks label="Paste" onPress={() => void paste()} style={[styles.key, { backgroundColor: c.ctl2 }]}><Words size={14} weight={500}>paste</Words></Press>
           </ScrollView>
           <Press sinks label={up ? "Put the keyboard away" : "Write"} onPress={() => (up ? input.current?.blur() : input.current?.focus())} style={styles.done}>
             {up ? <Words size={15} weight={600} tone="blue">Done</Words> : <Icon name="keyboard" size={21} color={c.blue} />}

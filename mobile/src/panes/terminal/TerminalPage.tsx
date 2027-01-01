@@ -30,7 +30,7 @@ import { createTerminal, type Row } from "./terminal";
 import { namesOf, useTerminals } from "./terminals";
 
 const KEYS: readonly RowKey[] = [
-  { key: "Escape", label: "esc" }, { key: "Tab", label: "tab" }, { key: "Ctrl", label: "ctrl" }, { key: "Interrupt", label: "^C" },
+  { key: "Escape", label: "esc" }, { key: "Tab", label: "tab" }, { key: "Ctrl", label: "ctrl" }, { key: "Interrupt", label: "^C" }, { key: "Paste", label: "paste" },
   { key: "Up", label: "Up", icon: "arrowUp" }, { key: "Down", label: "Down", icon: "arrowDown" }, { key: "Left", label: "Left", icon: "arrowLeft" }, { key: "Right", label: "Right", icon: "arrowRight" },
   { key: "|", label: "|" }, { key: "/", label: "/" }, { key: "~", label: "~" }, { key: "-", label: "-" },
   { key: "Home", label: "home" }, { key: "End", label: "end" }, { key: "PageUp", label: "pgup" }, { key: "PageDown", label: "pgdn" },

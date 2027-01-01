@@ -67,6 +67,8 @@ var term=new Terminal({fontFamily:"ui-monospace, Menlo, monospace",fontSize:lett
 term.open(box);
 // The phone's own keyboard is over the page: nothing in here may call up the web view's.
 term.textarea.disabled=true;
+// It shows its cursor from the first time it is given the keyboard, which it never is.
+term._core.coreService.isCursorInitialized=true;
 function answer(d){if(!mute)say({in:d})}
 term.onData(answer);term.onBinary(answer);
 function cell(){return term._core._renderService.dimensions.css.cell}

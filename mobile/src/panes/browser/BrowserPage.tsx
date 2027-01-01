@@ -34,7 +34,7 @@ import { Screen } from "./Screen";
 
 const KEYS: readonly RowKey[] = [
   { key: "Escape", label: "esc" }, { key: "Tab", label: "tab" }, { key: "Left", label: "Left", icon: "arrowLeft" }, { key: "Up", label: "Up", icon: "arrowUp" },
-  { key: "Down", label: "Down", icon: "arrowDown" }, { key: "Right", label: "Right", icon: "arrowRight" }, { key: "Enter", label: "return" },
+  { key: "Down", label: "Down", icon: "arrowDown" }, { key: "Right", label: "Right", icon: "arrowRight" }, { key: "Enter", label: "return" }, { key: "Paste", label: "paste" },
 ];
 
 const SIZE_ICONS: Record<string, IconName> = { desktop: "monitor", laptop: "laptop", tablet: "smartphone", phone: "smartphone" };
