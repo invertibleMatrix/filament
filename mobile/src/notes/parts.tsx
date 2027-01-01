@@ -55,7 +55,7 @@ function Offer({ notes }: { notes: Notes }) {
   };
   return (
     <View testID="notes-offer" style={[styles.card, { backgroundColor: c.panel, borderColor: soft(c.blue, 0.34), boxShadow: c.lift }]}>
-      <Words size={15} weight={600}>Get a notification when a chat needs you or is done?</Words>
+      <Words size={15} weight={600}>Get notified when a chat needs you or is done?</Words>
       <Small>Your computers send it, and only your iPhone can read it.</Small>
       <Buttons>
         <Button main grow onPress={() => void on()}>Turn on</Button>

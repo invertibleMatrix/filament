@@ -6,6 +6,7 @@
     "scheme": "filament-dev",
     "platforms": ["ios", "android", "web"],
     "userInterfaceStyle": "automatic",
+    "icon": "./assets/icon.png",
     "ios": {
       "bundleIdentifier": "com.filamentdev.mobile.dev",
       "supportsTablet": true,
