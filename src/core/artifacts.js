@@ -666,22 +666,25 @@ export const pageFramePolicy = (port, framers = [], near = 0) =>
  * the network's artifacts address, in its sandbox (`NETWORK_SANDBOX`).
  * @param {readonly string[]} framers  the harness's own addresses (`http://127.0.0.1:20300` …)
  * @param {string} [sandbox]  the page's sandbox, where it has one
+ * @param {string} [own]  the page's own origin, named beside 'self' where it is in a sandbox: to Safari, and to a phone's
+ *   own web view, a page that is an origin of none has no 'self', and its data was blocked as another site's
  */
-export function artifactPolicy(framers, sandbox = "") {
+export function artifactPolicy(framers, sandbox = "", own = "") {
   const hosts = VISUAL_HOSTS.join(" ");
+  const self = /^https:\/\/[a-z0-9.:[\]-]+$/.test(own) ? `'self' ${own}` : "'self'";
   return [
     "default-src 'none'",
-    `script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: ${hosts}`,
-    `style-src 'self' 'unsafe-inline' ${hosts}`,
-    `font-src 'self' data: ${hosts}`,
-    `img-src 'self' data: blob: ${hosts}`,
-    "media-src 'self' data: blob:",
-    "connect-src 'self'",
-    "worker-src 'self' blob:",
-    "frame-src 'self' blob:",
-    "manifest-src 'self'",
+    `script-src ${self} 'unsafe-inline' 'unsafe-eval' blob: ${hosts}`,
+    `style-src ${self} 'unsafe-inline' ${hosts}`,
+    `font-src ${self} data: ${hosts}`,
+    `img-src ${self} data: blob: ${hosts}`,
+    `media-src ${self} data: blob:`,
+    `connect-src ${self}`,
+    `worker-src ${self} blob:`,
+    `frame-src ${self} blob:`,
+    `manifest-src ${self}`,
     "object-src 'none'",
-    "form-action 'self'",
+    `form-action ${self}`,
     "base-uri 'none'",
     `frame-ancestors ${framers.length ? framers.join(" ") : "'none'"}`,
     ...(sandbox ? [`sandbox ${sandbox}`] : []),

@@ -398,7 +398,7 @@ export function createArtifactsHandler({ store, server, port, feeds = null, dash
     /** What an address that names no artifact is answered. */
     const nowhere = () => (network ? "No artifact has this address. An artifact's address here is /<name>/." : `No artifact has this address. An artifact's address is <name>.art.localhost:${port()}.`);
     const head = {
-      "content-security-policy": artifactPolicy(harnessOrigins(port(), server(), network ? { host: String(hostNameOf(req) || "") } : null, pageHost()), network ? (network.preview ? STILL_SANDBOX : NETWORK_SANDBOX) : ""),
+      "content-security-policy": artifactPolicy(harnessOrigins(port(), server(), network ? { host: String(hostNameOf(req) || "") } : null, pageHost()), ...(network ? /** @type {const} */ ([network.preview ? STILL_SANDBOX : NETWORK_SANDBOX, own]) : [])),
       "x-content-type-options": "nosniff",
       // On the network's artifacts address the page's own files are another origin's to it (its sandbox), let in by its
       // pass alone; its address, the pass in it, goes to its own address alone — a module it imports from the top is led

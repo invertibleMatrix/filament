@@ -127,6 +127,10 @@ describe("the network's artifacts address, as pure words", () => {
     assert.ok(artifactPolicy(framers).endsWith("frame-ancestors http://127.0.0.1:20300 http://localhost:20300 https://192.168.1.20:*"));
     // (fails before: yes — fx-artifacts) There, in a sandbox that makes its page an origin of none: never allow-same-origin.
     assert.ok(artifactPolicy(framers, NETWORK_SANDBOX).endsWith(`https://192.168.1.20:*; sandbox ${NETWORK_SANDBOX}`));
+    // (fails before: yes — an artifact's data read nothing in Safari or on a phone: in a sandbox a page has no 'self' there)
+    const named = artifactPolicy(framers, NETWORK_SANDBOX, "https://192.168.1.20:20344").split("; ");
+    for (const does of ["connect-src", "script-src", "img-src", "form-action"]) assert.match(String(named.find((d) => d.startsWith(does))), /'self' https:\/\/192\.168\.1\.20:20344(?: |$)/, does);
+    assert.deepEqual(artifactPolicy(framers, NETWORK_SANDBOX, "https://x; sandbox allow-same-origin"), artifactPolicy(framers, NETWORK_SANDBOX), "what is no address says nothing");
     assert.ok(!NETWORK_SANDBOX.includes("allow-same-origin") && !NETWORK_SANDBOX.includes("allow-top-navigation"));
     // (fails before: yes — the review of fx-artifacts: an app's game could not lock the pointer there, as its frame lets it)
     assert.ok(NETWORK_SANDBOX.split(" ").includes("allow-pointer-lock"));
@@ -625,14 +629,14 @@ describe("the network's artifacts address, over TLS", () => {
     const { name } = /** @type {any} */ (store.publish({ title: "Plan", type: "page", files: [{ path: "index.html", data: Buffer.from("<p>The plan</p>") }], by: { chain: "c", model: "m", folder: dir, helper: null, call: null }, who: "c" })).artifact;
     const net = artifactsListener({ dataDir: dir, devices, server: () => ({}), nets: () => NETS, answer: createArtifactsHandler({ store, server: () => ({}), port: () => 0 }) });
     const phone = () => /** @type {any} */ (devices.claim(devices.startPairing({ scope: "full" }).code, { name: "iPhone", kind: "phone", from: "192.168.1.9" }));
-    /** A request that comes by a phone's line, or by none. @param {string} path @param {{ address: string, phone?: string, token?: string }} by @returns {Promise<{ status: number, location: string, text: string }>} */
+    /** A request that comes by a phone's line, or by none. @param {string} path @param {{ address: string, phone?: string, token?: string }} by @returns {Promise<{ status: number, location: string, policy: string, text: string }>} */
     const ask = (path, { token, ...by }) =>
       new Promise((resolve, reject) => {
         const [near, far] = duplexPair();
         net.take(/** @type {any} */ (far), { port: 5000, ...by });
         const req = https.request({ path, rejectUnauthorized: false, headers: { host: "127.0.0.1:50000", ...(token ? { authorization: `Bearer ${token}` } : {}) }, createConnection: () => tls.connect({ socket: near, rejectUnauthorized: false }) }, (res) => {
           let text = "";
-          res.on("data", (d) => (text += d)).on("end", () => resolve({ status: Number(res.statusCode), location: String(res.headers.location), text }));
+          res.on("data", (d) => (text += d)).on("end", () => resolve({ status: Number(res.statusCode), location: String(res.headers.location), policy: String(res.headers["content-security-policy"]), text }));
         });
         req.on("error", reject).end();
       });
@@ -643,6 +647,7 @@ describe("the network's artifacts address, over TLS", () => {
       const page = await ask(led.location, { address: "185.9.1.1", phone: mine.device.id });
       assert.equal(page.status, 200, "on its carrier now");
       assert.match(page.text, /The plan/);
+      assert.match(page.policy, /connect-src 'self' https:\/\/127\.0\.0\.1:50000;/);
       const data = `${led.location}_filament/data/rows`;
       for (const by of [{ address: "81.2.71.4", phone: other.device.id }, { address: "81.2.71.4" }]) assert.equal((await ask(data, by)).status, 302, "a load of it is led to its address with no pass");
       const at = await ask(`/${name}/`, { address: "81.2.71.4", phone: other.device.id });
