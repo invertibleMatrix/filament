@@ -217,6 +217,7 @@ function machine() {
     if (u.pathname === "/memory/sessions") return { sessions: structuredClone(listed({ ids: q.get("ids")?.split(",") ?? null, offset: Number(q.get("offset")) || 0, limit: Number(q.get("limit")) })) };
     if (u.pathname === "/memory/projects") return { projects: m.projects };
     if (u.pathname === "/runs") return { runs: structuredClone(m.runs) };
+    if (u.pathname === "/sessions/holders") return structuredClone(m.work);
     if (area === "runs") return { events: (m.events[id] || []).filter((e) => e.n > Number(q.get("since"))) };
     if (area === "sessions") return { subagents: structuredClone(m.agents[id] || []) };
     return {};
@@ -293,28 +294,34 @@ test("the same recorded events give the same Now: this machine's page's rules, t
   feed.stop();
 });
 
-test("what works beside the runs is in Now as the page has it: a holder, commands, a stretch, a compaction, a flow, a button", async () => {
-  const { m, bus, feed } = machine();
-  m.chats = [chat("held", 1), chat("cmds", 2), chat("room", 3), chat("flows", 4), chat("copy", 5)];
+// (fails before: yes — the owner's of 2027-01-01: three threads whose agents waited for their commands read finished in
+// the MacBook's bar, and at work on the iPhone)
+test("what works beside the runs is in Now as the page has it, in the desktop's watch too: a holder, commands, a stretch, a compaction, a flow, a button", async () => {
+  const { m, bus, feed, call } = machine();
+  m.chats = [chat("held", 1), chat("cmds", 2), chat("room", 3), chat("flows", 4), chat("copy", 5), chat("waits", 6, { unread: true })];
+  m.runs = [turn("r1", "waits", "done", 6)];
   m.work = {
     holders: [{ chainId: "held", client: "harness", since: T - MIN }, { chainId: "not listed", since: T }],
-    commands: [{ chainId: "cmds", commands: [{ id: "c1", command: "npm test", startedAt: T - MIN }] }],
-    stretches: [{ chainId: "held", since: T - 9 * MIN, waits: null }],
+    commands: [{ chainId: "cmds", commands: [{ id: "c1", command: "npm test", startedAt: T - MIN }] }, { chainId: "waits", commands: [{ id: "c2", command: "node town.mjs", startedAt: T - 7 * MIN }] }],
+    stretches: [{ chainId: "held", since: T - 9 * MIN, waits: null }, { chainId: "waits", since: T - 30 * MIN, waits: { commands: 1, agents: 0, tasks: 0, results: 0, checks: 0, threads: 0 } }],
     compacting: [{ chainId: "room", progress: { door: "compact", since: T - MIN } }, { chainId: "copy", progress: { door: "copy", since: T - MIN } }],
     flows: [{ chainId: "flows", id: "f1", state: "running", line: "Flow · step 1 of 3", asks: false, at: T - MIN }],
     comeBacks: [], idleWakes: [], wakesAgain: [],
     appRuns: [{ project: "game", projectName: "game", name: "shop", title: "Shop", label: "Build", by: null, startedAt: T - MIN }],
   };
-  const by = new Map(m.chats.map((c) => [c.id, { title: c.title, project: "game", when: c.lastAt, unread: false, ranOn: c.ranOn, where: null, apart: null }]));
+  const by = new Map(m.chats.map((c) => [c.id, { title: c.title, project: "game", when: c.lastAt, unread: !!c.unread, ranOn: c.ranOn, where: null, apart: null }]));
   const page = nowRows({
-    runs: [], folds: new Map(), threads: new Map(), chats: (c) => by.get(c) || null, unread: new Set(), now: T,
-    holders: new Map([["held", m.work.holders[0]]]), commands: new Map([["cmds", m.work.commands[0].commands]]), stretches: new Map([["held", { since: T - 9 * MIN, waits: null }]]),
+    runs: m.runs, folds: new Map(), threads: new Map(), chats: (c) => by.get(c) || null, unread: new Set(["waits"]), now: T,
+    holders: new Map([["held", m.work.holders[0]]]), commands: new Map(m.work.commands.map((c) => [c.chainId, c.commands])), stretches: new Map(m.work.stretches.map(({ chainId, ...s }) => [chainId, s])),
     compacting: new Map([["room", { at: T - MIN }]]), flows: new Map([["flows", m.work.flows]]), apps: m.work.appRuns,
   });
   const rows = (/** @type {any} */ a) => ofKind(a.rows, "now:").map(({ id: _, ...r }) => r);
   const first = await feed.since();
   assert.deepEqual(rows(first), JSON.parse(JSON.stringify([...page.needs, ...page.works, ...page.done])));
-  assert.deepEqual(rows(first).map((r) => r.chain).sort(), ["", "cmds", "flows", "held", "room"]);
+  assert.deepEqual(rows(first).map((r) => r.chain).sort(), ["", "cmds", "flows", "held", "room", "waits"]);
+  assert.match(rows(first).find((r) => r.chain === "waits").fact, /^waiting for 1 command/);
+  const { rows: there } = /** @type {any} */ (await createWatch({ call, now: () => T }).look());
+  assert.deepEqual(JSON.parse(JSON.stringify([...there.needs, ...there.works, ...there.done])), rows(first));
   const { version } = await settled(feed);
   // A compaction's many words of its own progress are one move at its start and one at its end.
   m.work = { ...m.work, compacting: [] };

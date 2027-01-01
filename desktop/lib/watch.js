@@ -2,8 +2,8 @@
 // The harness, watched from the tray (HarnessV3-Native NA3b): the chats that come to need you — a question, a
 // permission, a plan waiting for your yes —, the turns that stop on an error, and the long ones that finish, for the
 // app's notifications and its tray's tooltip. Read as the harness's left bar reads its Now, with the harness's own rows
-// (src/ui/harness/lib/now.js, which needs no page): the runs list, each followed turn's newest events, the threads of
-// the chats whose agents run, the chats' names. And the rows a project's dashboards bring to Your Space (S5b): read
+// (src/ui/harness/lib/now.js, which needs no page): the runs list, what works beside its turns, each followed turn's
+// newest events, the threads of the chats whose agents run, the chats' names. And the rows a project's dashboards bring to Your Space (S5b): read
 // every 30 s, counted by project. What was there at the first look is not told, as an alert older than the app is not;
 // nor what came while Filament went unseen (`OUTAGE_MS`). Every machine the window keeps beside this computer is watched
 // the same, each its own watch (`createFleet`, the owner's remote Filament of 11-06, Part 3); each look gives its Now's
@@ -13,6 +13,7 @@
 import { awaySaid, chatFacts, deskChats, deskRecent, placeRow, placeWords, projectsSaid, rowsOf, unreadSaid, withLast } from "../../src/ui/harness/lib/chat-rows.js";
 import { FOLD_TAIL, blankFold, chainsWithThreads, foldEvents, nowRows, runsToFold } from "../../src/ui/harness/lib/now.js";
 import { readAgents } from "../../src/ui/harness/lib/agents-since.js";
+import { besideTurns } from "../../src/ui/harness/lib/feed-rows.js";
 import { pinnedFetch } from "../../src/cli/pinned.js";
 import { machineWatch, pickRoute, rankOf } from "./machines.js";
 
@@ -131,6 +132,8 @@ export function createWatch({ call, now = () => Date.now(), outageMs = OUTAGE_MS
   let spaces = null;
   /** Whether they were read since its chats came to be drawn on the desk. */
   let projectsRead = false;
+  /** What works beside its turns (GET /sessions/holders) as last read, kept where a read of it fails. @type {any} */
+  let atWork = null;
   /** chain → its newest turn as the last look saw it. @type {Map<string, { id: string, status: string }>} */
   const turns = new Map();
   /** What needs you, as the last look saw it: a row and what it waits on. @type {Set<string>} */
@@ -308,7 +311,8 @@ export function createWatch({ call, now = () => Date.now(), outageMs = OUTAGE_MS
   /** One look; null where Filament did not answer. @returns {Promise<Look | null>} */
   async function look() {
     const asked = now();
-    const listed = await call("/runs?limit=50").catch(() => null);
+    const [listed, beside] = await Promise.all(["/runs?limit=50", "/sessions/holders"].map((path) => call(path).catch(() => null)));
+    atWork = beside || atWork;
     if (!listed) {
       activity = null;
       return null;
@@ -326,7 +330,7 @@ export function createWatch({ call, now = () => Date.now(), outageMs = OUTAGE_MS
     if (drawn()) readPlaces(t).catch(() => {});
     // Done's chats as the list marks them unread, as the harness's own Now has them: the desk draws every group.
     const unread = new Set([...chats].filter(([, s]) => unreadSaid(s)).map(([chain]) => chain));
-    const g = nowRows({ runs, folds, threads, chats: facts, unread, holders: new Map(), now: t });
+    const g = nowRows({ runs, folds, threads, chats: facts, unread, now: t, ...besideTurns(atWork, { sessions: chats, runs }) });
 
     // What needs you: each row once for what it waits on; a new question in the same chat is told again.
     const asks = g.needs.filter((r) => r.tone === "asks");

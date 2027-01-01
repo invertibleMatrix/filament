@@ -3,7 +3,7 @@
 // turns' events and whose agents are read for Now, Now's rows (lib/now.js `nowRows`, every chat's by itself: whoever
 // draws them groups a lead and its threads), and the chats as another machine's list has them (lib/chat-rows.js). The
 // server reads what these need (app/feed-reads.js) and is handed them at its start; no page, and no request.
-import { chatFacts, deskChats, deskRecent, placeRow, placeWords, unreadSaid, withLast } from "./chat-rows.js";
+import { chatFacts, deskChats, deskRecent, placeRow, placeWords, rowsOf, unreadSaid, withLast } from "./chat-rows.js";
 import { FOLD_TAIL, FOLD_TYPES, blankFold, chainsThatNeed, chainsWithThreads, foldEvents, nowRows, runsToFold } from "./now.js";
 
 /** The newest runs whose chats' agents are read, as the page's runs list has them. */
@@ -37,6 +37,29 @@ function factsOf({ sessions, place }) {
 function compactingChats(list, runs) {
   const turns = new Set(runs.filter((r) => r.kind !== "subagent" && r.endedAt == null && r.status === "running").map((r) => String(r.meta?.chain || "")));
   return new Map(list.filter((x) => x?.progress && !["copy", "line", "fresh"].includes(x.progress.door) && !turns.has(String(x.chainId))).map((x) => [String(x.chainId), { at: Number(x.progress.since) || 0 }]));
+}
+
+/**
+ * What works beside a machine's turns, as Now's rows take it (lib/now.js `nowRows`): of the chats its list has alone.
+ * @param {any} atWork  GET /sessions/holders, whole or as a Filament from before one of its lists answers it
+ * @param {{ sessions: ReadonlyMap<string, any>, runs: readonly any[] }} o
+ */
+export function besideTurns(atWork, { sessions, runs }) {
+  const of = (/** @type {string} */ kind) => rowsOf(atWork?.[kind]).filter((x) => sessions.has(String(x?.chainId)));
+  /** @type {Map<string, any[]>} */
+  const flows = new Map();
+  for (const x of of("flows")) flows.set(String(x.chainId), [...(flows.get(String(x.chainId)) || []), x]);
+  return {
+    flows,
+    holders: new Map(of("holders").map((h) => [String(h.chainId), h])),
+    commands: new Map(of("commands").filter((x) => x.commands?.length).map((x) => [String(x.chainId), x.commands])),
+    comeBacks: byChat(of("comeBacks"), "comeBack"),
+    idleWakes: byChat(of("idleWakes"), "idleWake"),
+    wakesAgain: byChat(of("wakesAgain"), "wakeAgain"),
+    stretches: new Map(of("stretches").filter((x) => Number(x.since) > 0).map((x) => [String(x.chainId), { since: Number(x.since), waits: x.waits || null }])),
+    compacting: compactingChats(of("compacting"), runs),
+    apps: rowsOf(atWork?.appRuns).filter((x) => x?.project && x.name),
+  };
 }
 
 /** What a chat's list row says of a move of it to another project, whose menu goes by it (project-move.js `moveItems`): one that waits, one called off, and the way back from the last. */
@@ -83,22 +106,10 @@ export const FEED_RULES = Object.freeze({
    * @param {Read & { folds: ReadonlyMap<string, any>, threads: ReadonlyMap<string, readonly any[]>, atWork: Record<string, any[]>, now: number }} o
    */
   now({ sessions, runs, place, folds, threads, atWork, now }) {
-    const listed = (/** @type {any} */ x) => sessions.has(String(x?.chainId));
-    /** @type {Map<string, any[]>} */
-    const flows = new Map();
-    for (const x of atWork.flows) if (listed(x)) flows.set(String(x.chainId), [...(flows.get(String(x.chainId)) || []), x]);
     const g = nowRows({
-      runs, folds, threads, now, flows,
+      runs, folds, threads, now, ...besideTurns(atWork, { sessions, runs }),
       chats: factsOf({ sessions, runs, place }),
       unread: new Set([...sessions].filter(([, s]) => unreadSaid(s)).map(([chain]) => chain)),
-      holders: new Map(atWork.holders.filter(listed).map((h) => [String(h.chainId), h])),
-      commands: new Map(atWork.commands.filter((x) => listed(x) && x.commands?.length).map((x) => [String(x.chainId), x.commands])),
-      comeBacks: byChat(atWork.comeBacks.filter(listed), "comeBack"),
-      idleWakes: byChat(atWork.idleWakes.filter(listed), "idleWake"),
-      wakesAgain: byChat(atWork.wakesAgain.filter(listed), "wakeAgain"),
-      stretches: new Map(atWork.stretches.filter((x) => listed(x) && Number(x.since) > 0).map((x) => [String(x.chainId), { since: Number(x.since), waits: x.waits || null }])),
-      compacting: compactingChats(atWork.compacting.filter(listed), runs),
-      apps: atWork.appRuns.filter((x) => x?.project && x.name),
     });
     return [...g.needs, ...g.works, ...g.done].map((r) => ({ id: `now:${r.key}`, ...r }));
   },
