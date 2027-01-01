@@ -2,6 +2,7 @@
 // The line against a real Filament, on scratch data (test/transport/real.mjs), over TLS and a socket of its own: what
 // machine.ts plays, asked of the one it plays.
 import { createLine, type Line, type News } from "../../src/wire/line";
+import { engineOf } from "../../src/panes/terminal/page";
 import { filament, until } from "./filament";
 import { overNode } from "./node";
 
@@ -98,6 +99,28 @@ it("a line that is cut comes back by itself, and hears only what moved meanwhile
   unhear();
   expect(states).toEqual(["off", "joining", "live"]);
   expect(heard.slice(before).some((news) => news.whole)).toBe(false);
+});
+
+it("a terminal there is a shell one types in, drawn by what its machine hands over", async () => {
+  const { code, style } = await engineOf(line);
+  expect([code.includes("bracketedPasteMode"), style.includes(".xterm")]).toEqual([true, true]);
+  const post = async (path: string, body: object) => JSON.parse((await line.call(`/api${path}`, { headers: json, body: JSON.stringify(body) })).body);
+  const { terminal } = await post("/terminal", { cwd: await tell("/folder"), cols: 90, rows: 25 });
+  const said: any[] = [];
+  const ends: unknown[] = [];
+  let open = false;
+  const stream = line.stream(`/api/terminal/${terminal.id}/stream`, { open: () => { open = true; }, said: (text) => void said.push(JSON.parse(text)), end: (why, status) => void ends.push([why, status]) });
+  await until("its first word", () => open && said[0]);
+  expect(said[0]).toEqual({ t: "s", c: 90, r: 25 });
+  stream.say({ t: "r", c: 48, r: 30 });
+  stream.say({ t: "i", d: 'node -p "641 * 7"\r' });
+  await until("its new size", () => said.find(({ t, c }) => t === "s" && c === 48));
+  await until("what the shell made of it", () => said.map(({ d = "" }) => d).join("").includes("4487"));
+  await post(`/terminal/${terminal.id}/kill`, {});
+  const gone = line.stream(`/api/terminal/${terminal.id}/stream`, { open: () => {}, said: () => {}, end: (why, status) => void ends.push([why, status]) });
+  await until("that there is none", () => ends.find((end) => (end as any)[1] === 404));
+  stream.close();
+  gone.close();
 });
 
 it("a machine that lets the phone in no more says so, and is asked nothing again", async () => {

@@ -28,8 +28,14 @@ import { useToast } from "../../parts/Toast";
 import { useStore } from "../../store/store";
 import { createBrowser, type Browser, type Tab } from "./browser";
 import type { Size } from "./look";
+import { ROW, Typing, type Keyboard, type RowKey } from "../keyboard/Typing";
+import { keyboardOf, keyPress, textIn, typed } from "./keys";
 import { Screen } from "./Screen";
-import { ROW, Typing, type Keyboard } from "./Typing";
+
+const KEYS: readonly RowKey[] = [
+  { key: "Escape", label: "esc" }, { key: "Tab", label: "tab" }, { key: "Left", label: "Left", icon: "arrowLeft" }, { key: "Up", label: "Up", icon: "arrowUp" },
+  { key: "Down", label: "Down", icon: "arrowDown" }, { key: "Right", label: "Right", icon: "arrowRight" }, { key: "Enter", label: "return" },
+];
 
 const SIZE_ICONS: Record<string, IconName> = { desktop: "monitor", laptop: "laptop", tablet: "smartphone", phone: "smartphone" };
 const isWeb = (url: string) => /^https?:/i.test(url);
@@ -149,7 +155,11 @@ function Shown({ browser, place, title, working, maker }: { browser: Browser; pl
         <Key icon={SIZE_ICONS[PAGE_SIZES.find(({ width }) => width === tab?.size?.width)?.name ?? "phone"]!} label="The page's size" disabled={!acting || !tab} onPress={sizes} />
         <Key icon="layers" label={`Tabs, ${st?.tabs.length ?? 0} open`} disabled={!acting} count={st?.tabs.length} onPress={() => open(<Tabs browser={browser} onDo={does} />)} />
       </View>
-      <Typing ref={keyboard} browser={browser} onUp={(up) => { writes.value = up; }} />
+      <Typing
+        ref={keyboard} testID="browser-typed" label="What you write goes into the page" keys={KEYS} field={now.field} kind={keyboardOf(now.field.kind)}
+        writes={{ typed: (was, is) => browser.write(typed(was, is)), key: (name) => void browser.write(keyPress(name)), paste: (text) => void browser.write(textIn(text)) }}
+        onUp={(up) => { writes.value = up; }}
+      />
     </View>
   );
 }

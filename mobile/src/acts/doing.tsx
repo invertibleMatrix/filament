@@ -22,6 +22,7 @@ import { ChangesPage } from "../panes/changes/ChangesPage";
 import { FilesPage } from "../panes/files/FilesPage";
 import { PlanPage } from "../panes/plan/PlanPage";
 import { ThreadsPage } from "../panes/plan/ThreadsPage";
+import { TerminalPage } from "../panes/terminal/TerminalPage";
 import { useSheet } from "../parts/Sheet";
 import { useStore } from "../store/store";
 import { useToast } from "../parts/Toast";
@@ -180,6 +181,7 @@ export function Lists({ children }: { children: ReactNode }) {
       changes: (chat) => screen.current?.deep(<ChangesPage place={chat} />),
       plan: (chat) => screen.current?.deep(<PlanPage place={chat} />),
       threads: (chat) => screen.current?.deep(<ThreadsPage place={chat} />),
+      terminal: (chat) => screen.current?.deep(<TerminalPage place={chat} />, true),
       files: (chat) => screen.current?.deep(<FilesPage place={chat} />),
       write(chat, words, between = "\n\n") {
         const was = box.draft(chat);

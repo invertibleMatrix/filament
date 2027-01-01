@@ -119,8 +119,9 @@ test("the registry: create/list/input/resize/kill; the backlog replays on re-att
   /** @type {any[]} */
   const later = [];
   svc.attach(t.id, (m) => later.push(m));
-  assert.equal(later[0].t, "b", "the backlog arrives before anything live");
-  assert.ok(later[0].d.includes("git status"), "and it is what printed during the detach");
+  assert.deepEqual(later[0], { t: "s", c: 100, r: 30 }, "the size its shell has comes first");
+  assert.equal(later[1].t, "b", "the backlog arrives before anything live");
+  assert.ok(later[1].d.includes("git status"), "and it is what printed during the detach");
   svc.resize(t.id, 120, 40);
   svc.kill(t.id);
   assert.deepEqual(svc.list(), []);

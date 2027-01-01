@@ -15,7 +15,7 @@ export type PressProps = {
   onHold?: () => void;
   /** What it does, for one who does not see it. Left out where its own words say it. */
   label?: string;
-  role?: "button" | "switch";
+  role?: "button" | "switch" | "tab";
   state?: AccessibilityState;
   disabled?: boolean;
   /** A button gives way a little; a row only lights up. */

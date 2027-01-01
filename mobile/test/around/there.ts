@@ -26,7 +26,7 @@ export function machinesOf(answers: Answers, o: Parameters<typeof given>[0] = {}
   const send: Send = async (machine, path, { method = "GET", body } = {}) => ({ at: machine, said: await answer(machine, `${method} ${path}`, body) });
   const lines = Object.fromEntries(made.machines.get().all!.map((machine) => [machine.id, {
     id: machine.id, standing: createStore<Standing>(LIVE), machine: () => made.machines.get().all!.find((one) => one.id === machine.id)!,
-    request: (path: string) => answer(machine.id, `GET ${path.replace(/^\/api/, "")}`).then((said) => ({ status: 200, body: JSON.stringify(said) }), (why) => {
+    request: (path: string) => answer(machine.id, `GET ${path.replace(/^\/api/, "")}`).then((said) => ({ status: 200, body: typeof said === "string" ? said : JSON.stringify(said) }), (why) => {
       if (!(why instanceof Refused)) throw why;
       return { status: why.status, body: "{}" };
     }),

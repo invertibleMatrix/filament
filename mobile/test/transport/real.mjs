@@ -117,6 +117,7 @@ const TELL = {
   "/code": async () => (await ask("POST", "/api/remote/pair", { scope: "full" })).code,
   "/code-view": async () => (await ask("POST", "/api/remote/pair", { scope: "view" })).code,
   "/links": async () => (await ask("POST", "/api/remote/pair", { scope: "full" })).links,
+  "/folder": async () => scratch,
   "/chat": async () => (await ask("POST", "/api/sessions", { cwd: scratch, model: "m-1" })).id,
   // A chat that asks before it changes anything, given that to do: of Filament's own agent, or of a coding agent.
   "/asks": async (words) => {

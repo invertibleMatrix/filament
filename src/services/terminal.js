@@ -59,6 +59,9 @@ function taskPty(task) {
   };
 }
 
+/** The size a shell is given of what a view asks: no less than it can draw in. @param {unknown} cols @param {unknown} rows */
+const sizeOf = (cols, rows) => ({ cols: Math.min(500, Math.max(20, Math.floor(Number(cols)) || 80)), rows: Math.min(300, Math.max(4, Math.floor(Number(rows)) || 24)) });
+
 /**
  * @param {{ log?: (msg: string, kind?: string) => void, spawn: (o: any) => any, windowsPty?: { backend: string, buildNumber: number } | null, ending?: ((end: Promise<void>) => void) | null, endMs?: number }} o
  *   `windowsPty`: the Windows console behind the terminals (adapters/terminal/pty.js `windowsPtyOf`), told each view first;
@@ -110,6 +113,7 @@ export function createTerminalService({ log, spawn, windowsPty = null, ending = 
       exited: false,
       exitCode: null,
       closed: false,
+      size: sizeOf(o.cols, o.rows),
       listeners: new Set(),
       backlog: "",
       tickets: [],
@@ -155,9 +159,12 @@ export function createTerminalService({ log, spawn, windowsPty = null, ending = 
   function resize(id, cols, rows) {
     const s = get(id);
     if (!s) throw new Error("no such terminal");
-    const c = Math.min(500, Math.max(20, Math.floor(cols) || 80));
-    const r = Math.min(300, Math.max(4, Math.floor(rows) || 24));
-    if (!s.exited) s.pty.resize?.(c, r);
+    if (s.exited) return true;
+    const size = sizeOf(cols, rows);
+    s.pty.resize?.(size.cols, size.rows);
+    if (size.cols === s.size.cols && size.rows === s.size.rows) return true;
+    s.size = size;
+    for (const fn of s.listeners) fn({ t: "s", c: size.cols, r: size.rows });
     return true;
   }
 
@@ -196,14 +203,15 @@ export function createTerminalService({ log, spawn, windowsPty = null, ending = 
   }
 
   /**
-   * Attach a listener to a terminal's stream: the backlog it printed while detached arrives first, then live
-   * output. Returns the detach function.
+   * Attach a listener to a terminal's stream: the size its shell has, which a view that only looks draws it at and is told
+   * as it moves, then the backlog it printed while detached, then live output. Returns the detach function.
    * @param {string} id @param {(msg: any) => void} onData
    */
   function attach(id, onData) {
     const s = get(id);
     if (!s) throw new Error("no such terminal");
-    // The console behind it first, for the view to grow as it does; then the catch-up, which belongs to this attach
+    onData({ t: "s", c: s.size.cols, r: s.size.rows });
+    // The console behind it next, for the view to grow as it does; then the catch-up, which belongs to this attach
     // only, before any live byte, so the pane's scrollback reads in order.
     if (windowsPty) onData({ t: "w", ...windowsPty });
     if (s.backlog) onData({ t: "b", d: s.backlog });

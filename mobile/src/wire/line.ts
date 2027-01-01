@@ -67,6 +67,8 @@ export type CastEars = {
   field: (kind: string) => void;
   refused: (why: string) => void;
 };
+/** A socket of one's own (`stream`). `end` comes once, however it ends; `status`: the machine's, where it opened none. */
+export type StreamEars = { open: () => void; said: (text: string) => void; end: (why: Standing["why"] & string, status: number) => void };
 /** `carries`: files whose bytes the body carries (`Ask`). `head`: a good answer is over with its head. */
 export type Call = { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal } & Pick<Ask, "carries" | "head">;
 export type Answer = { status: number; headers: Record<string, string>; body: string };
@@ -211,7 +213,16 @@ export function createLine(transport: Transport, first: Machine, tab: string, to
     say({ op: "here", key: "here" });
   }
 
+  /** The sockets beside the line's own, by their ids. */
+  const streams = new Map<string, StreamEars>();
+  const streamed = (id: string, why: Standing["why"] & string, status: number) => {
+    const ears = streams.get(id);
+    if (streams.delete(id)) ears!.end(why, status);
+  };
+
   const events = transport.addListener("socket", (event: SocketEvent) => {
+    const stream = streams.get(event.id);
+    if (stream) return "end" in event ? streamed(event.id, event.end, event.status) : "open" in event ? stream.open() : "text" in event ? stream.said(event.text) : undefined;
     if ("end" in event) return ended(event.id, event.end, event.status);
     if ("open" in event) return opened(event.id);
     if (event.id !== live) return;
@@ -524,6 +535,21 @@ export function createLine(transport: Transport, first: Machine, tab: string, to
           takes = video;
           say(ask());
         },
+      };
+    },
+    /** A socket of its own at that path, for what never stops: a terminal. It goes by the line's way, and comes back by nothing but a new one. */
+    stream(path: string, ears: StreamEars) {
+      const id = name();
+      streams.set(id, ears);
+      void ready().then((up) => {
+        const { way } = standing.get();
+        if (!streams.has(id)) return;
+        if (!up || !way) return streamed(id, "unreachable", 0);
+        transport.connect(id, machine.id, way, path).catch((e) => streamed(id, codeOf(e), 0));
+      });
+      return {
+        say(message: object) { transport.send(id, JSON.stringify(message)).catch(() => streamed(id, "cut", 0)); },
+        close() { if (streams.delete(id)) void transport.cancel(id).catch(() => {}); },
       };
     },
     request,

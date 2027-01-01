@@ -37,6 +37,8 @@ export type Acts = {
   plan: (chat: Place) => void;
   /** The chats its agents started. */
   threads: (chat: Place) => void;
+  /** The terminals of its machine, a new one in its folder. */
+  terminal: (chat: Place) => void;
   /** The files of its folder, and what its agents wrote outside git. */
   files: (chat: Place) => void;
   /** A drawing of a chat's, whole. */

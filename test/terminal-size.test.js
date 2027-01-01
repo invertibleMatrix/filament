@@ -241,13 +241,20 @@ test("a view told the Windows console stands behind it grows as that console doe
   const svc = createTerminalService({ spawn: () => fakePty, windowsPty: { backend: "conpty", buildNumber: 26200 } });
   const { id } = svc.create({ cwd: process.cwd() });
   svc.attach(id, (m) => heard.push(m));
-  assert.deepEqual(heard.map((m) => m.t), ["w", "b"]);
-  assert.deepEqual(heard[0], { t: "w", backend: "conpty", buildNumber: 26200 });
+  assert.deepEqual(heard.map((m) => m.t), ["s", "w", "b"]);
+  assert.deepEqual(heard[1], { t: "w", backend: "conpty", buildNumber: 26200 });
   const plain = createTerminalService({ spawn: () => fakePty });
   /** @type {any[]} */
   const heard2 = [];
   plain.attach(plain.create({ cwd: process.cwd() }).id, (m) => heard2.push(m));
-  assert.deepEqual(heard2.map((m) => m.t), ["b"], "away from Windows, nothing more");
+  assert.deepEqual(heard2.map((m) => m.t), ["s", "b"], "away from Windows, nothing more");
+  // A view that only looks draws at the shell's own size, and hears it move; the same size again is no news.
+  assert.deepEqual(heard[0], { t: "s", c: 80, r: 24 });
+  heard.length = 0;
+  svc.resize(id, 44, 30);
+  svc.resize(id, 44, 30);
+  svc.resize(id, 3, 1);
+  assert.deepEqual(heard, [{ t: "s", c: 44, r: 30 }, { t: "s", c: 20, r: 4 }]);
   svc.stopAll();
   plain.stopAll();
 });
