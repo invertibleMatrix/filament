@@ -13,14 +13,32 @@ export type Looks = { dark: boolean; still: boolean };
 const attr = (words: string) => words.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 /** It hands on what its frame says, with whether the person touched it just now, and says to it what the app does. A link the web view stopped comes by it too: a page can press one of its own. */
 const SCRIPT = `var f=document.querySelector("iframe");
-function say(m){var by=document.activeElement===f&&!!(navigator.userActivation&&navigator.userActivation.isActive);
-try{webkit.messageHandlers.filament.postMessage(JSON.stringify({by:by,says:m}))}catch(x){}}
-addEventListener("message",function(e){var m=e.data;if(e.source!==f.contentWindow||!m||typeof m!=="object")return;
+function by(){return document.activeElement===f&&!!(navigator.userActivation&&navigator.userActivation.isActive)}
+function say(m){try{webkit.messageHandlers.filament.postMessage(JSON.stringify({by:by(),says:m}))}catch(x){}}
+function save(m){var made=m.file instanceof Blob;if(!by()||!(made||String(m.url).indexOf(location.origin+"/")===0))return;
+var a=document.createElement("a");a.href=made?URL.createObjectURL(m.file):m.url;a.download=String(m.name||"");document.body.appendChild(a);a.click();a.remove();
+if(made)setTimeout(function(){URL.revokeObjectURL(a.href)},60000)}
+addEventListener("message",function(e){var m=e.data;if(e.source!==f.contentWindow||!m||typeof m!=="object")return;if(m.kind==="save")return save(m);
 if(m.kind==="height"){if(!f.dataset.grows)return;f.style.height=Math.max(0,Math.min(${HEIGHT_MAX},Math.ceil(Number(m.h)||0)))+"px";if(f.dataset.here)return;f.dataset.here="1";m={kind:"here"}}
 say(m)});
 function tell(m){f.contentWindow.postMessage(m,"*")}
 function link(u){say({kind:"link",href:u})}
 function go(u){f.src=u}`;
+/**
+ * Runs in the artifact's own page before its code: a file the page would save is handed to the page around it. WebKit lets
+ * no page without an origin, which one in a sandbox is, save a file it made. Libraries press a link that was never in the
+ * page, by `click` or an event of their own, so both are heard there.
+ */
+const SAVES = `(function(){if(top===self)return;var made=new Map(),U=URL,make=U.createObjectURL,drop=U.revokeObjectURL,A=HTMLAnchorElement.prototype,press=A.click,tells=EventTarget.prototype.dispatchEvent;
+U.createObjectURL=function(b){var u=make.call(U,b);if(b instanceof Blob)made.set(u,b);return u};
+U.revokeObjectURL=function(u){made.delete(u);return drop.call(U,u)};
+function data(u){try{var at=u.indexOf(","),head=u.slice(5,at),body=decodeURIComponent(u.slice(at+1)),coded=/;base64$/i.test(head);
+if(!coded)return new Blob([body],{type:head});var raw=atob(body),bytes=new Uint8Array(raw.length);for(var i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);return new Blob([bytes],{type:head.slice(0,-7)})}catch(x){return null}}
+function saves(a){if(!a.hasAttribute("download"))return false;var u=a.href,file=made.get(u)||(/^data:/i.test(u)?data(u):null);
+if(!file&&u.indexOf(location.origin+"/"))return false;parent.postMessage({kind:"save",name:a.download,file:file,url:file?"":u},"*");return true}
+A.click=function(){if(this.isConnected||!saves(this))press.call(this)};
+A.dispatchEvent=function(e){return e&&e.type==="click"&&!this.isConnected&&saves(this)?true:tells.call(this,e)};
+addEventListener("click",function(e){var a=e.target&&e.target.closest&&e.target.closest("a[download]");if(a&&!e.defaultPrevented&&saves(a))e.preventDefault()})})()`;
 const around = ({ dark }: Looks, style: string, frame: string) => `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>
 html,body{margin:0;height:100%;background:${(dark ? darkColors : lightColors).bg};color-scheme:${dark ? "dark" : "light"}}iframe{display:block;border:0;width:100%}${style}</style></head><body>${frame}<script>${SCRIPT}</script></body></html>`;
 
@@ -28,7 +46,7 @@ html,body{margin:0;height:100%;background:${(dark ? darkColors : lightColors).bg
 export function artifactIn(url: string, title: string, looks: Looks): Page {
   const { origin, pathname } = new URL(url);
   return {
-    from: origin, own: pathname.slice(0, pathname.indexOf("~")),
+    from: origin, own: pathname.slice(0, pathname.indexOf("~")), inside: SAVES,
     html: around(looks, "iframe{height:100%}", `<iframe title="${attr(title)}" name="${lookName(looks.dark ? "dark" : "light", looks.still ? "reduced" : "full")}" allow="clipboard-write; fullscreen; gamepad" src="${attr(url)}"></iframe>`),
   };
 }
@@ -60,7 +78,7 @@ export function drawingLook({ dark, still }: Looks): Look {
 
 /** A drawing, which its code is the whole of: the page around it scrolls, and two fingers look closer. */
 export const drawingIn = (code: string, title: string, looks: Looks): Page => ({
-  from: "", own: "",
+  from: "", own: "", inside: "",
   html: around(looks, "body{padding:14px 14px 40px;box-sizing:border-box}", `<iframe title="${attr(title)}" data-grows="1" sandbox="allow-scripts" srcdoc="${attr(frameDoc(code, drawingLook(looks)))}"></iframe>`),
 });
 /** The same as a file of its own, which opens alone in a browser. */

@@ -111,9 +111,10 @@ export type Notes = {
 
 /**
  * What is shown in the web view: a page of the app's own, `html`, with one frame in it for what an agent made. `from`:
- * the origin that is shown from, "" where the page holds it itself; `own`: its path there with no pass.
+ * the origin that is shown from, "" where the page holds it itself; `own`: its path there with no pass; `inside`: what runs
+ * in every frame before its own code, "" for nothing.
  */
-export type Page = { html: string; from: string; own: string };
+export type Page = { html: string; from: string; own: string; inside: string };
 type Heard<T> = (event: NativeSyntheticEvent<T>) => void;
 export type PageProps = Omit<ViewProps, "ref"> & {
   page: Page;

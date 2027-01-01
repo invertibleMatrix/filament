@@ -24,6 +24,9 @@ you use Filament on: a thread can name its provider only where both are up to da
   the notification itself, once the phone is unlocked. Your computers tell Apple directly, sealed so Apple can't read it:
   give one of them your push key in Settings › Machines.
 
+- **What your agents made, on your phone.** Open their artifacts and drawings full screen, try them, ask for a change, and
+  save or share them as files.
+
 ### Better
 
 - **Another machine's Browser pane takes your clicks and keys at once.** **Take over** is there only while an agent drives
@@ -35,6 +38,7 @@ you use Filament on: a thread can name its provider only where both are up to da
 - **Another machine's threads no longer look finished** in the left bar while they wait for a command, a sub-agent or
   their own threads.
 - **Presses on another machine's Browser pane** no longer miss while the same chat is open there too.
+- **An artifact that keeps data** now shows it in Safari, and on another computer's browser.
 
 ### Gone
 

@@ -2,9 +2,11 @@ import ExpoModulesCore
 import WebKit
 
 /// What is shown: a page of the app's own, `html`, with the one frame in it that holds what an agent made. `from`: where
-/// that is its machine's, the address it is shown from, and `own` the page's path there with no pass.
+/// that is its machine's, the address it is shown from, and `own` the page's path there with no pass. `inside`: what runs
+/// in every frame before its own code.
 struct PageRecord: Record {
   @Field var html = ""
+  @Field var inside = ""
   @Field var from = ""
   @Field var own = ""
 }
@@ -69,6 +71,9 @@ final class PageView: ExpoView, WKNavigationDelegate, WKUIDelegate, WKDownloadDe
   func show(_ next: PageRecord) {
     page = next
     dialogs = (0, false)
+    let scripts = web.configuration.userContentController
+    scripts.removeAllUserScripts()
+    if !next.inside.isEmpty { scripts.addUserScript(WKUserScript(source: next.inside, injectionTime: .atDocumentStart, forMainFrameOnly: false)) }
     web.loadHTMLString(next.html, baseURL: URL(string: next.from))
   }
 

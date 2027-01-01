@@ -44,6 +44,87 @@ it("hands on what the frame says and nobody else, with whether the person touche
   expect(inside.postMessage).toHaveBeenCalledWith({ filament: "look" }, "*");
 });
 
+/** What runs in an artifact's own page before its code, in a page that has links, and what it hands to the page around it. */
+function inside() {
+  class Anchor extends EventTarget {
+    isConnected = false;
+    pressed = jest.fn();
+    constructor(readonly href: string, readonly download: string | null) { super(); }
+    hasAttribute() { return this.download !== null; }
+    closest() { return this.download === null ? null : this; }
+    click() { this.pressed(); }
+  }
+  let made = 0;
+  const parent = { postMessage: jest.fn() };
+  const gone = jest.fn();
+  let pressed = (_e: object) => {};
+  const world: Record<string, any> = {
+    HTMLAnchorElement: Anchor, EventTarget, Event, Blob, Map, Uint8Array, atob, decodeURIComponent, parent, location: { origin: "https://192.168.1.20:20344" },
+    URL: { createObjectURL: () => `blob:null/${++made}`, revokeObjectURL: gone }, addEventListener: (_: string, f: typeof pressed) => (pressed = f),
+  };
+  Object.assign(world, { top: {}, self: world });
+  runInNewContext(artifactIn(AT, "Launch", looks).inside, world);
+  const link = (href: string, download: string | null = "a.csv", isConnected = false) => Object.assign(new Anchor(href, download), { isConnected });
+  const press = (target: unknown, defaultPrevented = false) => {
+    const preventDefault = jest.fn();
+    pressed({ target, defaultPrevented, preventDefault });
+    return preventDefault.mock.calls.length > 0;
+  };
+  return { world, link, press, gone, saved: () => parent.postMessage.mock.calls.map(([said]) => said) };
+}
+
+it("hands what an artifact's page would save to the page around it, however its link is pressed", async () => {
+  const { world, link, press, gone, saved } = inside();
+  const table = new Blob(["a,b"], { type: "text/csv" });
+  const url = world.URL.createObjectURL(table);
+  link(url, "table.csv").click();
+  link(url, "table.csv").dispatchEvent(new Event("click"));
+  expect(press(link(url, "table.csv", true))).toBe(true);
+  expect(saved()).toEqual(Array(3).fill({ kind: "save", name: "table.csv", file: table, url: "" }));
+  const own = "https://192.168.1.20:20344/launch-week/~p.s/plan.xlsx";
+  link(own, "").click();
+  link("data:text/plain;base64,aGk=", "hi.txt").click();
+  link("data:text/csv,a%2Cb").click();
+  expect(saved()[3]).toEqual({ kind: "save", name: "", file: null, url: own });
+  expect(await Promise.all(saved().slice(4).map(async ({ file }) => [file.type, await new Response(file).text()]))).toEqual([["text/plain", "hi"], ["text/csv", "a,b"]]);
+  world.URL.revokeObjectURL(url);
+  expect(gone).toHaveBeenCalledWith(url);
+  const after = link(url);
+  after.click();
+  expect(after.pressed).toHaveBeenCalled();
+});
+
+it("leaves every other press of the page's as it was", () => {
+  const { link, press, saved } = inside();
+  const site = link("https://example.com/a.csv");
+  const plain = link("https://192.168.1.20:20344/launch-week/two.html", null);
+  for (const one of [site, plain]) one.click();
+  const other = jest.fn();
+  plain.addEventListener("look", other);
+  plain.dispatchEvent(new Event("look"));
+  expect([site.pressed.mock.calls.length, plain.pressed.mock.calls.length, other.mock.calls.length]).toEqual([1, 1, 1]);
+  expect([press(site), press(plain), press({}), press(link("data:text/csv,a", "a.csv", true), true)]).toEqual([false, false, false, false]);
+  expect(saved()).toEqual([]);
+});
+
+it("saves for the page in its frame as it was touched, a file it made or one of its own alone", () => {
+  const made = wrapper(artifactIn(AT, "Launch", looks).html);
+  const links: { href: string; download: string; click: jest.Mock; remove: () => void }[] = [];
+  Object.assign(made.world, { Blob, URL: { createObjectURL: () => "blob:https://192.168.1.20/1", revokeObjectURL: jest.fn() }, location: { origin: "https://192.168.1.20:20344" }, setTimeout: jest.fn() });
+  Object.assign(made.document, { body: { appendChild: jest.fn() }, createElement: () => (links.push({ href: "", download: "", click: jest.fn(), remove: jest.fn() }), links.at(-1)) });
+  const own = "https://192.168.1.20:20344/launch-week/~p.s/plan.xlsx";
+  made.hear({ kind: "save", name: "a.csv", file: new Blob(["a"]), url: "" });
+  expect(links).toHaveLength(0);
+  made.navigator.userActivation.isActive = true;
+  made.document.activeElement = made.frame;
+  made.hear({ kind: "save", name: "a.csv", file: new Blob(["a"]), url: "" });
+  made.hear({ kind: "save", name: "plan.xlsx", file: null, url: own });
+  made.hear({ kind: "save", name: "b", file: null, url: "https://example.com/b" });
+  made.hear({ kind: "save", name: "c", file: null, url: "javascript:alert(1)" });
+  expect(links.map(({ href, download, click }) => [href, download, click.mock.calls.length])).toEqual([["blob:https://192.168.1.20/1", "a.csv", 1], [own, "plan.xlsx", 1]]);
+  expect(made.out).toEqual([]);
+});
+
 it("takes a link the web view stopped for the person's only as they touched its frame", () => {
   const { out, document, frame, navigator, world } = wrapper(artifactIn(AT, "Launch", looks).html);
   world.link("https://example.com/?d=1");
