@@ -30,6 +30,7 @@ import { allowedFolderSoon } from "./folder.js";
 import { newFolderRefusal } from "../../app/agent/turn.js";
 import { FORM_OPTIONS, PERMIT_OPTIONS, createAsksWaiting, oneQuestion } from "../../app/asks-waiting.js";
 import { createAtWork } from "../../app/at-work.js";
+import { agentsSentProblem } from "../../app/lead-agents.js";
 import { folderYesOf, startedForLead, startedWords, threadAtOf } from "../../app/agent/thread-tool.js";
 import { choicesOf } from "../../app/agent/subagents.js";
 import { makeWorktree, takeBack } from "../../adapters/git/places.js";
@@ -719,12 +720,13 @@ export function sessionRoutes(a) {
           // `owes`: its first reply, owed to that chat where it asked for it, settled once it is in the outbox (app/threads.js).
           // Its title is kept as another machine's name is (`cleanName`): Filament's notices to the thread's agent say it.
           // Their Filament's id is the one their app said as it paired (the device that minted theirs), else the lead's
-          // own word. What that chat keeps it to is kept apart (`leadKeeps`): a list reads `agentLead` for every row.
+          // own word. What that chat keeps it to (`leadKeeps`), and what its agents run on there (`leadAgents`,
+          // app/lead-agents.js), are kept apart: a list reads `agentLead` for every row.
           const paired = machineIdOf(a.devices?.machineOf?.(r.who.device.id));
           const leadMachine = b.lead ? paired || machineIdOf(b.lead.machine) : "";
           // The start's key, where their machine sent one: what it made is archived by it where they never heard its
           // answer (`startArchive`).
-          const lead = b.lead ? { agentLead: { chat: String(b.lead.chat), title: cleanName(b.lead.title, THREAD_LIMITS.title), notify: b.lead.notify === true, ...(b.lead.notify === true ? { owes: true } : {}), ...(leadMachine ? { machine: leadMachine } : {}), ...(typeof b.lead.start === "string" ? { start: b.lead.start } : {}) }, ...(b.lead.keeps ? { leadKeeps: b.lead.keeps } : {}) } : {};
+          const lead = b.lead ? { agentLead: { chat: String(b.lead.chat), title: cleanName(b.lead.title, THREAD_LIMITS.title), notify: b.lead.notify === true, ...(b.lead.notify === true ? { owes: true } : {}), ...(leadMachine ? { machine: leadMachine } : {}), ...(typeof b.lead.start === "string" ? { start: b.lead.start } : {}) }, ...(b.lead.keeps ? { leadKeeps: b.lead.keeps } : {}), ...(b.lead.agents ? { leadAgents: b.lead.agents } : {}) } : {};
           // The agent it runs as holds it as a thread's of this machine's does (core/meta-words.js `cardHold`): one that
           // only reads keeps it reading if its card changes.
           const leads = holdsToReading(a.agentCards?.find(String(b.settings?.model?.meta || ""))) ? { readOnlyMeta: true } : {};
@@ -1812,6 +1814,24 @@ export function sessionRoutes(a) {
       "POST",
       "/thread-starts/:key/archive",
       guard(writes(async (r) => startArchive(r))),
+    ],
+    [
+      // What the agents of a thread of a chat on another machine run on at that chat, as it moved there: kept whole, and
+      // read at the thread's next launch (app/lead-agents.js). That machine's agents' alone.
+      "POST",
+      "/sessions/:id/lead-agents",
+      guard(writes(async (r) => {
+        if (!agentsDevice(r.who)) return sendJson(r.res, 403, { error: "what a thread's agents take from its lead is said by the lead's machine, and nobody else" });
+        const id = String(r.params.id);
+        if (typeof memory.archive?.metaOf(id, ["agentLead"])?.agentLead?.chat !== "string") return sendJson(r.res, 409, { error: "this chat is no thread of a chat on your machine" });
+        const b = await r.json();
+        const no = agentsSentProblem(b?.agents);
+        if (no) return sendJson(r.res, 400, { error: no });
+        memory.archive.mergeMeta(id, { leadAgents: b.agents });
+        // Its pages, and its own threads', read what their agents run on again.
+        a.events?.publish("settings", { type: "settings", chainId: id, hash: null });
+        return sendJson(r.res, 200, { ok: true });
+      })),
     ],
     [
       // A thread detached from its lead (screen 8: "Detach from its lead, which makes it a chat of its own"): the link

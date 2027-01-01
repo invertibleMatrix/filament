@@ -59,6 +59,7 @@ chat instructionsTold: stays
 chat internal: as it is
 chat lastLearn: as it is
 chat lastStop: as it is
+chat leadAgents: as it is
 chat leadKeeps: as it is
 chat learnedAt: as it is
 chat learnedThrough: as it is

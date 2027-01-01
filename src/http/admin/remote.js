@@ -18,6 +18,7 @@ import { allowThroughFirewall, firewallVerdict, readFirewall } from "../../servi
 import { lowerHeaders } from "../../core/headers.js";
 import { networkShare, outsideRootsWords, realFolder, underRoots } from "../../app/agent/turn.js";
 import { MODEL_MARKS } from "../../app/acp-turn.js";
+import { agentsSentProblem } from "../../app/lead-agents.js";
 import { SUBAGENT_EFFORTS } from "../../core/schema.js";
 import { PERMISSION_MODES } from "../../app/agent/prompt.js";
 import { GRANTS, heldGrant, machineIdOf } from "../../services/devices.js";
@@ -105,6 +106,8 @@ export const AGENT_ROUTES = Object.freeze([
   // `outbox`); archived as that chat's thread ends there, or brought back (http/admin/sessions.js `agentArchive`); what
   // a start whose answer they never heard made, archived by its key (`startArchive`).
   "POST /sessions/:id/thread-view-read", "POST /sessions/:id/letters", "GET /sessions/:id/letters", "POST /sessions/:id/archive", "POST /thread-starts/:key/archive",
+  // What that chat's agents run on there, as it moved (http/admin/sessions.js).
+  "POST /sessions/:id/lead-agents",
   // A file of its folder, as read.
   "GET /files/read",
   // A command run in a folder a chat of theirs may start in, followed, stopped, its ask answered.
@@ -172,6 +175,8 @@ export const AGENT_BODIES = Object.freeze({
   "POST /sessions/:id/letters": ["id", "subject", "text", "reply", "answers", "heard"],
   // Their thread archived, or brought back: never the threads under a chat, which theirs start none of.
   "POST /sessions/:id/archive": ["archived"],
+  // What their thread's agents run on at its lead, whole, as it stands there now (`lead.agents`).
+  "POST /sessions/:id/lead-agents": ["agents"],
   // What a start of their thread made, archived by the key it carried (`lead.start`).
   "POST /thread-starts/:key/archive": [],
   "POST /sessions/:id/thread-view-read": ["viewer", "machine", "name", "via", "leadId", "standIn", "start", "visit", "request", "before"],
@@ -210,7 +215,9 @@ const META_TAG_RE = /^[a-z][a-z0-9-]{1,23}$/;
  * device and reads back as a thread's, under their grant Agents or Copies (`COPY_ROUTES`); `threads`: their chat started
  * as the thread of a chat on their machine (POST /sessions `lead`), its first message that chat's agent's brief (POST
  * /sessions/:id/turns `by: "thread"`); `thread-starts`: a key that start carries (`lead.start`), by which what it made
- * is archived where their machine never heard its answer (POST /thread-starts/:key/archive); `meta`: a thread run as
+ * is archived where their machine never heard its answer (POST /thread-starts/:key/archive); `lead-agents`: what that
+ * chat's agents run on there, with the start (`lead.agents`) and as it moves (POST /sessions/:id/lead-agents), which the
+ * thread's take where it runs here (app/lead-agents.js); `meta`: a thread run as
  * one of this machine's orchestrators (`model.meta`, GET /remote/me `orchestrators`); `custom`: one run as one of its
  * worker cards, a Custom agent in the thread's mode (GET /remote/me `agents`, the owner's of 12-11); `model-choice`:
  * which model a thread of theirs would run on, by its name, provider and effort as they are said (GET /models/choice).
@@ -218,7 +225,7 @@ const META_TAG_RE = /^[a-z][a-z0-9-]{1,23}$/;
  * said so that an older Filament's start of a sub-agent here says what it is (POST /sessions `worker`), and is refused
  * in words (`NO_WORKERS`).
  */
-export const AGENT_TAKES = Object.freeze(["mode", "exec-mode", "transfer", "copy", "back", "repo", "person-copy", "copy-set", "threads", "thread-starts", "model-choice", "meta", "custom", "thread-views", "worker-sessions"]);
+export const AGENT_TAKES = Object.freeze(["mode", "exec-mode", "transfer", "copy", "back", "repo", "person-copy", "copy-set", "threads", "thread-starts", "lead-agents", "model-choice", "meta", "custom", "thread-views", "worker-sessions"]);
 /**
  * What an older Filament's sub-agent sent here hears, at its start and at a message to one started before: sub-agents
  * run on their own machine alone (the owner's of 2027-01-01), and a thread runs on any.
@@ -231,27 +238,28 @@ export const NO_WORKERS = "this Filament runs no sub-agent of another machine an
 const LEAD_CHAT = /^[A-Za-z0-9_-]{1,64}$/;
 /**
  * Why `lead` cannot start their chat as a thread, in words; null where it can: `{ chat, title, notify, keeps?, machine?,
- * start? }` and nothing else — the chat on their machine whose agent starts it (`LEAD_CHAT`), that chat's title
+ * start?, agents? }` and nothing else — the chat on their machine whose agent starts it (`LEAD_CHAT`), that chat's title
  * (THREAD_LIMITS.title characters at most, on one line), whether that agent hears of the thread's first finished reply,
  * what that chat keeps its thread to: settings that only narrow what a chat may do (session-settings.js `keepsProblem`),
  * kept over every layer here (`keptTo`), their Filament's id (services/machine.js), by which a desktop app that keeps
  * their machine opens that chat from the thread's pages here, and the start's key (`LEAD_CHAT`'s shape), by which their
- * machine archives what it made where it never heard its answer; nothing is let in or granted by it.
+ * machine archives what it made where it never heard its answer, and what that chat's agents run on there (`agents`:
+ * app/lead-agents.js); nothing is let in or granted by it.
  * @param {unknown} lead
  * @returns {string | null}
  */
 export function leadRefusal(lead) {
-  if (!lead || typeof lead !== "object" || Array.isArray(lead)) return "lead is the chat on your machine whose agent starts this one as its thread: { chat, title, notify, keeps?, machine?, start? }";
+  if (!lead || typeof lead !== "object" || Array.isArray(lead)) return "lead is the chat on your machine whose agent starts this one as its thread: { chat, title, notify, keeps?, machine?, start?, agents? }";
   const l = /** @type {Record<string, unknown>} */ (lead);
-  const more = Object.keys(l).find((k) => !["chat", "title", "notify", "keeps", "machine", "start"].includes(k));
-  if (more) return `lead holds chat, title, notify, keeps, machine and start alone; ${more} is more than that`;
+  const more = Object.keys(l).find((k) => !["chat", "title", "notify", "keeps", "machine", "start", "agents"].includes(k));
+  if (more) return `lead holds chat, title, notify, keeps, machine, start and agents alone; ${more} is more than that`;
   if (typeof l.chat !== "string" || !LEAD_CHAT.test(l.chat)) return "lead's chat is that chat's id on your machine: letters, digits, - and _, 64 at most";
   if (Object.hasOwn(l, "start") && (typeof l.start !== "string" || !LEAD_CHAT.test(l.start))) return "lead's start is the key of this start, kept on your machine: letters, digits, - and _, 64 at most";
   if (typeof l.title !== "string" || l.title.length > THREAD_LIMITS.title || /[\r\n]/.test(l.title)) return `lead's title is that chat's title, on one line, ${THREAD_LIMITS.title} characters at most`;
   if (typeof l.notify !== "boolean") return "lead's notify is whether that chat's agent hears of this one's first finished reply: true or false";
   if (Object.hasOwn(l, "machine") && !machineIdOf(l.machine)) return "lead's machine is your Filament's id, as /.well-known/filament says it";
-  const keeps = Object.hasOwn(l, "keeps") ? keepsProblem(l.keeps) : null;
-  return keeps ? `lead's ${keeps}` : null;
+  const no = (Object.hasOwn(l, "keeps") ? keepsProblem(l.keeps) : null) || (Object.hasOwn(l, "agents") ? agentsSentProblem(l.agents) : null);
+  return no ? `lead's ${no}` : null;
 }
 /**
  * The mode a chat of another machine's agents runs in here for each mode it is set to, as their device's grants stand

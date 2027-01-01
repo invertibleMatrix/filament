@@ -14,7 +14,7 @@ import { LIST_HINT, chatEffortOf, chooseModel, effortOf, providerWords, subagent
  * that machine lends to this one alone (the m-upstream hunt's), and a coding agent's only while their device may use the
  * coding agents here (`codingAgents`, or Full control). @param {any} cfg @param {any} device  their device as it stands
  */
-const servedTo = (cfg, device) => {
+export const servedTo = (cfg, device) => {
   const coders = heldGrant(device, "codingAgents");
   return (/** @type {string} */ upstream) => {
     const u = findUpstream(cfg, upstream);

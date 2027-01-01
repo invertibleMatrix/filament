@@ -6,7 +6,7 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 
 import { modelAtProviderOf } from "../src/app/engine.js";
-import { chatEffortOf, chooseModel, effortOf, modelList, servedAt } from "../src/core/model-choice.js";
+import { chatEffortOf, chooseModel, effortOf, modelList, providerElsewhere, servedAt, servedHere } from "../src/core/model-choice.js";
 import { buildFamilies } from "../src/core/model-families.js";
 import { defaultsOf, RULES } from "../src/core/schema.js";
 
@@ -327,6 +327,30 @@ test("a model as another provider lists it, whatever path it goes by there; null
   assert.equal(like("kimi/kimi-k3", "agent/openrouter/qwen/qwen3-max"), "openrouter/moonshotai/kimi-k3", "a chat's model is named with or without agent/");
   assert.equal(like("agent/kimi/kimi-k3", "kimi/kimi-k3"), "agent/kimi/kimi-k3");
   assert.equal(like("kimi/kimi-k3", "gone/some-model"), null, "a provider not known serves nothing");
+});
+
+// (fails before: yes — the owner's of 2027-01-01: a thread's machine took nothing of its lead's agents)
+test("a model another Filament names runs here at the same provider alone, by the name it has here; else why not", () => {
+  const b = bookOf();
+  const here = (/** @type {string} */ model, /** @type {string} */ provider, book = b, o = {}) => { const r = servedHere(model, provider, book, o); return "model" in r ? r.model : `no: ${r.why}`; };
+  // Who serves it, as another Filament knows it: a coding agent whichever its account, a provider by the catalogue's name.
+  const work = cfg();
+  work.upstreams.push({ id: "codex-work", name: "Codex · Work", type: "codex", enabled: true, acp: { command: "codex", args: ["app-server"], account: "Work" } });
+  work.routes.push({ match: "codex-work/*", upstream: "codex-work", upstreamModel: "{1}" });
+  assert.deepEqual(["codex-work/gpt-5.6-sol", "codex/gpt-5.6-sol", "claude-code/opus"].map((m) => providerElsewhere(work, m)), ["Codex", "Codex", "Claude Code"]);
+  assert.equal(providerElsewhere(cfg(), "nothing/here"), null);
+  const kimi = String(providerElsewhere(cfg(), "kimi/kimi-k3"));
+  assert.equal(here("kimi/kimi-k3", kimi), "kimi/kimi-k3");
+  assert.equal(here("codex-work/gpt-5.6-sol", "Codex"), "codex/gpt-5.6-sol", "another account there: the one here");
+  // Never at another provider that serves it, nor a model its name only holds.
+  assert.equal(here("openai/gpt-5.6-sol", "OpenAI"), "no: OpenAI is not set up here", "OpenRouter and Codex serve it");
+  assert.equal(here("cursor/grok-4", "Cursor"), "no: Cursor here has no grok-4", "grok-4.7 is another model");
+  assert.equal(here("openrouter/qwen/qwen3", "OpenRouter"), "openrouter/qwen/qwen3");
+  assert.equal(here("claude-sonnet-4-6", "Anthropic"), "claude-sonnet-4-6", "hidden from the pickers, and served");
+  assert.equal(here("zai/glm-5.3", String(providerElsewhere(cfg(), "zai/glm-5.3"))), `no: ${providerElsewhere(cfg(), "zai/glm-5.3")} is switched off here`);
+  assert.equal(here("codex/gpt-5.6-sol", "Codex", bookOf({ accounts: { codex: { signedOut: true, spent: false, freeAt: null } } })), "no: Codex is signed out: sign in on its account widget, or in Settings › Coding agents");
+  assert.equal(here("codex/gpt-5.6-sol", "Codex", b, { may: (/** @type {string} */ id) => id !== "codex" }), "no: Codex here is not for another machine's agents");
+  assert.equal(here("codex/gpt-5.6-sol", "Codex", bookOf({ reading: true })), "codex/gpt-5.6-sol", "the lists not read yet: its own name's route");
 });
 
 describe("the effort a sub-agent runs at", () => {

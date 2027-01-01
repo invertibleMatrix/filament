@@ -84,6 +84,10 @@ machine's line says whether it answers, how busy it is and what that would run a
 - **Its model**: the one named, at the `provider` and `effort` named, else this chat's, where it answers there; never
   another picked quietly. What that machine cannot run is refused in its words before anything is sent. One whose
   Filament is older takes no `provider`: name the model alone.
+- **Its agents**: as this chat has them — its rows and list for agents, and each agent's own models here —, sent with the
+  start and again as the person changes them. One counts only where that machine runs the same model at the same provider;
+  an agent whose model cannot run there runs as that machine sets it, and its launch there says which model was passed and
+  why. Rows the thread's own chat sets come first.
 - **Its mode**: this chat's, as far as that machine lets this one's agents (Full access runs unasked only where
   **Act without asking** or **Full control** is on there). This chat's rules that refuse or ask, refused commands, second
   look, tools switched off, learning and indexing off go with it; allow rules and added folders stay here, as that
@@ -147,16 +151,13 @@ machine's line says whether it answers, how busy it is and what that would run a
 - **The left bar**: a thread stands a step under its lead, folded into the lead's row until its chevron opens it; a
   thread of a thread a second step in, never deeper. Those finished fold into one line, *12 finished*, once seen or a
   minute after; one that failed stays.
-- **Inside it** the header says *Thread*; its model and account are under its box, as in any chat. The brief's card
-  says when it came, how it asks (*Edit, same as its lead*), its branch and *Writes to the lead by letter*; its box says
-  the person's words count before the brief. The header's chip (*Thread of …*) opens the linked chats; the lead's
-  **Threads** button says how many and opens their pane.
+- **Inside it** the header says *Thread*. The brief's card says when it came, how it asks (*Edit, same as its lead*)
+  and its branch; its box says the person's words count before the brief. The header's chip (*Thread of …*) opens the
+  linked chats; the lead's **Threads** button says how many and opens their pane.
   In the lead, the call's row names the thread and its branch.
 - **Letters in both transcripts**: each letter is a card (*From Owner gate · 12 min ago*, *To the lead*), six lines
-  until **Show all**, in the work of the turn it went in, right after the step running then, so what the agent does
-  after it comes below it, and folded with that work once the turn is over; one that came between turns stands after
-  the turn before it. Filament keeps a letter's first 2,000 characters for its card, which memory never reads (where
-  they cannot be opened: *Its words could not be read here.*); deleting either chat takes its letters.
+  until **Show all**, right after the step it came at. Filament keeps a letter's first 2,000 characters for its card,
+  which memory never reads; deleting either chat takes its letters.
 - **In the lead**, the threads a turn started have a card at the step that started them (*Started 3 threads with this
   chat's permissions: Edit*). Its **Threads** pane (the header's button, or the Agents tab's line, while it has
   threads; an orange dot while one needs the person): a card per thread, Needs you, then Working, then Done; its branch
@@ -165,9 +166,8 @@ machine's line says whether it answers, how busy it is and what that would run a
 - **Archiving the lead asks**: **Archive all** (its threads and theirs) or **Only this chat**, which leaves them under
   the nearest chat above that is not archived. An archived thread's worktree is put away and its branch kept, never
   one with uncommitted or untracked files, a locked one or one another chat works in; brought back, its folder is
-  made again on its branch. A lead brought back brings back the threads **Archive all** archived with it, and the
-  page says how many ("Ship remote access v2 and its 2 threads are back"); a thread archived on its own stays
-  archived. A folder git does not make again (its branch deleted) is said with its branch and git's words: the
+  made again on its branch. A lead brought back brings back the threads **Archive all** archived with it; a thread archived on its own
+  stays archived. A folder git does not make again (its branch deleted) is said with its branch and git's words: the
   thread is back all the same, and its next message tries again.
 - **The person makes threads too.** A chat's menu › **New child thread…** makes an empty thread of it, in its own
   folder (its branch or worktree, never one of its own), on its model; the person writes its first message.

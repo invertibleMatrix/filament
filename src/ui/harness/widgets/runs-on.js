@@ -10,11 +10,13 @@
 // nameless row is the agent's own model (the owner's of 11-06).
 import { h } from "../../lib/dom.js";
 import { ICONS } from "../lib/icons.js";
+import { prettyModel } from "../lib/families.js";
 import { orderOf, poolRows } from "../lib/pool.js";
 import { createPoolChip } from "./pool.js";
 import { group, row } from "./kit.js";
 
 /** @typedef {{ model: string, effort?: string, codexSpeed?: string }} Row */
+/** @typedef {{ model: string, why: string }} Missed */
 /** @typedef {{ tag: string, name: string, model?: string | null, models?: readonly string[], efforts?: Record<string, string>, always?: boolean, shipped?: boolean, from?: string | null, partOf?: string | null, meta?: boolean }} RunsOnCard */
 /** @typedef {{ tag: string, name: string, workers?: { models?: readonly string[], efforts?: Record<string, string>, byCard?: Record<string, readonly Row[]> } | null }} RunsOnMeta */
 /**
@@ -25,8 +27,11 @@ import { group, row } from "./kit.js";
  * @property {() => unknown} byCard  this chat's own rows, by card (`subagents.byCard`)
  * @property {(next: Record<string, Row[]> | null) => void} setByCard  the whole map; null where none is left
  * @property {() => unknown} everyone  this chat's list (`subagents.pool`): what an agent with none runs on
- * @property {() => { names?: Record<string, string>, byCard?: Record<string, { rows: unknown, chat: string }>, pool?: { rows: unknown, chat: string } | null } | null} [lead]
- *   a thread's: what its agents take from the chats above it, and those chats' names
+ * @property {() => { names?: Record<string, string>, byCard?: Record<string, { rows: unknown, chat: string }>, pool?: { rows: unknown, chat: string } | null,
+ *     sent?: { cards: Record<string, { rows: unknown, own?: boolean }>, list: unknown, missed: { byCard: Record<string, Missed[]>, pool: Missed[] | null, cards: Record<string, Missed[]>, list: Missed[] | null }, chat: string, machine?: string } } | null} [lead]
+ *   a thread's: what its agents take from the chats above it, and those chats' names; `sent`, under them, where a chat on
+ *   another machine leads them: its agents' own models there and the list for every other, as this machine runs them,
+ *   with the rows it runs nowhere (app/lead-agents.js)
  * @property {() => string} main  the main agent's model
  * @property {() => any[]} models @property {() => any[]} [families] @property {() => any[]} [accounts]
  * @property {import("./pool.js").PoolChipIO["facts"]} [facts]
@@ -39,8 +44,9 @@ import { group, row } from "./kit.js";
  * One line of Who runs on what: an agent's. `rows`: the list in force; `whose`: where it comes from — this chat's own
  * rows, this chat's all-workers list, the active orchestrator's per-card or default worker list, Library's, this
  * chat's inherited list, the main agent's model.
- * @typedef {"chat" | "chatPool" | "leadCard" | "leadPool" | "metaCard" | "metaWorkers" | "library" | "everyone" | "main"} Whose
- * @typedef {{ id: string, key: string, name: string, rows: Row[], whose: Whose, metaName?: string, leadName?: string }} RunsOnLine
+ * @typedef {"chat" | "chatPool" | "leadCard" | "leadPool" | "metaCard" | "metaWorkers" | "leadLibrary" | "library" | "leadList" | "everyone" | "main"} Whose
+ * @typedef {{ id: string, key: string, name: string, rows: Row[], whose: Whose, metaName?: string, leadName?: string, missed?: Missed[] }} RunsOnLine
+ *   `missed`: its lead's rows for it that run nowhere on this machine, which it was passed for
  */
 
 /** Where a line's list comes from, in the chip's tag and the editor's note. */
@@ -51,7 +57,9 @@ export const WHOSE = Object.freeze({
   leadPool: { tag: "From its lead", note: "the lead chat's list for all workers" },
   metaCard: { tag: "Orchestrator", note: "as the active orchestrator sets it for this agent" },
   metaWorkers: { tag: "Orchestrator", note: "the active orchestrator's default for workers" },
+  leadLibrary: { tag: "From its lead", note: "as the lead chat's machine sets it" },
   library: { tag: "Library", note: "as in Library" },
+  leadList: { tag: "From its lead", note: "the lead chat's list for everyone else" },
   everyone: { tag: "Everyone else", note: "this chat's list, as everyone else" },
   main: { tag: "Main agent", note: "the main agent's model" },
 });
@@ -66,6 +74,20 @@ const mapOf = (v) => (v && typeof v === "object" && !Array.isArray(v) ? /** @typ
 const rowsIn = (v) => (Array.isArray(v) && v.length ? orderOf(poolRows(v)) : null);
 /** A Library list's rows: its models in order, each at its effort. @param {readonly string[] | undefined} models @param {Record<string, string> | undefined} efforts */
 const libraryRows = (models, efforts = {}) => (models || []).filter(Boolean).map((m) => ({ model: m, ...(efforts[m] ? { effort: efforts[m] } : {}) }));
+
+/** Where a list comes from below this chat's own, in order. */
+const BELOW = ["leadCard", "leadPool", "metaCard", "metaWorkers", "leadLibrary", "library", "leadList", "everyone", "main"];
+/**
+ * The lead's rows for an agent that run nowhere here, where its list came from further down for it: as the server reads
+ * them (app/lead-agents.js `missedFor`).
+ * @param {{ byCard: Record<string, Missed[]>, pool: Missed[] | null, cards: Record<string, Missed[]>, list: Missed[] | null } | undefined} missed
+ * @param {string} tag @param {Whose} whose @param {boolean} own @returns {Missed[] | null}
+ */
+function missedOf(missed, tag, whose, own) {
+  const at = BELOW.indexOf(whose);
+  if (!missed || at < 0) return null;
+  return (at > 0 && missed.byCard[tag]) || (at > 1 && !own && missed.pool) || (at > 3 && missed.cards[tag]) || (at > 5 && missed.list) || null;
+}
 
 /**
  * Every line, in order: the agents. DOM-free.
@@ -100,12 +122,14 @@ export function runsOnLines(io) {
   const out = [];
   for (const c of cards) {
     const metaCardRows = meta?.workers?.byCard?.[c.tag] ? rowsIn(meta.workers.byCard[c.tag]) : null;
-    const cardOwnRows = cardRows(c);
+    // Its card's models on the machine its lead runs on stand in place of this one's, where they run here.
+    const sentCard = lead?.sent?.cards?.[c.tag] || null;
+    const cardOwnRows = sentCard ? rowsIn(sentCard.rows) || [] : cardRows(c);
     const hasLower = !!(metaCardRows?.length || metaWorkersRows?.length || cardOwnRows.length);
     // Match server precedence (app/agent/subagents.js `workerListFor`): session-layer `subagents.pool` overrides
     // orchestrator and Library defaults for all workers without a per-card override, but for an agent someone made with
     // models of its own, which is that agent on those.
-    const own = !c.shipped && !c.always && cardOwnRows.length > 0;
+    const own = (sentCard ? sentCard.own === true : !c.shipped && !c.always) && cardOwnRows.length > 0;
     const chatPoolRows = !own && chatPoolOwn && (!barePool || hasLower) ? list : null;
     const picked = first(
       ["chat", rowsIn(byCard[c.tag])],
@@ -114,10 +138,12 @@ export function runsOnLines(io) {
       ["leadPool", !own && (!bareLead || hasLower) ? leadPoolRows : null],
       ["metaCard", metaCardRows],
       ["metaWorkers", own ? null : metaWorkersRows],
-      ["library", cardOwnRows],
+      [sentCard ? "leadLibrary" : "library", cardOwnRows],
+      ["leadList", chatPoolOwn ? null : rowsIn(lead?.sent?.list)],
       ["everyone", list],
     );
-    const from = picked.whose === "leadCard" ? lead?.byCard?.[c.tag]?.chat : picked.whose === "leadPool" ? lead?.pool?.chat : null;
+    const from = picked.whose === "leadCard" ? lead?.byCard?.[c.tag]?.chat : picked.whose === "leadPool" ? lead?.pool?.chat : picked.whose === "leadLibrary" || picked.whose === "leadList" ? lead?.sent?.chat : null;
+    const passed = missedOf(lead?.sent?.missed, c.tag, picked.whose, own);
     out.push({
       id: `card:${c.tag}`,
       key: c.tag,
@@ -125,6 +151,7 @@ export function runsOnLines(io) {
       ...picked,
       ...(meta && (picked.whose === "metaCard" || picked.whose === "metaWorkers") ? { metaName: meta.name } : {}),
       ...(from && lead?.names?.[from] ? { leadName: lead.names[from] } : {}),
+      ...(passed ? { missed: passed } : {}),
     });
   }
   return out;
@@ -165,12 +192,15 @@ export function rowsAhead() {
   };
 }
 
+/** What a line says where its lead's models for it run nowhere here. @param {RunsOnLine} line */
+export const missedWords = (line) => `${WHOSE[line.whose].tag}: its lead's ${(line.missed || []).map((m) => prettyModel(m.model)).join(", ")} can't run on this machine`;
+
 /** The folded row's line: how many are set here. @param {RunsOnLine[]} lines @param {string} [metaName] */
 export const runsOnSub = (lines, metaName = "") => {
   const n = lines.filter((l) => l.whose === "chat").length;
   if (n) return `${n} set in this chat`;
   if (lines.some((l) => l.whose === "chatPool")) return "All workers overridden in this chat";
-  const above = lines.find((l) => l.whose === "leadCard" || l.whose === "leadPool");
+  const above = lines.find((l) => l.whose === "leadCard" || l.whose === "leadPool" || l.whose === "leadLibrary" || l.whose === "leadList");
   if (above) return `As ${above.leadName || "its lead"} sets them`;
   if (metaName) return `As ${metaName} and Library set them`;
   return "As in Library, else this chat's list";
@@ -199,7 +229,7 @@ export function createRunsOn(io, o = {}) {
   const whoseTag = (line) => (line.leadName ? `From ${line.leadName}` : line.metaName && (line.whose === "metaCard" || line.whose === "metaWorkers") ? line.metaName : WHOSE[line.whose].tag);
   /** @param {RunsOnLine} line */
   const whoseNote = (line) =>
-    line.leadName ? `as ${line.leadName} sets it${line.whose === "leadPool" ? " for all workers" : " for this agent"}`
+    line.leadName ? `as ${line.leadName} sets it${line.whose === "leadPool" ? " for all workers" : line.whose === "leadList" ? " for everyone else" : " for this agent"}`
       : line.metaName && line.whose === "metaCard" ? `as ${line.metaName} sets it for this agent`
       : line.metaName && line.whose === "metaWorkers" ? `${line.metaName}'s default for workers`
       : WHOSE[line.whose].note;
@@ -243,7 +273,7 @@ export function createRunsOn(io, o = {}) {
     if (next === key) return;
     key = next;
     // Whose list it is under its name (the look of 11-05: on the chip it left the list "Yo…").
-    list.replaceChildren(...(open && lines.length ? [group(mk, ...lines.map((l) => row(mk, { label: l.name, sub: whoseTag(l), trailing: chipOf(l), cls: "runs-on-row is-card" })))] : []));
+    list.replaceChildren(...(open && lines.length ? [group(mk, ...lines.map((l) => row(mk, { label: l.name, sub: l.missed ? missedWords(l) : whoseTag(l), trailing: chipOf(l), cls: "runs-on-row is-card" })))] : []));
   };
   const unfold = () => {
     if (open) return;

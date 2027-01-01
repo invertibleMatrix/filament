@@ -364,6 +364,53 @@ function requestOf(name, provider, book, within) {
   return { raw, said, named: said ? upstreamsNamed(book.cfg, said) : null };
 }
 
+/** A provider by the name another Filament knows it by too: a coding agent's own, whichever its account; a provider's in the catalogue, else its card's. @param {any} u */
+const elsewhereName = (u) => (isAgentUpstream(u) ? agentName(u) : providerForBaseUrl(u.baseUrl)?.provider.name || String(u.name || u.id));
+/** Who serves a model, by the name another Filament knows it by (`elsewhereName`); null where no route takes it. @param {any} cfg @param {string} model @returns {string | null} */
+export function providerElsewhere(cfg, model) {
+  const route = findRoute(cfg, readModelName(cfg, model).base) || findRoute(cfg, model);
+  const u = route && upstreamOf(cfg, route.upstream);
+  return u ? elsewhereName(u) : null;
+}
+/**
+ * A model another Filament names, as this one runs it at the same provider (`providerElsewhere`), or why it cannot: its
+ * own name here, where that provider serves it by it, else the one that provider's list has for it. Never another
+ * provider's, nor a model whose name only holds it: whoever asks runs on something of this machine's then.
+ * @param {string} model @param {string | null | undefined} provider
+ * @param {Pick<Book, "cfg" | "families" | "problem" | "account" | "held" | "now">} book
+ * @param {{ may?: (upstream: string) => boolean, problem?: (model: string) => string | null }} [o]  `may`: whether whoever asks
+ *   may use an upstream here; `problem`: what else keeps a model from it
+ * @returns {{ model: string } | { why: string }}
+ */
+export function servedHere(model, provider, book, { may = () => true, problem = () => null } = {}) {
+  const { cfg } = book;
+  const raw = String(model).trim();
+  const want = keyOf(provider);
+  const named = want ? (cfg?.upstreams || []).filter((/** @type {any} */ u) => keyOf(elsewhereName(u)) === want) : [];
+  if (!named.length) return { why: provider ? `${provider} is not set up here` : "its provider is not known here" };
+  const on = named.filter((/** @type {any} */ u) => u.enabled !== false);
+  if (!on.length) return { why: `${provider} is switched off here` };
+  const ids = new Set(on.map((/** @type {any} */ u) => String(u.id)).filter(may));
+  if (!ids.size) return { why: `${provider} here is not for another machine's agents` };
+  const { entries } = indexOf(book.families);
+  const there = entries.filter((e) => ids.has(e.upstream));
+  const tail = raw.slice(raw.indexOf("/") + 1);
+  const hits = hitsOf(raw, there, true).concat(hitsOf(tail, there, true)).map((h) => h.member);
+  // A name a route here takes at that provider, whose list is not read or leaves the model out.
+  const route = findRoute(cfg, readModelName(cfg, raw).base) || findRoute(cfg, raw);
+  const routed = !!route && String(route.match) !== "*" && ids.has(String(route.upstream)) &&
+    (!there.some((e) => e.upstream === String(route.upstream)) || isLeftOut(upstreamOf(cfg, route.upstream), renderUpstreamModel(route.upstreamModel, readModelName(cfg, raw).base, route.captures || [])));
+  const names = [...new Set([...hits.filter((m) => m.toLowerCase() === raw.toLowerCase()), ...(routed ? [raw] : []), ...hits])];
+  /** @type {string | null} */
+  let why = null;
+  for (const name of names) {
+    const no = subagentProblem(book, name) || problem(name);
+    if (!no) return { model: name };
+    why ??= no;
+  }
+  return { why: why ?? `${provider} here has no ${tail}` };
+}
+
 /**
  * A model as another provider lists it, or null where that one does not.
  * @param {readonly Family[]} families @param {string} model @param {string} upstream

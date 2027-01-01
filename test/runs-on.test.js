@@ -4,7 +4,7 @@
 // (`subagents.byCard`).
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { RUNS_FOOT, createRunsOn, rowsAhead, runsOnLines, runsOnSub, runsOnWrite } from "../src/ui/harness/widgets/runs-on.js";
+import { RUNS_FOOT, createRunsOn, missedWords, rowsAhead, runsOnLines, runsOnSub, runsOnWrite } from "../src/ui/harness/widgets/runs-on.js";
 import { fakeH, textOf } from "./helpers/fake-dom.js";
 import { runsOnSubOf } from "./helpers/views-io.js";
 import { listOf } from "../src/ui/harness/lib/pool.js";
@@ -78,6 +78,27 @@ describe("who runs on what", () => {
   // (fails before: yes — the owner's of 11-06: in a coding agent's chat Builder's and Reviewer's places skipped the
   // nameless row, and a place with none named said its launch named the model; they run on the agent's own model now,
   // as the loop's run on its main agent's)
+  // (fails before: yes — the owner's of 2027-01-01: a thread led from another machine showed this one's Library alone)
+  test("a thread led from another machine: its lead's rows, its agents' own models there, its list; one whose models run nowhere here says so", () => {
+    const none = { byCard: {}, pool: null, cards: {}, list: null };
+    const sent = { cards: { security: { rows: [{ model: "opus" }] }, docs: { rows: [] } }, list: [{ model: "" }], missed: { ...none, byCard: { reviewer: [{ model: "codex/gpt-5.6", why: "Codex is not set up here" }] } }, chat: "far", machine: "MAK’s PC" };
+    const settings = { flat: { "subagents.pool": [{ model: "kimi-k2" }] }, sources: {}, leadLists: { names: { far: "The plan on MAK’s PC" }, byCard: {}, pool: null, sent } };
+    assert.deepEqual(listOf(settings), { rows: [{ model: "" }], source: "lead", lead: "The plan on MAK’s PC" });
+    const base = { ...io().io, everyone: () => [{ model: "kimi-k2" }], lead: () => settings.leadLists, ownList: () => false };
+    const lines = runsOnLines(base);
+    assert.deepEqual(lines.map((l) => [l.key, l.whose, l.rows, l.leadName, l.missed?.map((m) => m.model)]), [
+      ["security", "leadLibrary", [{ model: "opus" }], "The plan on MAK’s PC", undefined],
+      ["docs", "leadList", [{ model: "" }], "The plan on MAK’s PC", undefined],
+      ["reviewer", "leadList", [{ model: "" }], "The plan on MAK’s PC", ["codex/gpt-5.6"]],
+    ]);
+    assert.equal(missedWords(lines[2]), "From its lead: its lead's GPT-5.6 can't run on this machine");
+    assert.equal(runsOnSub(lines), "As The plan on MAK’s PC sets them");
+    // Nothing of its card's there runs here: this machine's own card holds.
+    const own = runsOnLines({ ...base, lead: () => ({ ...settings.leadLists, sent: { ...sent, cards: {}, missed: { ...none, cards: { security: [{ model: "opus", why: "x" }] } } } }) });
+    assert.deepEqual([own[0].whose, own[0].missed?.[0].model], ["library", "opus"]);
+    assert.equal(missedWords(own[0]), "Library: its lead's Opus can't run on this machine");
+  });
+
   test("a coding agent's places run on its own model", () => {
     const cards = [...CARDS, { tag: "planner", name: "Planner", models: ["kimi-k2"], efforts: { "kimi-k2": "max" } }];
     const base = { ...io().io, cards: () => cards };

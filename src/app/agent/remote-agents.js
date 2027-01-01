@@ -1040,12 +1040,13 @@ export function createRemoteAgents({ machines, wait = pause, sourceSet }) {
      * Where a thread of a chat here would start on the machine `which` names (the remote threads plan's D1, D6), read
      * before anything is made there: the machine, the models that answer there now (GET /models), and the mode a chat
      * of this Filament's agents runs in there for each mode it is set to (GET /remote/me `modes`, as that machine's
-     * grants stand), whether it takes a start's key (`starts`, `threadChat`), and which of its models one named as a
+     * grants stand), whether it takes a start's key (`starts`, `threadChat`) and what the lead's agents run on
+     * (`leadAgents`, app/lead-agents.js), and which of its models one named as a
      * person says it runs as (`choose`, `choiceOf`). Refused in words: a machine not kept for
      * this Filament's agents, one that does not answer or whose agents' grant is off there, one whose Filament takes no
      * thread yet.
      * @param {string} which
-     * @returns {Promise<{ machine: { id: string, name: string }, models: string[], modes: Record<string, string> | null, starts: boolean, meta?: boolean, orchestrators?: string[] | null, custom?: boolean, agents?: string[] | null,
+     * @returns {Promise<{ machine: { id: string, name: string }, models: string[], modes: Record<string, string> | null, starts: boolean, leadAgents?: boolean, meta?: boolean, orchestrators?: string[] | null, custom?: boolean, agents?: string[] | null,
      *   choose?: (want: Parameters<typeof choiceOf>[2]) => Promise<ChoiceThere | null> }>}
      */
     async threadAt(which) {
@@ -1066,7 +1067,7 @@ export function createRemoteAgents({ machines, wait = pause, sourceSet }) {
       const modes = me?.modes && typeof me.modes === "object" ? Object.fromEntries(Object.entries(me.modes).filter(([k, v]) => typeof v === "string").map(([k, v]) => [k, fieldThere(v, 40)])) : null;
       // The cards a thread runs as there, by tag: its orchestrators, and its worker cards run as a Custom agent (`custom`).
       const tags = (/** @type {unknown} */ list) => (Array.isArray(list) ? list.filter((/** @type {unknown} */ x) => typeof x === "string" && /^[a-z][a-z0-9-]{1,23}$/.test(x)) : null);
-      return { machine: { id: m.machine.id, name: m.name }, models, modes, starts: takes(c, "thread-starts"), meta: takes(c, "meta"), orchestrators: tags(me?.orchestrators), custom: takes(c, "custom"), agents: tags(me?.agents), choose: (want) => choiceOf(m, c, want) };
+      return { machine: { id: m.machine.id, name: m.name }, models, modes, starts: takes(c, "thread-starts"), leadAgents: takes(c, "lead-agents"), meta: takes(c, "meta"), orchestrators: tags(me?.orchestrators), custom: takes(c, "custom"), agents: tags(me?.agents), choose: (want) => choiceOf(m, c, want) };
     },
     /**
      * Where a thread on the machine `which` names works when it names no folder there: a copy of its own of the project
@@ -1091,7 +1092,7 @@ export function createRemoteAgents({ machines, wait = pause, sourceSet }) {
      * that machine's words, `keyed` where the start was asked with its key: what it made there is archived by it
      * (`threadStartArchive`).
      * @param {string} which
-     * @param {{ cwd: string, title: string, model: string, settings: Record<string, any>, lead: { chat: string, title: string, notify: boolean, keeps?: Record<string, any>, machine?: string }, start?: string }} o
+     * @param {{ cwd: string, title: string, model: string, settings: Record<string, any>, lead: { chat: string, title: string, notify: boolean, keeps?: Record<string, any>, machine?: string, agents?: import("../lead-agents.js").SentAgents }, start?: string }} o
      * @returns {Promise<string>}
      */
     async threadChat(which, { cwd, title, model, settings, lead, start = "" }) {
@@ -1124,6 +1125,22 @@ export function createRemoteAgents({ machines, wait = pause, sourceSet }) {
         return null;
       } catch (/** @type {any} */ e) {
         return { status: Number(e?.status) || 0, why: refusedWords(m, e) };
+      }
+    },
+    /**
+     * What a thread's agents run on at its lead, said whole to the machine `which` names as it moved here (POST
+     * /sessions/:id/lead-agents). → false where that machine's Filament takes none yet; refused as `threadMail` is.
+     * @param {string} which @param {string} chat @param {import("../lead-agents.js").SentAgents} agents @returns {Promise<boolean>}
+     */
+    async threadAgents(which, chat, agents) {
+      const m = threadMachine(which);
+      const c = await clientOf(m);
+      if (!takes(c, "lead-agents")) return false;
+      try {
+        await c.post(`/sessions/${encodeURIComponent(chat)}/lead-agents`, { agents }, { timeoutMs: ANSWER_MS * 3 });
+        return true;
+      } catch (/** @type {any} */ e) {
+        throw threadRefusal(m, e, "what the thread's agents run on");
       }
     },
     /**

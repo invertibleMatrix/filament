@@ -1587,12 +1587,14 @@ describe("a thread on another machine, from the machine of the chat that starts 
     const rt = archiveHere().metaOf(standIn, ["remoteThread"])?.remoteThread;
     const head = gitIn(widgets, "rev-parse", "HEAD");
     assert.deepEqual(
-      { ...rt, chat: null, copy: null, repo: null, base: null, start: null, back: { ...rt.back, last: null } },
-      { machine: { id: two.there.machine.id, name: "Workstation" }, chat: null, cwd, model, mode: "edit", copy: null, cursor: 0, briefed: true, answered: false, brief: null, start: null, branch: "thread/hello", repo: null, base: null, back: { capture: null, tip: head, last: null, why: null, told: null, left: [] } },
+      { ...rt, chat: null, copy: null, repo: null, base: null, start: null, agents: null, back: { ...rt.back, last: null } },
+      { machine: { id: two.there.machine.id, name: "Workstation" }, chat: null, cwd, model, mode: "edit", copy: null, cursor: 0, briefed: true, answered: false, brief: null, start: null, agents: null, branch: "thread/hello", repo: null, base: null, back: { capture: null, tip: head, last: null, why: null, told: null, left: [] } },
     );
     // Its start's key, kept with the chat there, so a lost answer could still be taken back by it.
     assert.match(rt.start, /^[0-9a-f-]{36}$/);
     assert.equal(archiveThere().metaOf(rt.chat, ["agentLead"])?.agentLead?.start, rt.start);
+    // What this chat's agents run on went with it (test/lead-agents.test.js), and the mark it is known again by.
+    assert.match(rt.agents, /^[0-9a-f]{16}$/);
     assert.ok(rt.copy, "the copy made there for it");
     // Its branch here, made at this chat's commit (its folder held nothing uncommitted), as a local thread's worktree has one; the copy sent held for its bring backs.
     assert.equal(gitIn(widgets, "rev-parse", "refs/heads/thread/hello"), head);

@@ -43,7 +43,7 @@ test("a thread's lead is { chat, title, notify } and nothing else, its chat an i
   for (const [lead, words] of /** @type {const} */ ([
     [null, /^lead is the chat on your machine whose agent starts this one as its thread/],
     [[LEAD], /^lead is the chat on your machine/],
-    [{ ...LEAD, cwd: "/" }, /^lead holds chat, title, notify, keeps, machine and start alone; cwd is more than that$/],
+    [{ ...LEAD, cwd: "/" }, /^lead holds chat, title, notify, keeps, machine, start and agents alone; cwd is more than that$/],
     [{ ...LEAD, start: "two words" }, /^lead's start is the key of this start/],
     [{ ...LEAD, start: 7 }, /^lead's start is the key of this start/],
     [{ ...LEAD, start: "k".repeat(65) }, /^lead's start is the key of this start/],
@@ -575,7 +575,7 @@ describe("a thread from another machine, on the machine it runs on", () => {
   // (fails before: yes — a lead was refused them as an unknown field, and taken from anyone else as nothing at all)
   test("a lead in words their gate refuses, from their device with Agents off, or from anyone but their agents, is refused in words", async () => {
     await refused(await agents("/api/sessions", { method: "POST", body: { cwd: project, model: MODEL, lead: { ...LEAD, chat: "a b" } } }), 400, /^lead's chat is that chat's id on your machine/);
-    await refused(await agents("/api/sessions", { method: "POST", body: { cwd: project, model: MODEL, lead: { ...LEAD, folder: base } } }), 400, /^lead holds chat, title, notify, keeps, machine and start alone; folder is more than that$/);
+    await refused(await agents("/api/sessions", { method: "POST", body: { cwd: project, model: MODEL, lead: { ...LEAD, folder: base } } }), 400, /^lead holds chat, title, notify, keeps, machine, start and agents alone; folder is more than that$/);
     await refused(await agents("/api/sessions", { method: "POST", body: { cwd: project, model: MODEL, lead: { ...LEAD, machine: "Laptop" } } }), 400, /^lead's machine is your Filament's id/);
     for (const [keeps, words] of /** @type {const} */ ([
       [{ loop: { rules: [{ tool: "bash", pattern: "npm test", verdict: "allow" }] } }, /an allow rule widens what a chat may do/],

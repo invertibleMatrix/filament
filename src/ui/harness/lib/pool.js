@@ -102,7 +102,7 @@ export const poolNext = (rows, main = "", next = null) => (next ? (next.own && m
 export function listOf(settings) {
   const source = String(settings?.sources?.["subagents.pool"] || "default");
   const lists = settings?.leadLists;
-  const lead = source === "session" ? null : lists?.pool || null;
+  const lead = source === "session" ? null : lists?.pool || (lists?.sent?.list ? { rows: lists.sent.list, chat: lists.sent.chat } : null);
   return lead ? { rows: lead.rows, source: "lead", lead: String(lists.names?.[lead.chat] || "") } : { rows: settings?.flat?.["subagents.pool"], source, lead: "" };
 }
 

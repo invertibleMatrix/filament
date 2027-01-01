@@ -133,6 +133,8 @@ import { copyPath } from "../../core/worktree-copy.js";
 import { missingSnapshot } from "../worktree-folders.js";
 import { specKey } from "../../adapters/tools/mcp-client.js";
 import { chatsAbove, leadLists } from "../lead-lists.js";
+import { agentsHere, agentsSent } from "../lead-agents.js";
+import { DEFAULT_POOL, poolProblem } from "../../core/pool.js";
 import { foldBudget, foldedStart, isShortHead, standsShort, summaryWindow } from "./instant-fold.js";
 
 /** The estimator's learned factor for a model's routed upstream, when its replies ever stated real usage. */
@@ -652,6 +654,7 @@ export function settingsChangeOfLine(line) {
  *   walled?: ((name: string) => string | null) | null,
  *   environment?: ((root: string) => Promise<import("../agent/environment.js").EnvironmentFacts>) | null,
  *   agentCards?: import("../../services/agent-cards.js").AgentCardStore | null,
+ *   agentRows?: { provider: (model: string) => string | null, here: (row: import("../lead-agents.js").SentRow, device: string) => { model: string } | { why: string } } | null,
  *   pack?: import("../../core/pack.js").PackAgent | null,
  *   agentsPaired?: (() => string[]) | null,
  *   results?: (() => Pick<import("../result-delivery.js").ResultDelivery, "owing"> | null) | null,
@@ -787,7 +790,7 @@ export function settingsChangeOfLine(line) {
  */
 
 /** @param {SessionsDeps} deps */
-export function createSessions({ memory, config, pipeline, ops, log, forkSession, sessionTurns = null, subagents = null, records = null, publish = null, parks = null, previewTools, providerCounts, runs = null, modelProblem = null, backingModelProblem = null, walled = null, environment = null, agentCards = null, agentsPaired = null, results = null, flows = null, agentSelf = null, agentTasks = null, agentTaskStop = null, mcpTests = null, spaceMade = null, chatWatchers = null, chatWatching = null, copies = null, copyLease = null, owners = null, agentTakesMcp = null, agentReopensOn = null, agentProfile = null, agentsFenced = null, cardSkills = null, graphKept = null, graphWhere = null, stillOpen = null, sideOffers = null, plans = null, withPlugins = null, wakeComing = null, remoteAtWork = null, remoteStandIn = null, pack = null, wakeEnded = null, graphChecks = null, goalRound = null, roundWaits = null, roundOver = null, roomMade = null, cardUnanswered = null, switchTurn = null, recoveryTurn = null, roomHoldMs = ROOM_SEND_MS, idleWake = null, wakeClock = undefined, letters = null, turnEnded = null, threadReady = null, worktreeSets = null, agentHold = null, accountRoute = null, fallback = null, fallbackPins = null, weightsKept = 150_000, now = Date.now }) {
+export function createSessions({ memory, config, pipeline, ops, log, forkSession, sessionTurns = null, subagents = null, records = null, publish = null, parks = null, previewTools, providerCounts, runs = null, modelProblem = null, backingModelProblem = null, walled = null, environment = null, agentCards = null, agentRows = null, agentsPaired = null, results = null, flows = null, agentSelf = null, agentTasks = null, agentTaskStop = null, mcpTests = null, spaceMade = null, chatWatchers = null, chatWatching = null, copies = null, copyLease = null, owners = null, agentTakesMcp = null, agentReopensOn = null, agentProfile = null, agentsFenced = null, cardSkills = null, graphKept = null, graphWhere = null, stillOpen = null, sideOffers = null, plans = null, withPlugins = null, wakeComing = null, remoteAtWork = null, remoteStandIn = null, pack = null, wakeEnded = null, graphChecks = null, goalRound = null, roundWaits = null, roundOver = null, roomMade = null, cardUnanswered = null, switchTurn = null, recoveryTurn = null, roomHoldMs = ROOM_SEND_MS, idleWake = null, wakeClock = undefined, letters = null, turnEnded = null, threadReady = null, worktreeSets = null, agentHold = null, accountRoute = null, fallback = null, fallbackPins = null, weightsKept = 150_000, now = Date.now }) {
   /** A document with what its plugins on bring (B3), as a turn's request reads it. @param {any} doc @param {{ project?: string | null, chat?: string | null, cwd?: string }} where */
   const pluginsIn = (doc, where) => (withPlugins && doc ? withPlugins(doc, where) : doc);
   // One turn at a time in a chat is SessionTurns' (HarnessV3 Step 3 D12), keyed by the chain key and shared with the
@@ -3386,8 +3389,35 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     return applyMetaBacking(resolved, String(id || "")).effective;
   }
 
+  /** What a chat's own settings say of its agents. @param {string} id */
+  const ownAgentsOf = (id) => resolveChainSettings(archive(), config.get(), id)?.layers.session?.subagents ?? null;
+  /** What a chat's lead on another machine sent of its agents (app/lead-agents.js), as it came, with their device; null for any other chat. @param {string} id */
+  const agentsSentTo = (id) => {
+    const m = archive().metaOf(id, ["agentDevice", "agentLead", "leadAgents"]);
+    return typeof m?.agentDevice === "string" && typeof m.agentLead?.chat === "string" && m.leadAgents ? { device: m.agentDevice, chat: m.agentLead.chat, agents: m.leadAgents } : null;
+  };
   /** The lists a thread's agents take from the chats above it (lead-lists.js), as those chats' own settings hold them now. @param {string} id */
-  const leadListsOf = (id) => !memory.archive ? null : leadLists(id, { leadOf: startedBy, ownOf: (c) => resolveChainSettings(archive(), config.get(), c)?.layers.session?.subagents ?? null });
+  const leadListsOf = (id) =>
+    !memory.archive ? null : leadLists(id, {
+      leadOf: startedBy, ownOf: ownAgentsOf,
+      sentTo: (c) => {
+        const sent = agentRows ? agentsSentTo(c) : null;
+        return sent && agentRows ? { agents: agentsHere(sent.agents, (row) => agentRows.here(row, sent.device)), chat: sent.chat } : null;
+      },
+    });
+  /**
+   * What the agents of a thread this chat starts on another machine run on, for that machine (app/lead-agents.js): the
+   * lists of this chat and those above it, over the setup their head was sent, else this machine's own.
+   * @param {string} id
+   */
+  const agentsFor = (id) => {
+    const layers = resolveChainSettings(archive(), config.get(), id)?.layers;
+    const own = [layers?.project, layers?.global].map((l) => l?.subagents?.pool).find((rows) => !poolProblem(rows));
+    return agentsSent(id, {
+      leadOf: startedBy, ownOf: ownAgentsOf, sentTo: (c) => agentsSentTo(c)?.agents ?? null,
+      cards: () => agentCards?.list() ?? [], list: () => own ?? DEFAULT_POOL, provider: (model) => agentRows?.provider(model) ?? null,
+    });
+  };
   /** The chat whose agent started one as its thread, if any. @param {string} id @returns {string | null} */
   const startedBy = (id) => archive().threadsOf?.(id)?.from ?? null;
   /**
@@ -3397,10 +3427,14 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    */
   function leadListsSaid(id) {
     const above = chatsAbove(id, startedBy);
-    if (!above.length) return {};
     const lists = leadListsOf(id);
+    if (!above.length && !lists) return {};
+    /** @type {Record<string, string>} */
     const names = Object.fromEntries(above.map((c) => { const head = archive().chainHead(c); return [c, String(head?.title || head?.preview || "its lead")]; }));
-    return { leadLists: { above, names, byCard: lists?.byCard ?? {}, pool: lists?.pool ?? null } };
+    // The chat that leads them from another machine, by the title that machine gave it, and that machine.
+    const far = lists?.sent ? agentLeadOf(archive(), above.at(-1) ?? id) : null;
+    if (far) names[far.chat] = `${far.title || "its lead"}${far.machine ? ` on ${far.machine}` : ""}`;
+    return { leadLists: { above, names, byCard: lists?.byCard ?? {}, pool: lists?.pool ?? null, ...(lists?.sent ? { sent: { ...lists.sent, machine: far?.machine || "" } } : {}) } };
   }
 
   /**
@@ -12527,6 +12561,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       return { model: parseAgentModel(name)?.model || name, coder: engineOf(chain, eff).coder, mode: String(eff?.loop?.permissions || "") };
     },
     leadListsOf,
+    agentsFor,
     redactorFor,
     patchSettings,
     setWindow,

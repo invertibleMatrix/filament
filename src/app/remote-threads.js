@@ -13,7 +13,7 @@
 // there comes back as each of its turns there ends, onto its branch here (`bringBack`, adapters/git/thread-branch.js).
 // Its stand-in archived, deleted or detached here archives its chat there (the plan's D8; that machine keeps its
 // record), brought back here brings it back there; a machine that does not answer is owed it until it does (`owe`).
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { asSentOf, carryThreadGroup, makeThreadGroup, carryOntoBranch, dropThreadBranch, dropThreadHolds, heldThreadCommit, holdThreadCommit, makeThreadBranch, threadBranchAt } from "../adapters/git/thread-branch.js";
@@ -32,6 +32,8 @@ const refused = (status, message) => Object.assign(new Error(message), { status 
 const MAIL_WAIT_S = OUTBOX_WAIT_MOST;
 /** The first wait before a machine that did not answer a read is asked again, in ms: twice as long after each one more, FOLLOW_MAX_MS at most. */
 const AWAY_FIRST_MS = 1000;
+/** How long after something moved its threads' machines hear what a lead's agents run on, in ms: once for all that moved with it. */
+const AGENTS_MOVED_MS = 300;
 /** How long why a read failed may be where this Filament keeps it, in characters. */
 const WHY_CHARS = 300;
 /** A letter's id, as Filament gives it here and on another machine (letters.js). */
@@ -111,10 +113,11 @@ const MODELS_SAID = 8;
  * REMOTE_STARTS_MS with no word from there), its brief until it is taken (`brief`), and why it is followed no more,
  * where that machine will never answer for it again (`ended`). Where it works in a copy that comes back: its branch
  * in the lead's repository here (`repo`), the commit sent (`base`), and its bring backs (`back`). `start`: its start's
- * key, by which a restart knows that start was answered (`resume`).
+ * key, by which a restart knows that start was answered (`resume`). `agents`: the mark of what its lead's agents run on
+ * as it was last sent there (`sendAgents`).
  * @typedef {{ machine: { id: string, name: string }, chat: string, cwd: string, model: string, mode: string | null, copy: string | null, cursor: number, briefed: boolean,
  *   meta?: { tag: string, name: string }, answered?: boolean, brief?: unknown[] | null, ended?: { why: string, at: number }, branch?: string, repo?: string, base?: string,
- *   workspace?: import("../core/transfer-set.js").SentSet, back?: ThreadBack, reviewNotice?: string | null, start?: string }} RemoteThread
+ *   workspace?: import("../core/transfer-set.js").SentSet, back?: ThreadBack, reviewNotice?: string | null, start?: string, agents?: string }} RemoteThread
  */
 /**
  * A thread's bring backs (`bringBack`): its newest capture brought here (`capture`, null before the first), its branch's
@@ -218,7 +221,7 @@ const owedIn = (file) => {
  * @param {{
  *   remote: ReturnType<typeof import("./agent/remote-agents.js").createRemoteAgents>,
  *   sent: ReturnType<typeof import("./agent/remote-agents.js").sendsKept>,
- *   sessions: { create: (args: any) => { id: string } },
+ *   sessions: { create: (args: any) => { id: string }, agentsFor?: (starter: string) => import("./lead-agents.js").SentAgents },
  *   archive: () => any,
  *   letters: { notice: (from: string, l: { to: string, subject: string, text: string }) => { ok: boolean, text: string }, fromThread: (standIn: string, l: any) => { at: string | null } | null,
  *     threadOut: (standIn: string) => { out: import("./letters.js").OutThere[], heard: number }, threadSent: (standIn: string, o: { id?: string | null, heard?: number }) => void },
@@ -404,9 +407,10 @@ export function createRemoteThreads(deps) {
   /**
    * The threads followed now, by their stand-in: what each knows of its thread, whether it has read it once (`read`),
    * whether it settles a brief a stop left unsettled (`again`), whether it sends what waits on its stand-in now
-   * (`sending`) and something more was written meanwhile (`sendAgain`), the turn's end whose bring back was last cut
+   * (`sending`) and something more was written meanwhile (`sendAgain`), whether its machine takes no word of what its
+   * lead's agents run on (`agentsOff`) and the one last said (`agentsSaid`), the turn's end whose bring back was last cut
    * short, when, and how many times in a row (`backFailed`), and its stop.
-   * @type {Map<string, { there: ThreadThere | null, away: { since: number, why: string } | null, read: boolean, again: boolean, sending: boolean, sendAgain: boolean, backFailed: BackFailed | null, stop: AbortController }>}
+   * @type {Map<string, { there: ThreadThere | null, away: { since: number, why: string } | null, read: boolean, again: boolean, sending: boolean, sendAgain: boolean, agentsOff: boolean, agentsSaid: Promise<void>, backFailed: BackFailed | null, stop: AbortController }>}
    */
   const followers = new Map();
   /** A thread followed no more here: its follower stopped, whatever it was waiting on. @param {string} id */
@@ -539,6 +543,39 @@ export function createRemoteThreads(deps) {
     const sent = deps.letters.notice(id, { to: lead, subject: `${title}: a letter not taken`, text: `${what} did not reach the thread "${title}" (${id}) on ${rt.machine.name}: ${why}. It goes no more.` });
     if (!sent.ok) log("warn", `threads: ${id}'s lead was not told its letter was refused (${sent.text})`);
   };
+  /** The send of what moved of the leads' agents, waiting its moment (`agentsMoved`). @type {ReturnType<typeof setTimeout> | null} */
+  let agentsSoon = null;
+  /** What a lead's agents run on, for a thread of its on another machine (app/lead-agents.js), and the mark what was sent is known again by. @param {string} lead */
+  const agentsOf = (lead) => {
+    const agents = deps.sessions.agentsFor?.(lead);
+    return agents ? { agents, mark: createHash("sha256").update(JSON.stringify(agents)).digest("hex").slice(0, 16) } : null;
+  };
+  /**
+   * What a thread's agents run on at its lead, said to its machine where it moved since it was sent: before a letter
+   * goes, and at each read of its follower. A machine whose Filament takes none is asked again once it answered anew
+   * (`agentsOff`); one that did not take it now, at the next read. One at a time a thread, each reading what stands as
+   * it goes, so the last said is the newest.
+   * @param {string} id @returns {Promise<void>}
+   */
+  const sendAgents = (id) => {
+    const f = followers.get(id);
+    return f ? (f.agentsSaid = f.agentsSaid.then(() => sayAgents(id))) : Promise.resolve();
+  };
+  /** @param {string} id */
+  const sayAgents = async (id) => {
+    const f = followers.get(id);
+    const rt = threadOf(id);
+    const { lead } = linkOf(id);
+    if (!f || f.agentsOff || !rt || rt.ended || !lead) return;
+    try {
+      const now = agentsOf(lead);
+      if (!now || now.mark === rt.agents) return;
+      if (await deps.remote.threadAgents(rt.machine.id, rt.chat, now.agents)) change(id, { agents: now.mark });
+      else f.agentsOff = true;
+    } catch (/** @type {any} */ e) {
+      log("info", `threads: what thread ${id}'s agents run on at its lead did not reach ${rt.machine.name} (${wordsThere(e?.message || e, WHY_CHARS)}); said again at its next read`);
+    }
+  };
   /**
    * What waits on a stand-in for its thread's machine sent there (letters.js `threadOut`): the person's word in the
    * lead first, then each letter in order, each leaving the stand-in once that machine took it — it takes a letter of an
@@ -561,6 +598,7 @@ export function createRemoteThreads(deps) {
         const rt = threadOf(id);
         if (!rt || rt.ended || f.stop.signal.aborted) return;
         const { out, heard } = deps.letters.threadOut(id);
+        if (out.length) await sendAgents(id);
         try {
           if (heard) {
             await deps.remote.threadLetter(rt.machine.id, rt.chat, { heard: true });
@@ -837,7 +875,7 @@ export function createRemoteThreads(deps) {
    */
   const follow = (id, again = false) => {
     if (followers.has(id) || stopping.signal.aborted) return;
-    const f = { there: /** @type {ThreadThere | null} */ (null), away: /** @type {{ since: number, why: string } | null} */ (null), read: false, again, sending: false, sendAgain: false, backFailed: /** @type {BackFailed | null} */ (null), stop: new AbortController() };
+    const f = { there: /** @type {ThreadThere | null} */ (null), away: /** @type {{ since: number, why: string } | null} */ (null), read: false, again, sending: false, sendAgain: false, agentsOff: false, agentsSaid: Promise.resolve(), backFailed: /** @type {BackFailed | null} */ (null), stop: new AbortController() };
     followers.set(id, f);
     const { signal } = f.stop;
     let gap = AWAY_FIRST_MS;
@@ -871,10 +909,12 @@ export function createRemoteThreads(deps) {
       gap = AWAY_FIRST_MS;
       const back = !!f.away;
       if (back) log("info", `threads: thread ${id}'s machine ${rt.machine.name} answers again`);
+      if (back) f.agentsOff = false;
       f.away = null;
       f.read = true;
       // It answers: what waited on the stand-in for it goes now.
       if (waiting(id)) void flush(id);
+      else void sendAgents(id);
       // Its letters in order, each delivered before the cursor goes past it; one that is no letter is read past.
       let cursor = Number(rt.cursor) || 0;
       let held = false;
@@ -968,6 +1008,18 @@ export function createRemoteThreads(deps) {
         }
       const f = followers.get(key);
       return standInOf(rt, f ? { there: f.there, away: f.away, ended: null } : null, archived);
+    },
+    /**
+     * What a lead's agents run on may have moved — a chat's settings, this machine's own —: each thread followed is said
+     * it where it did (`sendAgents`), a moment on, however many moved at once.
+     */
+    agentsMoved() {
+      if (agentsSoon || stopping.signal.aborted) return;
+      agentsSoon = setTimeout(() => {
+        agentsSoon = null;
+        for (const id of followers.keys()) void sendAgents(id);
+      }, AGENTS_MOVED_MS);
+      agentsSoon.unref?.();
     },
     /** Something waits on a thread's stand-in for its machine (letters.js): sent now, where that machine answers. @param {string} id */
     queued(id) {
@@ -1213,7 +1265,9 @@ export function createRemoteThreads(deps) {
       const modelSettings = { ...(effort ? { effort } : {}), ...(o.meta ? { meta: o.meta.tag } : {}) };
       const settings = { ...(Object.keys(modelSettings).length ? { model: modelSettings } : {}), ...(mode ? { loop: { permissions: mode } } : {}) };
       const self = String(deps.self?.() || "");
-      const lead = { chat: o.starter.id, title: o.starter.title.replace(/\s+/g, " ").trim().slice(0, THREAD_LIMITS.title), notify: o.notify, ...(kept.keeps ? { keeps: kept.keeps } : {}), ...(self ? { machine: self } : {}) };
+      // What its agents run on, as this chat's would: its machine takes each where it runs there (app/lead-agents.js).
+      const agents = at.leadAgents ? agentsOf(o.starter.id) : null;
+      const lead = { chat: o.starter.id, title: o.starter.title.replace(/\s+/g, " ").trim().slice(0, THREAD_LIMITS.title), notify: o.notify, ...(kept.keeps ? { keeps: kept.keeps } : {}), ...(self ? { machine: self } : {}), ...(agents ? { agents: agents.agents } : {}) };
       // The start's key, where that machine takes one, kept before it is asked: an answer lost on its way back, or a stop
       // as it is asked, leaves no chat there that nobody here knows of, as what the key made is archived there once its
       // machine answers.
@@ -1232,7 +1286,7 @@ export function createRemoteThreads(deps) {
       // brief is kept on it until that machine takes it, so a stop meanwhile can post it again (`settle`).
       const content = [briefBlock({ from: o.starter.id, title: o.starter.title, brief: workspace ? workspace + "\n\n" + o.brief : o.brief })];
       /** @type {RemoteThread} */
-      const rt = { machine: at.machine, chat, cwd, model, mode: runs ?? mode, copy, cursor: 0, briefed: false, answered: false, brief: content, ...(o.meta ? { meta: { tag: o.meta.tag, name: o.meta.name } } : {}), ...(key ? { start: key } : {}) };
+      const rt = { machine: at.machine, chat, cwd, model, mode: runs ?? mode, copy, cursor: 0, briefed: false, answered: false, brief: content, ...(o.meta ? { meta: { tag: o.meta.tag, name: o.meta.name } } : {}), ...(key ? { start: key } : {}), ...(agents ? { agents: agents.mark } : {}) };
       /** @type {string | null} */
       let id = null;
       try {

@@ -424,6 +424,7 @@ export const PRESS_TABLE = [
   ["POST /sessions/:id/archive", CHAT],
   // What another machine's agents' own start of a thread made, archived by its key: that start undone.
   ["POST /thread-starts/:key/archive", NARROWS],
+  ["POST /sessions/:id/lead-agents", AGENT],
   // A thread's link to its lead taken away: letters between them stop.
   ["POST /sessions/:id/detach", NARROWS],
   // A chat made a thread of another: the two write each other letters unasked, each waking the other's turns in its own

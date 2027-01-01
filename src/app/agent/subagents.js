@@ -66,6 +66,7 @@ import { AGENTS_PAGE, foldedCard, foldedWords, retiredWords } from "../../core/f
 import { cardSkillsText } from "./card-skills.js";
 import { SKILL_TOOL_NAME } from "./skills.js";
 import { workerModel } from "../../core/worker-model.js";
+import { missedFor } from "../lead-agents.js";
 import { failingAt, newWatchState, uncheckedAt, watchStep } from "../../core/watch.js";
 import { MERGE_RETURNS, commandPassed } from "../../core/task-graph.js";
 import { byCardProblem, poolName, poolNote, poolOf, poolProblem, poolRoom, poolTotal, seatFree, seatsOf, slotsBusy, takeSeat, waitSeat } from "../../core/pool.js";
@@ -1432,6 +1433,8 @@ const heldKept = (v) => (Number(v?.tokens) > 0 ? { held: { tokens: Number(v.toke
  *   they did as it began to wait
  * @property {string | null} [chose]  its launch's words on its choice of model, said in the launch's answer; null where
  *   the launch named none. Never kept
+ * @property {import("../lead-agents.js").Missed[] | null} [leadMissed]  the rows its lead's machine sent for it that run
+ *   nowhere here, said in the launch's answer; null where none was passed. Never kept
  * @property {string} description
  * @property {string} cwd  the folder it works in
  * @property {string} [worktreeSet]  the set it reads or starts its own copy from
@@ -5640,7 +5643,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * The worker model list in force for `card` on `chainId` when a launch names no model, following the
    * precedence of core/worker-model.js:
    * chat per-card override (`subagents.byCard`) -> chat-own worker list (`subagents.pool` set at session layer) ->
-   * for a thread, those two of the chats above it (`leadLists`) ->
+   * for a thread, those two of the chats above it (`leadLists`; of a lead on another machine, the card's own models and
+   * the last list too, in place of this machine's: `sent`) ->
    * active orchestrator per-card override (`meta.workers.byCard`) -> active orchestrator default workers
    * (`meta.workers.models`) -> card's own models (`card.models`). Project/global `subagents.pool` -> live backing model
    * follows when this returns `from: "list"`; with `stays`, the backing model alone: an orchestrator that keeps its
@@ -5656,12 +5660,13 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const metaCard = meta && card && Array.isArray(meta.workers?.byCard?.[card.tag]) ? chatRowsOf(meta.workers.byCard[card.tag], main) : null;
     const metaModels = Array.isArray(meta?.workers?.models) ? meta.workers.models.map(poolName).filter(Boolean) : [];
     const metaWorkers = metaModels.length ? { models: metaModels, efforts: /** @type {Record<string, string>} */ ({ ...(meta?.workers?.efforts || {}) }) } : null;
-    const cardModels = card ? modelsOfCard(card) : [];
-    const cardOwn = cardModels.length ? { models: cardModels, efforts: /** @type {Record<string, string>} */ ({ ...(card?.efforts || {}) }) } : null;
-    const own = !!cardOwn && card.shipped !== true;
+    const lead = chatCard ? null : ctx?.leadLists?.(chainId) ?? null;
+    const sentCard = (card && lead?.sent?.cards[card.tag]) || null;
+    const cardModels = card && !sentCard ? modelsOfCard(card) : [];
+    const cardOwn = sentCard ? chatRowsOf(sentCard.rows, main) : cardModels.length ? { models: cardModels, efforts: /** @type {Record<string, string>} */ ({ ...(card?.efforts || {}) }) } : null;
+    const own = !!cardOwn && (sentCard ? sentCard.own === true : card.shipped !== true);
     const hasLower = !!(metaCard || metaWorkers || cardOwn);
     const chatPool = poolFrom === "session" && (!isBarePool(sub.pool) || hasLower) ? chatRowsOf(sub.pool, main) : null;
-    const lead = chatCard || chatPool ? null : ctx?.leadLists?.(chainId) ?? null;
     const leadCard = card && lead ? chatRowsOf(lead.byCard[card.tag]?.rows, main) : null;
     const leadPool = lead?.pool && (!isBarePool(lead.pool.rows) || hasLower) ? chatRowsOf(lead.pool.rows, main) : null;
     const picked = workerModel({
@@ -5676,11 +5681,12 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     });
     if (picked.from === "chat-card") return { from: picked.from, list: chatCard, meta };
     if (picked.from === "chat-pool") return { from: picked.from, list: chatPool, meta };
+    const missed = card ? missedFor(lead?.sent?.missed, card.tag, { from: picked.from, own }) : null;
     if (picked.from === "lead-card") return { from: picked.from, list: leadCard, meta };
-    if (picked.from === "lead-pool") return { from: picked.from, list: leadPool, meta };
+    if (picked.from === "lead-pool") return { from: picked.from, list: leadPool, meta, missed };
     const named = picked.from === "meta-card" ? metaCard : picked.from === "meta-workers" ? metaWorkers : picked.from === "card" ? cardOwn : null;
     const stays = meta?.workers?.sameProvider === true, list = named && stays ? withProvider(named, main || ctx?.session(chainId)?.model) ?? (own ? named : null) : named;
-    return { from: list ? picked.from : /** @type {const} */ ("list"), list, meta, stays: stays && !list };
+    return { from: list ? picked.from : /** @type {const} */ ("list"), list, meta, stays: stays && !list, missed, sent: !!sentCard };
   };
   /**
    * A list of models as the provider the chat runs at serves them, those it does not left out; null where it serves
@@ -5720,7 +5726,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const split = !!ownRows || (list === "workers" && rows != null);
     const which = list === "workers" && split ? "workers" : "side";
     // The list is an order (U13-D15): what holds a row back is its model's slots across Filament, nothing of the chat's.
-    const got = poolOf(rows ?? ownRows ?? ctx?.leadLists?.(chainId)?.pool?.rows ?? chat.sub.pool);
+    const lead = rows ?? ownRows ? null : ctx?.leadLists?.(chainId);
+    const got = poolOf(rows ?? ownRows ?? lead?.pool?.rows ?? lead?.sent?.list ?? chat.sub.pool);
     return {
       which,
       rows: got,
@@ -6349,9 +6356,13 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
                   ? `${resolved.meta?.name || "the orchestrator"}'s models for ${card.name}`
                   : resolved.from === "meta-workers"
                     ? `${resolved.meta?.name || "the orchestrator"}'s default worker models`
-                    : `${card.name}'s card`;
+                    : resolved.sent
+                      ? `${card.name}'s card on the lead chat's machine`
+                      : `${card.name}'s card`;
       return of(resolved.list, words);
     }
+    const sentList = resolved.stays ? null : ctx?.leadLists?.(chainId)?.sent?.list;
+    if (sentList) return isBarePool(sentList) ? null : of(chatRowsOf(sentList, main), "the lead chat's list for agents");
     const from = ctx?.settingFrom?.(chainId, "subagents.pool") ?? null;
     if (resolved.stays || (from !== "session" && from !== "project" && from !== "global")) return null;
     // A list kept as Filament's own default is — the main agent's model alone, at no effort of its own — says nothing
@@ -6908,6 +6919,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       slot: slot?.key ?? null,
       waiting: busy || ahead ? waitFor(busy || aheadWords(/** @type {Subagent} */ (ahead)), writer, !!ahead) : null,
       chose: spec.chose == null ? null : String(spec.chose),
+      leadMissed: forkModel || wanted || among.length || ownRows ? null : (resolvedWorker?.missed ?? null),
       description: lineOf(spec.description, prompt),
       cwd,
       ...(worktreeSet ? { worktreeSet } : {}),
@@ -9119,7 +9131,9 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   const choseWords = (sa) => {
     const passed = sa.exchanges.length <= 1 && !sa.exchanges[0]?.moved?.length ? sa.models?.passed || [] : [];
     const rows = passed.length ? ` It runs on ${sa.model}: ${passed.map((p) => `${p.model} could not take it — ${String(p.why).replace(/\.$/, "")}`).join("; ")}.` : "";
-    return `${sa.chose ? ` ${sa.chose}` : ""}${rows}`;
+    // Its lead's rows for it, on another machine, that run nowhere here (app/lead-agents.js): it runs as this one sets it.
+    const lead = sa.exchanges.length <= 1 && sa.leadMissed?.length ? ` The lead chat's machine runs ${cardOf(sa.card.tag)?.name || sa.card.tag} on ${listed(sa.leadMissed.map((m) => m.model))}, which cannot run on this machine (${[...new Set(sa.leadMissed.map((m) => m.why.replace(/\.$/, "")))].join("; ")}), so it runs on ${sa.model} here.` : "";
+    return `${sa.chose ? ` ${sa.chose}` : ""}${lead}${rows}`;
   };
   /**
    * What a launch's answer says where its model's last turns at its upstream were answered by another model, or "":
@@ -10756,6 +10770,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
               : resolved.from === "lead-pool" ? "the lead chat's worker list names it"
               : resolved.from === "meta-card" ? `${resolved.meta?.name || "the orchestrator"} names it for it`
                 : resolved.from === "meta-workers" ? `${resolved.meta?.name || "the orchestrator"} names it for its workers`
+                  : resolved.sent ? `the ${card.name}'s card on the lead chat's machine names it`
                   : `the ${card.name}'s card names it`;
         return { model: models.find((m) => !workerProblem(m)) || models[0], why };
       }

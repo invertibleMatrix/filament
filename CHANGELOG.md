@@ -3,6 +3,37 @@
 Each release, in plain words: what you can do now, what works better, and what was fixed. The newest comes first.
 Every release's notes on GitHub start with its part of this page.
 
+## 0.9.100
+
+Your agents can now start threads on any machine of yours, on the model, provider and effort you name. Update every machine
+you use Filament on: a thread can name its provider only where both are up to date.
+
+### New
+
+- **Threads on any machine.** Ask a chat for a thread on your laptop or server, by its model, provider and effort. The
+  agent asks first which of your machines answer, how busy each is, and whether it can run that.
+
+- **A thread's agents follow its lead to another machine.** Its reviewer and the rest run on the models and efforts you gave
+  them in the chat that started it. Where that machine doesn't have the model or its provider, the agent runs as that
+  machine sets it, and says so.
+
+### Better
+
+- **Another machine's Browser pane takes your clicks and keys at once.** **Take over** is there only while an agent drives
+  the page.
+- **From anywhere** also lets in the phones you paired with full access, each by its own pairing.
+
+### Fixed
+
+- **Another machine's threads no longer look finished** in the left bar while they wait for a command, a sub-agent or
+  their own threads.
+- **Presses on another machine's Browser pane** no longer miss while the same chat is open there too.
+
+### Gone
+
+- **Sub-agents on another machine.** Ask for a thread there instead. The ones in your past chats can still be read, and
+  their changes still apply.
+
 ## 0.9.99
 
 This one keeps your chats going while you are away: when a plan's limit cuts a turn short, the chat goes on by itself. And

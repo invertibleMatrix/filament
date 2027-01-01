@@ -140,13 +140,14 @@ import { createGraphNotes, graphNoteSources } from "./app/agent/graph-notes.js";
 import { createTaskNotes } from "./services/task-notes.js";
 import { createGuests } from "./app/agent-guests.js";
 import { createAcpTurn } from "./app/acp-turn.js";
+import { servedTo } from "./app/their-models.js";
 import { agentModeOf, agentSessionOf, agentTurnModel, modelAtProviderOf, modelAway, upstreamOfModel, upstreamsOffProblem, walledProblem, walledUntil } from "./app/engine.js";
 import { createModelBook } from "./app/model-book.js";
 import { createConnectorLines } from "./app/connector-lines.js";
 import { createMcpReach } from "./app/mcp-reach.js";
 import { createSecretAsks } from "./app/secret-asks.js";
 import { spaceProjectOf } from "./app/agent/space.js";
-import { chatEffortOf, chooseModel as chooseModelOf, effortOf as effortOfModel, modelList as modelListOf, subagentProblem } from "./core/model-choice.js";
+import { chatEffortOf, chooseModel as chooseModelOf, effortOf as effortOfModel, modelList as modelListOf, providerElsewhere, servedHere, subagentProblem } from "./core/model-choice.js";
 import { wallWords } from "./core/provider-cause.js";
 import { wireOwnTurns } from "./app/own-turns.js";
 import { createPipeline } from "./app/pipeline/run.js";
@@ -1781,6 +1782,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // provider's or an agent's list answering — never per launch.
   const modelBook = createModelBook({ config, rows: catalogueNow, labelsFor, log });
   config.onChange(() => modelBook.stale());
+  config.onChange(() => remoteThreads?.agentsMoved());
   // Memory opens once Filament listens (`openMemory`, below).
   // Each request a session books moves its Spend on an open page at once (`spend`: the ledger as the settings document
   // says it), so a running turn's cost follows its model calls, not only its end. The ledger comes as it was written,
@@ -2105,6 +2107,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     const moved = { ...(payload.archived ? { archived: true } : payload.unarchived ? { unarchived: true } : {}), ...("unread" in payload ? { unread: payload.unread } : {}) };
     events.publish("settings", { type: "settings", chainId, hash: resolveChainSettings(/** @type {NonNullable<typeof memory.archive>} */ (memory.archive), config.get(), chainId)?.hash || null, ...moved });
     switchWeigh(chainId);
+    remoteThreads?.agentsMoved();
     // A thread on another machine archived or brought back here: its chat there with it (app/remote-threads.js).
     if (payload.archived) {
       threadViews?.archived(chainId);
@@ -2986,6 +2989,12 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     walled: (name) => walledProblem(config.get(), name, wallFor),
     environment: deps.environment,
     agentCards,
+    // What the agents of a thread on another machine run on (app/lead-agents.js): a model's provider as another Filament
+    // knows it, and a model that machine sent as it runs here, where its device's agents may run on it.
+    agentRows: {
+      provider: (model) => providerElsewhere(config.get(), model),
+      here: (row, device) => servedHere(row.model, row.provider, choiceBook(modelBook.now()), { may: servedTo(config.get(), devices.get(device)), problem: workerProblem }),
+    },
     pack,
     // The machines paired for Filament's agents now, which a draft's weight names as its first turn's prompt does.
     agentsPaired: () => agentsMachines(machines),

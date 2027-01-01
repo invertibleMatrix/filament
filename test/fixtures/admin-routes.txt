@@ -458,6 +458,7 @@ POST /api/sessions/*/graph/side-offer/ignore
 POST /api/sessions/*/graph/side-run
 POST /api/sessions/*/graph/tasks/*/start
 POST /api/sessions/*/held-launches/*
+POST /api/sessions/*/lead-agents
 POST /api/sessions/*/letters
 POST /api/sessions/*/lines/*/fork
 POST /api/sessions/*/made

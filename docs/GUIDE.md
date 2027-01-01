@@ -7888,7 +7888,7 @@ They are the same agents whether the main agent is Filament's own or a coding ag
   call that may change something). Which
   models an agent runs on is the first of these that is set: what you pick when you start it (New agent, a model
   named) → this chat's own rows for it (**Who runs on what**, below) → this chat's list → in a thread, those two of the
-  nearest chat above it that sets one, up to the chat at the head → where an orchestrator leads
+  nearest chat above it that sets one, up to the chat at the head, on whichever machine → where an orchestrator leads
   the chat, its row for that agent, then its **Default worker models** → its own card's in Library → the main agent's
   model (an orchestrator's backing model), at the main agent's effort. **This chat's list** (the setting `subagents.pool`, the chat's own alone — no list
   is every chat's) is models in your order, each at an effort: a launch takes the first with room, and the next one
@@ -8300,8 +8300,8 @@ is never held to it.
 1. the launch's own model and effort;
 2. this chat's row for that agent (**Who runs on what** in the Agents tab's gear);
 3. this chat's list (**Agents run on**);
-4. in a thread, those two of the nearest chat above it that sets one, up to the chat at the head (a thread on another
-   machine takes none: it runs on what is set there);
+4. in a thread, those two of the nearest chat above it that sets one, up to the chat at the head, on whichever machine
+   each runs;
 5. the orchestrator's **Per-worker model overrides** for that agent;
 6. its **Default worker models**;
 7. the worker card's own models;
@@ -8310,6 +8310,14 @@ is never held to it.
 An agent you saved with models of its own (Library, a pack or a plugin) is that agent on those models: the lists for all
 workers (3, the list in 4, and 6) pass it by, and only a row set for that very agent (2, the row in 4, and 5) changes
 what it runs on. So @neon, saved on Gemini, runs on Gemini in a chat whose list puts its workers on Opus.
+
+**In a thread on another machine** its workers run as the chat that started it has them: that chat's rows and list, each
+agent's own models on that machine (7), and its list for every other (8). That machine is told as the thread starts, and
+again when you change one. Each counts only where the thread's machine runs the same model at the same provider, whichever
+account of yours serves it there; it never moves to another provider quietly. A worker whose lead's model cannot run there
+takes the next of these, down to what that machine sets itself. Its launch says so, and so does its line in the gear: *its
+lead's GPT-5.6 can't run on this machine*. Both machines need a Filament that does this; with an older one, a thread's
+workers run as its own machine sets them.
 
 The Agents tab's gear says each worker's model and where it comes from, and a chat changes its own rows at any time:
 a running turn takes them at its next launch. So "plan on a strong model, build on cheap ones" is an orchestrator
