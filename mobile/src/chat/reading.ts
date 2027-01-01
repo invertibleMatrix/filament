@@ -9,7 +9,7 @@ import { transcriptWhole, writtenSince } from "../../../src/ui/rules/transcript-
 import { createStore, steady, type Reads } from "../store/store";
 import { Lost, type Line } from "../wire/line";
 import { createGauge } from "./gauge";
-import { carryNames, createRunning, type LiveLine } from "./running";
+import { carryNames, createRunning, type Live, type LiveLine } from "./running";
 
 /** The turns read as a chat opens, and with each page before them. */
 const FIRST = 12;
@@ -31,6 +31,17 @@ export type Turn = {
 export type Rest = Record<string, any>;
 /** The turns held, as they were sent: oldest first, with how many stand before them. */
 type Held = { version: string; turns: any[]; bounds: any[]; rest: Rest; earlier: number };
+type Ask = (path: string) => Promise<any>;
+/** Where the words of something that is no chat of its own come from: of one of a chat's agents (panes/agents/source.ts). All of them come at once. */
+export type Source = {
+  read: (ask: Ask) => Promise<Held>;
+  /** What runs in it now. */
+  live: (ask: Ask) => Promise<{ live: Live | null }>;
+  /** What is said of a turn before it and after it. */
+  around: (turn: Turn) => void;
+  /** The log of a turn's run, which is all that is kept of its work: what it said goes onto the turn. With the log as the turn's words stand to it. */
+  work: (turn: Turn, events: any[]) => any[];
+};
 
 export type Read = {
   /** `reading`: nothing of it is known yet. `gone`: its machine has no such chat. */
@@ -59,12 +70,13 @@ const answerOf = (turn: Turn) => splitNote(turn.held?.tail.blocks ?? turn.blocks
 const GOES_ON = new Set(["live", "compacting", "agentTasks", "commands", "comeBack", "idleWake", "wakeAgain"]);
 const isHeld = (page: any): page is Held => typeof page?.version === "string" && Array.isArray(page.turns) && Array.isArray(page.bounds);
 
-export function createReading({ at, chain, page, began }: {
+export function createReading({ at, chain, page, began, source }: {
   at: () => Pick<Line, "request" | "standing" | "follow"> | undefined; chain: string;
   /** The newest page as the phone kept it, and where it is kept. */
   page: { read: () => Promise<unknown>; keep: (page: unknown) => void };
   /** A turn runs in it that did not as it was last read. */
   began: (turn: Turn) => void;
+  source?: Source;
 }) {
   const now = createStore<Read>({ state: "reading", turns: [], rest: {}, earlier: 0, older: "", why: "", live: null, moved: 0 });
   const root = `/api/sessions/${encodeURIComponent(chain)}`;
@@ -86,7 +98,8 @@ export function createReading({ at, chain, page, began }: {
     now.set(({ moved, live }) => ({ moved: moved + 1, live: steady(live, running.line()) }));
   }
   const gauge = createGauge();
-  const running = createRunning({ at, chain, ask, gauge, drawn: bump, reread: () => again(), began });
+  const lives = () => (source ? source.live(ask) : ask(`${root}/live-state`));
+  const running = createRunning({ at, lives, ask, gauge, drawn: bump, reread: () => again(), began });
 
   /**
    * What the desktop reads anew and a phone need not: the log of a turn that was cut off, which is made anew at each
@@ -115,6 +128,7 @@ export function createReading({ at, chain, page, began }: {
     carry(turns, was);
     // Rows of a newer Filament's, which the desktop's own placing leaves out: said after the turn they came in.
     for (const b of next.bounds) if (!BETWEEN.has(b.type)) (turns.findLast((turn) => turn.n <= Number(b.afterTurn ?? b.beforeTurn - 1)) ?? turns[0])?.boundariesAfter.push(b);
+    if (source) for (const turn of turns) source.around(turn);
     running.meet(turns, next.rest.live);
     for (const turn of turns) {
       const rows = JSON.stringify([turn.boundaries, turn.boundariesAfter]);
@@ -129,6 +143,7 @@ export function createReading({ at, chain, page, began }: {
   const before = async (first: number, size: number) => heldOf(await ask(`${root}/transcript?work=held&page=${size}&before=${first}`));
 
   async function newest() {
+    if (source) return take(await source.read(ask));
     const first = held?.turns[0]?.n;
     const served = held && { chainId: chain, version: held.version, byId: new Map(held.turns.map((t) => [Number(t.turnId), t])) };
     const size = Math.min(MOST, Math.max(FIRST, held?.turns.length ?? 0));
@@ -240,6 +255,10 @@ export function createReading({ at, chain, page, began }: {
         work: async () => {
           const ends = await Promise.allSettled(reads.map((read) => read(turn)));
           if (ends.some((end) => end.status === "rejected" && end.reason instanceof Lost)) asked.delete(turn);
+          else if (source && turn.held && ends[0]?.status === "rejected") {
+            turn.held.failed = wordsWhy(ends[0].reason);
+            bump(turn);
+          }
         },
       });
     }
@@ -249,7 +268,10 @@ export function createReading({ at, chain, page, began }: {
   /** Its log is gone, or none this app can read: its work's words say what was done. */
   function withoutLog(turn: Turn) {
     swept.add(turn.runId!);
-    if (turn.held) words(turn);
+    if (source) {
+      if (turn.held) turn.held.next = null;
+      bump(turn);
+    } else if (turn.held) words(turn);
   }
   async function log(turn: Turn) {
     const events: any[] = [];
@@ -269,7 +291,7 @@ export function createReading({ at, chain, page, began }: {
     }
     turn.alignCache ??= {};
     try {
-      turn.aligned = alignOnto(turn.alignCache, events);
+      turn.aligned = alignOnto(turn.alignCache, source ? source.work(turn, events) : events);
     } catch {
       turn.alignCache = turn.aligned = undefined;
       return withoutLog(turn);
@@ -277,11 +299,11 @@ export function createReading({ at, chain, page, began }: {
     if (turn.aligned.note) turn.note = turn.aligned.note;
     if (!holed) letGoOfLog(turn.alignCache, events);
     // What it said between its replies is in its work's words alone.
-    if ([...turn.aligned.byRound.values()].some((cell: any) => cell.woke)) words(turn);
+    if (!source && [...turn.aligned.byRound.values()].some((cell: any) => cell.woke)) words(turn);
     bump(turn);
   }
   /** Its files' changes, for one that called tools: another can have made none. */
-  const wantsChanges = (turn: Turn) => turn.tree === undefined && turn.status !== "error" && (Number(turn.toolCalls) > 0 || Number(turn.toolLegs) > 0);
+  const wantsChanges = (turn: Turn) => !source && turn.tree === undefined && turn.status !== "error" && (Number(turn.toolCalls) > 0 || Number(turn.toolLegs) > 0);
   async function changes(turn: Turn) {
     const said = await ask(`/api/memory/sessions/${encodeURIComponent(chain)}/changes?turn=${turn.n}&first=${TREE_ROWS}&locale=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().locale)}`);
     turn.tree = Number(said?.totals?.files) || said?.outside?.length || said?.during?.length ? said : null;
@@ -291,10 +313,17 @@ export function createReading({ at, chain, page, began }: {
   function words(turn: Turn) {
     const { held: work } = turn;
     if (!work || work.next == null || work.reading || shut) return;
+    if (source) {
+      if (!work.failed) return;
+      work.failed = "";
+      asked.delete(turn);
+      bump(turn);
+      return look();
+    }
     work.failed = "";
     work.reading = ask(`${root}/turns/${turn.n}/work?from=${work.next}`)
       .then((said) => void takeWork(turn, said))
-      .catch((fault) => { work.failed = fault instanceof Answered ? fault.message : fault instanceof Lost ? "the connection was lost" : "it is not as this app knows it"; })
+      .catch((fault) => { work.failed = wordsWhy(fault); })
       .then(() => {
         work.reading = null;
         // A reading of the chat meanwhile may have made the turn anew: what was read goes onto the one that stands.
@@ -338,6 +367,7 @@ export function createReading({ at, chain, page, began }: {
 }
 export type Reading = ReturnType<typeof createReading>;
 
+const wordsWhy = (fault: unknown) => (fault instanceof Answered ? fault.message : fault instanceof Lost ? "the connection was lost" : "it is not as this app knows it");
 function wordsOf(body: string) {
   try {
     const { error } = JSON.parse(body);

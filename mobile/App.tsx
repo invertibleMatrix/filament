@@ -78,10 +78,11 @@ function Pages() {
   const needs = useStore(useMine().inbox, (now) => now.needs);
   const open = useCallback((key: string) => {
     const row = desk.get().chats[key];
-    // An agent's work is read in its chat, and so is what a flow asks.
+    if (row?.agent) return acts.agent(row, row.agent);
+    // What a flow asks is read in its chat.
     view.set({ chat: row ? ownKey(row) : key });
     go(2);
-  }, [desk, go, view]);
+  }, [acts, desk, go, view]);
   const pages = useMemo(() => [<Inbox key="inbox" onOpen={open} />, <Bar key="chats" onOpen={open} />, <ChatPage key="chat" />, <Panes key="panes" />], [open]);
   return <PageRow pages={pages} dock={<Dock needs={needs} onSearch={() => acts.ask("search", "")} onNew={() => acts.ask("new-chat", "")} />} />;
 }

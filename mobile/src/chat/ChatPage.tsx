@@ -70,7 +70,11 @@ function Open({ chat: key }: { chat: string }) {
     };
     return {
       chat, key, on, viewOnly: wire.at(machine)?.machine().scope !== "full",
-      go: (goes) => ("web" in goes ? void Linking.openURL(goes.web).catch(() => {}) : acts.ask("chat", chatKey(machine, goes.chat))),
+      go(goes) {
+        if ("web" in goes) void Linking.openURL(goes.web).catch(() => {});
+        else if ("agent" in goes) acts.agent(chat.place, goes.agent);
+        else acts.ask("chat", chatKey(machine, goes.chat));
+      },
       copy: (words) => acts.copy(words, "the answer"),
       write,
       back({ text, files = [] }) {

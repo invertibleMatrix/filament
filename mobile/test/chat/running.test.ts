@@ -451,7 +451,7 @@ it("holds no more after an hour than what its calls did", () => {
   v8.setFlagsFromString("--expose-gc");
   const gc = vm.runInNewContext("gc") as () => void;
   let ears = {} as { frame: (data: object) => void };
-  const running = createRunning({ gauge: createGauge(), at: () => ({ follow: (_run, _o, to) => { ears = to; return () => {}; } }), chain: "c", ask: async () => ({}), drawn: () => {}, reread: () => {}, began: () => {} });
+  const running = createRunning({ gauge: createGauge(), at: () => ({ follow: (_run, _o, to) => { ears = to; return () => {}; } }), lives: async () => ({ live: null }), ask: async () => ({}), drawn: () => {}, reread: () => {}, began: () => {} });
   const open: any = { turnId: 1, status: "open", requestIds: [RUN], blocks: [], past: true };
   running.meet([open], { requestId: RUN, startedAt: 1 });
   running.back();

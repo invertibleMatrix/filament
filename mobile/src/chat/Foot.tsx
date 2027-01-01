@@ -21,13 +21,13 @@ import type { RowOf } from "./rows";
 type Said = ReturnType<typeof footSaid>;
 
 export const Foot = memo(function Foot({ row: { said, turn } }: { row: RowOf<"foot"> }) {
-  const { copy, fork, viewOnly } = useHere();
+  const { agent, copy, fork, viewOnly } = useHere();
   const { open } = useSheet();
   const { details } = said;
   const does: Partial<Record<Said["acts"][number]["key"], () => void>> = {
     copy: () => copy(replyTextOf(turn.blocks)),
-    fork: () => fork(turn),
-    ...(details ? { details: () => open(<Details details={details} />) } : {}),
+    ...(agent ? {} : { fork: () => fork(turn) }),
+    ...(details && !agent ? { details: () => open(<Details details={details} />) } : {}),
   };
   return (
     <View>
@@ -105,7 +105,7 @@ export const FilesCard = memo(function FilesCard({ row: { said, open, key } }: {
 
 export const Fault = memo(function Fault({ row: { said, limit, again, open, key, turn } }: { row: RowOf<"fault"> }) {
   const c = useColors();
-  const { chat, viewOnly } = useHere();
+  const { agent, chat, viewOnly } = useHere();
   const last = useStore(chat.now, ({ turns }) => turns.at(-1)?.n === turn.n);
   // Its plan's own words lead: what its agent said of it stands under them.
   const plan = limit && limitNow(limit, Date.now());
@@ -120,7 +120,7 @@ export const Fault = memo(function Fault({ row: { said, limit, again, open, key,
           {said.repeat ? <Words size={13.5} line={19.5} tone="needs">{said.repeat}</Words> : null}
         </View>
       </View>
-      {last && (again || limit) && !viewOnly ? <GoOn turn={turn} limit={limit} again={again} /> : null}
+      {last && (again || limit) && !viewOnly && !agent ? <GoOn turn={turn} limit={limit} again={again} /> : null}
       {under ? (open ? <Code id={key} text={under} tone="l2" /> : null) : null}
       {under ? <Link onPress={() => chat.turn(key)}>{open ? "Hide what was said" : "What was said under it"}</Link> : null}
     </View>

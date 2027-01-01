@@ -30,6 +30,7 @@ import type { Known } from "../store/library";
 import type { Reads } from "../store/store";
 import { besideIn, rowIn, type Change, type Changes, type Place } from "./changes";
 import { createRoom } from "./room";
+import { createAgents } from "./agents";
 import { createRuns } from "./runs";
 import { Refused, type Send } from "./send";
 
@@ -590,6 +591,7 @@ export function createActs({ send, changes, desk, machines, library, lists, box 
     },
     ...createRoom({ send }),
     ...createRuns({ send }),
+    ...createAgents({ send }),
     /** What a finished turn of a chat's changed and made. */
     async outcome(chat: Place, turn: number): Promise<Outcome> {
       // Nothing to read is nothing; a machine that did not answer is asked another time.

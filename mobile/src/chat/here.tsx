@@ -11,6 +11,8 @@ export type Here = {
   chat: OpenChat;
   /** Its name among the lists' chats. */
   key: string;
+  /** The chat's agent that is read here, and not the chat (panes/agents). */
+  agent?: string;
   /** The machine it is on, by its name. */
   on: string;
   /** The phone may only look at that machine. */

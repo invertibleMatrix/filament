@@ -27,20 +27,9 @@ export function sampleFigures(row: Row, model: string) {
   };
 }
 
-export function createBeside() {
+export function createBeside(agents: (chain: string) => unknown[]) {
   const began = Date.now();
   const ended = new Set<string>();
-  const agents = (chain: string) => [
-    {
-      id: `${chain}-builder`, chainId: chain, origin: "agent", model: "claude/claude-sonnet-5-6", effort: "high", card: { tag: "builder", name: "Builder" }, asked: false, may: "copy", description: "Stick and fire button", background: true,
-      status: "running", startedAt: began - 126_000, endedAt: null, runId: null, progress: { round: 7, tool: { name: "Edit", args: "src/input/fire.ts" }, context: { tokens: 48_000, window: 200_000, usable: 170_000 } },
-      exchanges: [{ startedAt: began - 126_000, status: "running", description: "Stick and fire button" }],
-    },
-    {
-      id: `${chain}-reviewer`, chainId: chain, origin: "agent", model: "codex/gpt-6.3-astra", card: { tag: "reviewer", name: "Reviewer" }, asked: false, may: "read", description: "Check it at 360 px", background: true,
-      status: "failed", startedAt: began - 9 * MIN, endedAt: began - 7 * MIN, runId: null, progress: null, error: "Codex stopped answering", exchanges: [{ startedAt: began - 9 * MIN, endedAt: began - 7 * MIN, status: "error", error: "Codex stopped answering" }],
-    },
-  ].filter(({ id }) => !ended.has(id));
   const lines = ["hmr update /src/ui/hud.css", "hmr update /src/input/stick.ts", "page reload index.html"];
   const commands = (chain: string) => [{ id: `${chain}-dev`, chainId: chain, command: "npm run dev", startedAt: began - 14 * MIN, line: lines[Math.floor(Date.now() / 4000) % lines.length], cwd: "", agent: null }].filter(({ id }) => !ended.has(id));
   let held = false;
@@ -63,7 +52,7 @@ export function createBeside() {
       if (rest === "window") return { window: { parts: HELD.map(([part, tokens]) => ({ part, tokens, n: 1 })), last: { turn: 1, at: began - 40 * MIN, before: 168_000, after: 21_000, summary: 5_300, back: 4_100 } } };
       return;
     }
-    const [, id] = /^(?:subagents|commands|agent-tasks)\/([^/]+)\/stop$/.exec(rest) ?? [];
+    const [, id] = /^(?:commands|agent-tasks)\/([^/]+)\/stop$/.exec(rest) ?? [];
     if (id) return ended.add(decodeURIComponent(id)), { ok: true };
     if (rest === "goal/hold") return held = true, { drive: { round: 3 } };
     if (rest === "reset") return { way: "fold", note: "its next turn starts a fresh session from the instant fold" };

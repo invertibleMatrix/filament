@@ -26,7 +26,8 @@ export const GONE = "No longer kept";
 /** Something that can be asked for: the name it is held by, and how it is read. `kept`: it will say no other thing. */
 export type Asked<T> = { key: string; read: () => Promise<{ said: T; kept: boolean }> };
 
-export function createBehind({ at, chain }: { at: () => Pick<Line, "request"> | undefined; chain: string }) {
+/** `agent`: the one of the chat's whose calls these are. */
+export function createBehind({ at, chain, agent }: { at: () => Pick<Line, "request"> | undefined; chain: string; agent?: string }) {
   /** Those looked at last come last. */
   const held = new Map<string, unknown>();
   /** Of them, what may be another thing by now. */
@@ -102,7 +103,7 @@ export function createBehind({ at, chain }: { at: () => Pick<Line, "request"> | 
           const said = snapshotSaid(json, path, round);
           if (said.patch || said.words.length) return { said, kept: said.kept };
         }
-        const said = callChangeSaid(await ask(callChangePath({ chain, n: turn.n, id })));
+        const said = callChangeSaid(await ask(callChangePath({ chain, n: turn.n, id, agent })), !!agent);
         return { said, kept: said.kept };
       },
     }),

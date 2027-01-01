@@ -22,6 +22,8 @@ export type Acts = {
   clearDone: (chats?: readonly Place[]) => void;
   /** Something that failed, a chat or an agent of one, waits for nobody any more. */
   seen: (chat: Place, agent: string | null) => void;
+  /** One of a chat's agents, on a page of its own. */
+  agent: (chat: Place, agent: string) => void;
   /** `lifts`: its chat, which only read, may change files from here on. */
   answer: (ask: Ask, answer: Answer, lifts?: boolean) => void;
   /** A yes, and one to every call like it. */

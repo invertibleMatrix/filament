@@ -46,7 +46,7 @@ type Block = { type: string; text: string; startedAt?: number; endedAt?: number 
 export type Coming = { block: Block; now: Reads<{ words: string }> };
 export type LiveLine = ReturnType<typeof liveLineOf>;
 /** What the chat's machine says of a turn that runs there. */
-type Live = { window?: string; requestId?: string | null; startedAt?: number; phase?: unknown };
+export type Live = { window?: string; requestId?: string | null; startedAt?: number; phase?: unknown };
 type Run = {
   turnId: number; id: string; turn: Turn; startedAt: number; phase: unknown;
   /** The newest event folded, and what they make. */
@@ -78,8 +78,10 @@ export function carryNames(from: readonly Block[], to: readonly Block[]) {
   }
 }
 
-export function createRunning({ at, chain, ask, gauge, drawn, reread, began }: {
-  at: () => Pick<Line, "follow"> | undefined; chain: string; ask: (path: string) => Promise<any>;
+export function createRunning({ at, lives, ask, gauge, drawn, reread, began }: {
+  at: () => Pick<Line, "follow"> | undefined; ask: (path: string) => Promise<any>;
+  /** What its machine says runs in it now. */
+  lives: () => Promise<{ live: Live | null }>;
   /** What its figures are is told to it. */
   gauge: Pick<GaugeOf, "begin" | "met" | "hears" | "wrote" | "over">;
   /** Its turn is laid anew. */
@@ -270,7 +272,7 @@ export function createRunning({ at, chain, ask, gauge, drawn, reread, began }: {
   async function look() {
     const mine = run;
     try {
-      const { live }: { live: Live | null } = await ask(`/api/sessions/${encodeURIComponent(chain)}/live-state`);
+      const { live } = await lives();
       if (!run || run !== mine || !seen) return;
       const id = String(live?.requestId ?? "");
       if (!live || (id && run.id && id !== run.id)) {

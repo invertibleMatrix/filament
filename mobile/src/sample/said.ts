@@ -163,8 +163,8 @@ export function eventsOf(n: number, { steps = [], took = 0, answer }: Said): Rec
     tell({ type: "held", tokens: 70_000 + at * 6_400, window: 200_000 });
     tell({ type: "speed", tps: 58 + ((at * 7) % 20) });
     blocks += Number(!!thinks) + Number(!!says);
-    if (thinks) tell({ type: "round-thinking" });
-    if (says) tell({ type: "round-text" });
+    if (thinks) tell({ type: "round-thinking", thinking: thinks });
+    if (says) tell({ type: "round-text", text: says });
     calls.forEach((call, i) => {
       const id = idOf(n, round, i);
       tell({ type: "tool-start", id, name: call.name, card: cardOf(call), args: call.args });
@@ -177,7 +177,7 @@ export function eventsOf(n: number, { steps = [], took = 0, answer }: Said): Rec
     tells.forEach(tell);
   });
   const last = steps.length + 1;
-  if (answer) all.push({ type: "round-start", round: last, blocksBefore: blocks }, { type: "round-text", round: last });
+  if (answer) all.push({ type: "round-start", round: last, blocksBefore: blocks }, { type: "round-text", round: last, text: answer });
   return [...all, { type: "run-end", status: "done" }].map((event, i) => ({ n: i + 1, ts: Date.now() - took, ...event }));
 }
 

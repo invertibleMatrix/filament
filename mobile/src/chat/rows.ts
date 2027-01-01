@@ -13,7 +13,7 @@ import type { Turn } from "./reading";
 import type { Coming } from "./running";
 
 /** Where a row leads. */
-export type Goes = { chat: string } | { web: string };
+export type Goes = { chat: string } | { agent: string } | { web: string };
 /** A line among a turn's work or between turns. What the app does not know yet is one too, so nothing goes unsaid. */
 export type Note = {
   /** Its sign; without one it is a dot. */

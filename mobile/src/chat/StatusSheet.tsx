@@ -12,7 +12,7 @@ import { agentRow, askingRows, elapsed, nowWords, planAround, stillOpenRows, typ
 import { chatKey } from "../../../src/ui/rules/family.js";
 import type { Done } from "../acts/acts";
 import { SureSheet } from "../acts/sheets";
-import { useDesk } from "../chats/desk";
+import { useDesk, useLists } from "../chats/desk";
 import { Icon } from "../look/Icon";
 import { useColors } from "../look/Look";
 import { Arc } from "../look/Mark";
@@ -20,6 +20,7 @@ import { digits, Words } from "../look/Words";
 import { useMine } from "../machines/mine";
 import { Button } from "../parts/Button";
 import { Label, Note, Well } from "../parts/Group";
+import { Press } from "../parts/Press";
 import { Sheet, SheetScroll, useSheet } from "../parts/Sheet";
 import { useToast } from "../parts/Toast";
 import { useStore } from "../store/store";
@@ -93,12 +94,7 @@ const partsOf = (runs: StatusModel, now: number): ReactNode[] => {
   return [
     says ? <Well key="now"><Row name={says.title} does={compacting ? compactingParts({ ...compacting, since: compacting.since ?? now }, now).join(" · ") : says.facts} tone={says.tone === "error" ? "err" : says.tone === "warn" ? "needs" : says.still ? "still" : "runs"} /></Well> : null,
     asking.length ? <Asks key="asks" rows={asking} now={now} /> : null,
-    open.length ? (
-      <View key="open">
-        <Label end={String(open.length)}>Still open</Label>
-        <Well>{open.map(({ row, fact, tone }) => <Row key={row.id} name={rowWords(row).name} does={fact} tone={tone === "error" ? "err" : "needs"} />)}</Well>
-      </View>
-    ) : null,
+    open.length ? <Open key="open" rows={open} /> : null,
     wakeAgain ? <Again key="again" wake={wakeAgain} now={now} /> : null,
     goal ? <Goal key="goal" goal={goal} /> : null,
     plan && plan.done < plan.all ? <Plan key="plan" plan={plan} live={turn?.phase === "running"} now={now} /> : null,
@@ -110,22 +106,22 @@ const partsOf = (runs: StatusModel, now: number): ReactNode[] => {
   ].filter(Boolean);
 };
 
-type RowProps = { name: string; does?: string; /** Its newest line, as it wrote it. */ line?: string; since?: number | null; now?: number; tone: "runs" | "still" | "needs" | "err"; end?: ReactNode };
-function Row({ name, does, line, since, now = 0, tone, end }: RowProps) {
+type RowProps = { name: string; does?: string; /** Its newest line, as it wrote it. */ line?: string; since?: number | null; now?: number; tone: "runs" | "still" | "needs" | "err"; end?: ReactNode; /** What a press on it opens. */ onPress?: () => void };
+function Row({ name, does, line, since, now = 0, tone, end, onPress }: RowProps) {
   const c = useColors();
   const color = tone === "err" ? c.err : tone === "needs" ? c.needs : tone === "still" ? c.l3 : c.blue;
   const took = since ? elapsed(now - since) : "";
   return (
     <View style={styles.row}>
       <View style={[styles.dot, { backgroundColor: color }]} />
-      <View accessible accessibilityLabel={[name, does, line, took].filter(Boolean).join(", ")} style={styles.fill}>
+      <Press disabled={!onPress} onPress={onPress} label={[name, does, line, took].filter(Boolean).join(", ")} style={styles.said}>
         <View style={styles.named}>
           <Words size={15} weight={500} line={20.5} numberOfLines={2} style={styles.fill}>{name}</Words>
           {took ? <Words size={13} tone="l2" style={digits}>{took}</Words> : null}
         </View>
         {does ? <Words size={13} tone="l2" line={18} numberOfLines={3}>{does}</Words> : null}
         {line ? <Words size={12} code tone="l3" line={17} numberOfLines={1}>{line}</Words> : null}
-      </View>
+      </Press>
       {end}
     </View>
   );
@@ -144,26 +140,49 @@ function useHalts() {
     : <Button small icon="square" label={`Stop ${name}`} onPress={() => (first ? first(() => halt(id, does)) : halt(id, does))} />);
 }
 
+/** An agent's own page. The sheet goes: it would lie over it. */
+function useShown() {
+  const { place } = useTalk();
+  const { acts } = useLists();
+  const { close } = useSheet();
+  return (id: string) => {
+    close();
+    acts.agent(place, String(id));
+  };
+}
+
+function Open({ rows }: { rows: ReturnType<typeof stillOpenRows> }) {
+  const show = useShown();
+  return (
+    <View>
+      <Label end={String(rows.length)}>Still open</Label>
+      <Well>{rows.map(({ row, fact, tone }) => <Row key={row.id} onPress={() => show(row.id)} name={rowWords(row).name} does={fact} tone={tone === "error" ? "err" : "needs"} />)}</Well>
+    </View>
+  );
+}
+
 function Asks({ rows, now }: { rows: ReturnType<typeof askingRows>; now: number }) {
+  const show = useShown();
   const { place } = useTalk();
   const { acts: does } = useMine();
   const stop = useHalts();
   return (
     <View>
       <Label end={String(rows.length)}>Waits for you</Label>
-      <Well>{rows.map(({ id, name, since, asks }) => <Row key={id} name={name} does={asks} since={since} now={now} tone="needs" end={stop(id, name, () => does.stopAgent(place, id))} />)}</Well>
+      <Well>{rows.map(({ id, name, since, asks }) => <Row key={id} onPress={() => show(id)} name={name} does={asks} since={since} now={now} tone="needs" end={stop(id, name, () => does.stopAgent(place, id))} />)}</Well>
     </View>
   );
 }
 
 function Agents({ rows, queued, now }: { rows: readonly any[]; queued: number; now: number }) {
+  const show = useShown();
   const { place } = useTalk();
   const { acts: does } = useMine();
   const stop = useHalts();
   return (
     <View>
       <Label end={rows.length ? `${rows.length} running` : undefined}>Agents</Label>
-      {rows.length ? <Well>{rows.map((row) => { const said = agentRow(row); return <Row key={row.id} name={said.name} does={said.does} since={said.since} now={now} tone="runs" end={stop(String(row.id), said.name, () => does.stopAgent(place, String(row.id)))} />; })}</Well> : null}
+      {rows.length ? <Well>{rows.map((row) => { const said = agentRow(row); return <Row key={row.id} onPress={() => show(row.id)} name={said.name} does={said.does} since={said.since} now={now} tone="runs" end={stop(String(row.id), said.name, () => does.stopAgent(place, String(row.id)))} />; })}</Well> : null}
       {queued ? <Note>{`${queued} message${queued === 1 ? "" : "s"} from agents open${queued === 1 ? "s" : ""} your next turn`}</Note> : null}
     </View>
   );
@@ -296,6 +315,7 @@ function Plan({ plan: { done, all, items, more, marks }, live, now }: { plan: No
 
 const styles = StyleSheet.create({
   fill: { flex: 1, minWidth: 0 },
+  said: { flex: 1, minWidth: 0, borderRadius: 8 },
   row: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 54, paddingVertical: 9, paddingLeft: 14, paddingRight: 10 },
   dot: { width: 8, height: 8, borderRadius: 4 },
   named: { flexDirection: "row", alignItems: "flex-start", gap: 10 },

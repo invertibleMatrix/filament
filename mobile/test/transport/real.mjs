@@ -128,6 +128,14 @@ const TELL = {
     await ask("POST", "/api/sessions/" + id + "/subagents", { prompt: words, description: "Do it" });
     return id;
   },
+  // One in a repository, whose sub-agent writes `notes.txt` into a copy of its own.
+  "/copied": async () => {
+    const { id, folder } = await TELL["/repository"]();
+    await ask("PATCH", "/api/sessions/" + id + "/settings", { patch: { subagents: { workspace: "worktree" } } });
+    await ask("POST", "/api/sessions/" + id + "/subagents", { prompt: "WRITE", description: "Write the notes", model: "m-1" });
+    return { id, folder };
+  },
+  "/agents": async (id) => (await ask("GET", "/api/sessions/" + id + "/subagents")).subagents,
   "/worker": async () => {
     const { id } = await ask("POST", "/api/sessions", { cwd: scratch, model: "m-1", preset: "plain", settings: { subagents: { pool: [{ model: "codex/gpt-6-astra" }] } } });
     await ask("POST", "/api/sessions/" + id + "/subagents", { prompt: "Review the build file", description: "Review it", workerChoices: true });

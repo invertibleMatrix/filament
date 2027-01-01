@@ -26,7 +26,8 @@ export const CardOf = memo(function CardOf({ card, hand }: { card: Card; hand: H
   const machine = useDesk((desk) => desk.machines?.find((m) => m.id === card.machine));
   const viewOnly = useMachines((now) => now.all?.find((m) => m.id === card.machine)?.scope !== "full");
   const c = useColors();
-  const open = () => hand.open(card.chat);
+  /** What an agent asks, and why one failed, is read with its own work. */
+  const open = () => (card.agent ? acts.agent(card, card.agent) : hand.open(card.chat));
   /** A press on what only just came to stand there was meant for something else. */
   const meant = <A extends unknown[]>(act: (...given: A) => void) => (...given: A) => {
     if (!hand.sure()) return;

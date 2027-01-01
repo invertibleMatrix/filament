@@ -59,7 +59,7 @@ export const Mine = memo(function Mine({ row: { said, key } }: { row: RowOf<"min
 /** A message sent into its work. */
 export const Steer = memo(function Steer({ row: { said, key, turn } }: { row: RowOf<"steer"> }) {
   const c = useColors();
-  const { chat: { place }, viewOnly, write } = useHere();
+  const { agent, chat: { place }, viewOnly, write } = useHere();
   const { box } = useMine();
   const say = useToast();
   const take = () => box.back(place, turn.runId!, said.id);
@@ -79,7 +79,7 @@ export const Steer = memo(function Steer({ row: { said, key, turn } }: { row: Ro
         <Files files={said.files} />
       </View>
       <Words size={12} line={17} tone={said.tone === "unread" || said.tone === "undelivered" ? "needs" : "l3"} style={styles.mark}>{said.state}</Words>
-      {said.waits && !viewOnly ? (
+      {said.waits && !viewOnly && !agent ? (
         <View style={styles.ways}>
           <Link onPress={edit}>Edit</Link>
           <Link onPress={() => void take().catch(told)}>Delete</Link>

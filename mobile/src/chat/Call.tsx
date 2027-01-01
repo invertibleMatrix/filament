@@ -20,12 +20,12 @@ const TONES: Record<string, Tone> = { explore: "blue", changes: "orange", termin
 type Given = Pick<CallRow, "icon" | "kind" | "tone" | "primary" | "secondary"> & Partial<CallRow>;
 
 /** The line of a call, or of several. */
-function Line({ said, open, onPress, change }: { said: Given; open?: boolean; onPress?: () => void; change?: ChangeSaid }) {
+function Line({ said, open, onPress, change, agent }: { said: Given; open?: boolean; onPress?: () => void; change?: ChangeSaid; /** The one of Filament's that it asked. */ agent?: string }) {
   const c = useColors();
   const { go } = useHere();
   const { kind, primary, secondary, running, status, outcome } = said;
   const beside = typeof secondary === "string" ? (secondary ? [secondary] : []) : secondary;
-  const leads = leadsTo([...primary, ...beside]);
+  const leads = agent ? { agent } : leadsTo([...primary, ...beside]);
   const words = (some: readonly RowWords[]) => some.map((p, i) => <Part key={i} p={p} change={change} />);
   // Its own end says how it went; the status that would say it again is for those that never ran, or were stopped.
   const end = outcome && !outcome.ok ? { words: `✕ ${outcome.word}`, tone: "red" as const } : status ? { words: status.word, tone: status.soft ? ("gray" as const) : ("red" as const) } : outcome?.word ? { words: `✓ ${outcome.word}`, tone: "green" as const } : null;
@@ -43,7 +43,7 @@ function Line({ said, open, onPress, change }: { said: Given; open?: boolean; on
         {onPress ? <Chevron open={!!open} /> : null}
       </Press>
       {/* Beside the press, not in it: a screen reader finds no button in a button. */}
-      {leads ? <Press label={"chat" in leads ? "Open its chat" : "Open its page"} slop={8} sinks lit="transparent" onPress={() => go(leads)} style={[styles.lead, styles.over, onPress ? styles.beside : null]}><Icon name={"chat" in leads ? "arrowRight" : "externalLink"} size={15} color={c.l2} /></Press> : null}
+      {leads ? <Press label={"agent" in leads ? "Open the agent" : "chat" in leads ? "Open its chat" : "Open its page"} slop={8} sinks lit="transparent" onPress={() => go(leads)} style={[styles.lead, styles.over, onPress ? styles.beside : null]}><Icon name={"web" in leads ? "externalLink" : "arrowRight"} size={15} color={c.l2} /></Press> : null}
     </View>
   );
 }
@@ -93,7 +93,7 @@ export const Call = memo(function Call({ row }: { row: RowOf<"call"> }) {
   const change = useAsked(path ? chat.behind.change(turn, String(call.id), path, round) : null);
   return (
     <>
-      <Line said={said} open={open} onPress={said.body && (() => chat.turn(row.key))} change={change.said} />
+      <Line said={said} open={open} onPress={said.body && (() => chat.turn(row.key))} change={change.said} agent={call.sub?.agentId ? String(call.sub.agentId) : undefined} />
       {open && body ? (
         <View style={styles.body}>
           <Block b={body} row={row} change={change} />

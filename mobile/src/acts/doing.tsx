@@ -13,6 +13,7 @@ import { chatKey } from "../../../src/ui/rules/family.js";
 import { useMine } from "../machines/mine";
 import { useDeep } from "../move/Deep";
 import { usePages } from "../move/Pages";
+import { AgentPage } from "../panes/agents/AgentPage";
 import { useSheet } from "../parts/Sheet";
 import { useToast } from "../parts/Toast";
 import { Asks, Reviews, type Done, type MoveTo, type ProjectAt } from "./acts";
@@ -150,6 +151,7 @@ export function Lists({ children }: { children: ReactNode }) {
       archive: on(archive),
       clearDone: (chats) => run(doing.clear(chats)),
       seen: (chat, agent) => run(agent ? doing.seeAgent(chat, agent) : doing.clear([chat])),
+      agent: (chat, agent) => screen.current?.deep(<AgentPage key={agent} place={chat} agent={agent} />),
       answer: (ask, answer, lifts) => run(doing.answer(ask, answer, lifts)),
       always: (ask) => run(doing.always(ask)),
       keep: (ask, value) => doing.keep(ask, value).then(told),

@@ -6,6 +6,7 @@ import type { Row } from "../store/disk";
 import { sampleAround, sampleLoad, samplePlatform, SPENT } from "./around";
 import { sampleAnswer, sampleAsks, stopped } from "./asks";
 import { MACHINES, sampleDone, sampleOutcome, sampleRows, sampleSpaces, stepped } from "./desk";
+import { createSampleAgents } from "./agents";
 import { createBeside } from "./beside";
 import { SAMPLE_WEIGHED, sampleHeld, sampleOffer } from "./held";
 import { answerTo, RUNNING, sampleRun, type SampleRun } from "./run";
@@ -40,12 +41,13 @@ export function sampleTransport(paired = true, asks = false): Transport {
   for (const [id, done] of Object.entries(sampleDone())) rows[id]!.push(...done);
   for (const id of Object.keys(rows)) rows[id]!.push(sampleLoad(id));
   if (asks) rows.pc!.push(...sampleAsks("touch"));
-  const beside = createBeside();
+  const agents = createSampleAgents();
+  const beside = createBeside(agents.of);
   const switches = createSwitches();
   /** The turns that ran in each chat since the app began. The last may go on. */
   const runs = new Map<string, SampleRun[]>();
   const runsOf = (chain: string) => runs.get(chain) ?? [];
-  const runOf = (id: string) => runsOf(id.split(".")[0]!).find((run) => run.id === id);
+  const runOf = (id: string) => agents.run(id) ?? runsOf(id.split(".")[0]!).find((run) => run.id === id);
   function begin(machine: string, chat: Row, said: Said, send?: string) {
     const chain = String(chat.chain);
     const { title, project, ranOn } = chat;
@@ -59,6 +61,8 @@ export function sampleTransport(paired = true, asks = false): Transport {
     return run;
   }
   function aroundOf(machine: string, method: string, path: string, body: any) {
+    const its = agents.answer(method, path, body);
+    if (its) return its.status ? new Head(its.said, its.status) : its.said;
     const typed = method === "GET" ? sampleTyped(path, rows[machine] ?? []) : undefined;
     if (typed) return typed;
     if (path === "/api/spaces") return sampleSpaces(machine);
@@ -192,7 +196,10 @@ export function sampleTransport(paired = true, asks = false): Transport {
         if (followed) followed.follow(key, since, (data) => tell({ id, text: JSON.stringify({ key, data }) }));
         else tell({ id, text: JSON.stringify({ key, missing: true }) });
       }
-      if (op === "stop") for (const one of [...runs.values()].flat()) one.leave(key);
+      if (op === "stop") {
+        for (const one of [...runs.values()].flat()) one.leave(key);
+        agents.leave(key);
+      }
       if (op === "ask" && socket) {
         await after(250, null);
         const said = await done(socket.machine, method, path, body && JSON.parse(body));

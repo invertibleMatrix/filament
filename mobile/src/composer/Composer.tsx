@@ -158,7 +158,7 @@ export function Bars({ of, lit, fast }: { of: number; lit: number; fast?: boolea
   );
 }
 
-function Send({ lit, busy, onPress, onHold }: { lit: boolean; busy?: boolean; onPress: () => void; onHold?: () => void }) {
+export function Send({ lit, busy, onPress, onHold }: { lit: boolean; busy?: boolean; onPress: () => void; onHold?: () => void }) {
   const c = useColors();
   const at = useSharedValue(lit ? 1 : 0);
   useEffect(() => {
@@ -173,7 +173,7 @@ function Send({ lit, busy, onPress, onHold }: { lit: boolean; busy?: boolean; on
   );
 }
 
-function Stop({ stopping, onPress }: { stopping?: Stopping; onPress: (force: boolean) => void }) {
+export function Stop({ stopping, onPress }: { stopping?: Stopping; onPress: (force: boolean) => void }) {
   const c = useColors();
   if (stopping?.late && !stopping.forced) return <Button small bad onPress={() => onPress(true)}>Force stop</Button>;
   return (

@@ -30,9 +30,10 @@ const MOST = 0.5;
 const all = <T,>(x: T) => x;
 
 export function AskDock() {
-  const { chat, viewOnly } = useHere();
+  const { agent, chat, viewOnly } = useHere();
   const { waits } = useMine();
-  const now = useStore(useMemo(() => waits(chat.place), [chat, waits]), all);
+  const every = useStore(useMemo(() => waits(chat.place), [chat, waits]), all);
+  const now = useMemo(() => (agent ? every.filter((one) => !isOffer(one) && one.agent === agent) : every), [agent, every]);
   const [picked, pick] = useState("");
   const at = Math.max(0, now.findIndex((one) => rowOf(one) === picked));
   const next = () => pick(rowOf(now[(at + 1) % now.length]!));

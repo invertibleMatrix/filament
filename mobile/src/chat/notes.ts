@@ -50,6 +50,8 @@ export function boundaryNote(b: any, divider: boolean): Note | null {
   }
 }
 function known(b: any, divider: boolean): Note | null | undefined {
+  // Of an agent, which says it itself (panes/agents/source.ts).
+  if (b.type === "said") return b.note;
   if (b.type === "subagent") return markNote(b, true);
   if (b.type === "team") return { icon: "users", words: teamMarkWords(b) };
   // Who answers from here is said by the divider.

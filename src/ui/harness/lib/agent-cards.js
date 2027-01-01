@@ -12,6 +12,7 @@ import { listed } from "../../lib/format.js";
 import { listOf } from "../../lib/lists.js";
 import { tagOf } from "./card-look.js";
 export { cardIcon, cardTone, cardWriters, tagOf } from "./card-look.js";
+export { answerFact, askedWords, copyFact, mayFact, modelFact, seesFact, seesWords } from "./agent-facts.js";
 export { attachedWords, handedWords } from "./agent-words.js";
 export { addressed, askDraft, leadingRange, leadingTags, unknownTagsPast, usesIn } from "./tag-words.js";
 
@@ -93,74 +94,8 @@ export function toolsOffWords(off) {
   return !names.length ? "" : names.length < 3 ? `${listed(names)} off` : `${names.length} tools off`;
 }
 
-/**
- * What a running or ended agent may do, as a fact after its name. One that edits says where: its own copy of the
- * project, or the session's folder. @param {{ may?: string, work?: unknown } | null | undefined} sa
- */
-export const mayFact = (sa) =>
-  sa?.may === "read" ? "read only" : sa?.may === "copy" ? "runs in its own copy, nothing kept" : sa?.work ? "edits in its own copy" : "edits in the session's folder";
-
-/**
- * Where an agent's own copy is, for its header (the owner's words of 10-26: "What copy?"): the fact says it is a git
- * worktree, and its title the folder and why the Changes pane and the branch button do not list it. Null for an agent
- * with no copy open. @param {{ may?: string, work?: { folder?: string | null } | null } | null | undefined} sa
- * @returns {{ words: string, title: string } | null}
- */
-export function copyFact(sa) {
-  const folder = sa?.may === "edit" || sa?.may == null ? sa?.work?.folder : null;
-  if (!folder) return null;
-  return {
-    words: "edits in its own copy, a git worktree",
-    title: `Its copy: ${folder}\nA second checkout of the project with no branch of its own. The Changes pane and the branch button show this chat's folder, so they do not list it; what it changes reaches your folder when you apply it.`,
-  };
-}
-
-/**
- * The model an agent runs on, its effort, and the provider that runs it (the owner's words of 10-26: "which provider
- * this agent is from"): "Opus at max on Anthropic". @param {string} model  as shown @param {string} effort  " at max", or ""
- * @param {string | null | undefined} provider
- */
-export const modelFact = (model, effort, provider) => `${model}${effort}${provider ? ` on ${provider}` : ""}`;
-
 /** Their names, for the words' tooltip. @param {{ files?: readonly string[], pictures?: readonly string[] } | null | undefined} attached */
 export const attachedNames = (attached) => [...(attached?.files || []), ...(attached?.pictures || [])].join(", ");
-
-/** How much of the session each view shows, as the start of a sentence. @type {Readonly<Record<string, string>>} */
-const VIEW_SEES = Object.freeze({
-  none: "Your question alone",
-  folded: "This session folded",
-  window: "The main agent's context window, the turn running now in it",
-});
-
-/** What a card is shown when it is asked, in a line. @param {{ view?: string, running?: boolean, changes?: string | null } | null | undefined} sees */
-export function seesWords(sees) {
-  const base = VIEW_SEES[String(sees?.view || "none")] || VIEW_SEES.none;
-  const changes = String(sees?.changes || "");
-  const change = changes === "running" ? "what this turn changed so far" : changes === "turn" ? "the last turn's change" : changes === "uncommitted" ? "the uncommitted change" : changes.startsWith("since:") ? `the changes since ${changes.slice(6)}` : "";
-  // The context window holds the turn running now already.
-  const more = [sees?.running && sees.view !== "window" ? "the turn running now" : "", change].filter(Boolean);
-  return more.length ? `${base}, and ${more.join(" and ")}` : base;
-}
-
-/** The same, as a fact said after an agent's name: "sees this session folded, …". @param {{ view?: string, running?: boolean, changes?: string | null } | null | undefined} sees */
-export const seesFact = (sees) => `sees ${seesWords(sees).replace(/^./, (c) => c.toLowerCase())}`;
-/**
- * The words over a question in an agent's thread: a saved agent was asked — by you, or by the main agent itself
- * (HarnessV4_Tasks E15 step 3) — and any other agent was given a task. A start by itself (step 7) says so; why it
- * started is the line under these words (`exchangeView`), which are drawn in capitals.
- * @param {{ asked?: boolean, origin?: string } | null | undefined} sa  the thread's agent
- * @param {number} index  the exchange's place in the thread
- * @param {{ by?: string, why?: string } | null} [ex]  the exchange
- */
-export const askedWords = (sa, index, ex = null) =>
-  ex?.by === "self"
-    ? ex.why ? "Started by itself on" : "By itself"
-    : sa?.asked ? `${sa.origin === "agent" ? "The main agent asked" : "You asked"}${index && sa.origin !== "self" ? " again" : ""}` : index ? "Follow-up" : "Task";
-/**
- * Where a saved agent's newest answer is, as a fact after its name: with the person, or sent on to the main agent.
- * @param {readonly { delivery?: string | null }[]} exchanges
- */
-export const answerFact = (exchanges) => (exchanges.at(-1)?.delivery === "sent" ? "its answer went to the main agent" : "its answer stays with you");
 
 /**
  * The cards a mistyped tag most likely meant, nearest first: by how much of the word a tag holds, letter after letter

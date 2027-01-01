@@ -2,9 +2,10 @@
 // unfolded, and the rows they make. The one on screen is read again as its machine's feed says that it moved, and as the
 // machine is there again; the others wait until they are looked at.
 import { chainIn, rowIn, type Place } from "../acts/changes";
+import { createAgentSource, type Agent } from "../panes/agents/source";
 import type { Feed } from "../store/feeds";
 import type { Kept } from "../store/kept";
-import { createStore, derive, type Reads } from "../store/store";
+import { createStore, derive, type Reads, type Store } from "../store/store";
 import type { Wire } from "../wire/wire";
 import { createBehind, type Behind } from "./behind";
 import { createBeside } from "./beside";
@@ -30,6 +31,8 @@ export type OpenChat = Pick<ReturnType<typeof createReading>, "gauge" | "older" 
   /** Unfolds a part of it by its row's key, or folds it. */
   turn: (key: string) => void;
 };
+/** One of a chat's agents, which is read as a chat is. */
+export type OpenAgent = OpenChat & { agent: string; its: Reads<Agent>; draft: Store<{ text: string }> };
 type Unfolded = { keys: ReadonlySet<string>; mine: boolean };
 type By = Readonly<Record<string, Feed>>;
 
@@ -40,13 +43,27 @@ export function movedBy(rows: Feed["rows"], chain: string) {
   return [row?.when, row?.last?.at, rows[`now:chat:${chain}`]?.group, rows[`end:${chain}`]?.at, ...asks].join("\n");
 }
 
+/** An agent's name among what is open: its chat's key, and its own. */
+export const agentKey = ({ machine, chain }: Place, agent: string) => `m:${machine}/chat:${chain}/thread:${agent}`;
+function placeIn(key: string): (Place & { agent?: string }) | null {
+  const [, chat = key, agent] = /^(m:[^/]+\/chat:[^/]+)\/thread:([^/]+)$/.exec(key) ?? [];
+  const place = chainIn(chat);
+  return place && { ...place, agent };
+}
+/** The same of an agent: when it is at work again or waits for the person, which its chat's row tells. */
+const agentMoved = (rows: Feed["rows"], chain: string, agent: string) =>
+  [movedBy(rows, chain), (rows[`now:chat:${chain}`]?.under as any[] | undefined)?.some(({ thread }) => thread === agent), rows[`now:thread:${agent}`]?.at].join("\n");
+
 export function createOpenChats({ wire, kept, feeds }: { wire: Pick<Wire, "at" | "show">; kept: Pick<Kept, "page" | "keepPage">; feeds: Reads<{ by: By }> }) {
   /** Those looked at last come last. */
   const held = new Map<string, OpenChat & { close: () => void }>();
   let shown = "";
-  let stops: (() => void)[] = [];
+  let unwatch: (() => void) | null = null;
+  /** Those the person has before them: a chat, and an agent's page over it. */
+  const watched = new Set<string>();
 
-  function make(key: string, { machine, chain }: Place) {
+  function make(key: string, { machine, chain, agent }: Place & { agent?: string }) {
+    const source = agent ? createAgentSource(chain, agent) : undefined;
     const unfolded = createStore<Unfolded>({ keys: new Set(), mine: false });
     /** The work of the turn that ran last: it stands open as it comes, and until the next turn begins, unless the person folds it. */
     let work = "";
@@ -55,13 +72,16 @@ export function createOpenChats({ wire, kept, feeds }: { wire: Pick<Wire, "at" |
       work = `${keyOf(turn)}|fold`;
       unfolded.set(({ keys }) => ({ keys: new Set([...keys, work].filter((key) => key === work || key !== was)), mine: false }));
     };
-    const reading = createReading({ at: () => wire.at(machine), chain, began, page: { read: () => kept.page(machine, chain), keep: (page) => void kept.keepPage(machine, chain, page).catch(() => {}) } });
+    const reading = createReading({
+      at: () => wire.at(machine), chain, began, source,
+      page: source ? { read: async () => null, keep() {} } : { read: () => kept.page(machine, chain), keep: (page) => void kept.keepPage(machine, chain, page).catch(() => {}) },
+    });
     const rows = derive([reading.now, unfolded], createLaying(reading.now, unfolded));
     const folder = () => String(rowIn(feeds.get().by[machine]?.rows ?? {}, chain)?.cwd ?? "");
     return {
-      ...reading, rows, unfolded, folder,
+      ...reading, rows, unfolded, folder, ...(source ? { agent, its: source.now, draft: source.draft } : {}),
       /** What moved in a chat that was left is read as it is looked at again. */
-      again: () => { if (shown === key) reading.again(); }, place: { machine, chain }, behind: createBehind({ at: () => wire.at(machine), chain }),
+      again: () => { if (watched.has(key)) reading.again(); }, place: { machine, chain }, behind: createBehind({ at: () => wire.at(machine), chain, agent }),
       beside: createBeside({ ask: reading.ask, chain, folder }), weighing: createWeighing((path) => reading.ask(`/api/sessions/${encodeURIComponent(chain)}${path}`)),
       turn(key: string) {
         if (key === work) work = "";
@@ -79,28 +99,59 @@ export function createOpenChats({ wire, kept, feeds }: { wire: Pick<Wire, "at" |
   }
   /** A chat by its key; null for a key that names none. */
   function at(key: string): OpenChat | null {
-    const place = chainIn(key);
+    const place = placeIn(key);
     if (!place) return null;
     const chat = held.get(key) ?? make(key, place);
     held.delete(key);
     held.set(key, chat);
     for (const [old, one] of held) {
       if (held.size <= HELD) break;
-      if (old === key || old === shown) continue;
+      if (old === key || watched.has(old)) continue;
       held.delete(old);
       one.close();
     }
     return chat;
   }
+  /** It is read as it moves, until what this hands back is called. */
+  function watch(key: string, chat: OpenChat, movedIn: (rows: Feed["rows"]) => string) {
+    const { machine } = chat.place;
+    const says = () => movedIn(feeds.get().by[machine]?.rows ?? {});
+    let said = says();
+    const heard = () => {
+      const now = says();
+      if (now === said) return;
+      said = now;
+      chat.again();
+    };
+    const standing = wire.at(machine)?.standing;
+    let live = standing?.get().state === "live";
+    const back = () => {
+      const now = standing!.get().state === "live";
+      if (now && !live) chat.again();
+      live = now;
+    };
+    const stops = [feeds.subscribe(heard), ...(standing ? [standing.subscribe(back)] : [])];
+    watched.add(key);
+    chat.again();
+    return () => {
+      for (const stop of stops) stop();
+      watched.delete(key);
+      held.get(key)?.left();
+    };
+  }
   function leave() {
-    for (const stop of stops) stop();
-    stops = [];
-    held.get(shown)?.left();
+    unwatch?.();
+    unwatch = null;
     if (shown) void wire.show(null, null);
     shown = "";
   }
   return {
     at,
+    agent: (place: Place, agent: string) => at(agentKey(place, agent)) as OpenAgent | null,
+    /** An agent's page is before the person, until what this hands back is called. */
+    showAgent({ place, agent, ...chat }: OpenAgent) {
+      return watch(agentKey(place, agent), { place, ...chat }, (rows) => agentMoved(rows, place.chain, agent));
+    },
     /** The chat the person has before them, by its key, "" for none. Its machine hears of it once there are words of it on screen: it is read then. */
     show(key: string) {
       if (key === shown) return;
@@ -115,26 +166,13 @@ export function createOpenChats({ wire, kept, feeds }: { wire: Pick<Wire, "at" |
         told = true;
         void wire.show(machine, chain);
       };
-      let said = movedBy(feeds.get().by[machine]?.rows ?? {}, chain);
-      const heard = () => {
-        const now = movedBy(feeds.get().by[machine]?.rows ?? {}, chain);
-        if (now === said) return;
-        said = now;
-        chat.again();
-      };
-      const standing = wire.at(machine)?.standing;
-      let live = standing?.get().state === "live";
-      const back = () => {
-        const now = standing!.get().state === "live";
-        if (now && !live) chat.again();
-        live = now;
-      };
-      stops = [chat.now.subscribe(tell), feeds.subscribe(heard), ...(standing ? [standing.subscribe(back)] : [])];
+      const stops = [chat.now.subscribe(tell), watch(key, chat, (rows) => movedBy(rows, chain))];
+      unwatch = () => { for (const stop of stops) stop(); };
       tell();
-      chat.again();
     },
     close() {
       leave();
+      watched.clear();
       for (const chat of held.values()) chat.close();
       held.clear();
     },

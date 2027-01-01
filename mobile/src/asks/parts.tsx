@@ -91,7 +91,7 @@ export function Changes({ changes, cut }: { changes: readonly Change[]; cut?: bo
 }
 
 /** One of a few to choose from, or of several that may be chosen together. `tag`: a word beside its name. `off`: it cannot be chosen now, as its line says. */
-export function Option({ choice: { label, line, best, tag }, on, several, off, onPress }: { choice: Pick<Choice, "label" | "line" | "best"> & { tag?: string }; on: boolean; several?: boolean; off?: boolean; onPress: () => void }) {
+export function Option({ choice: { label, line, best, tag }, on, several, off, onPress }: { choice: Pick<Choice, "label" | "line"> & { best?: boolean; tag?: string }; on: boolean; several?: boolean; off?: boolean; onPress: () => void }) {
   const c = useColors();
   return (
     <Press label={[label, best ? "recommended" : tag, line].filter(Boolean).join(", ")} state={{ checked: on }} disabled={off} onPress={onPress} style={[styles.option, on ? { backgroundColor: soft(c.blue, 0.14) } : null, off ? styles.off : null]}>

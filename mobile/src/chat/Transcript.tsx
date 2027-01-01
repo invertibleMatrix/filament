@@ -1,7 +1,7 @@
 // What was said in a chat, from its end up: only what is near the screen is drawn, however long the chat. Older turns
 // come before it as they are neared, and what is looked at stays where it is. What is written now stands under the list,
 // which its words then never touch. The end follows the composer, on the keyboard and as the box grows, by the same number.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { StyleSheet, useWindowDimensions, View, type NativeSyntheticEvent } from "react-native";
 import { FlashList, type FlashListRef, type ViewToken } from "@shopify/flash-list";
 import Animated, { FadeIn, FadeOut, useAnimatedStyle, useDerivedValue, useSharedValue, type SharedValue } from "react-native-reanimated";
@@ -43,9 +43,9 @@ const [COMES, GOES] = [FadeIn.duration(140), FadeOut.duration(140)];
 /**
  * `high`: how much of the page the composer takes, `foot` how much of that it takes at rest. `under`: how much of a
  * keyboard's height the page saves it, `up` how far the composer stands up on it. `after`: what was sent here since, that
- * the chat's own record does not have yet.
+ * the chat's own record does not have yet. `end`: what stands under all of it.
  */
-export function Transcript({ high, foot: rests, under, up, after: sent = NONE }: { high: SharedValue<number>; foot: number; under: number; up?: SharedValue<number>; after?: readonly Going[] }) {
+export function Transcript({ high, foot: rests, under, up, after: sent = NONE, end }: { high: SharedValue<number>; foot: number; under: number; up?: SharedValue<number>; after?: readonly Going[]; end?: ReactNode }) {
   const { top, bottom } = useSafeAreaInsets();
   const { chat } = useHere();
   const all = useStore(chat.rows, same);
@@ -123,7 +123,7 @@ export function Transcript({ high, foot: rests, under, up, after: sent = NONE }:
         initialScrollIndex={rows.length - 1}
         renderScrollComponent={scroller}
         ListHeaderComponent={<Earlier />}
-        ListFooterComponent={<Now written={written} gap={gap} after={after} />}
+        ListFooterComponent={<Now written={written} gap={gap} after={after} end={end} />}
         {...heard}
         onLayout={(e: NativeSyntheticEvent<{ layout: { height: number } }>) => { page.current = e.nativeEvent.layout.height; }}
         onContentSizeChange={grown}
@@ -166,9 +166,9 @@ function Earlier() {
 }
 
 /** Under the list: what is written now and stands after it, what its agent does, what was sent since, and why nothing newer could be read. */
-function Now({ written, gap, after }: { written: readonly Row[]; gap: number; after: readonly Going[] }) {
+function Now({ written, gap, after, end }: { written: readonly Row[]; gap: number; after: readonly Going[]; end: ReactNode }) {
   const c = useColors();
-  const { chat, key, on } = useHere();
+  const { agent, chat, key, on } = useHere();
   const running = useDesk((desk) => !!desk.chats[key]?.running);
   const told = useDesk((desk) => desk.told[key]);
   const live = useStore(chat.now, (now) => now.live);
@@ -180,13 +180,14 @@ function Now({ written, gap, after }: { written: readonly Row[]; gap: number; af
       {written.map((row, i) => <View key={row.key} style={{ marginTop: i ? gapAfter(written[i - 1]!, row) : gap }}><ChatRow row={row} /></View>)}
       <View style={styles.now}>
         {live ? <Works live={live} /> : null}
-        <Switching />
+        {agent ? null : <Switching />}
         {after.map((m, i) => <Sent key={m.id} m={m} held={after.slice(0, i).some((one) => one.state === "stopped")} />)}
         {!live && (running || after.some((m) => m.state === "taken" && !m.over)) ? (
           <View style={styles.works}><Arc size={15} color={c.blue} /><Words size={14.5} weight={500}>Working</Words><Words size={14.5} tone="l3" style={digits}>{told?.running ? told.fact : ""}</Words></View>
         ) : null}
-        {gone ? <Words size={13} line={19} tone="l3">{`This chat is on ${on} no more. These are the words this phone kept of it.`}</Words>
-          : away ? <Words size={13} line={19} tone="l3">{`${on} does not answer. This is how the chat stood when it last did.`}</Words>
+        {end}
+        {gone ? <Words size={13} line={19} tone="l3">{agent ? GONE : `This chat is on ${on} no more. These are the words this phone kept of it.`}</Words>
+          : away ? <Words size={13} line={19} tone="l3">{`${on} does not answer. This is how ${agent ? "its work" : "the chat"} stood when it last did.`}</Words>
           : why ? <Link onPress={chat.again}>{`${why}. Try again`}</Link> : null}
       </View>
     </>
@@ -210,14 +211,15 @@ function Works({ live: { asks, state, startedAt, sentAt } }: { live: LiveLine })
   );
 }
 
+const GONE = "This agent is gone: it was deleted, or its chat keeps newer ones in its place.";
 /** The page before there is a word to show, and why. */
 function Nothing() {
   const c = useColors();
-  const { chat, on } = useHere();
+  const { agent, chat, on } = useHere();
   const { machine } = chat.place;
   const { state, why } = useStore(chat.now, same);
   const away = useDesk((desk) => !!desk.machines?.find((one) => one.id === machine)?.away);
-  const words = state === "gone" ? `This chat is on ${on} no more.` : state === "there" ? "Nothing was said here yet." : away ? `${on} does not answer. What was said here is read once it does.` : why ? `${why}.` : "";
+  const words = state === "gone" ? (agent ? GONE : `This chat is on ${on} no more.`) : state === "there" ? "Nothing was said here yet." : away ? `${on} does not answer. What was said here is read once it does.` : why ? `${why}.` : "";
   return (
     <View style={styles.nothing}>
       {words ? <Words tone="l2" line={22} style={styles.middle}>{words}</Words> : <Arc size={22} width={2} color={c.l3} />}
