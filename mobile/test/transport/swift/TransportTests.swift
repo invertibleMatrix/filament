@@ -12,6 +12,8 @@ private let shown = env["FILAMENT_PAGES"]!
 private func tell(_ what: String) -> String { try! String(contentsOf: URL(string: env["FILAMENT_TOLD"]! + what)!, encoding: .utf8) }
 private func count(_ what: String) -> Int { (try! JSONSerialization.jsonObject(with: Data(tell("/counts").utf8)) as! [String: Int])[what] ?? 0 }
 private func print() -> String { tell("/print").replacingOccurrences(of: "\"", with: "") }
+/// Its certificate's print as a pin has it.
+private func pinned() -> String { print().replacingOccurrences(of: ":", with: "").lowercased() }
 
 /// A phone: its key, which it can lose, and its shelf, which can be full.
 private final class Phone: Shelf, Seal {
@@ -132,7 +134,7 @@ final class TransportTests: XCTestCase {
       XCTAssertEqual(url?.absoluteString, shown + path.replacingOccurrences(of: "/launch-week", with: "/launch-week/~cGFzcw.c2lnbmVk"))
     }
     let port = URL(string: shown)!.port!
-    XCTAssertEqual(Pages.shared.pin("127.0.0.1", port)?.cert, print(), "The web view holds it to the machine's pin")
+    XCTAssertEqual(Pages.shared.pin("127.0.0.1", port)?.cert, pinned(), "The web view holds it to the machine's pin")
     XCTAssertNil(Pages.shared.pin("127.0.0.1", port + 1))
     let asked = count("pages")
     for wrong in ["https://localhost:\(port)/launch-week/", "https://elsewhere.example/launch-week/", "http://127.0.0.1:\(port)/launch-week/", "https://me:pass@127.0.0.1:\(port)/x/", "line://127.0.0.1:\(port)/x/", ""] {
@@ -144,8 +146,8 @@ final class TransportTests: XCTestCase {
   func testAPageIsShownFromAnywhereAtAPortOfItsOwn() throws {
     _ = try phone.keep(machine, [anywhere], nil)
     let first = try phone.page(machine, "https://127.0.0.1:1/launch-week/", from: anywhere).0!
-    XCTAssertEqual(first.path, "/launch-week/~cGFzcw.c2lnbmVk/")
-    XCTAssertEqual(Pages.shared.pin("127.0.0.1", first.port!)?.cert, print())
+    XCTAssertEqual(first.absoluteString, "https://127.0.0.1:\(first.port!)/launch-week/~cGFzcw.c2lnbmVk/")
+    XCTAssertEqual(Pages.shared.pin("127.0.0.1", first.port!)?.cert, pinned())
     // Asked for again after the phone slept, it is still shown there: what it shows goes on asking at that port.
     phone.transport.refresh()
     XCTAssertEqual(try phone.page(machine, "https://127.0.0.1:1/other/", from: anywhere).0!.port, first.port)
