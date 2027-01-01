@@ -348,6 +348,7 @@ describe("the Browser pane", () => {
     const { SIZES } = await import("../src/core/browser.js");
     const { PAGE_SIZES, sizeChipWords } = await import("../src/ui/harness/panes/browser.js");
     assert.deepEqual(Object.fromEntries(PAGE_SIZES.map((s) => [s.name, { width: s.width, height: s.height }])), JSON.parse(JSON.stringify(SIZES)));
+    assert.equal(DRIVE_MS, (await import("../src/core/browser.js")).DRIVE_MS, "how long a page an agent used is its own");
     assert.deepEqual([sizeChipWords(null), sizeChipWords({ size: { width: 820, height: 1180 } }), sizeChipWords({ fit: true })], ["1280 × 800", "820 × 1180", "Fits the pane"]);
   });
 

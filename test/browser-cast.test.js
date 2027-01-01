@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { EventEmitter } from "node:events";
 import { CAST_LONG, CAST_MS, CAST_QUALITY, CAST_SHOT_MS, FILM_QUEUED, FILM_RETRY_MS, FILM_SETTLE_MS, createPages } from "../desktop/lib/browser-host.js";
-import { CAST_CODECS } from "../src/core/browser.js";
+import { CAST_CODECS, DRIVE_MS } from "../src/core/browser.js";
 import { NO_HOST, createBrowserHost } from "../src/app/browser/host.js";
 import { NOT_TAKEN_WORDS, createBrowsers, inputCommand } from "../src/app/browser/registry.js";
 import { VIEW_CAST_WORDS, VIEW_INPUT_WORDS, runSocketUpgrade } from "../src/http/admin/run-socket.js";
@@ -622,9 +622,10 @@ describe("Filament hands the cast to the pages that watch", () => {
   // (fails before: yes — nothing took a person's click from outside the app)
   test("the person's input: refused while the agent has the browser; theirs, it reaches the tab the pane shows as Chrome's input", async () => {
     const app = fakeApp();
-    const browsers = createBrowsers({ host: app.host });
-    await browsers.person("c1", { act: "new" });
+    const browsers = createBrowsers({ host: app.host, working: () => true });
+    await browsers.call("c1", { action: "tabs", op: "new" });
     const t1 = browsers.shownTab("c1");
+    app.sent.length = 0;
     const press = { kind: "mouse", type: "mousePressed", x: 200, y: 100, button: "left", buttons: 1, clickCount: 1, modifiers: 0 };
     await assert.rejects(browsers.input("c1", press), { message: NOT_TAKEN_WORDS });
     await assert.rejects(browsers.input("c9", press), { message: NOT_TAKEN_WORDS });
@@ -646,12 +647,50 @@ describe("Filament hands the cast to the pages that watch", () => {
     assert.deepEqual(cdps().slice(3), [[t1, "Input.dispatchMouseEvent", { type: "mouseReleased", x: 200, y: 100, modifiers: 0, button: "left", buttons: 0, clickCount: 1 }]]);
   });
 
+  // (fails before: yes — the owner's of 12-31: from another computer a page no agent was using took no click until Take
+  // over was pressed, where the app's own pane takes one at once)
+  test("a page no agent works on takes the person's input with no Take over, as the app's own pane does; an agent's call on it ends that, and lets go a button they hold", async () => {
+    const app = fakeApp();
+    let at = 1_000_000;
+    let working = false;
+    const browsers = createBrowsers({ host: app.host, working: () => working, now: () => at });
+    await browsers.person("c1", { act: "new" });
+    const t1 = browsers.shownTab("c1");
+    const press = { kind: "mouse", type: "mousePressed", x: 200, y: 100, button: "left", buttons: 1, clickCount: 1, modifiers: 0 };
+    const mice = () => app.sent.filter((m) => m.op === "cdp" && m.method === "Input.dispatchMouseEvent").map((m) => [m.tab, m.params.type]);
+    await browsers.input("c1", press);
+    await browsers.input("c1", { ...press, type: "mouseReleased", buttons: 0 });
+    assert.deepEqual(mice(), [[t1, "mousePressed"], [t1, "mouseReleased"]]);
+    // The chat's agent at work, on something else: the page is still theirs.
+    working = true;
+    await browsers.input("c1", press);
+    assert.equal(mice().length, 3);
+    // Its call on the tab: the button goes up at the page, and the next press is refused.
+    await browsers.call("c1", { action: "tabs", op: "select", tab: String(t1) });
+    assert.deepEqual(mice().slice(3), [[t1, "mouseReleased"]]);
+    await browsers.input("c1", { ...press, type: "mouseReleased", buttons: 0 });
+    await assert.rejects(browsers.input("c1", press), { message: NOT_TAKEN_WORDS });
+    at += DRIVE_MS;
+    await assert.rejects(browsers.input("c1", press), { message: NOT_TAKEN_WORDS });
+    // Not used by it for longer, or its turn over: theirs again.
+    at += 1;
+    await browsers.input("c1", press);
+    at -= 1;
+    working = false;
+    await browsers.input("c1", press);
+    assert.equal(mice().length, 6);
+    // In their hand, a wait of the agent's own runs beside it: the button stays down.
+    await browsers.person("c1", { act: "take", hand: true });
+    await browsers.call("c1", { action: "wait", ms: 1 });
+    assert.equal(mice().length, 6);
+  });
+
   // (fails before: yes — the hunt of p4-browser: a button held as the browser went back to the agent, as the cast went
   // off, or as the page that pressed it went, stayed down at the page: its release was refused, or never came)
   test("a button the person holds is let go at the page as the hand ends — given back, the cast off or moved, the page that pressed it gone; a late release says nothing", async () => {
     const app = fakeApp();
-    const browsers = createBrowsers({ host: app.host });
-    await browsers.person("c1", { act: "new" });
+    const browsers = createBrowsers({ host: app.host, working: () => true });
+    await browsers.call("c1", { action: "tabs", op: "new" });
     const t1 = browsers.shownTab("c1");
     const releases = () => app.sent.filter((m) => m.op === "cdp" && m.params?.type === "mouseReleased").map((m) => [m.tab, m.params.x, m.params.y, m.params.button, m.params.buttons]);
     const press = { kind: "mouse", type: "mousePressed", x: 200, y: 100, button: "left", buttons: 1, clickCount: 1 };
@@ -1082,7 +1121,7 @@ describe("the pane with no app of its own", () => {
     assert.deepEqual(pagePoint({ x: 100, y: 20 }, { x: 0, y: 0, width: 640, height: 600 }, page), { x: 200, y: 0, inside: false });
     assert.deepEqual(pagePoint({ x: 700, y: 30 }, { x: 300, y: 20, width: 640, height: 400 }, page), { x: 800, y: 20, inside: true });
     assert.equal(pagePoint({ x: 1, y: 1 }, { x: 0, y: 0, width: 0, height: 0 }, page), null);
-    assert.equal(lineOf({ available: true, tabs: [{}] }, { inApp: false, live: true }), "The page, live. Take over to use it yourself.");
+    assert.equal(lineOf({ available: true, tabs: [{}] }, { inApp: false, live: true, free: true }), "The page, live: click and type on it.");
     assert.equal(lineOf({ available: true, taken: true, tabs: [{}] }, { inApp: false, live: true }), "You have the browser: click and type on the page. The agent waits until you give it back.");
   });
 
@@ -1109,7 +1148,7 @@ describe("the pane with no app of its own", () => {
       assert.equal(pic.src, "data:image/jpeg;base64,Q0M=", "another tab's from its first");
       refreshBrowser(/** @type {any} */ (body));
       await flush();
-      assert.equal(one(body, ".brw-line").textContent, "The page, live. Take over to use it yourself.");
+      assert.equal(one(body, ".brw-line").textContent, "The page, live: click and type on it.");
       assert.equal(pic.src, "data:image/jpeg;base64,Q0M=");
       // Off: an app that casts nothing — the picture, read every 2 s, is the last resort.
       c.at?.tap.state({ on: false, tab: "t1", why: "cast is nothing the app's browser does" });
@@ -1154,12 +1193,12 @@ describe("the pane with no app of its own", () => {
     try {
       const body = document.createElement("div");
       document.body.append(body);
-      const f = fakeApi(tabbed);
+      const f = fakeApi({ ...tabbed, tabs: [{ ...tabbed.tabs[0], busy: true }] });
       const c = fakeCast((tap) => tap.state({ on: true, tab: "t1" }));
       /** @type {string[]} */
       const toasts = [];
       let now = 10_000;
-      renderBrowser(/** @type {any} */ (body), { chat: { chainId: "c1" }, api: f.api, bridge: null, cast: c.cast, doc: /** @type {any} */ (document), onToast: (m) => void toasts.push(m), now: () => now });
+      renderBrowser(/** @type {any} */ (body), { chat: { chainId: "c1" }, api: f.api, bridge: null, cast: c.cast, doc: /** @type {any} */ (document), onToast: (m) => void toasts.push(m), now: () => now, working: () => true });
       await flush();
       const stage = one(body, ".brw-stage");
       const pic = one(body, ".brw-picture");
@@ -1213,6 +1252,49 @@ describe("the pane with no app of its own", () => {
       stage.dispatch("pointerdown", at);
       stage.dispatch("keydown", { key: "a", code: "KeyA", keyCode: 65 });
       assert.deepEqual(c.inputs, []);
+      body.remove();
+      refreshBrowser(/** @type {any} */ (body));
+    } finally {
+      restore();
+    }
+  });
+
+  // (fails before: yes — the owner's of 12-31, from the MacBook: a page no agent used took no click, and nothing on it
+  // said how to get one)
+  test("a page no agent works on is the person's at once; while one does, Take over lies on the picture, and a press on it takes the browser", async () => {
+    const { document, restore } = stubDocument();
+    try {
+      const body = document.createElement("div");
+      document.body.append(body);
+      const f = fakeApi({ ...tabbed, tabs: [{ ...tabbed.tabs[0], droveAt: 9000 }] });
+      const c = fakeCast((tap) => tap.state({ on: true, tab: "t1" }));
+      let working = false;
+      renderBrowser(/** @type {any} */ (body), { chat: { chainId: "c1" }, api: f.api, bridge: null, cast: c.cast, doc: /** @type {any} */ (document), now: () => 10_000, working: () => working });
+      await flush();
+      const stage = one(body, ".brw-stage");
+      one(body, ".brw-picture").getBoundingClientRect = () => ({ left: 0, top: 0, width: 640, height: 400, right: 640, bottom: 400 });
+      c.at?.tap.frame({ tab: "t1", seq: 1, data: "QQ==", width: 1280, height: 800 });
+      const line = () => one(body, ".brw-line").textContent;
+      const veiled = () => !one(body, ".brw-veil").classList.contains("hidden");
+      const at = { clientX: 100, clientY: 50, button: 0, buttons: 1, detail: 1 };
+      assert.deepEqual([line(), veiled()], ["The page, live: click and type on it.", false]);
+      stage.dispatch("pointerdown", at);
+      stage.dispatch("pointerup", { ...at, buttons: 0 });
+      assert.deepEqual(c.inputs.map((e) => [e.type, e.x, e.y]), [["mousePressed", 200, 100], ["mouseReleased", 200, 100]]);
+      assert.deepEqual(f.calls.filter(([, b]) => b), [], "nothing taken: the agent may still come to it");
+      // The agent at work, its call on the page a second ago: its page, Take over on it.
+      working = true;
+      refreshBrowser(/** @type {any} */ (body));
+      await flush();
+      assert.deepEqual([line(), veiled()], ["The page, live. Take over to use it yourself.", true]);
+      stage.dispatch("pointerdown", at);
+      assert.equal(c.inputs.length, 2);
+      one(body, ".brw-veil-take").dispatch("click");
+      await flush();
+      assert.deepEqual(f.calls.at(-1), ["/sessions/c1/browser", { act: "take" }]);
+      assert.equal(veiled(), false);
+      stage.dispatch("pointerdown", at);
+      assert.equal(c.inputs.length, 3);
       body.remove();
       refreshBrowser(/** @type {any} */ (body));
     } finally {
@@ -1392,8 +1474,8 @@ describe("end to end", () => {
       close: () => {},
     };
     take = host.attach(link);
-    const browsers = createBrowsers({ host });
-    await browsers.person("c1", { act: "new" });
+    const browsers = createBrowsers({ host, working: () => true });
+    await browsers.call("c1", { action: "tabs", op: "new" });
     const tab = String(browsers.shownTab("c1"));
     // Shown over this computer's pane at half its size, too.
     pages.place(tab, new f.Win(), { x: 0, y: 0, width: 640, height: 400 });

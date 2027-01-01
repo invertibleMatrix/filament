@@ -305,7 +305,7 @@ export function createPages({ electron, send, log = () => {}, newId = () => `t-$
   const { WebContentsView, BrowserWindow, session, nativeImage = null, screen = null } = electron;
   /**
    * @typedef {{ id: string, view: any, wc: any, host: any, size: { width: number, height: number }, fit: boolean, scale: number,
-   *   rect: Rect | null, drawn: Rect | null, held: string, holdTimer: ReturnType<typeof setTimeout> | null, cast: Cast | null, castSeq: number, codecs: readonly string[], filmless: boolean, filmTries: number, turn: Promise<void> | null, move: { stale: boolean } | null,
+   *   rect: Rect | null, drawn: Rect | null, held: string, holdTimer: ReturnType<typeof setTimeout> | null, cast: Cast | null, castSeq: number, codecs: readonly string[], filmless: boolean, filmTries: number, turn: Promise<void> | null, move: { stale: boolean } | null, kept: any[] | null,
  *   by: string, lock: boolean, under: { rect: Rect, lock: boolean } | null }} Page
  *   `by`: the view over the window's own page whose pane has it now, "" for that page's; `under`: where that page's own
  *   pane had it, or asked for it, while such a view has it — back there as the view lets it go
@@ -314,7 +314,8 @@ export function createPages({ electron, send, log = () => {}, newId = () => `t-$
    *   and `drawn` where in it; `held`: the size and scale the page's protocol was last told; `cast`: its cast to
    *   Filament, while a page watches it, and `castSeq` its frames' number so far; `codecs`: the video those who watch
    *   take, none where one of them takes none; `filmless`: none can be made now, `filmTries` how often it was tried again; `turn`: its mouse or Chrome's
-   *   screenshot of it under way (`inTurn`), and `move` the mouse's newest move that waits for it
+   *   screenshot of it under way (`inTurn`), and `move` the mouse's newest move that waits for it; `kept`: the person's own
+   *   mouse on it since that screenshot began (`handMouse`), null while none is under way
    * @typedef {{ way: "video" | "screencast" | "shots", key: string, last: string, said: boolean, sentAt: number, film?: import("./caster.js").Film, wants: boolean, asking: boolean }} Cast
    *   `way`: live video (`film`), Chrome's screencast (a page over a pane at its own size) or its picture taken every `CAST_SHOT_MS`;
    *   `key`: the way and the frame's size it was started at; `last`: the last picture's JPEG sent, `said` whether a
@@ -494,6 +495,23 @@ export function createPages({ electron, send, log = () => {}, newId = () => `t-$
       end();
       if (t.turn === mine) t.turn = null;
     }
+  };
+  /**
+   * The person's own mouse on a page Chrome takes a screenshot of, read then at scale 1 as well (`inTurn`): a press on
+   * it missed. Kept, of its moves the newest, and given in its order as the screenshot is over (`handed`). A wheel has
+   * no point to miss. @param {Page} t @param {any} e @param {any} m  Electron's `before-mouse-event`
+   */
+  const handMouse = (t, e, m) => {
+    if (!t.kept || !["mouseDown", "mouseUp", "mouseMove"].includes(m?.type)) return;
+    e.preventDefault();
+    if (m.type === "mouseMove" && t.kept.at(-1)?.type === "mouseMove") t.kept.pop();
+    t.kept.push(m);
+  };
+  /** The mouse kept given to the page. @param {Page} t */
+  const handed = (t) => {
+    const kept = t.kept || [];
+    t.kept = null;
+    for (const m of kept) if (!t.wc.isDestroyed()) t.wc.sendInputEvent(m);
   };
   /**
    * A page leaves the window it is shown in — parked, closed, or shown in another —: that window's veil goes with it
@@ -847,13 +865,14 @@ export function createPages({ electron, send, log = () => {}, newId = () => `t-$
     const wc = view.webContents;
     nameRenderer(wc, () => `the Browser tab ${tab}${siteOf(wc) ? ` at ${siteOf(wc)}` : ""}`);
     /** @type {Page} */
-    const t = { id: tab, view, wc, host: null, size: { width: size.width, height: size.height }, fit: false, scale: 1, rect: null, drawn: null, held: "", holdTimer: null, cast: null, castSeq: 0, codecs: [], filmless: false, filmTries: 0, turn: null, move: null, by: "", lock: false, under: null };
+    const t = { id: tab, view, wc, host: null, size: { width: size.width, height: size.height }, fit: false, scale: 1, rect: null, drawn: null, held: "", holdTimer: null, cast: null, castSeq: 0, codecs: [], filmless: false, filmTries: 0, turn: null, move: null, kept: null, by: "", lock: false, under: null };
     tabs.set(tab, t);
     parkOne(t);
     guard(tab, wc);
     // The developer's keys in the page hold it in their hand (BS-D11); the window's own keys are the window's.
     wc.on("input-event", (/** @type {any} */ _e, /** @type {any} */ input) => handKey(tab, input));
     wc.on("before-input-event", (/** @type {any} */ e, /** @type {any} */ input) => keys(t.host, e, input));
+    wc.on("before-mouse-event", (/** @type {any} */ e, /** @type {any} */ m) => handMouse(t, e, m));
     try {
       await wc.loadURL("about:blank");
       wc.debugger.attach("1.3");
@@ -927,12 +946,14 @@ export function createPages({ electron, send, log = () => {}, newId = () => `t-$
       const shot = await inTurn(t, async () => {
         const video = t.cast?.film;
         video?.hold(true);
+        t.kept = [];
         try {
           return await Promise.race([
             t.wc.debugger.sendCommand("Page.captureScreenshot", { format: "png" }),
             wait(ms).then(() => { throw new Error(`Chrome's screenshot did not answer in ${ms / 1000} s`); }),
           ]);
         } finally {
+          handed(t);
           video?.hold(false);
         }
       });

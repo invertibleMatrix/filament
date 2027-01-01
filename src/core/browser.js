@@ -15,6 +15,8 @@ export const BATCHABLE = Object.freeze(ACTIONS.filter((a) => a !== "batch" && a 
 /** The codecs a page's live video may come in, the best first: what a page that watches says it decodes, and the app makes. */
 export const CAST_CODECS = Object.freeze(["avc1.640033", "avc1.42e033", "vp8"]);
 export const TABS_MAX = 8;
+/** How long after an agent's call on a tab, while its chat's agents work, the page stays the agent's: the person takes it over to use it. */
+export const DRIVE_MS = 120_000;
 export const BATCH_MAX = 20;
 /** The page's words, at the most, in a `text` result; a snapshot's lines. */
 export const TEXT_MAX = 24_000;

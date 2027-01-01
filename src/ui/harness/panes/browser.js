@@ -6,9 +6,9 @@
 // the harness's own over it parks the page, and its last picture stands in until nothing covers it; a full-frame screen
 // over the panes (Library, Settings, a Space) parks it until the chat is back. With no app of its own — another
 // machine's harness, a browser's tab (the owner's remote Filament of 11-06, Part 4) — the page comes live, as the app
-// casts it, on the page's run socket (lib/run-socket.js `cast`), a frame older than one drawn dropped; and while the
-// person has taken the browser over, their clicks, keys and pastes on it reach the page; the cast is watched only while
-// the stage is before the person. In an app whose bridge refuses a tab — it holds it not: Chrome on the machine holds
+// casts it, on the page's run socket (lib/run-socket.js `cast`), a frame older than one drawn dropped; the person's
+// clicks, keys and pastes on it reach the page, as on the app's own — while an agent drives it once they took the
+// browser over, which the picture offers under the pointer —; the cast is watched only while the stage is before them. In an app whose bridge refuses a tab — it holds it not: Chrome on the machine holds
 // it, or another app; another machine's harness in the app, whose chats' pages the app holds only where that machine
 // may use its browser (b-remote) — the pane shows it so too. Where no cast is on (an app or a Filament without one), the page is a picture, read
 // again every 2 s. A view-only device's page shows none of it (`setBrowserViewOnly`), as the server refuses it. Above it: back, forward, reload and the address (the person's word goes
@@ -68,7 +68,8 @@ export const COVERS = ".zc-menu, .zc-popover, .zc-dialog-overlay, .zc-sheet, .zc
 /**
  * How recently an agent's browser call ran for its page to count as driven while the chat's agent is at work: the veil
  * lies over it (HarnessV4_BrowserSize_Plan BS3) — an agent at work that has not used the browser for longer leaves the
- * page to the developer's mouse, as one that never used it does (case 15).
+ * page to the developer's mouse, as one that never used it does (case 15). As long as Filament refuses the person's
+ * input on a cast page (src/core/browser.js `DRIVE_MS`; a test keeps the two the same).
  */
 export const DRIVE_MS = 120_000;
 
@@ -150,11 +151,11 @@ export const drives = (st, working, now) => {
 /**
  * The pane's line under its bar: what the agent does, who has the browser, or why nothing shows. `hand`: the app's
  * word of the developer's hand on the page (BS3) — `left`, the seconds before it goes back, while the pointer is off it.
- * `live`: the page comes cast, with no app of the pane's own.
+ * `live`: the page comes cast, with no app of the pane's own; `free`: no agent drives it.
  * @param {any} st  the chat's browser as `GET /sessions/:id/browser` gives it
- * @param {{ inApp: boolean, hand?: { left: number | null } | null, live?: boolean }} o
+ * @param {{ inApp: boolean, hand?: { left: number | null } | null, live?: boolean, free?: boolean }} o
  */
-export function lineOf(st, { inApp, hand = null, live = false }) {
+export function lineOf(st, { inApp, hand = null, live = false, free = false }) {
   if (!st) return "Reading the chat's browser…";
   if (!st.available) return inApp ? "Connecting to Filament — the browser shows once it answers." : "No browser here yet: open the Filament desktop app, or install Chrome or Chromium on the machine Filament runs on, and the agent's pages show here.";
   if (st.taken && st.hand) return hand?.left ? `You have the browser — it goes back to the agent in ${hand.left} s` : "You have the browser — it goes back to the agent 5 s after your mouse leaves the page";
@@ -163,7 +164,8 @@ export function lineOf(st, { inApp, hand = null, live = false }) {
   if (st.busy?.words) return `${st.busy.by || "The agent"}: ${st.busy.words}`;
   if (!(st.tabs || []).length) return "No page yet. The agent opens one when it needs it, or type an address.";
   if (inApp) return "";
-  return live ? "The page, live. Take over to use it yourself." : "A picture of the page, read every 2 s: the page itself is in the Filament desktop app.";
+  if (live) return free ? "The page, live: click and type on it." : "The page, live. Take over to use it yourself.";
+  return "A picture of the page, read every 2 s: the page itself is in the Filament desktop app.";
 }
 
 /** A pointer's or a key's modifiers, as Chrome's input numbers them. @param {any} e */
@@ -263,7 +265,9 @@ export function renderBrowser(body, ctx) {
   };
   picture.addEventListener("load", () => void (filming || stands("picture")));
   picture.addEventListener("error", () => void (filming || stands("")));
-  const stage = h("div", { class: "brw-stage" }, picture, canvas);
+  /** Over a cast page while an agent drives it, as the app's veil over its own: Take over, under the pointer. */
+  const veil = h("div", { class: "brw-veil hidden" }, h("button", { class: "brw-veil-take", type: "button", title: "The agent is using this page. Take over to use it yourself", onclick: () => void act({ act: "take" }) }, "Take over"));
+  const stage = h("div", { class: "brw-stage" }, picture, canvas, veil);
   const bar = h("div", { class: "brw-bar" }, back, fwd, reload, address, sizeChip, take, more);
   const pane = h("div", { class: "brw-pane" }, bar, strip, line, stage);
   const viewWords = h("div", { class: "pane-empty brw-view-only hidden" }, VIEW_ONLY_BROWSER_WORDS);
@@ -394,8 +398,9 @@ export function renderBrowser(body, ctx) {
   }
   /** The line under the bar, with the hand's seconds where the app said them. */
   function paintLine() {
-    line.textContent = lineOf(st, { inApp: native(), hand, live: live.on });
+    line.textContent = lineOf(st, { inApp: native(), hand, live: live.on, free: !driven() });
     line.classList.toggle("hidden", !line.textContent);
+    veil.classList.toggle("hidden", native() || !live.on || !driven());
     // The page the person's: a touch on it is a press and a drag there, never the pane's own scroll or zoom.
     stage.classList.toggle("brw-yours", yours());
   }
@@ -497,11 +502,13 @@ export function renderBrowser(body, ctx) {
       paintLine();
     }
   }
+  /** Whether an agent drives the page shown, which is then the person's once they take it over. */
+  const driven = () => drives(st, working(), clock());
   /**
    * Whether the person's input on the picture goes to the page: it is cast, the frame drawn is the tab cast now, and
-   * the browser theirs — a click on a picture of the tab before never lands on the one after it.
+   * no agent drives it — a click on a picture of the tab before never lands on the one after it.
    */
-  const yours = () => !!watching && live.on && !!drawn?.width && !!drawn.height && drawn.tab === live.tab && !!st?.taken;
+  const yours = () => !!watching && live.on && !!drawn?.width && !!drawn.height && drawn.tab === live.tab && !!st && !driven();
   /** The person's input to the page. @param {Record<string, unknown>} ev */
   const input = (ev) => watching?.input(ev);
   /** Where the pointer is on the page, in its own points. @param {any} e */
@@ -702,7 +709,7 @@ export function renderBrowser(body, ctx) {
       return;
     }
     // While an agent drives the page, the app's veil lies over it: the developer's mouse reaches it through Take over.
-    const lock = drives(st, working(), clock());
+    const lock = driven();
     const key = `${tab}|${Math.round(rect.x)}|${Math.round(rect.y)}|${Math.round(rect.width)}|${Math.round(rect.height)}|${lock ? "locked" : ""}`;
     if (key === placedKey) return;
     placedKey = key;
@@ -721,7 +728,7 @@ export function renderBrowser(body, ctx) {
   }
   /**
    * The app took the tab shown, or refused it — it holds it not —: refused, the page as it is cast stands in, live, and
-   * the person's input reaches it once they take the browser over; taken, the app's own page, the cast let go.
+   * the person's input reaches it; taken, the app's own page, the cast let go.
    * @param {boolean} no
    */
   function refuse(no) {

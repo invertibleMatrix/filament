@@ -26,10 +26,10 @@
 // gets the size it had. A page with no app of its own to put the page over its pane — another machine's harness, a
 // browser's tab (the owner's remote Filament of 11-06, Part 4) — watches the chat's browser live (`watch`): the tab the
 // pane shows is cast by the app while one watches, its frames handed to each, a frame older than one handed on dropped;
-// and while the person has taken the browser over, their clicks and keys there reach the page as Chrome's input (`input`).
+// and the person's clicks and keys there reach the page as Chrome's input (`input`), unless an agent drives it.
 import { randomUUID } from "node:crypto";
 import { MediaResult, imageBlock } from "../../core/media.js";
-import { CAST_CODECS, PAGE_SIZE, TABS_MAX, actionOf, acts, browserArgWords, inputProblem, pageSize, siteOf, sizeWanted, sizeWords, wholeUrl } from "../../core/browser.js";
+import { CAST_CODECS, DRIVE_MS, PAGE_SIZE, TABS_MAX, actionOf, acts, browserArgWords, inputProblem, pageSize, siteOf, sizeWanted, sizeWords, wholeUrl } from "../../core/browser.js";
 import { HEADLESS, HERE, NO_HOST } from "./host.js";
 import { createDriver, saidUrl } from "./driver.js";
 
@@ -241,14 +241,29 @@ export function createBrowsers({ host, now = Date.now, log = () => {}, looks = (
   const tabsOf = (b, s) => b.tabs.filter((t) => t.open && t.seat === s.key);
   /**
    * The tab an agent's call works on now: driven from this moment, the pane's veil on it (BS3). A tab the developer
-   * opened is never one of these until an agent's call works on it. @param {Seat} s @param {Tab} t
+   * opened is never one of these until an agent's call works on it; a button the person holds on it goes up.
+   * @param {ChatBrowser} b @param {Seat} s @param {Tab} t
    */
-  const works = (s, t) => {
+  const works = (b, s, t) => {
     t.drove = now();
     s.on = t.id;
+    if (!b.taken && b.pressed?.tab === t.id) letGo(b);
   };
   /** Whether an agent's call works on a tab now. @param {ChatBrowser} b @param {Tab} t */
   const workedOn = (b, t) => [...b.seats.values()].some((s) => !!s.busy && s.on === t.id);
+  /**
+   * Whether an agent drives a tab, as the pane's veil takes it (panes/browser.js `drives`): a call of its works on it, or
+   * did within `DRIVE_MS` and the chat's agents are still at work. @param {ChatBrowser} b @param {Tab} t
+   */
+  const driven = (b, t) => {
+    if (workedOn(b, t)) return true;
+    if (!t.drove || now() - t.drove > DRIVE_MS) return false;
+    try {
+      return working(b.chain);
+    } catch {
+      return true;
+    }
+  };
   /**
    * The tab the pane shows: the one chosen there, else the chat's own agent's, else the newest — never a closed one.
    * @param {ChatBrowser} b
@@ -710,7 +725,7 @@ export function createBrowsers({ host, now = Date.now, log = () => {}, looks = (
     if (a === "tabs") return tabsStep(b, s, step, signal, true);
     const t = await ensure(b, s, signal);
     t.used = now();
-    works(s, t);
+    works(b, s, t);
     const d = t.driver;
     const said = (/** @type {string} */ w, /** @type {string} */ more = "") => [w, more].filter(Boolean).join(" ");
     switch (a) {
@@ -785,7 +800,7 @@ export function createBrowsers({ host, now = Date.now, log = () => {}, looks = (
       if (s.key === MAIN && b.tabs.filter((t) => t.open).length >= TABS_MAX && !b.tabs.some((t) => t.open && t.seat !== MAIN)) throw new Error(`this chat has ${TABS_MAX} tabs, the most it may: close one first`);
       const shownBefore = shownOf(b);
       const t = await opened(b, s, signal);
-      if (agent) works(s, t);
+      if (agent) works(b, s, t);
       if (s.key === MAIN || !shownBefore) b.view = t.id;
       recast(b);
       const loaded = o.url ? await t.driver.navigate(addressed(wholeUrl(o.url)), signal) : "";
@@ -795,7 +810,7 @@ export function createBrowsers({ host, now = Date.now, log = () => {}, looks = (
       const t = mine.find((x) => x.id === o.tab);
       if (!t) throw new Error(`no tab ${o.tab} ${where}: tabs list names them`);
       s.active = t.id;
-      if (agent) works(s, t);
+      if (agent) works(b, s, t);
       b.view = t.id;
       recast(b);
       return { words: `Tab ${t.id} is the one shown.`, snapshot: true };
@@ -1308,9 +1323,9 @@ export function createBrowsers({ host, now = Date.now, log = () => {}, looks = (
       if (c?.tab && c.host && c.on && c.video.length) void host.call("cast", { tab: c.tab, on: true, video: c.video, ...how }, { host: c.host }).catch(() => {});
     },
     /**
-     * The person's click, key or paste on the page, from a pane outside the app (`watch`), while they have the browser
-     * — taken over from the pane's bar, or by hand: Chrome's input on the tab the pane shows, at the page's own point.
-     * Refused in words while the browser is the agent's — but a release, which lets go a button held as the hand went.
+     * The person's click, key or paste on the page, from a pane outside the app (`watch`): Chrome's input on the tab the
+     * pane shows, at the page's own point. Refused in words while an agent drives it and they have not taken it over —
+     * from the pane's bar, or by hand —, but a release, which lets go a button held as the hand went.
      * @param {string} chain @param {any} ev  `{ kind: "mouse" | "key" | "text", … }` (`inputCommand`)
      * @param {unknown} [by]  the watcher (`watch`) it comes from: a button it holds is let go as it stops
      */
@@ -1318,14 +1333,14 @@ export function createBrowsers({ host, now = Date.now, log = () => {}, looks = (
       const b = chats.get(String(chain));
       const cmd = inputCommand(ev);
       const type = cmd?.method === "Input.dispatchMouseEvent" ? String(cmd.params.type) : "";
-      if (!b?.taken) {
+      const t = b && shownOf(b);
+      if (!b || (!b.taken && t && driven(b, t))) {
         if (type !== "mouseReleased") throw new Error(NOT_TAKEN_WORDS);
         // Let go where it was held, if the hand's end has not already; nothing to say either way.
         if (b) letGo(b);
         return;
       }
       if (!there(b.chain)) throw new Error(NO_HOST);
-      const t = shownOf(b);
       if (!t || !cmd) {
         if (b.pressed && type === "mouseReleased") return letGo(b);
         throw new Error(!t ? "No page is shown: open one first." : "That is no click, key or text the browser takes.");

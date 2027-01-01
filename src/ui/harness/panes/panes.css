@@ -581,4 +581,16 @@ button.aw-line:focus-visible { outline: 2px solid color-mix(in oklab, var(--aq-a
 /* The page the person's, cast with no app of the pane's own: a touch on it is a press and a drag on the page, never the
    pane's own scroll or zoom. A view-only device's pane shows its words alone. */
 .brw-stage.brw-yours { touch-action: none; }
+/* An agent drives the page cast: the app's own veil (desktop/lib/browser-host.js `VEIL_PAGE`), a faded pill once the
+   pointer is over it, firm under it; in sight all along where nothing hovers. */
+.brw-veil { position: absolute; inset: 0; display: grid; place-items: center; transition: background 0.16s ease; }
+.brw-veil.hidden { display: none; }
+.brw-veil:hover { background: rgba(0, 0, 0, 0.16); }
+.brw-veil-take {
+  padding: 9px 18px; border: 0; border-radius: 999px; background: rgba(28, 28, 30, 0.78); color: #fff;
+  font-size: var(--text-ui-base); font-weight: 500; line-height: 1; box-shadow: 0 2px 12px rgba(0, 0, 0, 0.28); opacity: 0; transition: opacity 0.16s ease; cursor: pointer;
+}
+.brw-veil:hover .brw-veil-take { opacity: 0.6; }
+.brw-veil .brw-veil-take:hover, .brw-veil .brw-veil-take:focus-visible { opacity: 1; }
+@media (hover: none) { .brw-veil-take { opacity: 0.8; } }
 .brw-pane.hidden, .brw-view-only.hidden { display: none; }

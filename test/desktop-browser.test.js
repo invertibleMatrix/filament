@@ -757,6 +757,39 @@ describe("the page's own size (E31 BS1)", () => {
     answer("Page.captureScreenshot");
     await typing;
   });
+
+  // (fails before: yes — the chat open on two computers, 2027-01-01: the page drawn here at 0.32 was pictured for the
+  // other five times a second, and one press in six on it here landed at 129,77 in place of 399,239)
+  test("the person's own press on a page Chrome is taking a screenshot of is kept till it is taken, and given in its order, the newest of its moves alone", async () => {
+    const f = fakeElectron();
+    const shotImg = { isEmpty: () => false, getSize: () => ({ width: 2560, height: 1600 }), resize: () => shotImg, toJPEG: () => Buffer.from("shot") };
+    const pages = createPages({ electron: { ...f.electron, nativeImage: { createFromBuffer: () => shotImg } }, send: () => {}, wait: () => new Promise(() => {}) });
+    await pages.handle({ op: "open", tab: "t1" });
+    const wc = f.made.views[0].webContents;
+    /** @type {() => void} */
+    let taken = () => {};
+    wc.debugger.sendCommand = (/** @type {string} */ m) => (m === "Page.captureScreenshot" ? new Promise((r) => (taken = () => r({ data: Buffer.from("png").toString("base64") }))) : Promise.resolve({}));
+    /** What reached the page, by the window or given later. @type {[string, number][]} */
+    const reached = [];
+    const mouse = (/** @type {string} */ type, /** @type {number} */ x) => {
+      let kept = false;
+      wc.emit("before-mouse-event", { preventDefault: () => (kept = true) }, { type, x, y: 5, button: "left" });
+      if (!kept) reached.push([type, x]);
+    };
+    wc.sendInputEvent = (/** @type {any} */ m) => mouse(m.type, m.x);
+    pages.place("t1", new f.Win(), { x: 0, y: 0, width: 400, height: 250 });
+    mouse("mouseMove", 1);
+    const picture = pages.handle({ op: "capture", tab: "t1", width: 1280, height: 800 });
+    await settle();
+    for (const [type, x] of /** @type {[string, number][]} */ ([["mouseMove", 2], ["mouseMove", 3], ["mouseDown", 3], ["mouseMove", 4], ["mouseMove", 5], ["mouseUp", 5]])) mouse(type, x);
+    mouse("mouseWheel", 6);
+    assert.deepEqual(reached, [["mouseMove", 1], ["mouseWheel", 6]], "a wheel has no point to miss");
+    taken();
+    await picture;
+    assert.deepEqual(reached.slice(2), [["mouseMove", 3], ["mouseDown", 3], ["mouseMove", 5], ["mouseUp", 5]]);
+    mouse("mouseDown", 7);
+    assert.deepEqual(reached.at(-1), ["mouseDown", 7], "none under way: as it comes");
+  });
 });
 
 // HarnessV4_BrowserSize_Plan BS3, the owner's word of 10-23: "whenever the browser tab is in control of an agent and we

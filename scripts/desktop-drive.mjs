@@ -20,6 +20,7 @@
 //   npm run test:desktop -- --owner          the windows' owner session's check (36) alone
 //   npm run test:desktop -- --artifacts      an artifact's own pass's check (37) alone
 //   npm run test:desktop -- --browser        the agent's browser's checks (26–30, 34) alone
+//   npm run test:desktop -- --far-browser    another machine's Browser pane (39) alone, over two Filaments of its own
 import { removeTree, removeTreeSync } from "../src/files/remove-tree.js";
 import { spawn, execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -55,6 +56,7 @@ const MOVES_ONLY = process.argv.includes("--moves");
 const OWNER_ONLY = process.argv.includes("--owner");
 const ARTIFACTS_ONLY = process.argv.includes("--artifacts");
 const BROWSER_ONLY = process.argv.includes("--browser");
+const FAR_BROWSER_ONLY = process.argv.includes("--far-browser");
 const PROVIDER_MODELS_ONLY = process.argv.includes("--provider-models");
 if (process.platform !== "win32") {
   console.log("the desktop drive reads Windows' process list; on this platform it does not run yet");
@@ -411,7 +413,7 @@ syncBuiltinESMExports();
     endTree(pidS);
   };
   const studio = { stop: () => endTree(pidS), start: async () => void (pidS = await startStudio()), outOfMemory: () => writeFileSync(full, "") };
-  return { portS, idS, kept, atS, portD, debugD, harnessD, railD, inD, inRail, paired, home, studio, quit };
+  return { pidD: D.pid, dataS, portS, idS, kept, atS, dataD, portD, debugD, harnessD, railD, inD, inRail, paired, home, studio, quit };
 }
 
 // ---- 35: the desk (the remote desk of 11-22) ----------------------------------------------------------------------------
@@ -1530,9 +1532,145 @@ async function driveBrowserAlone() {
   await until(() => B.exited(), 30000, "the app's end");
 }
 
+// ---- 39: another machine's Browser pane ---------------------------------------------------------------------------------
+/** The press of a mouse on a window's own point (CSS pixels), by the messages Windows sends it: the pointer stays where it is, and what lies there takes it. */
+const WINDOW_PRESS = `param([uint32]$Of, [int]$X, [int]$Y, [int]$Times)
+Add-Type @"
+using System; using System.Text; using System.Runtime.InteropServices;
+public static class W {
+  public delegate bool Each(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool EnumWindows(Each p, IntPtr l);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c);
+  public static IntPtr Of(uint want) { IntPtr found = IntPtr.Zero; EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); var s = new StringBuilder(64); GetClassName(h, s, 64); if (p != want || !IsWindowVisible(h) || s.ToString() != "Chrome_WidgetWin_1") return true; found = h; return false; }, IntPtr.Zero); return found; }
+}
+"@
+[void][W]::SetThreadDpiAwarenessContext([IntPtr](-4))
+$h = [W]::Of($Of); $k = [W]::GetDpiForWindow($h) / 96.0
+$at = [IntPtr](([int]($Y * $k) -shl 16) -bor ([int]($X * $k) -band 0xffff))
+for ($i = 0; $i -lt $Times; $i++) {
+  [void][W]::PostMessage($h, 0x200, [IntPtr]0, $at); Start-Sleep -Milliseconds 70
+  [void][W]::PostMessage($h, 0x201, [IntPtr]1, $at); Start-Sleep -Milliseconds 70
+  [void][W]::PostMessage($h, 0x202, [IntPtr]0, $at); Start-Sleep -Milliseconds 510
+}`;
+/**
+ * A chat of Studio's shown in place at the desk, its Browser pane open (`pairedDesk`; the owner's of 12-31: from the
+ * MacBook it took no click). Its page in Studio's own app, live here: a press and typed words land on it at once; while
+ * its agent drives it, Take over on the picture first. Then, Studio let use this app's browser, the page is this app's
+ * own over the pane, and each press of the window's lands on it while Studio, the chat open there too, is sent its pictures.
+ */
+async function driveFarBrowser() {
+  const SHOP = `<!doctype html><title>Far shop</title><body style="margin:0"><button id="c" style="position:absolute;left:300px;top:200px;width:200px;height:80px" onclick="this.textContent='Count '+(Number(this.textContent.slice(6))+1)">Count 0</button><input id="e" style="position:absolute;left:300px;top:400px;width:300px;height:40px">`;
+  const shop = createServer((_req, res) => (res.writeHead(200, { "content-type": "text/html; charset=utf-8" }), res.end(SHOP)));
+  await new Promise((r) => shop.listen(0, "127.0.0.1", () => r(null)));
+  const shopAt = `http://127.0.0.1:${/** @type {any} */ (shop.address()).port}`;
+  /** @type {() => void} */
+  let release = () => {};
+  const held = new Promise((r) => (release = () => r(null)));
+  try {
+    const desk = await pairedDesk("39. another machine's Browser pane: Studio paired", { as: "own" });
+    if (!desk) return;
+    const { pidD, dataS, portS, kept, atS, dataD, debugD, inD } = desk;
+    // Its agent looks at the page, then stays at work until the drive lets it end.
+    brain = (c) => {
+      const msgs = /** @type {any[]} */ (c.body?.messages || []);
+      if (c.kind !== "anthropic" || !JSON.stringify(msgs).includes("FAR-LOOK")) return undefined;
+      if (!JSON.stringify(msgs.at(-1)).includes("tool_result")) return anthropicReply("", { model: "claude-sonnet-5-5", stop: "tool_use", blocks: [{ type: "tool_use", id: "far1", name: "browser", input: { action: "snapshot" } }] });
+      return held.then(() => undefined);
+    };
+    // Made before Studio's app runs: with its browser on it does more unasked, a press while an app is there to press in.
+    const made = await call(portS, "/api/sessions", { cwd: root, model: "claude-sonnet-5-5", preset: "plain", settings: { plugins: { browser: true } } });
+    const id = String((await made.json()).id);
+    const say = async (/** @type {string} */ content) => (await call(portS, `/api/sessions/${encodeURIComponent(id)}/turns`, { content, stream: false })).text();
+    await say("FAR-HELLO");
+    const debugS = await freePort();
+    launch(dataS, { debug: debugS, label: "Studio's app" });
+    await until(async () => (await (await call(portS, "/api/browser")).json()).host === "app", 60000, "Studio's app's browser");
+
+    const row = `[data-key="m:${kept}/chat:${id}"]`;
+    await until(() => inD(`!!document.querySelector('${row}') || null`), 60000, "the chat's row");
+    await inD(`(document.querySelector('${row}').click(), true)`);
+    const view = await until(async () => (await pagesOf(debugD)).find((p) => p.url.startsWith(`${atS}/ui/harness.html?only=chat`)) ?? null, 20000, "the chat in place");
+    const inV = (/** @type {string} */ js) => evalIn(view, js);
+    /** The chat's Browser pane opened from the panes' ⋯, as a person would. @param {any} page */
+    const openPane = (page) => until(() => evalIn(page, `(async () => { if (document.querySelector(".brw-stage")) return true; document.querySelector(".pbtn-more")?.click(); await new Promise((r) => setTimeout(r, 300)); [...document.querySelectorAll(".zc-menu-item")].find((r) => r.textContent.trim() === "Browser")?.click(); await new Promise((r) => setTimeout(r, 300)); return !!document.querySelector(".brw-stage") || null; })()`).catch(() => null), 20000, "the Browser pane");
+    const goTo = () => inV(`(() => { const a = document.querySelector(".brw-address"); a.value = ${JSON.stringify(shopAt)}; a.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); return true })()`);
+    await openPane(view);
+    await goTo();
+    const far = await until(async () => (await pagesOf(debugS)).find((p) => p.url.startsWith(shopAt)) ?? null, 20000, "the page in Studio's app");
+    const stands = (/** @type {any} */ page) => evalIn(page, "document.getElementById('c').textContent + ' ' + document.getElementById('e').value").catch(() => "");
+    /** The pane here: its line, whether Take over lies on the picture, and where the picture is. */
+    const pane = () => inV(`(() => { const e = [...document.querySelectorAll(".brw-picture")].find((x) => !x.classList.contains("hidden")); const r = e?.getBoundingClientRect(); return { line: document.querySelector(".brw-line").textContent, veil: !document.querySelector(".brw-veil").classList.contains("hidden"), r: r && r.width ? { x: r.left, y: r.top, width: r.width, height: r.height } : null }; })()`);
+    /** A press on the page's own point through the picture, with the page's box as the pane draws it. @param {number} x @param {number} y */
+    const press = async (x, y) => {
+      const { r } = /** @type {any} */ (await until(async () => { const p = /** @type {any} */ (await pane()); return p?.r ? p : null; }, 15000, "the page live"));
+      const k = Math.min(r.width / 1280, r.height / 800);
+      const at = { x: r.x + (r.width - 1280 * k) / 2 + x * k, y: r.y + (r.height - 800 * k) / 2 + y * k };
+      for (const m of [{ type: "mouseMoved" }, { type: "mousePressed", button: "left", buttons: 1, clickCount: 1 }, { type: "mouseReleased", button: "left", buttons: 0, clickCount: 1 }]) await sendIn(view, "Input.dispatchMouseEvent", { ...m, ...at });
+    };
+    const counted = (/** @type {any} */ page, /** @type {string} */ want) => until(async () => ((await stands(page)) === want ? want : null), 8000, want).catch(() => stands(page));
+
+    await until(async () => (/** @type {any} */ (await pane())).line.startsWith("The page, live"), 15000, "the page live");
+    const free = /** @type {any} */ (await pane());
+    await press(400, 240);
+    const pressed = await counted(far, "Count 1 ");
+    await press(400, 420);
+    for (const ch of "hi") for (const type of ["keyDown", "keyUp"]) await sendIn(view, "Input.dispatchKeyEvent", { type, key: ch, code: `Key${ch.toUpperCase()}`, windowsVirtualKeyCode: ch.toUpperCase().charCodeAt(0), ...(type === "keyDown" ? { text: ch } : {}) });
+    const typed = await counted(far, "Count 1 hi");
+    await picture(view, "39-far-page");
+    check("39. another machine's page, live in its Browser pane: a press and typed words land on it, no agent at work", !free.veil && pressed === "Count 1 " && typed === "Count 1 hi", `"${free.line}"; pressed: ${pressed}; typed: ${typed}`);
+
+    const turn = say("FAR-LOOK");
+    const driven = /** @type {any} */ (await until(async () => { const p = /** @type {any} */ (await pane()); return p?.veil ? p : null; }, 20000, "Take over on the picture").catch(pane));
+    await press(400, 300);
+    await picture(view, "39-far-page-driven");
+    const still = await stands(far);
+    await press(640, 400);
+    const mine = await until(async () => (/** @type {any} */ (await pane())).line.startsWith("You have the browser") || null, 8000, "the browser taken").catch(() => false);
+    await press(400, 240);
+    const after = await counted(far, "Count 2 hi");
+    await inV(`(document.querySelector(".brw-take").click(), true)`);
+    release();
+    await turn;
+    check("39. while its agent drives it, Take over lies on the picture; taken, the press lands", driven.veil && still === "Count 1 hi" && mine === true && after === "Count 2 hi", `${driven.veil ? "offered" : "not offered"}; before: ${still}; ${mine ? "taken" : "not taken"}; after: ${after}`);
+
+    // The page this app's own, Studio watching it: its pictures taken every moment as the window's presses come.
+    await inD(`window.filamentApp.browserOn(${JSON.stringify(kept)}, true)`);
+    await until(async () => appLog(dataD).includes("chats' browser is this app's") || null, 30000, "the browser's link to Studio");
+    await inV(`(document.querySelector(".brw-tab-x")?.click(), true)`);
+    // Driven from this app from here on: the chat's next page opens in it.
+    await inV(`fetch("/api/sessions/${encodeURIComponent(id)}/turns", { method: "POST", headers: { "content-type": "application/json", "x-filament-ui": "1" }, body: JSON.stringify({ content: "FAR-AGAIN", stream: false }) }).then((r) => r.text())`);
+    await goTo();
+    const near = await until(async () => (await pagesOf(debugD)).find((p) => p.url.startsWith(shopAt)) ?? null, 20000, "the page in this app");
+    const own = await until(async () => (await pagesOf(debugS)).find((p) => p.url.startsWith(`http://127.0.0.1:${portS}/ui/harness.html`)) ?? null, 20000, "Studio's own window");
+    await evalIn(own, `location.hash = ${JSON.stringify(`#/task/${encodeURIComponent(id)}`)}; true`);
+    await until(() => evalIn(own, `!!document.querySelector(".pbtn-more") || null`).catch(() => null), 20000, "the chat in Studio's own window");
+    await openPane(own);
+    const watched = await until(() => evalIn(own, `!!document.querySelector(".brw-picture:not(.hidden)") || null`), 20000, "its picture there").catch(() => false);
+    const box = /** @type {any} */ (await inV(`(() => { const r = document.querySelector(".brw-stage").getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height, W: innerWidth, H: innerHeight } })()`));
+    const win = /** @type {any} */ (await inD("({ W: innerWidth, H: innerHeight })"));
+    const k = Math.min(box.width / 1280, box.height / 800);
+    const script = join(base, "window-press.ps1");
+    writeFileSync(script, WINDOW_PRESS);
+    const X = win.W - box.W + box.x + (box.width - 1280 * k) / 2 + 400 * k;
+    const Y = win.H - box.H + box.y + (box.height - 800 * k) / 2 + 240 * k;
+    execFileSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, "-Of", String(pidD), "-X", String(Math.round(X)), "-Y", String(Math.round(Y)), "-Times", "20"], { windowsHide: true });
+    const landed = await counted(near, "Count 20 ");
+    check("39. the page this app's own, in the pane of a chat open on Studio too: each of the window's 20 presses lands on it while its picture is taken for Studio", watched === true && landed === "Count 20 ", `${watched ? "watched there" : "not watched there"}; ${landed}`);
+  } finally {
+    release();
+    brain = null;
+    shop.close();
+  }
+}
+
 // `--desk`: the desk's checks alone; `--moves`, a chat's that goes on on another machine; `--owner`, the windows' owner session's; `--artifacts`, an artifact's own pass;
-// `--browser`, the agent's browser's.
-const ONLY = PROVIDER_MODELS_ONLY ? driveProviderModels : DESK_ONLY ? driveDesk : MOVES_ONLY ? driveMoves : OWNER_ONLY ? driveOwner : ARTIFACTS_ONLY ? driveArtifacts : BROWSER_ONLY ? driveBrowserAlone : null;
+// `--browser`, the agent's browser's; `--far-browser`, another machine's Browser pane's.
+const ONLY = PROVIDER_MODELS_ONLY ? driveProviderModels : DESK_ONLY ? driveDesk : MOVES_ONLY ? driveMoves : OWNER_ONLY ? driveOwner : ARTIFACTS_ONLY ? driveArtifacts : BROWSER_ONLY ? driveBrowserAlone : FAR_BROWSER_ONLY ? driveFarBrowser : null;
 if (ONLY) {
   try {
     await ONLY();
