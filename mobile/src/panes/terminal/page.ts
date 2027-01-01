@@ -41,7 +41,7 @@ export type PageSaid = {
 
 export const LETTERS = { least: 9, first: 13, most: 22 };
 /** About what fits in a place of that size, before a page has measured it: a shell begins in its own width, or its first line breaks. */
-export const cellsIn = (width: number, height: number, letters: number) => ({ cols: Math.floor((width - 12) / (letters * 0.602)), rows: Math.floor(height / (letters * 1.3)) });
+export const cellsIn = (width: number, height: number, letters: number) => ({ cols: Math.floor((width - 12) / (letters * 0.6172)), rows: Math.floor(height / (letters * 1.3)) });
 /** The sixteen colors a program names, as the desktop draws them (harness.css `--color-terminal-*`). */
 const INKS = {
   dark: ["#363636", "#ff5c5c", "#46bf72", "#ff8a30", "#4099ff", "#7b5ce5", "#42c8c8", "#adadad", "#747474", "#ff9999", "#87d9a4", "#ffb26b", "#80beff", "#a888f2", "#8ee5e5", "#f8f8f8"],
@@ -84,16 +84,21 @@ function lay(){
     term.options.fontSize=letters;
     var c=Math.floor(w/cell().width),r=Math.floor(h/cell().height);
     if(!(c>=${LEAST.cols}&&r>=${LEAST.rows}))return;
-    grid(c,r);box.scrollLeft=0;term.element.style.marginTop="";
+    grid(c,r);box.scrollLeft=0;
     if(sent!==c+"x"+r){sent=c+"x"+r;say({size:[c,r]})}
   }else if(theirs){
     term.options.fontSize=letters;
     var by=Math.min(w/cell().width/theirs[0],h/cell().height/theirs[1]);
     if(by<1)term.options.fontSize=Math.max(${LETTERS.least},Math.floor(letters*by*2)/2);
     grid(theirs[0],theirs[1]);
-    // One that is still taller shows its end.
-    term.element.style.marginTop=Math.min(0,h-cell().height*theirs[1])+"px";
   }
+  follow();
+}
+// One of another screen that is still taller than this shows the line it writes on.
+function follow(){
+  var high=cell().height,past=0;
+  if(!mine&&theirs)past=Math.max(0,high*(term.buffer.active.cursorY+1)-box.clientHeight);
+  term.element.style.marginTop=past?-past+"px":"";
 }
 var rest;new ResizeObserver(function(){if(ends)pick.scrollTop=pick.scrollHeight;clearTimeout(rest);rest=setTimeout(lay,${REST_MS})}).observe(box);
 function told(m){
@@ -110,6 +115,7 @@ function told(m){
   else if(m.read)say({read:text(term.buffer.active.viewportY,term.rows)});
 }
 window.tell=function(m){m.all.forEach(told);term.write("",function(){
+  follow();
   var now={app:term.modes.applicationCursorKeysMode,whole:term.modes.bracketedPasteMode},as=JSON.stringify(now);
   if(as!==modes){modes=as;say(now)}
   say({did:true})})};
