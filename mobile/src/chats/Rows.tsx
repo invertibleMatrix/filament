@@ -297,12 +297,12 @@ export function Under({ line, touch, lifted }: Held<"under">) {
         style={[styles.thread, of ? styles.threadOf : null, away ? styles.away : null, lifted ? styles.lifted : { marginLeft: 14 + STEP * line.step }]}
       >
         <View style={of ? styles.markOf : null}><Mark size={16} maker={makerOf(chat.on)} running={told.running} badge={told.badge} over={lifted ? c.panel : c.bar} /></View>
-        <View style={styles.fill}>
+        <View testID="thread-name" style={styles.name}>
           <Words size={14.5} numberOfLines={1}>{chat.title}</Words>
           {of ? <Beside icon="messagesSquare" words={of} /> : null}
         </View>
         {line.elsewhere ? <On runs={chat.runs} size={14} /> : null}
-        {says ? <Fact told={told} size={13} tone="l3" /> : <Age slim>{age}</Age>}
+        {says ? <View testID="thread-fact" style={styles.says}><Fact told={told} size={13} tone="l3" /></View> : <Age slim>{age}</Age>}
       </Press>
     </View>
   );
@@ -504,6 +504,9 @@ const styles = StyleSheet.create({
   chip: { minHeight: 18, paddingHorizontal: 7, borderRadius: 6, maxWidth: 130, justifyContent: "center" },
   thread: { flexDirection: "row", alignItems: "center", gap: 11, minHeight: 36, marginLeft: 44, marginRight: 8, paddingLeft: 9, paddingRight: 10, borderRadius: 11 },
   threadOf: { minHeight: 52, alignItems: "flex-start", paddingTop: 8 },
+  // The name has the room it takes, and what its work is at is cut before it, down to a few words.
+  name: { flexGrow: 1, flexShrink: 1, minWidth: 0 },
+  says: { flexShrink: 1000, minWidth: 88, alignItems: "flex-end" },
   markOf: { marginTop: 2 },
   section: { flexDirection: "row", alignItems: "center", minHeight: 34, marginTop: 10, paddingLeft: 18, paddingRight: 10 },
   caps: { letterSpacing: 0.7, textTransform: "uppercase" },

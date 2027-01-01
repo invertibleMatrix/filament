@@ -77,6 +77,15 @@ it.each([["dark", dark], ["light", light]] as const)("draws each kind of row in 
   expect(styleOf("Touch controls on phones").color).toBe(c.l1);
 });
 
+it("cuts what a thread's work is at before its name", async () => {
+  await show();
+  const [name, fact] = ["thread-name", "thread-fact"].map((id) => StyleSheet.flatten(within(screen.getByTestId("under-m:pc/chat:sync")).getByTestId(id).props.style));
+  // By a basis of nothing the name had what was left over, which a long one left none of.
+  expect([name!.flex, name!.flexBasis]).toEqual([undefined, undefined]);
+  expect(fact!.flexShrink / name!.flexShrink).toBeGreaterThan(100);
+  expect(fact!.minWidth).toBeGreaterThan(0);
+});
+
 it("says a row in words to one who does not see its marks", async () => {
   await show();
   expect(label("now-m:pc/chat:touch")).toBe("Touch controls on phones, waits for you, Asks to run a command, orbit-drift, on Main PC, now");

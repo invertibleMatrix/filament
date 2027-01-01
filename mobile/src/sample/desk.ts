@@ -37,7 +37,7 @@ const CHATS: Record<string, Given> = {
     ] } },
   and: { t: "Android app", p: "filament", m: "anthropic", w: "mac", ago: MIN, of: "mob", now: ["works", "step 31"] },
   ios: { t: "iOS app", p: "filament", m: "anthropic", w: "mac", ago: 2 * MIN, of: "mob", now: ["works", "step 18"] },
-  sync: { t: "Shared sync core", p: "filament", m: "openai", w: "pc", ago: 3 * MIN, of: "mob", now: ["works", "testing"], branch: "feat/sync-core", ahead: 2 },
+  sync: { t: "Shared sync core", p: "filament", m: "openai", w: "pc", ago: 3 * MIN, of: "mob", now: ["works", "waiting for 1 command: Extend the paired sync tests, checks in at 18:16"], branch: "feat/sync-core", ahead: 2 },
   bake: { t: "Bake the arena lighting", p: "orbit-drift", m: "openai", w: "pc", ago: 8 * MIN, now: ["works", "step 12"] },
   store: { t: "Store page and screenshots", p: "filament", m: "anthropic", w: "mac", ago: 12 * MIN, unread: true, now: ["done", "finished"],
     end: "Eight screenshots, **two feature graphics** and the copy are ready. I kept every line under the store's limit." },
