@@ -52,6 +52,8 @@ final class Transport {
   /// The connections, by the certificate each machine was paired with; under "" those to tailnet names.
   private var lines: [String: Line] = [:]
   private var going: [String: Going] = [:]
+  /// The ports here that lead to machines from anywhere, by the pairing and the address each is for.
+  private var gates: [String: Gate] = [:]
   private var closed = false
 
   init(book: Book, files: URL, heard: @escaping ([String: Any]) -> Void) {
@@ -86,12 +88,22 @@ final class Transport {
     return url
   }
 
+  /// Where a machine's address is asked: there, or at a port here where that is its home's, from anywhere.
+  private func reached(_ machine: Machine, _ at: String, _ token: String) throws -> URL {
+    guard let home = try lineTo(at) else { return try origin(of: at) }
+    let name = "\(machine.device) \(at)"
+    if let gate = gates[name], gate.stands { return gate.origin }
+    let gate = try Gate(to: home, token: token)
+    gates[name] = gate
+    return gate.origin
+  }
+
   /// What is asked of a machine, with its token on it.
   private func signed(_ machine: Machine, _ at: String, _ path: String, _ headers: [String: String]) throws -> (Line, URLRequest) {
-    let origin = try origin(of: at)
     guard machine.origins.contains(at) else { throw Fault("invalid", "That is not where the machine answers") }
-    var request = URLRequest(url: try url(origin, path))
     guard let token = book.token(machine) else { throw Fault("locked", "The phone cannot open this machine's token") }
+    let origin = try reached(machine, at, token)
+    var request = URLRequest(url: try url(origin, path))
     for (name, value) in headers {
       guard !name.isEmpty, (name + value).unicodeScalars.allSatisfy({ (32...126).contains($0.value) }) else { throw Fault("invalid", "That is no header") }
       request.setValue(value, forHTTPHeaderField: name)
@@ -243,7 +255,7 @@ final class Transport {
       var machine = try book.get(id)
       if let said = try print.map(pin(of:)), said.cert != machine.pin?.cert { machine.pin = said }
       guard !origins.isEmpty else { throw Fault("invalid", "A machine answers somewhere") }
-      if try origins.contains(where: { !isVouched(try origin(of: $0)) }), machine.pin == nil {
+      if try origins.contains(where: { try lineTo($0) != nil || !isVouched(try origin(of: $0)) }), machine.pin == nil {
         throw Fault("invalid", "An address on a network needs a certificate's fingerprint")
       }
       machine.origins = origins
@@ -259,6 +271,7 @@ final class Transport {
       try book.drop(id)
       going.values.filter { $0.machine == id }.forEach { $0.stop(Fault("cancelled", "Stopped")) }
       if let pin = machine.pin { lines.removeValue(forKey: pin.cert)?.close() }
+      shutGates { $0.hasPrefix("\(machine.device) ") }
       try? FileManager.default.removeItem(at: folder(id))
       done(.success(()))
     }
@@ -340,8 +353,18 @@ final class Transport {
   /// Stops a call, or closes a socket.
   func cancel(_ id: String) { work.async { [self] in going[id]?.stop(Fault("cancelled", "Stopped")) } }
 
-  /// Lets go of the connections kept for the next call: the phone slept or went to another network, and they may lead nowhere.
-  func refresh() { work.async { [self] in lines.values.forEach { $0.renew() } } }
+  private func shutGates(_ which: (String) -> Bool = { _ in true }) {
+    for name in gates.keys.filter(which) { gates.removeValue(forKey: name)?.close() }
+  }
+
+  /// Lets go of the connections kept for the next call, and of the ports here: the phone slept or went to another
+  /// network, and they may lead nowhere.
+  func refresh() {
+    work.async { [self] in
+      shutGates()
+      lines.values.forEach { $0.renew() }
+    }
+  }
 
   func close() {
     work.async { [self] in
@@ -349,6 +372,7 @@ final class Transport {
       going.values.forEach { $0.stop(Fault("cancelled", "Stopped")) }
       lines.values.forEach { $0.close() }
       lines = [:]
+      shutGates()
     }
   }
 }

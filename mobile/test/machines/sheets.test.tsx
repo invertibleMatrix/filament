@@ -241,6 +241,7 @@ it("asks for the camera once, and says where to allow it", async () => {
 
 it("lists its machines with how they stand, and forgets one on a second word", async () => {
   there.book.all = [PC, { ...PC, id: "mac", name: "MacBook", locked: true }];
+  there.book.says["/api/remote/link?firewall=0"] = { line: { address: "81.2.69.1", name: "home.example.net", port: 24518, print: PRINT } };
   await show();
   await machinesOpen();
   says("Connected on the network");
@@ -248,6 +249,8 @@ it("lists its machines with how they stand, and forgets one on a second word", a
   await press("More about Main PC");
   await laid();
   says("Does everything there that you can");
+  expect(button("From anywhere, Through your home's router")).toBeOnTheScreen();
+  expect(button("From anywhere, home.example.net")).toBeOnTheScreen();
   await press("Forget it…");
   says("Forget Main PC?");
   expect(there.transport.forget).not.toHaveBeenCalled();

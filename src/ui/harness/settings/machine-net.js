@@ -104,7 +104,7 @@ export function createNet({ live, call, ask, toast, said, draw }) {
    * @param {import("../lib/config-rows.js").ConfigKit} kit @param {string} [it] @param {number} [now] @returns {Reach}
    */
   const onLink = (kit, it = "this computer", now = Date.now()) => {
-    if (kit.cfg.server?.link?.enabled !== true) return { on: false, open: false, warn: false, words: `Off: turn on so your own machines reach ${it} from anywhere, through your router` };
+    if (kit.cfg.server?.link?.enabled !== true) return { on: false, open: false, warn: false, words: `Off: turn on so your own machines and phones reach ${it} from anywhere, through your router` };
     const n = live.linkOf(kit);
     /** @param {string} words @returns {Reach} */
     const reading = (words) => ({ on: true, open: false, reading: true, warn: false, words });

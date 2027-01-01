@@ -3,7 +3,7 @@ import { createMachines, type Machines } from "../../src/machines/machines";
 import type { Phone } from "../../src/wire/phone";
 import { createWire, type Wire } from "../../src/wire/wire";
 import { PC, reply } from "../wire/machine";
-import { fault, LAN, pairable, PRINT, stranger, TAILNET } from "./there";
+import { fault, HOME, LAN, pairable, PRINT, stranger, TAILNET } from "./there";
 
 const LINK = { origin: LAN, print: PRINT, code: "K7QM-4XTB" };
 const WHO = { id: "pc", name: "Main PC", had: false };
@@ -46,6 +46,48 @@ it("keeps the way it came by, and the tailnet's name while Tailscale is off ther
   await machines.load();
   await pass();
   expect(ways()).toEqual([["https://10.0.0.9:5000", TAILNET, "https://pc.example.com"]]);
+});
+
+it("learns where a machine's home lets it in from anywhere, by its address and its name, until that is off there", async () => {
+  there.book.all = [{ ...PC, origins: [TAILNET] }];
+  there.book.says["/api/remote/lan?firewall=0"] = { listening: null, addresses: [], fingerprint: null, hostOnly: null };
+  const home = { address: "81.2.69.1", name: "home.example.net", port: 24518, print: PRINT };
+  there.book.says["/api/remote/link?firewall=0"] = { line: home };
+  await machines.load();
+  await pass();
+  expect(ways()).toEqual([[TAILNET, HOME, "line://home.example.net:24518"]]);
+  // Its certificate proves it there, as on a network.
+  expect(there.transport.keep).toHaveBeenLastCalledWith("pc", ways()[0], PRINT);
+
+  const again = async (said: unknown) => {
+    if (said) there.book.says["/api/remote/link?firewall=0"] = said;
+    else delete there.book.says["/api/remote/link?firewall=0"];
+    there.play.cut();
+    await pass(11 * 60_000);
+    there.play.cut();
+    await pass(5_000);
+    return ways()[0];
+  };
+  expect(await again(undefined)).toEqual([TAILNET, HOME, "line://home.example.net:24518"]);
+  expect(await again({ line: { ...home, name: "", port: 30000 } })).toEqual([TAILNET, "line://81.2.69.1:30000"]);
+  expect(await again({ line: null })).toEqual([TAILNET]);
+});
+
+it("keeps the way in from anywhere it came by, and none where its connection knows no such way", async () => {
+  there.book.says["/api/remote/link?firewall=0"] = { line: { address: "81.2.69.1", name: "", port: 24518, print: PRINT } };
+  there.book.all = [{ ...PC, origins: [LAN, TAILNET, "line://old.example.net:1"] }];
+  there.play.ways = { [LAN]: "nobody", [TAILNET]: "nobody" };
+  await machines.load();
+  await pass(2_000);
+  expect(wire.at("pc")!.standing.get()).toMatchObject({ state: "live", way: "line://old.example.net:1" });
+  expect(ways()).toEqual([[LAN, TAILNET, "line://old.example.net:1", HOME]]);
+
+  there.transport.lines = undefined;
+  there.play.ways = {};
+  there.book.all = [{ ...PC, id: "mac", origins: [LAN] }];
+  await machines.load();
+  await pass();
+  expect(ways()).toEqual([[LAN, TAILNET]]);
 });
 
 it.each([

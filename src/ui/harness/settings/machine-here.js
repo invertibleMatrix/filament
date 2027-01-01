@@ -164,7 +164,7 @@ function anywhere(p, kit) {
       return false;
     }, { class: "zc-input mch-num", inputmode: "decimal", "aria-label": label, ...(placeholder ? { placeholder } : {}) }));
   const more = () => [
-    at ? kv(m, "Address", net.homeShown() ? copyable(m, at, "the address", copy) : m("span", { class: "pt-d" }, "Hidden"), { title: "This home's address from outside, and the port its router hands on. Your machines are told it by themselves.",
+    at ? kv(m, "Address", net.homeShown() ? copyable(m, at, "the address", copy) : m("span", { class: "pt-d" }, "Hidden"), { title: "This home's address from outside, and the port its router hands on. Your machines and phones are told it by themselves.",
       end: pill(m, net.homeShown() ? "Hide" : "Show", net.showHome, { class: "is-ghost", label: net.homeShown() ? "Hide this home's address" : "Show this home's address", attrs: { "aria-expanded": String(net.homeShown()) } }) }) : null,
     kv(m, "Port outside", portField("server.link.outsidePort", "Port outside", outside ? String(outside) : "", n?.outside ? String(n.outside) : "any"), { path: "server.link.outsidePort", title: "Empty: Filament picks one and keeps it." }),
     kv(m, "Name outside", p.field("server.link.name", called || "none", () => keptField(m, called, (v) => set(p, kit, "server.link.name", v.trim().replace(/^https?:\/\//i, "").replace(/[/:].*$/, "")), { class: "zc-input mch-host", "aria-label": "Name outside", placeholder: "none", spellcheck: "false", autocomplete: "off" })), { path: "server.link.name", title: "Dynamic DNS from your router, or a service such as DuckDNS. Your machines find this home by it after your provider changes its address." }),
@@ -174,7 +174,7 @@ function anywhere(p, kit) {
     // Read only while it listens (http/admin/remote.js `firewallNow`).
     n?.platform === "win32" && fw ? kv(m, "Windows Firewall", `${fw.words}${fw.fix && elsewhere ? ` Allow it on ${name} itself: Windows asks the person there to confirm.` : ""}`, { end: fw.fix && !elsewhere ? null : pill(m, "Look again", net.lookAgainFar, { class: "is-ghost" }) }) : null,
     n?.behind === "router" && !n.reachedAt ? m("p", { class: "pt-d" }, `Your router stands behind another one. If your machines do not get in, forward port ${n.outside} on that one to yours.`) : null,
-    m("p", { class: "pt-d" }, "Only your own machines get in, each by its key, with no server of anyone's between. Turn it on where a machine stays at home: the one you take along needs nothing."),
+    m("p", { class: "pt-d" }, "Only your own machines get in, each by its key, and the phones paired with full access, with no server of anyone's between. Turn it on where a machine stays at home: the one you take along needs nothing."),
   ];
   return {
     reach,

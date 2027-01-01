@@ -9,9 +9,10 @@ import { KNOCK_MS } from "./knock.js";
 
 /**
  * How many the door holds at once, the first to come let go for one more. `strangers`: that have not shown they know its
- * secret, `each` of them one address's; `shaking`: that have, and shake hands, `shakingEach` of them one address's; `held`: one machine's connections.
+ * secret, `each` of them one address's; `shaking`: that have, and shake hands, `shakingEach` of them one address's; `held`: one machine's connections, and
+ * `phone`, one phone's, which has one for each of its calls and sockets.
  */
-export const DOOR_LIMITS = Object.freeze({ strangers: 256, each: 32, shaking: 64, shakingEach: 8, held: 4, knockMs: KNOCK_MS, handshakeMs: 10_000 });
+export const DOOR_LIMITS = Object.freeze({ strangers: 256, each: 32, shaking: 64, shakingEach: 8, held: 4, phone: 32, knockMs: KNOCK_MS, handshakeMs: 10_000 });
 
 /** One end's certificate for the line, by its key. @param {import("../group/keys.js").KeyPair} own @returns {{ key: string, cert: string }} */
 export function linkIdentity(own) {

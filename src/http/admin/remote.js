@@ -928,6 +928,7 @@ export function remoteRoutes(a) {
         a.log?.("info", `remote: ${got.device.name} paired (${got.device.scope}, ${got.device.kind}) from ${callerAddress(r.req) || "an unknown address"}${was ? `, replacing ${was.name}, which went unused` : ""}`);
         // Its machine's copies here, Run on's among them, go with it (services/copies.js `repaired`): before the device it
         // replaces is revoked, which would hand them to another app of that machine's that runs its agents here.
+        a.link?.look?.();
         if (was && got.device.scope === "full") a.remoteCopies?.repaired?.(got.device.id, { from: was.id });
         if (was) devices.revoke(was.id);
         if (hereBefore && got.device.here) {
@@ -985,7 +986,8 @@ export function remoteRoutes(a) {
     [
       // The door the person's machines come in by from anywhere (Settings › Machines › From anywhere; services/link):
       // whether it is on, the port it listens at and the one its home's router hands on, the home's address from outside,
-      // when one last came in by it, what is wrong, where its name leads, and what Windows Firewall lets through.
+      // when one last came in by it, what is wrong, where its name leads, and what Windows Firewall lets through. `line`:
+      // where a phone dials it from anywhere (services/link/phone.js), null while it is let in nowhere.
       "GET",
       "/remote/link",
       guard(async (r) => {
@@ -994,7 +996,8 @@ export function remoteRoutes(a) {
         const n = a.link?.state?.();
         if (!n) return sendJson(r.res, 503, { error: "this Filament has no way in from anywhere" });
         const fw = n.listening && r.url.searchParams.get("firewall") !== "0" ? await firewallNow(n.listening, r.url.searchParams.get("fresh") === "1", true) : null;
-        return sendJson(r.res, 200, { ...n, named: await a.link?.named?.(), platform: firewall.platform, firewall: fw });
+        const { address, name, port, print } = a.link.said();
+        return sendJson(r.res, 200, { ...n, line: port ? { address, name, port, print } : null, named: await a.link?.named?.(), platform: firewall.platform, firewall: fw });
       }),
     ],
     [

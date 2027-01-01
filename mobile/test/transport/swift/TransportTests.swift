@@ -7,6 +7,7 @@ import XCTest
 
 private let env = ProcessInfo.processInfo.environment
 private let at = env["FILAMENT_HOST"]!
+private let anywhere = env["FILAMENT_LINE"]!
 private func tell(_ what: String) -> String { try! String(contentsOf: URL(string: env["FILAMENT_TOLD"]! + what)!, encoding: .utf8) }
 private func count(_ what: String) -> Int { (try! JSONSerialization.jsonObject(with: Data(tell("/counts").utf8)) as! [String: Int])[what] ?? 0 }
 private func print() -> String { tell("/print").replacingOccurrences(of: "\"", with: "") }
@@ -97,6 +98,37 @@ final class TransportTests: XCTestCase {
     let all = [at, "https://100.101.102.103:4141", "https://[fd7a:115c::1]:4141", "https://pc.tail1234.ts.net"]
     XCTAssertEqual(try phone.keep(machine, all, nil).origins, all)
     for wrong in [["http://192.168.1.5:4141"], ["https://me:pass@192.168.1.5"], ["https://192.168.1.5/path"], []] { XCTAssertEqual(why { _ = try phone.keep(machine, wrong, nil) }, "invalid") }
+  }
+
+  func testAMachineIsReachedFromAnywhereAtItsHomesDoor() throws {
+    for wrong in ["line://81.2.69.1", "line://81.2.69.1:0", "line://81.2.69.1:70000", "line://81.2.69.1:443/path", "line:"] { XCTAssertEqual(why { _ = try phone.keep(machine, [wrong], nil) }, "invalid", wrong) }
+    XCTAssertEqual(try phone.keep(machine, [at, anywhere, "line://home.example:20350"], nil).origins.count, 3)
+    func far(_ path: String, _ body: String? = nil, file: Bool = false) throws -> Reply {
+      try phone.ask(machine, Ask(origin: anywhere, method: body == nil ? "GET" : "POST", path: path, body: body, file: file))
+    }
+    for _ in 0..<5 { XCTAssertEqual(try far("/api/echo").status, 200) }
+    XCTAssertEqual(count("lines"), 1, "One connection, kept")
+    XCTAssertEqual(try far("/api/large?bytes=12000000").body.count, 6_000_000)
+    XCTAssertEqual(try Data(contentsOf: far("/api/picture", file: true).file!).count, 70_000)
+    let long = String(repeating: "x", count: 3_000_000)
+    XCTAssertTrue(try far("/api/echo", "\"\(long)\"").body.contains(long))
+    phone.transport.connect("far", machine.id, origin: anywhere, path: "/api/runs/socket")
+    XCTAssertEqual(phone.next()["open"] as? Bool, true)
+    say("far", "hello from away")
+    XCTAssertEqual(phone.next()["text"] as? String, "hello from away")
+    // The phone slept: the ports here are others, and what was open goes on.
+    phone.transport.refresh()
+    XCTAssertEqual(try far("/api/echo").status, 200)
+    say("far", "still there")
+    XCTAssertEqual(phone.next()["text"] as? String, "still there")
+  }
+
+  func testAHomeThatKnowsThePhoneNoMoreOrIsNotThereAnswersNothing() throws {
+    _ = try phone.keep(machine, [anywhere, "line://127.0.0.1:9"], nil)
+    XCTAssertEqual(why { _ = try phone.ask(machine, Ask(origin: "line://127.0.0.1:9", path: "/api/echo")) }, "unreachable")
+    _ = tell("/revoke")
+    XCTAssertEqual(why { _ = try phone.ask(machine, Ask(origin: anywhere, path: "/api/echo")) }, "unreachable")
+    XCTAssertEqual(count("/api/echo"), 0)
   }
 
   func testNoAnswerTakesAPairingAway() throws {

@@ -1,16 +1,18 @@
 // @ts-check
 // The process that listens where anyone on the internet may knock (services/link/door.js starts it, 12-25). It ends TLS
-// and looks at the caller's key, and nothing else: one of the person's machines is handed on to Filament over the pipe
-// between the two, and anyone else is hung up on, having been told nothing at all (knock.js). What a stranger can make
-// fail or slow down here is this process alone, which Filament starts again: never Filament, its chats, or a turn that
-// runs. It holds the door's own key and secret, nothing that speaks for this machine anywhere else, and reads and
-// writes no file.
+// and looks at the caller's key, and nothing else: one of the person's machines, or a phone paired with this one
+// (phone.js), is handed on to Filament over the pipe between the two, and anyone else is hung up on, having been told
+// nothing at all (knock.js). What a stranger can make fail or slow down here is this process alone, which Filament
+// starts again: never Filament, its chats, or a turn that runs. It holds the door's own key and secret, and its phones'
+// for the door, nothing that speaks for this machine or for a phone anywhere else, and reads and writes no file.
 import { Socket, createServer } from "node:net";
 import { constants } from "node:crypto";
 import tls from "node:tls";
+import { join } from "../streams.js";
 import { createCarrier } from "./carrier.js";
 import { DOOR_LIMITS as L, keyOfPeer } from "./door-rules.js";
 import { answer } from "./knock.js";
+import { phoneLine } from "./phone.js";
 
 const pipe = new Socket({ fd: 4, readable: true, writable: true });
 // Filament is gone, or lets this one go: there is nothing to listen for.
@@ -18,9 +20,11 @@ const inner = createCarrier({ socket: pipe, dialled: false, take: () => "this en
 
 /** The keys of the machines let in. @type {Set<string>} */
 let keys = new Set();
-/** The connections let in, by their key. @type {Map<tls.TLSSocket, string>} */
+/** The phones let in. @type {import("./phone.js").Phone[]} */
+let phones = [];
+/** The connections let in, by their key, or their phone. @type {Map<Socket, string>} */
 const held = new Map();
-/** Those that have not shown they know the secret, the first to come first, with where each calls from. @type {Map<Socket, string>} */
+/** Those that have not shown they know a secret, the first to come first, with where each calls from. @type {Map<Socket, string>} */
 const strangers = new Map();
 /** Those that have, and shake hands, by where each calls from. @type {Map<string, Socket>} */
 const shaking = new Map();
@@ -35,6 +39,28 @@ const placeIn = (all, most, go) => all.slice(0, Math.max(0, all.length - most + 
 const say = (m) => void process.send?.(m);
 
 let listening = false;
+
+/**
+ * A connection let in, and no more of them by one `key` than `most`. @param {Socket} c @param {string} key @param {number} most
+ */
+const hold = (c, key, most) => {
+  placeIn([...held].filter(([, k]) => k === key), most, ([first]) => void (held.delete(first), first.destroy()));
+  held.set(c, key);
+  c.once("close", () => held.delete(c));
+  c.setNoDelay(true);
+  c.setKeepAlive(true, 30_000);
+};
+
+/** A phone's connection, handed on once it has said what it is for. @param {Socket} c @param {{ id: string, keys: import("./phone.js").LineKeys }} phone */
+function phoneIn(c, { id, keys: its }) {
+  hold(c, id, L.phone);
+  const late = setTimeout(() => c.destroy(), L.handshakeMs);
+  c.once("close", () => clearTimeout(late));
+  const line = phoneLine(c, its, ({ art, near }) => {
+    clearTimeout(late);
+    join(line, inner.open({ phone: id, address: c.remoteAddress ?? "", port: c.remotePort ?? 0, ...(art === 1 ? { art } : {}), ...(Number.isInteger(near) ? { near: Number(near) } : {}) }));
+  });
+}
 
 /** @param {{ key: string, cert: string, secret: string, port: number, host: string }} o */
 function listen({ key, cert, secret, port, host }) {
@@ -58,11 +84,7 @@ function listen({ key, cert, secret, port, host }) {
     shaking.delete(from(c));
     const theirs = c.isSessionReused() || c.getProtocol() !== "TLSv1.3" ? "" : keyOfPeer(c);
     if (!theirs || !keys.has(theirs)) return void c.destroy();
-    placeIn([...held].filter(([, k]) => k === theirs), L.held, ([first]) => void (held.delete(first), first.destroy()));
-    held.set(c, theirs);
-    c.once("close", () => held.delete(c));
-    c.setNoDelay(true);
-    c.setKeepAlive(true, 30_000);
+    hold(c, theirs, L.held);
     /** @type {import("./carrier.js").Stream} */
     let on;
     try {
@@ -88,9 +110,10 @@ function listen({ key, cert, secret, port, host }) {
       strangers.delete(c);
       if (shaking.get(who) === c) shaking.delete(who);
     });
-    void answer(c, secret, heard, L.knockMs).then((knows) => {
+    void answer(c, secret, heard, { phones: () => phones, ms: L.knockMs }).then((caller) => {
       strangers.delete(c);
-      if (!knows || c.destroyed) return void c.destroy();
+      if (!caller || c.destroyed) return void c.destroy();
+      if (caller !== "machine") return phoneIn(c, caller);
       /** @param {[string, Socket]} first */
       const drop = ([at, first]) => void (shaking.delete(at), first.destroy());
       placeIn([...shaking].filter(([at]) => at.startsWith(`${ip} `)), L.shakingEach, drop);
@@ -109,8 +132,9 @@ function listen({ key, cert, secret, port, host }) {
 process.on("message", (/** @type {any} */ m) => {
   if (Array.isArray(m?.keys)) {
     keys = new Set(m.keys);
+    phones = m.phones;
     // One that is the person's no more is hung up on.
-    for (const [c, k] of held) if (!keys.has(k)) c.destroy();
+    for (const [c, k] of held) if (!keys.has(k) && !phones.some(({ id }) => id === k)) c.destroy();
   }
   if (m?.listen && !listening) {
     listening = true;

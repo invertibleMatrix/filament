@@ -8,7 +8,9 @@ import { randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import net, { createServer } from "node:net";
 import { join } from "node:path";
+import tls from "node:tls";
 import { startApp } from "./helpers/app.js";
+import { dialPhone } from "./helpers/phone-line.js";
 import { until } from "./helpers/wait.js";
 import { createDoor } from "../src/services/link/door.js";
 import { introduce } from "../src/services/group/introduce.js";
@@ -64,6 +66,22 @@ describe("two whole Filaments, one away", () => {
     assert.match(row.near.url, /^https:\/\/127\.0\.0\.1:\d+$/);
     const state = (await ask(home)("/group")).json.link;
     assert.deepEqual([state.on, state.open, state.words, state.address], [true, true, "", OUTSIDE]);
+  });
+
+  test("a phone reads where home is let in from anywhere, comes in there as soon as it is paired, and no more once it is not", async () => {
+    const f = pinnedFetch(row.near.fingerprint);
+    const code = (await ask(home)("/remote/pair", { method: "POST", body: { scope: "full" } })).json.code;
+    const { token, device } = await (await f(`${row.near.url}/api/remote/claim`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code, name: "iPhone" }) })).json();
+    const headers = { authorization: `Bearer ${token}` };
+    const { line, listening } = await (await f(`${row.near.url}/api/remote/link?firewall=0`, { headers })).json();
+    assert.deepEqual(line, { address: OUTSIDE, name: "", port: 28443, print: row.near.fingerprint });
+    const c = tls.connect({ socket: await dialPhone(listening, token), rejectUnauthorized: false });
+    c.write(`GET /api/remote/me HTTP/1.1\r\nhost: 127.0.0.1\r\nconnection: close\r\nauthorization: Bearer ${token}\r\n\r\n`);
+    let said = "";
+    for await (const b of c) said += b;
+    assert.match(said, /^HTTP\/1\.1 200 /);
+    assert.equal((await ask(home)(`/remote/devices/${device.id}`, { method: "DELETE" })).status, 200);
+    await assert.rejects(dialPhone(listening, token), /hung up/);
   });
 
   test("a window's page and its artifacts are opened over it, each at a port here, with a sign-in alone", async () => {

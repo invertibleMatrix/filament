@@ -4,6 +4,8 @@
 // door of its own (door.js) and has its home's router hand a port on to it (open-port.js). It tells the person's own
 // machines where that is, over the calls they make each other anyway (services/group/keeper.js), and nobody else. Any of
 // them then dials it from wherever it is, by the key the group knows it by, and looks for the key the door was said to have.
+// A phone paired with this one reads the same of it as it reads its other addresses (GET /remote/link), and comes in by
+// its pairing (phone.js): each of its connections is one from the network, and is no line.
 //
 // One line carries whatever goes between the two, opened by either: the laptop in a hotel dials home, and home reaches
 // the laptop back over that same line. Two that cannot dial each other go by a third that both can: it joins their
@@ -56,15 +58,15 @@ const NEAR_MAX = 65_534;
 /** `near`: the port on the other machine's loopback this one is opened at. @typedef {(s: import("./carrier.js").Stream, from: { address: string, port: number, near: number }) => void} Take */
 /**
  * @param {{ group: import("../group/index.js").Group, settings: () => LinkSettings | undefined,
- *   take: Take, takeArt?: Take, print: () => string,
+ *   take: Take, takeArt?: Take, print: () => string, phones?: () => readonly import("./phone.js").Phone[],
  *   dataDir?: string, log?: (level: string, msg: string) => void, onMoved?: () => void, onLost?: (mark: string) => void, now?: () => number,
  *   door?: typeof createDoor, openPort?: typeof createOpenPort, dial?: (at: { host: string, port: number }) => net.Socket,
  *   resolve?: (name: string) => Promise<string[]>, restMs?: number }} o
  *   `take`: a stream of another machine's answered as a connection from the network is (lan-tls.js), `takeArt` as one to
- *   its artifacts' address; `print`: this machine's own certificate's fingerprint; `onMoved`: where it is reached, or who is on a line, is another; `onLost`:
+ *   its artifacts' address; `print`: this machine's own certificate's fingerprint; `phones`: the phones let in; `onMoved`: where it is reached, or who is on a line, is another; `onLost`:
  *   the last line with one of them is over, by its other end or the way between
  */
-export function createLink({ group, settings, take, takeArt = (s) => void s.destroy(), print, dataDir, log = () => {}, onMoved = () => {}, onLost = () => {}, now = () => Date.now(), door: makeDoor = createDoor, openPort = createOpenPort, dial = (at) => net.connect(at), resolve = (name) => lookup(name, { all: true, family: 4 }).then((all) => all.map((a) => a.address)), restMs = REST_MS }) {
+export function createLink({ group, settings, take, takeArt = (s) => void s.destroy(), print, phones = () => [], dataDir, log = () => {}, onMoved = () => {}, onLost = () => {}, now = () => Date.now(), door: makeDoor = createDoor, openPort = createOpenPort, dial = (at) => net.connect(at), resolve = (name) => lookup(name, { all: true, family: 4 }).then((all) => all.map((a) => a.address)), restMs = REST_MS }) {
   const file = dataDir ? joined(dataDir, LINK_FILE) : "";
   /** Kept between starts: the door's own key and secret, made as it first opens, the outside port, the port here each machine is reached at, when one last came in from outside, and by which port the router said it had not opened. @type {{ door: string, secret: string, port: import("./open-port.js").Kept, near: Record<string, number>, reachedAt: number, byHand: number }} */
   const kept = { door: "", secret: "", port: {}, near: {}, reachedAt: 0, byHand: 0 };
@@ -332,6 +334,14 @@ export function createLink({ group, settings, take, takeArt = (s) => void s.dest
     near.delete(mark);
   };
 
+  /** One of them came in from outside this home: what says that the router, and whatever stands before it, let it through. @param {string} address */
+  const cameIn = (address) => {
+    const p = ports.state();
+    const byHand = p.open ? 0 : p.outside;
+    if (kindOfAddress(address) !== "outside" || address === p.address || (now() - kept.reachedAt <= 60_000 && kept.byHand === byHand)) return;
+    Object.assign(kept, { reachedAt: now(), byHand });
+    save();
+  };
   /** The door's own state, and the router's. */
   const door = makeDoor({
     log,
@@ -342,14 +352,13 @@ export function createLink({ group, settings, take, takeArt = (s) => void s.dest
     onCaller: ({ key, address, port, stream }) => {
       const mark = markOf(key);
       if (!own(mark)) return void stream.destroy();
-      // From outside this home: what says that the router, and whatever stands before it, let it through.
-      const p = ports.state();
-      const byHand = p.open ? 0 : p.outside;
-      if (kindOfAddress(address) === "outside" && address !== p.address && (now() - kept.reachedAt > 60_000 || kept.byHand !== byHand)) {
-        Object.assign(kept, { reachedAt: now(), byHand });
-        save();
-      }
+      cameIn(address);
       hold(mark, stream, false, { address, port }).catch(() => {});
+    },
+    onPhone: ({ phone, address, port, art, near, stream }) => {
+      if (stopped || !phones().some(({ id }) => id === phone)) return void stream.destroy();
+      cameIn(address);
+      (art ? takeArt : take)(stream, { address, port, near: near > 0 && near <= NEAR_MAX ? near : 0 });
     },
   });
   const inside = () => (Number.isInteger(settings()?.port) ? Number(settings()?.port) : LINK_PORT);
@@ -374,7 +383,7 @@ export function createLink({ group, settings, take, takeArt = (s) => void s.dest
   const reckon = () => {
     if (!started || stopped) return;
     const all = group.members().filter((m) => own(m.mark));
-    door.admit(all.map((m) => m.key));
+    door.admit(all.map((m) => m.key), phones());
     const marks = new Set(all.map((m) => m.mark));
     for (const [mark, list] of lines) if (!marks.has(mark)) for (const l of list) l.carrier.close("that machine is not one of yours any more");
     for (const [s, mark] of passed) if (!marks.has(mark)) s.destroy();
@@ -425,6 +434,8 @@ export function createLink({ group, settings, take, takeArt = (s) => void s.dest
     },
     /** The settings were saved. */
     apply,
+    /** A phone was paired, or is let in no more. */
+    look: reckon,
     /** What this machine says of itself to one of the person's own. @returns {Told} */
     said: () => {
       const { address, outside } = ports.state();

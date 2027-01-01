@@ -513,6 +513,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     take: (stream, from) => lan.take(stream, from),
     takeArt: (stream, from) => artLan.take(stream, from),
     print: () => lan.print(),
+    phones: () => devices.phones(),
     dataDir,
     log,
     onMoved: () => {
@@ -523,6 +524,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     onLost: (mark) => groupKeeper.lost(mark),
     ...(overrides.link ?? {}),
   });
+  devices.onRevoke(() => link.look());
   const groupKeeper = createGroupKeeper({
     link,
     group,

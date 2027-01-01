@@ -2,7 +2,7 @@
 import type { Fault, Machine, Reply } from "../../modules/filament-transport";
 import type { IconName } from "../look/shapes";
 import type { Standing } from "../wire/line";
-import { hostOf, onTailnet } from "./link";
+import { fromAnywhere, hostOf, onTailnet } from "./link";
 
 /** `again`: the same may be tried once more. `code`: the code is spent. `old`: the one kept here is to be forgotten first. */
 export type Next = "again" | "code" | "old";
@@ -51,8 +51,8 @@ export function refused(reply: Reply, name: string, now = Date.now()) {
 }
 
 export const may = (scope: Machine["scope"]) => (scope === "full" ? "Does everything there that you can" : "Looks there, and changes nothing");
-export const placeOf = (origin: string) => (onTailnet(origin) ? "On your tailnet" : "On the network");
-const by = (origin: string) => (onTailnet(origin) ? "on your tailnet" : "on the network");
+export const placeOf = (origin: string) => (fromAnywhere(origin) ? "From anywhere" : onTailnet(origin) ? "On your tailnet" : "On the network");
+const by = (origin: string) => placeOf(origin).replace(/^./, (first) => first.toLowerCase());
 /** Drawn by its name, which is all a computer says of itself. */
 export const iconOf = (name: string): IconName => (/book|laptop/i.test(name) ? "laptop" : /server|cloud|vps/i.test(name) ? "server" : "monitor");
 

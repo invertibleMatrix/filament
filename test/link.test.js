@@ -256,9 +256,9 @@ test("strangers who fill the door keep no machine of the person's out, and a cal
   const wire = [];
   /** @type {Set<string>} */
   const heard = new Set();
-  /** @type {boolean[]} */
+  /** @type {any[]} */
   const knows = [];
-  const door = createServer((c) => void (c.on("error", () => {}), answer(c, secret, heard, 2000).then((is) => (knows.push(is), c.end()))));
+  const door = createServer((c) => void (c.on("error", () => {}), answer(c, secret, heard, { ms: 2000 }).then((is) => (knows.push(is), c.end()))));
   await new Promise((r) => door.listen(0, "127.0.0.1", () => r(undefined)));
   stops.push(() => door.close());
   const at = /** @type {net.AddressInfo} */ (door.address()).port;
@@ -268,13 +268,13 @@ test("strangers who fill the door keep no machine of the person's out, and a cal
   await knock(first, secret);
   net.connect(at, "127.0.0.1").on("error", () => {}).write(wire[0]);
   await until(() => knows.length === 2, "both heard");
-  assert.deepEqual(knows, [true, false]);
+  assert.deepEqual(knows, ["machine", null]);
 });
 
 test("a machine holds a few connections at the door, the newest: one that takes more loses its first", async () => {
   const [pc, mac] = await Promise.all([machine("pc", { address: "81.2.71.3" }), machine("mac")]);
   together(pc, mac);
-  /** @type {boolean[]} */
+  /** @type {any[]} */
   const over = [];
   for (let i = 0; i < 6; i++) {
     const c = tls.connect({ socket: await reach(pc.link.state().listening, pc.link.said().secret), ...linkIdentity(mac.group.machineKey()), rejectUnauthorized: false });

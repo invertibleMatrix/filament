@@ -9,6 +9,7 @@
 // Who comes in is not decided here: that is TLS's, by the keys its two ends hold (door-rules.js). Whoever sits on the
 // way between them may pass a call on, or say one again once the door was started anew, and learn their public keys so.
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { phoneOf } from "./phone.js";
 
 const ONCE = 16;
 const PROOF = 32;
@@ -52,16 +53,21 @@ export async function knock(socket, secret, ms = KNOCK_MS) {
 }
 
 /**
- * The door: whether the one that called knows the secret; it is told that the door does. A call heard before is none:
- * whoever watched the way may say it again.
- * @param {import("node:net").Socket} socket @param {string} secret @param {Set<string>} heard @param {number} [ms]
+ * The door: who called, "machine" for one that knows the secret, or the phone it is (phone.js), told that the door knows
+ * as much; null for anyone else. A call heard before is none: whoever watched the way may say it again.
+ * @param {import("node:net").Socket} socket @param {string} secret @param {Set<string>} heard
+ * @param {{ phones?: () => readonly import("./phone.js").Phone[], ms?: number }} [o]
+ * @returns {Promise<"machine" | { id: string, keys: import("./phone.js").LineKeys } | null>}
  */
-export async function answer(socket, secret, heard, ms = KNOCK_MS) {
+export async function answer(socket, secret, heard, { phones = () => [], ms = KNOCK_MS } = {}) {
   const call = await hear(socket, ONCE + PROOF, ms).catch(() => null);
-  const once = call?.subarray(0, ONCE);
-  if (!call || !once || !timingSafeEqual(call.subarray(ONCE), proof(secret, "caller", once)) || heard.has(once.toString("hex"))) return false;
+  if (!call) return null;
+  const [once, said] = [call.subarray(0, ONCE), call.subarray(ONCE)];
+  const machine = timingSafeEqual(said, proof(secret, "caller", once));
+  const phone = machine ? null : phoneOf(once, said, phones());
+  if (!(machine || phone) || heard.has(once.toString("hex"))) return null;
   heard.add(once.toString("hex"));
   if (heard.size > HEARD_MOST) heard.delete(/** @type {string} */ (heard.values().next().value));
-  socket.write(proof(secret, "door", once));
-  return true;
+  socket.write(phone ? phone.answer : proof(secret, "door", once));
+  return phone ? { id: phone.id, keys: phone.keys } : "machine";
 }

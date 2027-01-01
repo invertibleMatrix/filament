@@ -11,7 +11,7 @@ import { doneTap } from "../parts/feel";
 import { Item, Line, Note, Well, Wrong } from "../parts/Group";
 import { Sheet, SheetScroll, useSheet } from "../parts/Sheet";
 import { useToast } from "../parts/Toast";
-import { codeOf, hostOf, isCode, onTailnet, printLines, readAddress, readScan, type Link } from "./link";
+import { codeOf, fromAnywhere, hostOf, isCode, onTailnet, printLines, readAddress, readScan, type Link } from "./link";
 import type { Who } from "./machines";
 import { useMachines, useMine } from "./mine";
 import { Scan } from "./Scan";
@@ -167,7 +167,7 @@ function Paired({ machine: was, onMore }: { machine: Machine; onMore: () => void
     <>
       <Ways machine={machine} />
       {about?.old ? <Wrong words="Its Filament is too old for this app. Update it there, and its chats come here." />
-        : about && machine.scope === "full" && !machine.origins.some(onTailnet) ? <Note>It is reached on its own network alone. To reach it from anywhere, turn on Over Tailscale in Settings › Machines there.</Note>
+        : about && machine.scope === "full" && !machine.origins.some((origin) => onTailnet(origin) || fromAnywhere(origin)) ? <Note>It is reached on its own network alone. To reach it while you are out, turn on From anywhere or Over Tailscale in Settings › Machines there.</Note>
         : null}
       <View style={styles.acts}>
         <Button grow onPress={onMore}>Pair another</Button>

@@ -9,7 +9,7 @@ export type Machine = { id: string; device: string; scope: "full" | "view"; name
 /** `headers` by their names in lower case. `file`: where the answer was kept, for one asked for as a file. */
 export type Reply = { status: number; headers: Record<string, string>; body: string; file: string | null };
 export type Ask = {
-  /** Which of the machine's origins to go by. */
+  /** Which of the machine's origins to go by: `https://…`, or `line://host:port`, its home's door from anywhere. */
   origin: string;
   method?: string;
   path: string;
@@ -58,6 +58,8 @@ export type SocketEvent = { id: string } & (
 
 /** Each call and socket goes by an id of the caller's, used by one at a time. */
 export type Transport = {
+  /** Whether it comes in at a machine's home from anywhere (`line://`). */
+  lines?: boolean;
   /** What the person calls this phone. */
   phone(): Promise<string>;
   /** The fingerprint of the certificate shown at an address, to be compared by the person. Nothing is asked there. */

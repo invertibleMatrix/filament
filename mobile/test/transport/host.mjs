@@ -4,7 +4,14 @@ import { constants, generateKeyPairSync, randomBytes } from "node:crypto";
 import { once } from "node:events";
 import http from "node:http";
 import https from "node:https";
+import net from "node:net";
 import { fingerprintOf, selfSigned } from "../../../src/core/x509.js";
+import { proofByToken } from "../../../src/services/devices.js";
+import { createDoor } from "../../../src/services/link/door.js";
+import { linkIdentity } from "../../../src/services/link/door-rules.js";
+import { makeSecret } from "../../../src/services/link/knock.js";
+import { makeKey, publicOf } from "../../../src/services/group/keys.js";
+import { join } from "../../../src/services/streams.js";
 import { WsDecoder, wsCloseFrame, wsHandshake, wsPongFrame, wsTextFrame } from "../../../src/http/ws.js";
 
 const newKey = () => generateKeyPairSync("ec", { namedCurve: "P-256" });
@@ -48,6 +55,7 @@ async function answer(req, res) {
     if (claimed) return say(200, claimed);
     const token = "fdt_" + randomBytes(32).toString("base64url");
     tokens.set(token, "device-" + ++devices);
+    letIn();
     return say(200, { token, machine, device: { id: tokens.get(token), name, scope: "full" } });
   }
   if (!tokens.has(tokenOf(req))) return say(403, { error: "pair this device" }, { "x-filament-stranger": "1" });
@@ -117,11 +125,24 @@ server.listen(0, "127.0.0.1");
 await once(server, "listening");
 const { port } = server.address();
 
+// Its home's door, which the phone comes in by from anywhere: Filament's own, leading to the machine above.
+const own = makeKey().private;
+const door = createDoor({
+  host: "127.0.0.1",
+  onCaller: ({ stream }) => stream.destroy(),
+  onPhone: ({ stream }) => (count("lines"), join(net.connect(port, "127.0.0.1"), stream)),
+});
+function letIn() {
+  door.admit([], [...tokens].map(([token, id]) => ({ id, secret: proofByToken(token, "phone line") })));
+}
+await door.open({ port: 0, secret: makeSecret(), ...linkIdentity({ public: publicOf(own), private: own }) });
+while (!door.state().port) await new Promise((r) => setTimeout(r, 20));
+
 const TELL = {
   "/counts": () => counts,
   "/fresh": async () => (await cutAll(), (counts = {})),
   "/cut": cutAll,
-  "/revoke": () => tokens.clear(),
+  "/revoke": () => (tokens.clear(), letIn()),
   "/tokens": () => tokens.size,
   "/claims-deep": () => (claimed = "[".repeat(60_000)),
   "/claims-large": () => (claimed = " ".repeat(100_000)),
@@ -138,6 +159,6 @@ const TELL = {
 const told = http.createServer(async (req, res) => res.end(JSON.stringify((await TELL[req.url]()) ?? null)));
 told.listen(0, "127.0.0.1");
 await once(told, "listening");
-console.log(JSON.stringify({ origin: `https://127.0.0.1:${port}`, print: fingerprintOf(tls.cert), told: `http://127.0.0.1:${told.address().port}` }));
+console.log(JSON.stringify({ origin: `https://127.0.0.1:${port}`, line: `line://127.0.0.1:${door.state().port}`, print: fingerprintOf(tls.cert), told: `http://127.0.0.1:${told.address().port}` }));
 // It goes with whoever started it.
 process.stdin.on("close", () => process.exit(0)).resume();

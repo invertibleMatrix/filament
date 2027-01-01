@@ -16,6 +16,7 @@ import { createHash, createHmac, randomBytes, randomInt, randomUUID } from "node
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { same } from "../core/hash.js";
+import { PHONE_LINE } from "./link/phone.js";
 import { cleanName } from "./machine.js";
 import { replaceFileSync } from "../files/replace-file.js";
 
@@ -485,6 +486,12 @@ export function createDevices({ dataDir = null, now = () => Date.now(), log = ()
       const d = devices.find((x) => x.id === id && x.revokedAt == null);
       return d ? tokenProof(d.hash, text) : "";
     },
+    /**
+     * The phones, which come in from anywhere each by a secret made from its token (services/link/phone.js): every full
+     * device that is no browser's, and that no machine of the group's came in by. @returns {import("./link/phone.js").Phone[]}
+     */
+    phones: () =>
+      devices.filter((x) => x.scope === "full" && x.revokedAt == null && x.kind !== "browser" && !x.here && !x.of && !x.member).map((x) => ({ id: x.id, secret: tokenProof(x.hash, PHONE_LINE) })),
     /** The id of the Filament a device is another machine's of: its own, or, an agents' device's, its full device's. "" for none. @param {string} id */
     machineOf(id) {
       const d = devices.find((x) => x.id === id);

@@ -18,7 +18,9 @@ const SHAPE = /^(?:(https?):\/\/)?(\[[0-9a-f:.]+\]|[^\s/?#:@[\]\\]+)(?::(\d{1,5}
 
 /** On the tailnet an authority vouches for the certificate, and the connection checks it as any site's. */
 export const onTailnet = (origin: string) => /^https:\/\/[^/:]+\.ts\.net(:|$)/i.test(origin);
-export const hostOf = (origin: string) => origin.replace(/^https:\/\//, "").replace(/:\d+$/, "");
+/** One that is its home's door, from anywhere (src/services/link/phone.js). */
+export const fromAnywhere = (origin: string) => origin.startsWith("line://");
+export const hostOf = (origin: string) => origin.replace(/^(?:https|line):\/\//, "").replace(/:\d+$/, "");
 
 /** A code as the computer writes it, while it is typed too. */
 export function codeOf(text: string) {

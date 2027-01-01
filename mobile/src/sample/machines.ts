@@ -30,6 +30,7 @@ const SAID: Record<string, unknown> = {
   "/api/remote/me": { desk: ["feed", "marks-unread"] },
   "/api/remote/lan?firewall=0": { listening: { port: 20343 }, addresses: [LAN], fingerprint: PRINT, hostOnly: null },
   "/api/remote/tailscale": { address: TAILNET },
+  "/api/remote/link?firewall=0": { line: { address: "203.0.113.7", name: "", port: 24518, print: PRINT } },
 };
 
 /** @param paired whether the three are paired with as the app begins @param asks whether one chat waits for something of every kind */
@@ -169,6 +170,7 @@ export function sampleTransport(paired = true, asks = false): Transport {
     return {};
   }
   return {
+    lines: true,
     phone: async () => "Galaxy S22 Ultra",
     certificate: () => after(500, PRINT),
     look: () => after(500, reply({ id: "studio", name: "Mac Studio", protocol: 1, protocolLowest: 1 })),

@@ -24,8 +24,8 @@ let package = Package(name: "FilamentTransport", platforms: [.macOS(.v13), .iOS(
 );
 const host = spawn(process.execPath, [at("host.mjs")], { stdio: ["pipe", "pipe", "inherit"] });
 const [line] = await once(createInterface(host.stdout), "line");
-const { origin, told } = JSON.parse(line);
-const tests = spawn("swift", ["test", "--package-path", scratch], { stdio: "inherit", env: { ...process.env, FILAMENT_HOST: origin, FILAMENT_TOLD: told } });
+const { origin, line: anywhere, told } = JSON.parse(line);
+const tests = spawn("swift", ["test", "--package-path", scratch], { stdio: "inherit", env: { ...process.env, FILAMENT_HOST: origin, FILAMENT_LINE: anywhere, FILAMENT_TOLD: told } });
 const [code] = await once(tests, "close");
 host.stdin.end();
 rmSync(scratch, { recursive: true, force: true });

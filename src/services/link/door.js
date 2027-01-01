@@ -1,6 +1,6 @@
 // @ts-check
 // Where the person's machines come in from anywhere (12-25): a port listened at by a process of its own (door-child.js),
-// which lets in the keys it is told and hands each connection on over the pipe between the two. That process is all a
+// which lets in the keys and the phones it is told and hands each connection on over the pipe between the two. That process is all a
 // stranger can reach; one that ends is started again, a little later each time.
 import { fork } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -21,12 +21,13 @@ const envOf = () => {
 };
 
 /** A machine let in: its key, where it called from, and its connection. @typedef {{ key: string, address: string, port: number, stream: import("./carrier.js").Stream }} Caller */
+/** A phone let in: its device here, where it called from, whether this is for an artifact (`art`) of the port its own loopback has for this machine (`near`), and its connection. @typedef {{ phone: string, address: string, port: number, art: boolean, near: number, stream: import("./carrier.js").Stream }} PhoneIn */
 
 /**
- * @param {{ onCaller: (c: Caller) => void, onMoved?: () => void, log?: (level: string, msg: string) => void, host?: string, againMs?: readonly number[] }} o
+ * @param {{ onCaller: (c: Caller) => void, onPhone?: (c: PhoneIn) => void, onMoved?: () => void, log?: (level: string, msg: string) => void, host?: string, againMs?: readonly number[] }} o
  *   `onMoved`: it listens now, or no more; `host`: where it listens, every address of this machine's (tests: loopback)
  */
-export function createDoor({ onCaller, onMoved = () => {}, log = () => {}, host = "0.0.0.0", againMs = AGAIN_MS }) {
+export function createDoor({ onCaller, onPhone = (c) => void c.stream.destroy(), onMoved = () => {}, log = () => {}, host = "0.0.0.0", againMs = AGAIN_MS }) {
   /** @type {import("node:child_process").ChildProcess | null} */
   let child = null;
   /** What it is to do, while it is on. @typedef {{ port: number, key: string, cert: string, secret: string }} Opened */
@@ -34,6 +35,8 @@ export function createDoor({ onCaller, onMoved = () => {}, log = () => {}, host 
   let want = null;
   /** @type {readonly string[]} */
   let keys = [];
+  /** @type {readonly import("./phone.js").Phone[]} */
+  let phones = [];
   let listening = 0;
   let error = "";
   /** It could not listen: the port may be another program's. */
@@ -94,11 +97,13 @@ export function createDoor({ onCaller, onMoved = () => {}, log = () => {}, host 
       dialled: true,
       pingMs: 60_000,
       deadMs: Infinity,
-      take: ({ key, address, port }) => (typeof key === "string" && keys.includes(key) ? (stream) => onCaller({ key, address: String(address), port: Number(port), stream }) : "that machine is let in no more"),
+      take: ({ key, phone, address, port, art, near }) =>
+        phones.some(({ id }) => id === phone) ? (stream) => onPhone({ phone: String(phone), address: String(address), port: Number(port), art: art === 1, near: Number(near) || 0, stream })
+        : (typeof key === "string" && keys.includes(key) ? (stream) => onCaller({ key, address: String(address), port: Number(port), stream }) : "that machine is let in no more"),
     });
     c.on("message", (/** @type {any} */ m) => {
       if (child !== c) return;
-      if (m?.ready) c.send({ keys, listen: { ...it, host } });
+      if (m?.ready) c.send({ keys, phones, listen: { ...it, host } });
       else if (m?.listening) say(m.listening);
       else if (m?.failed) {
         say(0, m.failed === "in use" ? `port ${it.port} is in use by another program: choose another` : `it could not listen on port ${it.port}: ${m.failed}`, true);
@@ -119,11 +124,11 @@ export function createDoor({ onCaller, onMoved = () => {}, log = () => {}, host 
   return {
     /** Where it listens, 0 for nowhere; why not, "" for no reason, and whether that is that it could not; its process, 0 for none. */
     state: () => ({ port: listening, error, refused, pid: child?.pid ?? 0 }),
-    /** The keys let in: one left out is hung up on. @param {readonly string[]} list */
-    admit(list) {
-      if (list.length === keys.length && list.every((k) => keys.includes(k))) return;
-      keys = [...list];
-      child?.connected && child.send({ keys });
+    /** The keys let in, and the phones: one left out is hung up on. @param {readonly string[]} list @param {readonly import("./phone.js").Phone[]} [also] */
+    admit(list, also = []) {
+      if (JSON.stringify([list, also]) === JSON.stringify([keys, phones])) return;
+      [keys, phones] = [[...list], [...also]];
+      child?.connected && child.send({ keys, phones });
     },
     /** Listens at a port with the door's certificate and secret; asked for another, it is started anew. @param {Opened} o */
     async open(o) {

@@ -10,6 +10,7 @@ import { NEW } from "../chat/fresh";
 import { ListsProvider, type Acts } from "../chats/desk";
 import type { Chat } from "../chats/types";
 import { chatKey } from "../../../src/ui/rules/family.js";
+import { fromAnywhere } from "../machines/link";
 import { useMine } from "../machines/mine";
 import { useDeep } from "../move/Deep";
 import { usePages } from "../move/Pages";
@@ -114,7 +115,8 @@ export function Lists({ children }: { children: ReactNode }) {
       "copy-path": (chat) => copy(doing.about(chat).folder, "the path"),
       "copy-chat-path": (chat) => {
         const line = wire.at(chat.machine);
-        copy(`${line?.standing.get().way ?? line?.machine().origins[0] ?? ""}/ui/harness.html${routeFor("task", { id: chat.chain })}`, "the chat path");
+        const at = [line?.standing.get().way, ...(line?.machine().origins ?? [])].find((way) => way && !fromAnywhere(way));
+        copy(`${at ?? ""}/ui/harness.html${routeFor("task", { id: chat.chain })}`, "the chat path");
       },
       "copy-id": (chat) => copy(chat.chain, "the session ID"),
     };

@@ -86,7 +86,7 @@ test("Funnel stays said beside an error of Tailscale's: anyone on the internet s
 test("from anywhere is said as it is: off, asking the router, what is in the way, open with none in yet, and one that came in from outside", async () => {
   const shut = { open: false, fix: true, words: "Windows Firewall lets nothing reach port 20348 yet." };
   for (const [link, list, words] of /** @type {[any, any[], string][]} */ ([
-    [null, ["Open to nothing else", "off"], "Off: turn on so your own machines reach this computer from anywhere, through your router"],
+    [null, ["Open to nothing else", "off"], "Off: turn on so your own machines and phones reach this computer from anywhere, through your router"],
     [{ ...LINK, listening: 0, open: false, outside: 0, firewall: null }, ["Reading how it is reached…", "off"], "Asking your router for a port…"],
     [{ ...LINK, open: false, words: "no router here opens a port by itself" }, ["Not reachable yet", "warn"], "No router here opens a port by itself"],
     [{ ...LINK, behind: "shared" }, ["Not reachable yet", "warn"], "Your provider shares one address between homes, so nothing gets in from outside: use Tailscale"],

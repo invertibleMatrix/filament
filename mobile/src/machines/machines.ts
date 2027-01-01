@@ -4,7 +4,7 @@ import type { Fault, Machine, Transport } from "../../modules/filament-transport
 import { createStore, type Reads } from "../store/store";
 import { saysOut, type Line } from "../wire/line";
 import type { Wire } from "../wire/wire";
-import { onTailnet, type Link } from "./link";
+import { fromAnywhere, onTailnet, type Link } from "./link";
 import { refused, Trouble, unmet, unpaired } from "./words";
 
 /** The wire this app speaks, and the oldest it still does: src/services/machine.js protocolGap. */
@@ -97,16 +97,18 @@ export function createMachines({ transport, wire }: { transport: Transport; wire
   }
   /** Where else it answers, kept; and the system it runs, which it says with that. */
   async function learnWays(line: Line, read: (path: string) => Promise<any>): Promise<string | undefined> {
-    const [lan, tail] = await Promise.all([read("/api/remote/lan?firewall=0"), read("/api/remote/tailscale")]);
+    const [lan, tail, home] = await Promise.all([read("/api/remote/lan?firewall=0"), read("/api/remote/tailscale"), transport.lines ? read("/api/remote/link?firewall=0") : null]);
     const { id, origins } = line.machine();
     const opens = lan?.listening && !lan.hostOnly && lan.fingerprint;
-    const near: string[] = lan ? (opens ? lan.addresses : []) : origins.filter((way) => !onTailnet(way));
+    const near: string[] = lan ? (opens ? lan.addresses : []) : origins.filter((way) => !onTailnet(way) && !fromAnywhere(way));
     // A name on the tailnet is kept where Tailscale is off there for now: from afar it is the one way back.
     const far = tail?.address ? [tail.address] : origins.filter(onTailnet);
+    const { address, name, port, print } = home?.line ?? {};
+    const away: string[] = home ? [address, name].filter(Boolean).map((host) => `line://${host}:${port}`) : origins.filter(fromAnywhere);
     const way = line.standing.get().way;
-    const all = [...new Set([...near, ...far, ...(way ? [way] : [])])];
+    const all = [...new Set([...near, ...far, ...(way ? [way] : []), ...away])];
     if (all.length && !same(all, origins)) {
-      const machine = await transport.keep(id, all, opens ? lan.fingerprint : null);
+      const machine = await transport.keep(id, all, opens ? lan.fingerprint : print ?? null);
       put((now.get().all ?? []).map((was) => (was.id === id ? machine : was)));
     }
     return (tail ?? lan)?.platform;

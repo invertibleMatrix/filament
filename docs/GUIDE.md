@@ -355,6 +355,9 @@ panes and views. A tablet shows the list beside the chat where both fit.
     your machines were told, so whoever scans the internet learns nothing of what stands there; then, over TLS 1.3, it
     hangs up on every one that does not prove the key of one of your machines. One let in still needs its sign-in here,
     as on your network. A machine you remove is cut off at once.
+  - *Your phone:* the Filament app on a phone paired here with full access comes in by it too, with nothing to set up
+    there: it learns this address while it is connected, so open it once after you turn this on. It proves its own
+    pairing at the door, and forgetting the phone cuts it off.
   - *When it is used:* last, where neither the home network, the tailnet nor another way answers. A machine reached so
     says **from anywhere** beside its name. Your machines hear this home's address and port from this one by themselves,
     so let each of them meet it once after you turn this on.
