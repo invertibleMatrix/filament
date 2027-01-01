@@ -226,8 +226,7 @@ describe("the asks route, on one Filament", () => {
     const j = await said.json();
     assert.equal(said.status, 200, JSON.stringify(j));
     assert.match(wordsOf(j), /^DONE: .*a darker one/s, "the words alone answered it");
-    // A sub-agent's question, asked as a sub-agent on another machine asks the person (subagents.js `remoteTurn`): its
-    // turn waits on its model meanwhile.
+    // A sub-agent's question to the person: its turn waits on its model meanwhile.
     const chat = await c.create();
     const spawn = await local(shim)(`${c.S(chat)}/subagents`, { method: "POST", body: { prompt: "SLOW sub-question", description: "Wait" } });
     const sj = await spawn.json();
@@ -236,7 +235,7 @@ describe("the asks route, on one Filament", () => {
     await until(() => up.received.some((x) => x.kind === "anthropic" && /SLOW sub-question/.test(JSON.stringify(x.body?.messages))), "the sub-agent's model call", { timeoutMs: 20_000 });
     const reg = /** @type {any} */ (shim.app).subagents;
     let settled = false;
-    const answered = reg.ask(sid, { tool: "ask", args: "", question: "Which colour?", machine: "Workstation", kind: "question", options: ["red", "blue"] }).then((/** @type {any} */ x) => ((settled = true), x));
+    const answered = reg.ask(sid, { tool: "ask", args: "", question: "Which colour?", kind: "question", options: ["red", "blue"] }).then((/** @type {any} */ x) => ((settled = true), x));
     const ask = await until(async () => (await c.asks(chat)).find((x) => x.from === sid) || null, "the sub-agent's question", { timeoutMs: 20_000 });
     assert.deepEqual([ask.id, ask.kind, ask.options], [`${sid}.1`, "question", [{ id: "1", label: "red" }, { id: "2", label: "blue" }]]);
     const no = await c.answer(chat, ask.id, { choice: "2", words: "a darker one" });
@@ -246,7 +245,7 @@ describe("the asks route, on one Filament", () => {
     assert.deepEqual((await c.asks(chat)).map((/** @type {any} */ x) => x.id), [ask.id], "it waits still");
     const chose = await c.answer(chat, ask.id, { choice: "2" });
     assert.deepEqual([chose.status, await chose.json()], [200, { ok: true, id: ask.id, from: sid }]);
-    assert.deepEqual(await answered, { text: "blue", modeSwitch: false, choice: "2" }, "the choice alone answered it");
+    assert.deepEqual(await answered, { text: "blue", modeSwitch: false }, "the choice alone answered it");
     assert.equal(reg.stop(sid, { from: "filament" }).ok, true);
     await until(() => reg.get(sid)?.status !== "running", "the sub-agent's stop", { timeoutMs: 20_000 });
   });

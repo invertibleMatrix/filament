@@ -56,7 +56,7 @@ const OLD = /\b([Tt]his|[Oo]ld|[Ll]ater) tasks?\b|\b[Nn]ew task\b|\btask's (firs
 const TASKS_OWN = new Set(["harness/views/task-graph.js", "harness/space/board.js"]);
 const OWN_STRINGS = new Set([
   "harness/conversation/tools/render.js: Task",
-  "harness/lib/agent-cards.js: Task",
+  "harness/lib/agent-facts.js: Task",
   // The Space's board under its head, Tasks, with New task… (HarnessV4_Space_Plan S1)
   "harness/space/space.js: Tasks",
   "harness/space/space.js: New task…",

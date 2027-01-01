@@ -3490,7 +3490,7 @@ const BUDGET = 10_000;
 test("the registry holds ended conversations to KEPT_CHARS, about 150 MB of heap, unless told another", () => {
   assert.equal(KEPT_CHARS, 100_000_000);
   const subagents = readFileSync(new URL("../src/app/agent/subagents.js", import.meta.url), "utf8");
-  assert.match(subagents, /remoteWait = undefined, keptChars = KEPT_CHARS, /);
+  assert.match(subagents, / keptChars = KEPT_CHARS, /);
 });
 
 // (fails before: yes — the registry kept every ended sub-agent's conversation whole, a hundred of them: a lead's twelve
@@ -3608,7 +3608,7 @@ test("what a graph holds counts for nothing against the budget, and a graph's wo
   assert.deepEqual(r, { ok: false, error: `sub-agent ${workers[0]} can't go on with its task: Filament let its conversation go to keep its memory bounded` });
   assert.equal(registry.resumable(workers[1], "c1"), null, "one that kept its conversation goes on in it");
   const subagents = readFileSync(new URL("../src/app/agent/subagents.js", import.meta.url), "utf8");
-  assert.match(subagents, /sa\.convo = \[\];\s+sa\.promptAccepted = false;\s+sa\.lastPrompt = null;\s+if \(sa\.remote\) sa\.remote\.held = 0;\s+else sa\.restored = "let-go";/, "one on another machine sends its next message there whole");
+  assert.match(subagents, /sa\.convo = \[\];\s+sa\.promptAccepted = false;\s+sa\.lastPrompt = null;\s+sa\.restored = "let-go";/, "its next message starts fresh");
 });
 
 // (fails before: no — a graph task's record is its graph, and a session that keeps no threads refuses in words)

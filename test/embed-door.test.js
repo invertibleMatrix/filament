@@ -497,14 +497,15 @@ describe("a visitor's chat", () => {
     await h.t.api(`${S(own)}/settings`, { method: "PATCH", body: { patch: on } });
     await h.t.api(`${S(chat)}/settings`, { method: "PATCH", body: { patch: on } });
     await say(own, "hello");
-    const [ownTools, ownAgent] = [toolsOf(), h.up.received.at(-1)?.body.tools.find((/** @type {any} */ t) => t.name === "agent")];
+    const withMachine = () => h.up.received.at(-1)?.body.tools.filter((/** @type {any} */ t) => t.input_schema?.properties?.machine).map((/** @type {any} */ t) => t.name);
+    const [ownTools, ownMachines] = [toolsOf(), withMachine()];
     await say(chat, "hello");
-    const [tools, agent] = [toolsOf(), h.up.received.at(-1)?.body.tools.find((/** @type {any} */ t) => t.name === "agent")];
+    const [tools, machines] = [toolsOf(), withMachine()];
     const reach = ["artifact", "space", "flow", "thread", "secret"];
     assert.ok(ownTools.includes("artifact") && ownTools.includes("thread"), ownTools.join(" "));
     assert.deepEqual(tools.filter((/** @type {string} */ t) => reach.includes(t) || /memory/.test(t)), []);
-    assert.ok(ownAgent.input_schema.properties.machine);
-    assert.equal(agent.input_schema.properties.machine, undefined);
+    assert.ok(ownMachines.includes("thread"), ownMachines.join(" "));
+    assert.deepEqual(machines, []);
     assert.equal(h.archive.settingsSnapshot ? JSON.parse(await (await h.t.api(`${S(chat)}/settings`)).text()).flat["privacy.learn"] : false, false);
   });
 

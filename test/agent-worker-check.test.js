@@ -158,7 +158,7 @@ describe("generic agent tool: check + 2x auto-bounce", () => {
     await assert.rejects(h.call({ description: "x", prompt: "y", check: ["npm install"] }), /installs packages/);
     await assert.rejects(h.call({ description: "x", prompt: "y", check: ["npm test; true"] }), /joins its parts with ;/);
     await assert.rejects(h.call({ description: "x", prompt: "y", check: ["rm foo"] }), /refused by this session's rule/);
-    await assert.rejects(h.call({ description: "x", prompt: "y", machine: "mac", check: ["npm test"] }), /check runs in a local worktree/);
+    await assert.rejects(h.call({ description: "x", prompt: "y", machine: "mac", check: ["npm test"] }), /sub-agents run on this machine alone/);
     await assert.rejects(h.call({ description: "x", prompt: "y", reason: "because" }), /reason goes with apply_changes/);
     await assert.rejects(h.call({ description: "x", agent_id: "sa_1", apply_changes: true, check: ["npm test"] }), /check goes with a launch/);
     h.door.close();

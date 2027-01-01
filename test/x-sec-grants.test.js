@@ -685,7 +685,7 @@ test("Settings › Machines: among what a machine's agents may do here, Act with
   const titleOf = (name) => rowAround(laptop, switchOf(laptop, name)).attrs.title;
   const ASK = "Act without asking (Laptop)";
   const CODERS = "Use my coding agents (Laptop)";
-  assert.match(titleOf(ASK), /^Laptop's sub-agents, and the single commands Laptop sends, run here without asking when the chat on Laptop that sent them is in Full access\. Off, Full access runs as Edit for them: their commands ask, and their command tasks and checks don't run\.$/);
+  assert.match(titleOf(ASK), /^Laptop's threads here, and the single commands Laptop sends, run without asking when the chat on Laptop that sent them is in Full access\. Off, Full access runs as Edit for them: their commands ask, and their command tasks and checks don't run\.$/);
   assert.match(titleOf(CODERS), /on their sign-ins here, without your own MCP servers; Cursor still loads its own\.$/);
   assert.deepEqual([ASK, CODERS].map((s) => isOn(switchOf(laptop, s))), [false, false]);
   // Every switch its agents' device's, and none elsewhere: a grant each, in the page's order. Run its chats here holds

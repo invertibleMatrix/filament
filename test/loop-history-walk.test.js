@@ -265,8 +265,9 @@ function walk(seed, choices, script = /** @type {string[]} */ ([])) {
           await send("check available tools");
           assert.deepEqual(chat.rounds.at(-1).tools, before.tools);
           await change({ loop: { tools: { write: false } } });
-          const tool = chat.rounds.at(-1).tools.find(t => t.name === "agent");
-          assert.ok(tool.input_schema.properties.machine);
+          const machines = chat.rounds.at(-1).tools.filter(t => t.input_schema?.properties?.machine).map(t => t.name);
+          assert.ok(machines.includes("thread"), machines.join(" "));
+          assert.ok(!machines.includes("agent"));
           break;
         }
         case "goal":

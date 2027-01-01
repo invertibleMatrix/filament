@@ -565,7 +565,7 @@ async function knownAsThere(tree, changed, rules, signal) {
     if (existsSync(rules)) await rename(rules, rulesAside(rules));
     try {
       for (const rule of PLAIN) {
-        await writeFile(rules, rule);
+        await writeFile(rules, rule, { flush: true });
         await refreshed(tree, signal);
       }
     } finally {
