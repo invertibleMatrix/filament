@@ -12,12 +12,14 @@ import { appSource, harnessCss } from "./helpers/page-source.js";
 let dom;
 /** @type {typeof import("../src/ui/harness/conversation/browser-line.js")} */
 let line;
+/** @type {typeof import("../src/ui/harness/lib/browser-words.js")} */
+let words;
 /** @type {number} */
 let DRIVE_MS;
 before(async () => {
   dom = stubDocument();
   line = await import("../src/ui/harness/conversation/browser-line.js");
-  ({ DRIVE_MS } = await import("../src/ui/harness/panes/browser.js"));
+  ({ DRIVE_MS } = words = await import("../src/ui/harness/lib/browser-words.js"));
 });
 after(() => dom.restore());
 
@@ -25,7 +27,7 @@ const NOW = 1_800_000_000_000;
 
 // (fails before: yes — there was no line: no conversation/browser-line.js)
 test("what the line says: who drives the chat's browser and what it does — a call under way always, between calls the last one while the chat works and since it last rested — and nothing once it rests, the developer holds it or no app shows it", () => {
-  const { browserLineOf } = line;
+  const { browserLineOf } = words;
   const navigate = { words: "navigate localhost:5173" };
   const busy = { busy: { ...navigate, at: NOW }, droveAt: NOW, taken: false, available: true, last: navigate };
   assert.deepEqual(browserLineOf(busy, true, NOW + 500), { who: "Your agent", words: "navigate localhost:5173", until: null }, "a call under way");

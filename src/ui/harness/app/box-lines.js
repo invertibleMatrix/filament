@@ -19,7 +19,7 @@ import { onBus } from "../lib/bus.js";
 import { createCatchUp } from "../conversation/catch-up.js";
 import { createMcpRecovery } from "../conversation/mcp-recovery.js";
 import { createCrafterLine } from "../conversation/crafter-line.js";
-import { browserLineOf, usingWords } from "../conversation/browser-line.js";
+import { browserLineOf, usingWords } from "../lib/browser-words.js";
 import { createBrowserUse } from "../lib/browser-use.js";
 import { createEnvelopeLine, envelopeLineOf } from "../conversation/envelope-line.js";
 import { createWatchLine, watchLineOf } from "../conversation/watch-line.js";

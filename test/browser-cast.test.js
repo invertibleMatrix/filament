@@ -9,15 +9,17 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
+import vm from "node:vm";
 import { EventEmitter } from "node:events";
 import { CAST_LONG, CAST_MS, CAST_QUALITY, CAST_SHOT_MS, FILM_QUEUED, FILM_RETRY_MS, FILM_SETTLE_MS, createPages } from "../desktop/lib/browser-host.js";
-import { CAST_CODECS, DRIVE_MS } from "../src/core/browser.js";
+import { CAST_CODECS, DRIVE_MS, FIELD_ASKED } from "../src/core/browser.js";
 import { NO_HOST, createBrowserHost } from "../src/app/browser/host.js";
 import { NOT_TAKEN_WORDS, createBrowsers, inputCommand } from "../src/app/browser/registry.js";
 import { VIEW_CAST_WORDS, VIEW_INPUT_WORDS, runSocketUpgrade } from "../src/http/admin/run-socket.js";
 import { WsDecoder, wsTextFrame } from "../src/http/ws.js";
 import { createRunSocket } from "../src/ui/harness/lib/run-socket.js";
-import { LINE_PX, VIEW_ONLY_BROWSER_WORDS, lineOf, pagePoint, refreshBrowser, renderBrowser, setBrowserViewOnly } from "../src/ui/harness/panes/browser.js";
+import { VIEW_ONLY_BROWSER_WORDS, lineOf, pagePoint } from "../src/ui/harness/lib/browser-words.js";
+import { LINE_PX, refreshBrowser, renderBrowser, setBrowserViewOnly } from "../src/ui/harness/panes/browser.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { until } from "./helpers/wait.js";
 
@@ -326,6 +328,21 @@ describe("the app casts a page (E-remote Part 4)", () => {
     assert.deepEqual([first.width, first.height], [2560, 1600], "the space its points are in: the page's own");
   });
 
+  // (fails before: yes — a phone-wide page came at a point a pixel)
+  test("a page is cast as fine as it is asked for, its long side kept to CAST_LONG: a video at once, a picture no finer than the screen it was taken on", async () => {
+    const f = fakeElectron();
+    const caster = fakeCaster();
+    const pages = createPages({ electron: f.electron, send: () => {}, wait: heldWaits().wait, caster });
+    await pages.handle({ op: "open", tab: "t1", width: 402, height: 700 });
+    await pages.handle({ op: "cast", tab: "t1", on: true, video: ["vp8"], sharp: 2 });
+    await pages.handle({ op: "cast", tab: "t1", on: true, video: ["vp8"], sharp: 3 });
+    await pages.handle({ op: "cast", tab: "t1", on: true, video: ["vp8"] });
+    assert.deepEqual(caster.films.map(({ how }) => [how.width, how.height]), [[804, 1400], [918, CAST_LONG], [402, 700]]);
+    await pages.handle({ op: "cast", tab: "t1", on: true, video: [], sharp: 2 });
+    await settle();
+    assert.deepEqual(f.made.views[0].webContents.lastPicture.resized, { width: 402, height: 700, quality: "good" });
+  });
+
   // (fails before: yes — a page elsewhere saw four pictures a second)
   test("where those who watch decode one, a page comes as video: its picture at once, then each piece numbered with the page's own size; a word on to its maker; one it cannot make, its pictures from then on", async () => {
     const f = fakeElectron();
@@ -601,6 +618,61 @@ describe("Filament hands the cast to the pages that watch", () => {
     assert.equal(castsIn(old.sent).length, 1, "an app older than the cast is asked no more");
   });
 
+  // (fails before: yes — a phone-wide page was cast at a point a pixel, a blur on a screen that has three)
+  test("a tab is asked for as fine as the finest screen that watches draws it, no finer than three times, and again as they come and go", async () => {
+    const app = fakeApp();
+    const browsers = createBrowsers({ host: app.host });
+    await browsers.person("c1", { act: "new" });
+    const sharps = () => app.sent.filter((m) => m.op === "cast" && m.on).map((m) => m.sharp);
+    const stop = browsers.watch("c1", watcher());
+    await settle();
+    const phone = browsers.watch("c1", { ...watcher(), sharp: 2 });
+    const wall = browsers.watch("c1", { ...watcher(), sharp: 40 });
+    wall();
+    phone();
+    assert.deepEqual(sharps(), [undefined, 2, 3, 2, undefined]);
+    stop();
+  });
+
+  // (fails before: yes — nothing said where the person's press went: a phone's keyboard never came up by itself)
+  test("a page that asks hears after its own press which field takes typing now, \"\" for none or for what no field is; another's press, a page gone and one that stopped hear nothing", async () => {
+    const app = fakeApp();
+    const browsers = createBrowsers({ host: app.host });
+    await browsers.person("c1", { act: "new" });
+    let says = "email";
+    const call = app.host.call;
+    app.host.call = async (op, p, o) => (op === "cdp" && p?.method === "Runtime.evaluate" && p.params?.expression === FIELD_ASKED ? { result: { value: says } } : call(op, p, o));
+    /** @type {string[]} */
+    const fields = [];
+    const phone = { ...watcher(), field: (/** @type {string} */ kind) => void fields.push(kind) };
+    const desk = watcher();
+    const stop = browsers.watch("c1", phone);
+    browsers.watch("c1", desk);
+    const release = { kind: "mouse", type: "mouseReleased", x: 2, y: 3, button: "left", buttons: 0, clickCount: 1 };
+    await browsers.input("c1", { ...release, type: "mousePressed", buttons: 1 }, phone);
+    assert.deepEqual(fields, []);
+    await browsers.input("c1", release, phone);
+    says = "checkbox";
+    await browsers.input("c1", release, phone);
+    await browsers.input("c1", release, desk);
+    await browsers.input("c1", release);
+    assert.deepEqual(fields, ["email", ""]);
+    const late = browsers.input("c1", release, phone);
+    stop();
+    await late;
+    assert.equal(fields.length, 2);
+  });
+
+  test("the field asked of a page: the one with the focus, in a shadow root or a frame of its own, and none that takes no typing", async () => {
+    const field = (/** @type {any} */ o) => ({ tagName: "INPUT", type: "text", ...o });
+    const asked = (/** @type {any} */ activeElement) => vm.runInNewContext(FIELD_ASKED, { document: { activeElement }, setTimeout: (/** @type {() => void} */ f) => f() });
+    assert.equal(await asked(field({ type: "email" })), "email");
+    assert.equal(await asked({ tagName: "X-BOX", shadowRoot: { activeElement: { tagName: "IFRAME", contentDocument: { activeElement: field({ tagName: "TEXTAREA" }) } } } }), "lines");
+    assert.equal(await asked({ tagName: "DIV", isContentEditable: true }), "lines");
+    assert.equal(await asked(field({ inputMode: "decimal" })), "number");
+    for (const none of [null, { tagName: "BODY" }, field({ readOnly: true }), field({ disabled: true }), { tagName: "IFRAME", get contentDocument() { throw new Error("another site's"); } }]) assert.equal(await asked(none), "");
+  });
+
   // (fails before: yes — a cast the app refused once stayed off until the tab shown moved)
   test("a cast the app refused another way is asked again at the pane's next read, and on once the app takes it", async () => {
     let refuse = true;
@@ -869,6 +941,24 @@ describe("the run socket carries the cast", () => {
       sock.ask({ op: "cast", key: "d", chain: "c2" });
       sock.destroy();
       assert.equal(casts.watches[1].stopped, true, "the socket's close ends its casts");
+    } finally {
+      sock.destroy();
+    }
+  });
+
+  test("a phone asks how fine it is cast and for the field its press went to, which is said by the cast's key until its stop", () => {
+    const casts = fakeCasts();
+    const sock = upgraded(casts);
+    try {
+      sock.ask({ op: "cast", key: "c", chain: "c1", sharp: 2, fields: true });
+      sock.ask({ op: "cast", key: "d", chain: "c1" });
+      const [phone, desk] = casts.watches.map(({ w }) => w);
+      assert.deepEqual([phone.sharp, desk.sharp, desk.field], [2, 1, undefined]);
+      phone.field("email");
+      assert.deepEqual(sock.said(), [{ key: "c", field: "email" }]);
+      sock.ask({ op: "stop", key: "c" });
+      phone.field("");
+      assert.equal(sock.said().length, 1);
     } finally {
       sock.destroy();
     }

@@ -6,7 +6,7 @@
 // and a read still on its way from before lands nowhere. A chat seen resting marks the moment: what its agents did with
 // the browser before counts no more (`restedAt`), so a turn that never touches the browser is not said to use it.
 
-/** @typedef {import("../conversation/browser-line.js").BrowserUse} BrowserUse */
+/** @typedef {import("./browser-words.js").BrowserUse} BrowserUse */
 
 /** A chat's browser as the feed or the read says it. @param {any} x @returns {BrowserUse} */
 export const useOf = (x) => ({

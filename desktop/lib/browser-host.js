@@ -305,14 +305,14 @@ export function createPages({ electron, send, log = () => {}, newId = () => `t-$
   const { WebContentsView, BrowserWindow, session, nativeImage = null, screen = null } = electron;
   /**
    * @typedef {{ id: string, view: any, wc: any, host: any, size: { width: number, height: number }, fit: boolean, scale: number,
-   *   rect: Rect | null, drawn: Rect | null, held: string, holdTimer: ReturnType<typeof setTimeout> | null, cast: Cast | null, castSeq: number, codecs: readonly string[], filmless: boolean, filmTries: number, turn: Promise<void> | null, move: { stale: boolean } | null, kept: any[] | null,
+   *   rect: Rect | null, drawn: Rect | null, held: string, holdTimer: ReturnType<typeof setTimeout> | null, cast: Cast | null, castSeq: number, sharp: number, codecs: readonly string[], filmless: boolean, filmTries: number, turn: Promise<void> | null, move: { stale: boolean } | null, kept: any[] | null,
  *   by: string, lock: boolean, under: { rect: Rect, lock: boolean } | null }} Page
  *   `by`: the view over the window's own page whose pane has it now, "" for that page's; `under`: where that page's own
  *   pane had it, or asked for it, while such a view has it — back there as the view lets it go
    *   `size`: the page's own, in CSS pixels; `fit`: it takes the pane's size instead, as before BS1 (Fit the pane,
    *   BS-D5); `scale`: the view's pixels per page pixel now; `rect`: the pane's rectangle it is drawn in, while it is,
    *   and `drawn` where in it; `held`: the size and scale the page's protocol was last told; `cast`: its cast to
-   *   Filament, while a page watches it, and `castSeq` its frames' number so far; `codecs`: the video those who watch
+   *   Filament, while a page watches it, and `castSeq` its frames' number so far; `sharp` and `codecs`: how fine, and the video, those who watch
    *   take, none where one of them takes none; `filmless`: none can be made now, `filmTries` how often it was tried again; `turn`: its mouse or Chrome's
    *   screenshot of it under way (`inTurn`), and `move` the mouse's newest move that waits for it; `kept`: the person's own
    *   mouse on it since that screenshot began (`handMouse`), null while none is under way
@@ -546,10 +546,15 @@ export function createPages({ electron, send, log = () => {}, newId = () => `t-$
   // ---- the cast (the owner's remote Filament of 11-06, Part 4): the page, live, for a pane with no app of its own ----
   /** The space a point on a page's picture is in: its own size — a page that fits the pane, the pane's. @param {Page} t */
   const spaceOf = (t) => (t.fit && t.drawn ? { width: t.drawn.width, height: t.drawn.height } : t.size);
-  /** A frame's size: the page's own, its long side kept to `CAST_LONG`. @param {Page} t */
-  const castSize = (t) => {
+  /** The pixels a point of the screen a page is drawn on has. @param {Page} t */
+  const pixelsOf = (t) => Number(screen?.getDisplayMatching(t.host.getBounds()).scaleFactor) || 1;
+  /**
+   * A frame's size: the page's own, `sharp` times as fine where those who watch draw it so, its long side kept to
+   * `CAST_LONG`. @param {Page} t @param {number} [sharp]
+   */
+  const castSize = (t, sharp = t.sharp) => {
     const s = spaceOf(t);
-    const k = Math.min(1, CAST_LONG / Math.max(s.width, s.height));
+    const k = Math.min(Math.max(1, sharp), CAST_LONG / Math.max(s.width, s.height));
     return { width: Math.max(1, Math.round(s.width * k)), height: Math.max(1, Math.round(s.height * k)) };
   };
   /**
@@ -561,7 +566,7 @@ export function createPages({ electron, send, log = () => {}, newId = () => `t-$
     // An encoder takes even sides alone.
     const even = (/** @type {{ width: number, height: number }} */ s, /** @type {number} */ k) => ({ width: Math.max(2, Math.floor(s.width * k) & ~1), height: Math.max(2, Math.floor(s.height * k) & ~1) });
     if (!t.rect || t.fit || t.scale === 1) return { ...even(castSize(t), 1), full: undefined };
-    const pixels = Number(screen?.getDisplayMatching(t.host.getBounds()).scaleFactor) || 1;
+    const pixels = pixelsOf(t);
     if (t.scale > 1 || t.scale * pixels < FILM_SHARP) return null;
     const long = Math.max(t.size.width, t.size.height);
     const full = even(t.size, Math.min(pixels, FILM_FULL / long, CAST_LONG / (long * t.scale)));
@@ -575,8 +580,8 @@ export function createPages({ electron, send, log = () => {}, newId = () => `t-$
     const s = spaceOf(t);
     send({ op: "frame", tab: t.id, seq: ++t.castSeq, data, width: s.width, height: s.height, way: video ? "video" : c.way === "video" ? "shots" : c.way, ...(video ? { key: video.key, codec: video.codec } : {}) });
   };
-  /** A picture of the app's as a frame: a JPEG at the frame's size. @param {Page} t @param {any} img */
-  const jpegOf = (t, img) => img.resize({ ...castSize(t), quality: "good" }).toJPEG(CAST_QUALITY).toString("base64");
+  /** A picture of the app's as a frame: a JPEG at the frame's size, no finer than it was taken. @param {Page} t @param {any} img */
+  const jpegOf = (t, img) => img.resize({ ...castSize(t, Math.min(t.sharp, t.host ? pixelsOf(t) : 1)), quality: "good" }).toJPEG(CAST_QUALITY).toString("base64");
   /**
    * The page as it is now, as a frame of its own (`pictureOf`, as a capture takes it): a page that paints nothing new
    * casts nothing by itself. Not sent where a frame of the cast went first — it would be older than that one.
@@ -865,7 +870,7 @@ export function createPages({ electron, send, log = () => {}, newId = () => `t-$
     const wc = view.webContents;
     nameRenderer(wc, () => `the Browser tab ${tab}${siteOf(wc) ? ` at ${siteOf(wc)}` : ""}`);
     /** @type {Page} */
-    const t = { id: tab, view, wc, host: null, size: { width: size.width, height: size.height }, fit: false, scale: 1, rect: null, drawn: null, held: "", holdTimer: null, cast: null, castSeq: 0, codecs: [], filmless: false, filmTries: 0, turn: null, move: null, kept: null, by: "", lock: false, under: null };
+    const t = { id: tab, view, wc, host: null, size: { width: size.width, height: size.height }, fit: false, scale: 1, rect: null, drawn: null, held: "", holdTimer: null, cast: null, castSeq: 0, sharp: 1, codecs: [], filmless: false, filmTries: 0, turn: null, move: null, kept: null, by: "", lock: false, under: null };
     tabs.set(tab, t);
     parkOne(t);
     guard(tab, wc);
@@ -1055,6 +1060,7 @@ export function createPages({ electron, send, log = () => {}, newId = () => `t-$
         if (!t) throw new Error(`the app has no tab ${tab} now`);
         if (m.on === true) {
           t.codecs = Array.isArray(m.video) ? m.video.map(String) : [];
+          t.sharp = Math.max(1, Number(m.sharp) || 1);
           if (!t.cast) {
             t.filmless = false;
             t.filmTries = 0;

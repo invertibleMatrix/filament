@@ -17,7 +17,7 @@ import { createPaneButtons, pulledOut } from "../src/ui/harness/panes/pane-butto
 import { planAtWork } from "../src/ui/harness/views/plan.js";
 import { runningNow } from "../src/ui/harness/views/task-graph.js";
 import { createViews } from "../src/ui/harness/views/host.js";
-import { usingWords } from "../src/ui/harness/conversation/browser-line.js";
+import { usingWords } from "../src/ui/harness/lib/browser-words.js";
 import { fakeH, fakeDrawIn } from "./helpers/fake-dom.js";
 import { partsIO, modelSelects } from "./helpers/views-io.js";
 import { sideIO, sideSeams } from "./helpers/side-view.js";

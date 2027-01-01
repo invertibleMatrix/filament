@@ -181,7 +181,7 @@ const STOPPED = "Chrome on this machine was stopped as it started";
  * @typedef {{ width: number, height: number }} Size
  * @typedef {{ last: string, timer: any, said: boolean }} Cast  a tab's cast: the last picture sent, the next's timer,
  *   and whether a picture not taken was logged
- * @typedef {{ id: string, target: string, session: string, size: Size, cast: Cast | null, seq: number }} Page  a tab:
+ * @typedef {{ id: string, target: string, session: string, size: Size, cast: Cast | null, seq: number, sharp: number }} Page  a tab:
  *   its id as Filament names it, Chrome's target and the protocol's session on it, its own size, and its cast
  * @typedef {{ proc: any, send: (method: string, params?: any, session?: string) => Promise<any>, gone: boolean, first: string[],
  *   pending: Map<number, { resolve: (v: any) => void, reject: (e: Error) => void }> }} Browser  Chrome running: its
@@ -592,7 +592,7 @@ export function createHeadlessHost({ dataDir, own = () => false, log = () => {},
     const b = await ready();
     const made = await b.send("Target.createTarget", { url: "about:blank", newWindow: true, width: size.width, height: size.height });
     /** @type {Page} */
-    const t = { id: tab, target: String(made?.targetId || ""), session: "", size: { ...size }, cast: null, seq: 0 };
+    const t = { id: tab, target: String(made?.targetId || ""), session: "", size: { ...size }, cast: null, seq: 0, sharp: 1 };
     tabs.set(tab, t);
     try {
       const at = await b.send("Target.attachToTarget", { targetId: t.target, flatten: true });
@@ -650,7 +650,7 @@ export function createHeadlessHost({ dataDir, own = () => false, log = () => {},
     const next = async () => {
       if (t.cast !== c || tabs.get(t.id) !== t || !chrome) return;
       try {
-        const k = Math.min(1, CAST_LONG / Math.max(t.size.width, t.size.height));
+        const k = Math.min(t.sharp, CAST_LONG / Math.max(t.size.width, t.size.height));
         const data = await picture(t, chrome, Math.round(t.size.width * k), CAST_QUALITY);
         if (t.cast === c && data !== c.last) {
           c.last = data;
@@ -701,8 +701,10 @@ export function createHeadlessHost({ dataDir, own = () => false, log = () => {},
       }
       case "cast": {
         const { t } = pageOf(tab);
-        if (m.on === true) castOn(t);
-        else castOff(t);
+        if (m.on === true) {
+          t.sharp = Math.max(1, Number(m.sharp) || 1);
+          castOn(t);
+        } else castOff(t);
         return { casting: !!t.cast, way: t.cast ? "shots" : null };
       }
       case "close": {

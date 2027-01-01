@@ -29,7 +29,7 @@
 // and the person's clicks and keys there reach the page as Chrome's input (`input`), unless an agent drives it.
 import { randomUUID } from "node:crypto";
 import { MediaResult, imageBlock } from "../../core/media.js";
-import { CAST_CODECS, DRIVE_MS, PAGE_SIZE, TABS_MAX, actionOf, acts, browserArgWords, inputProblem, pageSize, siteOf, sizeWanted, sizeWords, wholeUrl } from "../../core/browser.js";
+import { CAST_CODECS, DRIVE_MS, FIELD_ASKED, PAGE_SIZE, SHARP_MAX, TABS_MAX, actionOf, acts, browserArgWords, fieldOf, inputProblem, pageSize, siteOf, sizeWanted, sizeWords, wholeUrl } from "../../core/browser.js";
 import { HEADLESS, HERE, NO_HOST } from "./host.js";
 import { createDriver, saidUrl } from "./driver.js";
 
@@ -172,11 +172,12 @@ export function inputCommand(ev) {
  *   point on the picture is in; `way` how the app took it (Chrome's screencast, or the frames a parked page paints)
  * @typedef {{ on: boolean, tab: string | null, why?: string }} CastState  whether the app casts the tab the pane shows
  *   now — off with no tab, no app, or an app that casts nothing, said why
- * @typedef {{ frame: (f: Frame) => void, state: (s: CastState) => void, video?: readonly string[] }} Watcher  a page that watches a chat's browser;
- *   `video`: the codecs it decodes one in — the tab goes as video where each that watches does
- * @typedef {{ tab: string | null, host: string | null, on: boolean, why: string, frame: Frame | null, video: string[] }} Cast  the tab
+ * @typedef {{ frame: (f: Frame) => void, state: (s: CastState) => void, video?: readonly string[], sharp?: number, field?: (kind: string) => void }} Watcher  a page that watches a chat's browser;
+ *   `video`: the codecs it decodes one in — the tab goes as video where each that watches does; `sharp`: how many times
+ *   finer than the page's own points it draws it; `field`: told after its press which field of the page takes typing now
+ * @typedef {{ tab: string | null, host: string | null, on: boolean, why: string, frame: Frame | null, video: string[], sharp: number }} Cast  the tab
  *   its host is asked to cast, and that host, whether it took it, and the newest frame — a page that comes to watch sees
- *   the page at once —, and the codecs it may come as a video in
+ *   the page at once —, the codecs it may come as a video in, and how fine it is asked for
  * @typedef {(site: string, page: string) => boolean} MayAct  whether a step may act on a site — on the page it acts
  *   on, which the rules read — as the gate and the rules would judge it now
  * @typedef {{ id: string, name: string }} SeatOf  a sub-agent's seat: its id, and the name the pane gives its tabs
@@ -218,7 +219,7 @@ export function createBrowsers({ host, now = Date.now, log = () => {}, looks = (
   const chatOf = (chain) => {
     let b = chats.get(chain);
     if (!b) {
-      b = { chain, tabs: [], seats: new Map(), view: null, taken: null, takes: 0, sites: new Set(), droveAt: 0, last: null, watchers: new Set(), cast: { video: [], tab: null, host: null, on: false, why: "", frame: null }, pressed: null };
+      b = { chain, tabs: [], seats: new Map(), view: null, taken: null, takes: 0, sites: new Set(), droveAt: 0, last: null, watchers: new Set(), cast: { video: [], tab: null, host: null, on: false, why: "", frame: null, sharp: 1 }, pressed: null };
       chats.set(chain, b);
     }
     return b;
@@ -252,7 +253,7 @@ export function createBrowsers({ host, now = Date.now, log = () => {}, looks = (
   /** Whether an agent's call works on a tab now. @param {ChatBrowser} b @param {Tab} t */
   const workedOn = (b, t) => [...b.seats.values()].some((s) => !!s.busy && s.on === t.id);
   /**
-   * Whether an agent drives a tab, as the pane's veil takes it (panes/browser.js `drives`): a call of its works on it, or
+   * Whether an agent drives a tab, as the pane's veil takes it (lib/browser-words.js `drives`): a call of its works on it, or
    * did within `DRIVE_MS` and the chat's agents are still at work. @param {ChatBrowser} b @param {Tab} t
    */
   const driven = (b, t) => {
@@ -328,6 +329,10 @@ export function createBrowsers({ host, now = Date.now, log = () => {}, looks = (
   };
   /** The codecs every page that watches decodes a video in, the best first. @param {ChatBrowser} b */
   const codecsOf = (b) => CAST_CODECS.filter((c) => [...b.watchers].every((w) => w.video?.includes(c)));
+  /** As fine as the finest screen that watches. @param {ChatBrowser} b */
+  const sharpOf = (b) => Math.min(SHARP_MAX, Math.max(1, ...[...b.watchers].map((w) => Number(w.sharp) || 1)));
+  /** The tab cast as its watchers take it. @param {Cast} c @param {{ key?: boolean, slower?: boolean }} [how] */
+  const castOf = (c, how = {}) => host.call("cast", { tab: c.tab, on: true, video: c.video, ...(c.sharp > 1 ? { sharp: c.sharp } : {}), ...how }, { host: /** @type {string} */ (c.host) });
   /**
    * The tab the pane shows is cast by its host while a page watches the chat's browser — that tab alone: one the pane
    * shows no more is stopped, and none is cast with nobody watching or no host. The watchers hear each move, and the
@@ -343,9 +348,11 @@ export function createBrowsers({ host, now = Date.now, log = () => {}, looks = (
     if (c.tab === want && (want ? c.host === at : c.why === why)) {
       // Another page watches, or one went: what they all take may be another way.
       const video = want ? codecsOf(b) : [];
-      if (want && at && video.join() !== c.video.join()) {
+      const sharp = sharpOf(b);
+      if (want && at && (video.join() !== c.video.join() || sharp !== c.sharp)) {
         c.video = video;
-        void host.call("cast", { tab: want, on: true, video }, { host: at }).catch(() => {});
+        c.sharp = sharp;
+        void castOf(c).catch(() => {});
       }
       return false;
     }
@@ -357,12 +364,13 @@ export function createBrowsers({ host, now = Date.now, log = () => {}, looks = (
     c.why = why;
     c.frame = null;
     c.video = want ? codecsOf(b) : [];
+    c.sharp = sharpOf(b);
     if (was && (was !== want || wasAt !== at) && wasAt) void host.call("cast", { tab: was, on: false }, { host: wasAt }).catch(() => {});
     // The tab a button is held on is cast no more: the page lets it go, the person's release going elsewhere now.
     if (b.pressed && b.pressed.tab !== want) letGo(b);
     sayCast(b);
     if (!want) return true;
-    host.call("cast", { tab: want, on: true, video: c.video }, { host: at }).then(
+    castOf(c).then(
       () => {
         if (c.tab !== want || c.on) return;
         c.on = true;
@@ -1320,14 +1328,15 @@ export function createBrowsers({ host, now = Date.now, log = () => {}, looks = (
      */
     again(chain, how) {
       const c = chats.get(String(chain))?.cast;
-      if (c?.tab && c.host && c.on && c.video.length) void host.call("cast", { tab: c.tab, on: true, video: c.video, ...how }, { host: c.host }).catch(() => {});
+      if (c?.tab && c.host && c.on && c.video.length) void castOf(c, how).catch(() => {});
     },
     /**
      * The person's click, key or paste on the page, from a pane outside the app (`watch`): Chrome's input on the tab the
      * pane shows, at the page's own point. Refused in words while an agent drives it and they have not taken it over —
      * from the pane's bar, or by hand —, but a release, which lets go a button held as the hand went.
      * @param {string} chain @param {any} ev  `{ kind: "mouse" | "key" | "text", … }` (`inputCommand`)
-     * @param {unknown} [by]  the watcher (`watch`) it comes from: a button it holds is let go as it stops
+     * @param {Watcher | null} [by]  the watcher (`watch`) it comes from: a button it holds is let go as it stops, and it
+     *   hears which field its press went to
      */
     async input(chain, ev, by = null) {
       const b = chats.get(String(chain));
@@ -1350,6 +1359,9 @@ export function createBrowsers({ host, now = Date.now, log = () => {}, looks = (
       else if (type === "mouseReleased") b.pressed = null;
       else if (type && b.pressed?.tab === t.id) b.pressed = { ...b.pressed, x: Number(p.x), y: Number(p.y) };
       await host.call("cdp", { tab: t.id, method: cmd.method, params: cmd.params }, { ms: INPUT_MS, host: t.host });
+      if (type !== "mouseReleased" || !by?.field) return;
+      const said = await host.call("cdp", { tab: t.id, method: "Runtime.evaluate", params: { expression: FIELD_ASKED, returnByValue: true, awaitPromise: true } }, { ms: INPUT_MS, host: t.host }).catch(() => null);
+      if (said && b.watchers.has(by) && shownOf(b) === t) by.field(fieldOf(said.result?.value));
     },
   };
 }

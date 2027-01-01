@@ -14,6 +14,29 @@ export const ACTING = Object.freeze(["click", "type", "press", "select", "evalua
 export const BATCHABLE = Object.freeze(ACTIONS.filter((a) => a !== "batch" && a !== "tabs"));
 /** The codecs a page's live video may come in, the best first: what a page that watches says it decodes, and the app makes. */
 export const CAST_CODECS = Object.freeze(["avc1.640033", "avc1.42e033", "vp8"]);
+/** How many times finer than the page's own points its picture may be asked for: a phone's screen shows them all. */
+export const SHARP_MAX = 3;
+/** What a field that takes the person's typing is, as `FIELD_ASKED` says it: several lines, or one of these. */
+const FIELDS = new Set(["lines", "text", "search", "email", "url", "tel", "password", "number"]);
+/** @param {unknown} said @returns {string} */
+export const fieldOf = (said) => (FIELDS.has(String(said)) ? String(said) : "");
+/**
+ * Asked of a page the person just pressed: which field takes their typing now, "" where none does, once the page had a
+ * moment to give one the focus. A page of another site's inside it is not read: none, then.
+ */
+export const FIELD_ASKED = `new Promise((done) => setTimeout(() => {
+  let at = document.activeElement;
+  for (;;) {
+    let deeper = null;
+    try { deeper = at?.shadowRoot?.activeElement || at?.contentDocument?.activeElement || null; } catch {}
+    if (!deeper) break;
+    at = deeper;
+  }
+  const tag = String(at?.tagName || "").toLowerCase();
+  if (at?.isContentEditable) return done("lines");
+  if (!/^(textarea|input)$/.test(tag) || at.disabled || at.readOnly) return done("");
+  done(tag === "textarea" ? "lines" : at.inputMode === "numeric" || at.inputMode === "decimal" ? "number" : at.type);
+}, 60))`;
 export const TABS_MAX = 8;
 /** How long after an agent's call on a tab, while its chat's agents work, the page stays the agent's: the person takes it over to use it. */
 export const DRIVE_MS = 120_000;

@@ -6,7 +6,8 @@ import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
-import { COVERS, DRIVE_MS, bridgeOf, covers, drives, lineOf, refreshBrowser, renderBrowser } from "../src/ui/harness/panes/browser.js";
+import { DRIVE_MS, drives, lineOf } from "../src/ui/harness/lib/browser-words.js";
+import { COVERS, bridgeOf, covers, refreshBrowser, renderBrowser } from "../src/ui/harness/panes/browser.js";
 import { createBrowserHost } from "../src/app/browser/host.js";
 import { createBrowsers } from "../src/app/browser/registry.js";
 
@@ -346,7 +347,7 @@ describe("the Browser pane", () => {
 
   test("the chip's sizes are the browser's own", async () => {
     const { SIZES } = await import("../src/core/browser.js");
-    const { PAGE_SIZES, sizeChipWords } = await import("../src/ui/harness/panes/browser.js");
+    const { PAGE_SIZES, sizeChipWords } = await import("../src/ui/harness/lib/browser-words.js");
     assert.deepEqual(Object.fromEntries(PAGE_SIZES.map((s) => [s.name, { width: s.width, height: s.height }])), JSON.parse(JSON.stringify(SIZES)));
     assert.equal(DRIVE_MS, (await import("../src/core/browser.js")).DRIVE_MS, "how long a page an agent used is its own");
     assert.deepEqual([sizeChipWords(null), sizeChipWords({ size: { width: 820, height: 1180 } }), sizeChipWords({ fit: true })], ["1280 × 800", "820 × 1180", "Fits the pane"]);

@@ -18,15 +18,19 @@
 // machine's harness, a browser's tab (the owner's remote Filament of 11-06, Part 4): the tab its Browser pane shows, as
 // the app casts it (app/browser/registry.js `watch`), and the person's clicks and keys back while they have taken it.
 //
-//   page → server   { op: "cast", key, chain, video? }    { op: "stop", key }    { op: "input", key, input: { kind, … } }
+//   page → server   { op: "cast", key, chain, video?, sharp?, fields? }    { op: "stop", key }
+//                   { op: "input", key, input: { kind, … } }
 //                                          (registry.js `inputCommand`: a mouse's, a key's, text put in); `video`: the
-//                                          codecs the page decodes a video in
+//                                          codecs the page decodes a video in; `sharp`: how many times finer than the
+//                                          page's own points it draws it; `fields`: it wants `field`
 //                   { op: "seen", key, seq }   the piece of a video the page drew last
 //   server → page   { key, cast: { on, tab, why? } }   where the cast stands: on, or off and why (no tab, no app, an
 //                                          app that casts nothing) — the page reads a picture of the page then
 //                   { key, frame: { tab, seq, data, width, height, way, key?, codec? } }   the page as the app paints it, a
 //                                          JPEG in base64, or, its `way` "video", the next piece of its video (`key`: one that
 //                                          stands by itself), at its own size (`width` × `height`, the space its points are in)
+//                   { key, field }         after the page's own press: the field that takes typing now ("text", "email",
+//                                          "lines", …), "" for none — a phone's keyboard comes up by it
 //                   { key, refused }       an input not taken, and why: the browser is not the person's, or the
 //                                          page is a view-only device's (whose cast is off, VIEW_CAST_WORDS)
 //
@@ -126,7 +130,7 @@ export const VIEW_INPUT_WORDS = "This device is paired view-only: it uses no cha
 export const VIEW_CAST_WORDS = "A view-only device does not see the chat's browser.";
 
 /**
- * @typedef {{ watch: (chain: string, w: { frame: (f: any) => void, state: (s: any) => void, video?: readonly string[] }) => () => void, input: (chain: string, ev: any, by?: unknown) => Promise<void>, again?: (chain: string, how: { key?: boolean, slower?: boolean }) => void }} Casts
+ * @typedef {{ watch: (chain: string, w: { frame: (f: any) => void, state: (s: any) => void, video?: readonly string[], sharp?: number, field?: (kind: string) => void }) => () => void, input: (chain: string, ev: any, by?: any) => Promise<void>, again?: (chain: string, how: { key?: boolean, slower?: boolean }) => void }} Casts
  *   the chats' browsers as a cast reaches them (app/browser/registry.js)
  * @typedef {Pick<import("../../services/session-writers.js").SessionWriters, "connect">} Writers
  * @typedef {(silentMs: number) => void} Leave  a window's count ends, last heard that long ago
@@ -328,9 +332,10 @@ function serve(socket, head, { runs, liveWords, sseClients, maxBytes, browsers, 
    * A cast: the chat's browser, live — where the cast stands, then each frame of the tab its pane shows. A frame the
    * socket cannot take yet waits as the newest alone: one that comes meanwhile takes its place. A key the page asks
    * again starts over.
-   * @param {string} key @param {string} chain @param {readonly string[]} video  the codecs the page decodes a video in
+   * @param {string} key @param {string} chain
+   * @param {{ video: readonly string[], sharp: number, fields: boolean }} as  as the page asked for it
    */
-  const cast = (key, chain, video) => {
+  const cast = (key, chain, { video, sharp, fields }) => {
     // A socket shut takes no new watch: none would ever be stopped (the review of p4-browser).
     if (closed) return;
     follows.get(key)?.();
@@ -412,6 +417,8 @@ function serve(socket, head, { runs, liveWords, sseClients, maxBytes, browsers, 
     };
     const watcher = {
       video,
+      sharp,
+      ...(fields ? { field: (/** @type {string} */ field) => void (over || say({ field })) } : {}),
       frame,
       state: (/** @type {any} */ s) => {
         if (over) return;
@@ -582,7 +589,7 @@ function serve(socket, head, { runs, liveWords, sseClients, maxBytes, browsers, 
         }
       } else if (msg.op === "cast" && typeof msg.chain === "string" && msg.chain) {
         try {
-          cast(key, msg.chain, Array.isArray(msg.video) ? CAST_CODECS.filter((c) => msg.video.includes(c)) : []);
+          cast(key, msg.chain, { video: Array.isArray(msg.video) ? CAST_CODECS.filter((c) => msg.video.includes(c)) : [], sharp: Number(msg.sharp) || 1, fields: msg.fields === true });
         } catch (/** @type {any} */ e) {
           follows.get(key)?.();
           send(JSON.stringify({ key, failed: String(e?.message || e) }));
