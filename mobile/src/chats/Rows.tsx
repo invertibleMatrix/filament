@@ -317,8 +317,8 @@ export function Under({ line, touch, lifted }: Held<"under">) {
           <Words size={14.5} numberOfLines={1}>{chat.title}</Words>
           {of ? <Beside icon="messagesSquare" words={of} /> : null}
         </View>
-        <On runs={chat.runs} size={14} />
         {says ? <View testID="thread-fact" style={styles.says}><Fact told={told} size={13} tone="l3" /></View> : <Age slim>{age}</Age>}
+        <On runs={chat.runs} size={14} />
       </Press>
     </View>
   );

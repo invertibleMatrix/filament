@@ -75,6 +75,10 @@ export function sampleTransport(paired = true, asks = false): Transport {
       const run = runsOf(chain).at(-1);
       return switches(chain, run && !run.over() ? run.id : "", sampleAround(machine, "GET", `/api/sessions/${chain}/settings`, null, rows[machine] ?? []), method, more, body);
     }
+    const [, made] = /^\/api\/sessions\/([^/]+)\/made$/.exec(path) ?? [];
+    if (made) return seen(made, Number(rows[machine]?.find(({ id }) => id === `end:${made}`)?.turn) || 1, sampleOutcome[made]?.made ?? 0, body ?? undefined);
+    const [, ended] = /^\/api\/memory\/sessions\/([^/]+)\/changes\?.*&first=1/.exec(path) ?? [];
+    if (ended) return { totals: { files: sampleOutcome[ended]?.added ? 2 : 0, ...sampleOutcome[ended] } };
     if (path.includes("/compose?")) return path.includes("compaction=1") ? SAMPLE_WEIGHED : {};
     const stands = beside(method, path, body, rows[machine] ?? []);
     if (stands) return stands;
@@ -154,8 +158,6 @@ export function sampleTransport(paired = true, asks = false): Transport {
       if (method === "DELETE") return run?.drop(note!) ? { ok: true } : new Head({ error: "The agent has read this already" }, 409);
       return !run || run.over() ? new Head({ error: "no loop is running for this run" }, 409) : { ok: true, message: { id: run.note(body.text, body.sendId) } };
     }
-    if (path.includes("/changes") && path.includes("&first=1")) return { totals: { files: sampleOutcome[chain]?.added ? 2 : 0, ...sampleOutcome[chain] } };
-    if (path.endsWith("/made")) return seen(chain, Number(row(`end:${chain}`)?.turn) || 1, sampleOutcome[chain]?.made ?? 0, body ?? undefined);
     const said = method === "GET" ? saidOf(machine, path) : null;
     if (said) return said;
     const unread = body?.patch?.display?.unread;
