@@ -19,7 +19,6 @@ import { Writing, type Said as Written } from "../composer/Writing";
 import { soft } from "../look/colors";
 import { useColors } from "../look/Look";
 import { Words } from "../look/Words";
-import { MachineSheet } from "../machines/MachineSheet";
 import { useMine } from "../machines/mine";
 import { usePages } from "../move/Pages";
 import { Riding, useRide } from "../move/Riding";
@@ -226,11 +225,7 @@ function Box({ input, live }: { input: RefObject<TextInputInstance | null>; live
 
 function Under({ live }: { live: boolean }) {
   const facts = useFacts((now) => now);
-  const { machine } = useHere().chat.place;
-  const { open } = useSheet();
-  // With one there is nothing to tell apart.
-  const on = useDesk(({ machines }) => (machines && machines.length > 1 ? machines.find(({ id }) => id === machine) : undefined));
-  return <Strip facts={facts} live={live} on={on} onMachine={() => open(<MachineSheet id={machine} />)} onOpen={useOpens()} />;
+  return <Strip facts={facts} live={live} onOpen={useOpens()} />;
 }
 
 const styles = StyleSheet.create({

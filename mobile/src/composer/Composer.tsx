@@ -3,7 +3,6 @@ import { useEffect, useState, type ReactNode, type RefObject } from "react";
 import { StyleSheet, TextInput, View, type TextInputInstance } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
 import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
-import type { Machine } from "../chats/types";
 import { soft } from "../look/colors";
 import { Icon } from "../look/Icon";
 import { useColors, useLook } from "../look/Look";
@@ -192,7 +191,7 @@ const SAYS = {
   idle: ["l2", null], working: ["blue", "blue"], asks: ["needs", "fill"], room: ["teal", "teal"], stopped: ["err", "red"], later: ["l2", null],
 } as const;
 /** Under the box: what is at work, the branch and what changed on it, the cache and the cost. `fresh`: a new chat's, with where it is to work. */
-export function Strip({ facts, live, fresh, on, onMachine, onOpen }: { facts: Facts; live?: boolean; fresh?: string; /** The machine the chat is on, where there are several. */ on?: Machine; onMachine?: () => void; onOpen: (what: Opens) => void }) {
+export function Strip({ facts, live, fresh, onOpen }: { facts: Facts; live?: boolean; fresh?: string; onOpen: (what: Opens) => void }) {
   const c = useColors();
   if (fresh)
     return (
@@ -218,12 +217,6 @@ export function Strip({ facts, live, fresh, on, onMachine, onOpen }: { facts: Fa
           <Icon name="gitBranch" size={15} />
           <Words size={13} weight={500} numberOfLines={1} style={styles.cuts}>{branch}</Words>
           {added ? <Words size={13} weight={600} tone="green" style={digits}>+{added}</Words> : removed ? <Words size={13} weight={600} tone="err" style={digits}>−{removed}</Words> : null}
-        </Fact>
-      ) : null}
-      {on ? (
-        <Fact label={`On ${on.name}${on.away ? ", which does not answer" : ""}`} cuts onPress={onMachine!}>
-          <Icon name={on.icon} size={15} color={on.away ? c.l3 : c[on.tone]} />
-          <Words size={13} weight={500} color={on.away ? c.l3 : c[on.tone]} numberOfLines={1} style={styles.cuts}>{on.name}</Words>
         </Fact>
       ) : null}
       <View style={styles.gap} />

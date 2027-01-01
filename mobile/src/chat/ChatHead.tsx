@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { StyleSheet, type View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { ChatMenu } from "../chats/menus";
 import { useDesk } from "../chats/desk";
 import { Icon } from "../look/Icon";
@@ -11,12 +11,15 @@ import { Round } from "../parts/Button";
 import { rectOf, useMenu } from "../parts/Menu";
 import { Press } from "../parts/Press";
 
-/** Back to the lists, the chat's name with its menu, and its panes. */
+/** Back to the lists, the chat's name with its menu and the machine it is on, and its panes. */
 export function ChatHead({ chat: key }: { chat: string }) {
   const c = useColors();
   const { go } = usePages();
   const { open } = useMenu();
   const chat = useDesk((desk) => desk.chats[key]);
+  // With one there is nothing to tell apart.
+  const on = useDesk(({ machines }) => (machines && machines.length > 1 ? machines.find(({ id }) => id === chat.machine) : undefined));
+  const color = on?.away ? c.l3 : c[on?.tone ?? "gray"];
   const cap = useRef<View>(null);
   return (
     <>
@@ -24,12 +27,15 @@ export function ChatHead({ chat: key }: { chat: string }) {
       <Press
         ref={cap}
         sinks
-        label={`${chat.title}. Show its menu`}
+        label={`${chat.title}${on ? `, on ${on.name}${on.away ? ", which does not answer" : ""}` : ""}. Show its menu`}
         onPress={() => open({ at: rectOf(cap.current), body: <ChatMenu chat={key} title /> })}
         style={[styles.cap, { backgroundColor: c.glass, borderColor: c.hair, boxShadow: `inset 0 1px 0 ${c.edge}, 0 6px 18px -8px rgba(0,0,0,0.5)` }]}
       >
         <Mark maker={makerOf(chat.on)} running={chat.running} badge={chat.badge} over={c.glass} />
-        <Words size={15} weight={600} numberOfLines={1} style={styles.title}>{chat.title}</Words>
+        <View style={styles.title}>
+          <Words size={on ? 14.5 : 15} weight={600} line={on ? 18 : undefined} numberOfLines={1}>{chat.title}</Words>
+          {on ? <View style={styles.on}><Icon name={on.icon} size={12} color={color} /><Words size={12} line={15} weight={500} color={color} numberOfLines={1} style={styles.cuts}>{on.name}</Words></View> : null}
+        </View>
         <Icon name="chevronDown" size={14} color={c.l3} />
       </Press>
       <Round icon="panelRight" label="Panes" onPress={() => go(3)} />
@@ -38,6 +44,8 @@ export function ChatHead({ chat: key }: { chat: string }) {
 }
 
 const styles = StyleSheet.create({
-  cap: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 10, height: 42, paddingHorizontal: 14, borderRadius: 21, borderWidth: 1 },
+  cap: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 10, minHeight: 42, paddingHorizontal: 14, paddingVertical: 3, borderRadius: 21, borderWidth: 1 },
   title: { flex: 1, minWidth: 0 },
+  on: { flexDirection: "row", alignItems: "center", gap: 5 },
+  cuts: { flexShrink: 1, minWidth: 0 },
 });
