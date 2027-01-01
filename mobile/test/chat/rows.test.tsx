@@ -32,7 +32,7 @@ const settle = (ms = 1000) => act(async () => { await jest.advanceTimersByTimeAs
 let made: ReturnType<typeof there>;
 let to: ReturnType<typeof sends>;
 const acts = fakeActs();
-const does = { go: jest.fn(), copy: jest.fn(), fork: jest.fn(), write: jest.fn() };
+const does = { go: jest.fn(), copy: jest.fn(), fork: jest.fn(), back: jest.fn(), write: jest.fn() };
 const same = (rows: readonly Row[]) => rows;
 const All = () => <>{useStore(made.chat.rows, same).map((row) => <View key={row.key} testID={`${row.kind}:${row.key}`}><ChatRow row={row} /></View>)}</>;
 async function show(o: Parameters<typeof there>[0], { more = {}, scheme = "dark", answers = {} }: { more?: Partial<Here>; scheme?: ComponentProps<typeof LookProvider>["theme"]; answers?: Record<string, unknown> } = {}) {

@@ -46,7 +46,7 @@ export type TalkActs = {
   /** How many tokens its model's window takes, null to take that back. */
   window: (tokens: number | null) => void;
   /** One of the composer's buttons that opens nothing here yet. */
-  ask: (what: "add" | "changes" | "place") => void;
+  ask: (what: "changes") => void;
 };
 type Open = { place: Place; /** What is read of it, null while none is open. */ chat: OpenChat | null; talk: Reads<Talk>; state: Reads<State>; facts: Reads<Facts>; acts: TalkActs };
 const Current = createContext<Open | null>(null);

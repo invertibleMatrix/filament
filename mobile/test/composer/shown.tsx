@@ -1,6 +1,7 @@
 // A chat's page with its composer over a machine that takes its messages, and answers as the samples' does what its
 // chats can run on and are set to.
 import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
+import { pieces } from "./pieces";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import * as keyboard from "react-native-keyboard-controller";
 import { makeMutable } from "react-native-reanimated";
@@ -10,6 +11,7 @@ import { Refused, type Send } from "../../src/acts/send";
 import { docsOf } from "../../src/acts/settings";
 import { createWaits } from "../../src/asks/waiting";
 import { ChatPage } from "../../src/chat/ChatPage";
+import { createFresh } from "../../src/chat/fresh";
 import { createOpenChats, movedBy } from "../../src/chat/open";
 import { ChatSetup } from "../../src/chat/Setup";
 import { ListsProvider } from "../../src/chats/desk";
@@ -68,11 +70,11 @@ function Reach() {
 }
 
 /** `run`: what is known of the turn that works there. `answers`: what the machine says of these, by the beginning of `<method> <path>`. `beside`: what it says of the chat itself, by the beginning of what is asked of it. */
-type Given = { run?: Record<string, unknown> | null; ranOn?: object; answers?: Record<string, unknown>; beside?: Record<string, unknown> };
-export async function show({ run = null, ranOn, answers = {}, beside: says = {} }: Given = {}) {
+type Given = { run?: Record<string, unknown> | null; ranOn?: object; answers?: Record<string, unknown>; beside?: Record<string, unknown>; /** The chat that is open. */ chat?: string };
+export async function show({ run = null, ranOn, answers = {}, beside: says = {}, chat = "m:mac/chat:store" }: Given = {}) {
   // Its own, which a test may change as it goes.
   const beside = { ...says };
-  const made = given({ view: { chat: "m:mac/chat:store" } });
+  const made = given({ view: { chat } });
   if (ranOn) made.say("mac", [{ id: "chat:store", ranOn }]);
   if (run) made.say("mac", [{ ...WORKS, at: Date.now() }]);
   const { desk, view, feeds } = made;
@@ -89,6 +91,7 @@ export async function show({ run = null, ranOn, answers = {}, beside: says = {} 
   } }]));
   const wire = { at: (id: string) => (looked.push(id), lines[id]), show: async () => null };
   const kept = { page: async () => null, keepPage: async () => {} };
+  const phone = pieces();
   const send: Send = async (at, path, { method = "GET", body, headers } = {}) => {
     if (method !== "GET") asked.push({ at, ask: `${method} ${path}`, body, headers });
     const key = Object.keys(answers).find((one) => `${method} ${path}`.startsWith(one));
@@ -107,10 +110,11 @@ export async function show({ run = null, ranOn, answers = {}, beside: says = {} 
     if (!said) throw new Refused("No.", 404);
     return { at, said: JSON.parse(JSON.stringify(said)) };
   };
-  const box = createOutbox({ written: createWritten({ words: [], write: async () => {} } as never), send, feeds, moved: movedBy });
+  const written = createWritten({ whole: true, words: [], write: async () => {} } as never);
+  const box = createOutbox({ written, send, feeds, moved: movedBy, pieces: phone.here });
   const said = createSaid(send);
   const acts = createActs({ send, changes: made.changes, box, desk: made, machines: made.machines, library: made.library, lists: { again: jest.fn() } });
-  const mine = { wire, box, send, said, acts, docs: docsOf({ send, said }), waits: createWaits(feeds), chats: createOpenChats({ wire: wire as never, kept: kept as never, feeds }) } as unknown as Mine;
+  const mine = { wire, box, send, said, acts, pieces: phone.here, fresh: createFresh({ said, send, machines: made.machines, desk, view, box, written }), docs: docsOf({ send, said }), waits: createWaits(feeds), chats: createOpenChats({ wire: wire as never, kept: kept as never, feeds }) } as unknown as Mine;
   await render(
     <GestureHandlerRootView><SafeAreaProvider initialMetrics={metrics}><LookProvider theme="dark"><MineProvider mine={mine}><ToastProvider>
       <ListsProvider desk={desk} view={view} acts={fakeActs()}><ChatSetup>
@@ -122,7 +126,7 @@ export async function show({ run = null, ranOn, answers = {}, beside: says = {} 
   if (Object.keys(beside).length) await act(async () => reach.go(2));
   await settle();
   return Object.assign(page, {
-    box, mine, ends: () => made.say("mac", [], [WORKS.id]),
+    box, mine, phone, view, ends: () => made.say("mac", [], [WORKS.id]),
     /** What was asked since the last look: each with its body. */
     did: () => asked.splice(0).map(({ ask, body }) => [ask, body]),
   });

@@ -3,7 +3,8 @@ import { memo, useEffect, useMemo, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { ownAsk } from "../asks/waiting";
 import { useDesk } from "../chats/desk";
-import { GUARD, type Going } from "../composer/outbox";
+import { Attached } from "../composer/Attached";
+import { GUARD, type Going, type Message } from "../composer/outbox";
 import { useColors } from "../look/Look";
 import { Words } from "../look/Words";
 import { useMine } from "../machines/mine";
@@ -20,7 +21,7 @@ const SOON_MS = 900;
 /** @param held one before it did not go: it waits for that one. */
 export const Sent = memo(function Sent({ m, held }: { m: Going; held: boolean }) {
   const c = useColors();
-  const { chat, on, write } = useHere();
+  const { chat, on, back } = useHere();
   const { box, waits } = useMine();
   const away = useDesk((desk) => !!desk.machines?.find(({ id }) => id === chat.place.machine)?.away);
   const late = useLate(m.at + SOON_MS);
@@ -36,17 +37,18 @@ export const Sent = memo(function Sent({ m, held }: { m: Going; held: boolean })
     : away ? (m.maybe ? `Its answer was lost. It is asked again as ${on} is back` : `Goes as ${on} is back`)
     : late ? "Sending…" : "";
   /** It is taken back whole, or not at all. */
-  const take = (then: (text: string) => void) => () => { const one = box.take(chat.place, m.id); if (one) then(one.text); };
+  const take = (then?: (one: Message) => void) => () => { const one = box.take(chat.place, m.id); if (one) then?.(one); };
   const bubble = (
     <View style={styles.mine}>
-      <View style={[styles.bubble, { backgroundColor: c.bubble }]}><Said id={m.id} text={m.text} /></View>
+      {m.files?.length ? <Attached files={m.files} /> : null}
+      {m.text ? <View style={[styles.bubble, { backgroundColor: c.bubble }]}><Said id={m.id} text={m.text} /></View> : null}
       {words ? <Words accessibilityLiveRegion="polite" size={12} line={17} tone={stopped ? "needs" : "l3"} style={styles.said}>{words}</Words> : null}
       {m.room && m.state === "goes" ? <View style={styles.ways}><Link onPress={() => void box.stopRoom(chat.place).catch((why: Error) => say(why.message))}>Stop</Link></View> : null}
       {(stopped && !m.asks) || (m.state === "waits" && !m.maybe && (away || held)) ? (
         <View style={styles.ways}>
           {stopped ? <Link onPress={() => box.again(chat.place, m.id, { answers })}>{answers ? "Send it as the answer" : "Try again"}</Link> : null}
-          <Link onPress={take(write)}>Edit</Link>
-          <Link onPress={take(() => {})}>Delete</Link>
+          <Link onPress={take(back)}>Edit</Link>
+          <Link onPress={take()}>Delete</Link>
         </View>
       ) : null}
     </View>

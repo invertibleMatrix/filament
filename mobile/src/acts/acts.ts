@@ -402,6 +402,11 @@ export function createActs({ send, changes, desk, machines, library, lists, box 
       return { words: `Fork created: your next message continues from that turn${note}`, chat: { machine, chain: String(said.chainId) } };
     },
 
+    /** What a new chat on a machine can be of, the last used first. */
+    projectsOn: (machine: string): { name: string; cwd: string }[] =>
+      rowsOf(machine, "project").filter((p) => p.cwd && p.project !== "none" && !p.outside && !p.archived).sort((a, b) => Number(b.seen) - Number(a.seen)).map((p) => ({ name: p.name.split(/[\\/]/).pop() || p.name, cwd: String(p.cwd) })),
+    /** What a new worktree of a folder's repository by that name would be, read now. */
+    planPlace: async (machine: string, cwd: string, name: string) => (await send(machine, `/git/places/new?cwd=${encodeURIComponent(cwd)}&name=${encodeURIComponent(name)}`, { again: {} })).said,
     /** The project of a list, as each machine that has it does. */
     projects: (id: string): ProjectAt[] =>
       (machines.get().all ?? []).flatMap(({ id: machine, name: on }) =>

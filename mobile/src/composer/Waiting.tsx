@@ -5,6 +5,7 @@ import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import { useKeyboardState } from "react-native-keyboard-controller";
 import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming, type SharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
+import { chatTagWords } from "../../../src/ui/harness/lib/labels.js";
 import { useHere } from "../chat/here";
 import { useDesk } from "../chats/desk";
 import { Icon } from "../look/Icon";
@@ -65,9 +66,10 @@ export function Waiting({ live }: { live: boolean }) {
 
 function Row({ m, i, of, live, held, by }: { m: Message; i: number; of: number; live: boolean; held: SharedValue<number>; by: SharedValue<number> }) {
   const c = useColors();
-  const { chat: { place }, write } = useHere();
+  const { chat: { place }, back } = useHere();
   const { box } = useMine();
   const menu = useMenu();
+  const words = chatTagWords(m.text) || (m.files ?? []).map(({ name }) => name).join(", ");
   const at = useRef<View>(null);
   const move = (to: number) => box.move(place, m.id, to);
   const to = () => {
@@ -100,7 +102,7 @@ function Row({ m, i, of, live, held, by }: { m: Message; i: number; of: number; 
     <MenuItems items={[
       { label: live ? "Send at its next step" : "Send now", icon: "arrowUp", onPress: () => box.goNow(place, m.id) },
       ...(i ? [{ label: "Put first", icon: "arrowUpFromLine" as const, onPress: () => move(0) }] : []),
-      { label: "Edit", icon: "pencil", onPress: () => { const one = box.take(place, m.id); if (one) write(one.text); } },
+      { label: "Edit", icon: "pencil", onPress: () => { const one = box.take(place, m.id); if (one) back(one); } },
       { type: "separator" },
       { label: "Delete", icon: "trash2", bad: true, onPress: () => void box.take(place, m.id) },
     ]} />
@@ -108,8 +110,9 @@ function Row({ m, i, of, live, held, by }: { m: Message; i: number; of: number; 
   return (
     <Animated.View style={[styles.row, { backgroundColor: c.panel }, stands]}>
       <GestureDetector gesture={drag} touchAction="none"><View style={styles.grip}><Icon name="gripVertical" size={16} color={of > 1 ? c.l3 : "transparent"} /></View></GestureDetector>
-      <Press ref={at} label={`${i + 1} of ${of}: ${m.text}`} onPress={open} style={styles.words}>
-        <Words size={14.5} numberOfLines={1} style={styles.fill}>{m.text}</Words>
+      <Press ref={at} label={`${i + 1} of ${of}: ${words}${m.files?.length ? `, with ${m.files.length} attached` : ""}`} onPress={open} style={styles.words}>
+        {m.files?.length ? <Icon name="paperclip" size={15} color={c.l2} /> : null}
+        <Words size={14.5} numberOfLines={1} style={styles.fill}>{words}</Words>
         <Icon name="ellipsis" size={16} color={c.l3} />
       </Press>
     </Animated.View>

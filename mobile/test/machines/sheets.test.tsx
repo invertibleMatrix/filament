@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { pieces } from "../composer/pieces";
 import { AppState, Linking } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -47,7 +48,7 @@ const see = async (data: string) => {
 let sheets: ReturnType<typeof useSheet>;
 const Reach = () => { sheets = useSheet(); return null; };
 const show = async () => {
-  mine = start(there.transport, noFiles);
+  mine = start(there.transport, noFiles, pieces().here);
   await render(
     <GestureHandlerRootView><SafeAreaProvider initialMetrics={metrics}><LookProvider theme="dark"><ToastProvider>
       <MineProvider mine={mine}><Lists><SheetProvider><Reach /><Gone /></SheetProvider></Lists></MineProvider>

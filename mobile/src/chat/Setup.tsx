@@ -5,7 +5,7 @@ import { clearChange, pickChange } from "../../../src/ui/harness/lib/meta-switch
 import { sessionMethod } from "../../../src/ui/harness/lib/room-ways.js";
 import type { Done } from "../acts/acts";
 import type { Place } from "../acts/changes";
-import { settingsAt, type Change } from "../acts/settings";
+import { settingsAt, type Change, type SettingsDoc } from "../acts/settings";
 import { clock, useDesk, useLists, useView } from "../chats/desk";
 import type { Desk } from "../chats/types";
 import { BOOK, bookAt } from "../composer/books";
@@ -13,8 +13,9 @@ import { ownMode, picks, setupOf, slows, tunes, untunes, type Book, type Setup }
 import type { RanOn } from "../look/Mark";
 import { useMine, type Mine } from "../machines/mine";
 import { useToast } from "../parts/Toast";
-import { createStore, derive, once, steady, type Reads } from "../store/store";
+import { createStore, derive, once, steady, useStore, type Reads } from "../store/store";
 import { createBeside } from "./beside";
+import { DEFAULTS, NEW } from "./fresh";
 import { createGauge } from "./gauge";
 import type { Read } from "./reading";
 import { factsFrom, stateFrom } from "./state";
@@ -23,12 +24,12 @@ import { TalkProvider, type Talk, type TalkActs } from "./talk";
 
 const NOTHING: RanOn = { model: "" };
 
-function talkOf({ said, docs }: Pick<Mine, "said" | "docs">, desk: Reads<Desk>, key: string, { machine, chain }: Place): Reads<Talk> {
-  const doc = docs(machine, settingsAt(chain));
+/** `path`: where its settings are read from. */
+function talkOf(said: Mine["said"], doc: SettingsDoc, desk: Reads<Desk>, key: string, machine: string, path: string): Reads<Talk> {
   const setup = once((ran: RanOn, now: ReturnType<typeof doc.now.get>, book: Book): Setup => setupOf(ran, now, book, Date.now()));
   return derive<Talk>([desk, said.now, doc.now], (was) => {
     const { book, picks, why } = bookAt(said, machine);
-    const next = { setup: setup(desk.get().chats[key]?.on ?? was?.setup.on ?? NOTHING, doc.now.get(), book), picks, book, why: said.of(machine, settingsAt(chain)).body ? why : said.of(machine, settingsAt(chain)).why };
+    const next = { setup: setup(desk.get().chats[key]?.on ?? was?.setup.on ?? NOTHING, doc.now.get(), book), picks, book, why: said.of(machine, path).body ? why : said.of(machine, path).why };
     return was && (Object.keys(next) as (keyof Talk)[]).every((part) => Object.is(was[part], next[part])) ? was : next;
   });
 }
@@ -39,27 +40,28 @@ const NONE: Parameters<typeof stateFrom>[1] = {
   now: createStore<Read>({ state: "reading", turns: [], rest: {}, earlier: 0, older: "", why: "", live: null, moved: 0 }), gauge: createGauge().now,
   weighing: createWeighing(nothing), beside: createBeside({ ask: nothing, chain: "", folder: () => "" }), folder: () => "",
 };
-/** What a button of the composer's opens with a later part of this app. */
-const LATER = { add: "Files, pictures and commands come", changes: "What it changed comes", place: "Where it works comes" };
 
 export function ChatSetup({ children }: { children: ReactNode }) {
   const say = useToast();
-  const { acts: does, box, chats, docs, said, waits } = useMine();
+  const { acts: does, box, chats, docs, fresh, said, waits } = useMine();
   const { desk } = useLists();
   const opened = useView((view) => view.chat);
   // One that went on on another machine is set there.
   const chat = useDesk((now) => now.chats[opened]);
-  const [key, machine, chain, at] = [chat?.key ?? "", chat?.machine ?? NOWHERE.machine, chat?.chain ?? NOWHERE.chain, chat?.at];
-  const talk = useMemo(() => talkOf({ said, docs }, desk, key, { machine, chain }), [chain, desk, docs, key, machine, said]);
+  const starts = useStore(fresh.now, (now) => now.machine);
+  const begins = opened === NEW;
+  const [key, machine, chain, at] = begins ? ["", starts, NEW, 0] : [chat?.key ?? "", chat?.machine ?? NOWHERE.machine, chat?.chain ?? NOWHERE.chain, chat?.at];
+  const path = begins ? DEFAULTS : settingsAt(chain);
+  const doc = useMemo(() => (begins ? fresh.doc(machine) : docs(machine, path)), [begins, docs, fresh, machine, path]);
+  const talk = useMemo(() => talkOf(said, doc, desk, key, machine, path), [desk, doc, key, machine, path, said]);
   const [reads, state, facts] = useMemo(() => {
     const reads = chats.at(key);
     const state = stateFrom(talk, reads ?? NONE);
     return [reads, state, factsFrom(talk, state, reads ?? NONE, clock)];
   }, [chats, key, talk]);
   useEffect(() => { if (machine) for (const path of BOOK) if (!said.of(machine, path).body) void said.ask(machine, path); }, [machine, said]);
-  useEffect(() => { if (machine) void docs(machine, settingsAt(chain)).ask(); }, [at, chain, docs, machine]);
+  useEffect(() => { if (machine) void doc.ask(); }, [at, doc, machine]);
   const acts = useMemo<TalkActs>(() => {
-    const doc = docs(machine, settingsAt(chain));
     const setup = () => talk.get().setup;
     const no = (why: Error) => say(why.message);
     const change = (what: Change | null, then?: () => unknown) => void (what && doc.write(what).then(then, no));
@@ -93,12 +95,12 @@ export function ChatSetup({ children }: { children: ReactNode }) {
       mode: (mode) => change(mode ? { patch: { loop: { permissions: mode } } } : { unset: ["loop.permissions"] }, () => {
         // What waits for a yes is judged again under the mode in force now.
         const now = ownMode(setup());
-        if (now) void does.judged(place, now, waits(place).get()).catch(no);
+        if (now && !begins) void does.judged(place, now, waits(place).get()).catch(no);
       }),
       model: (family) => slowed(family ? picks(setup(), family) : { unset: ["model.name"] }),
       card: (card) => change((card ? pickChange(card.raw, setup().settings) : clearChange(setup().settings)) as Change),
       forget: (rule) => void does.forget(place, rule).then(({ words, settings }) => {
-        said.keep(machine, settingsAt(chain), settings);
+        said.keep(machine, path, settings);
         say(words);
       }, no),
       run,
@@ -119,12 +121,12 @@ export function ChatSetup({ children }: { children: ReactNode }) {
       uncompact: (compaction) => void run(does.uncompact(place, compaction)),
       afresh: () => void run(does.afresh(place)),
       window: (tokens) => void does.window(place, tokens).then(({ words, settings }) => {
-        said.keep(machine, settingsAt(chain), settings);
+        said.keep(machine, path, settings);
         say(words);
       }, no),
-      ask: (what) => say(`${LATER[what]} with a later part`),
+      ask: () => say("What it changed comes with a later part"),
     };
-  }, [box, chain, docs, does, machine, reads, said, say, talk, waits]);
+  }, [begins, box, chain, doc, does, machine, path, reads, said, say, talk, waits]);
   const place = useMemo(() => ({ machine, chain }), [chain, machine]);
   return <TalkProvider place={place} chat={reads} talk={talk} state={state} facts={facts} acts={acts}>{children}</TalkProvider>;
 }

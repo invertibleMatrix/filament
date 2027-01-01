@@ -4,6 +4,7 @@ import type { Asked, Behind } from "./behind";
 import type { OpenChat } from "./open";
 import type { Turn } from "./reading";
 import type { Goes } from "./rows";
+import type { Message } from "../composer/outbox";
 import { useStore } from "../store/store";
 
 export type Here = {
@@ -18,6 +19,8 @@ export type Here = {
   copy: (text: string) => void;
   /** Puts words in the box, before what is there with `between` them, and the person at them. */
   write: (words: string, between?: string) => void;
+  /** A message taken back is in the box again, with what went with it. */
+  back: (one: Message) => void;
   /** A second chat from the end of that turn. */
   fork: (turn: Turn) => void;
 };

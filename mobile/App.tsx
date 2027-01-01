@@ -15,6 +15,7 @@ import { useLists } from "./src/chats/desk";
 import { ownKey } from "./src/chats/types";
 import { Inbox } from "./src/inbox/Inbox";
 import { LookProvider, useLook } from "./src/look/Look";
+import { Words } from "./src/look/Words";
 import { Gone } from "./src/machines/MachineSheet";
 import { MineProvider, useMine, type Mine } from "./src/machines/mine";
 import { DeepPages } from "./src/move/Deep";
@@ -81,8 +82,13 @@ function Pages() {
     view.set({ chat: row ? ownKey(row) : key });
     go(2);
   }, [desk, go, view]);
-  const pages = useMemo(() => [<Inbox key="inbox" onOpen={open} />, <Bar key="chats" onOpen={open} />, <ChatPage key="chat" />, <View key="panes" />], [open]);
+  const pages = useMemo(() => [<Inbox key="inbox" onOpen={open} />, <Bar key="chats" onOpen={open} />, <ChatPage key="chat" />, <Panes key="panes" />], [open]);
   return <PageRow pages={pages} dock={<Dock needs={needs} onSearch={() => acts.ask("search", "")} onNew={() => acts.ask("new-chat", "")} />} />;
 }
 
-const styles = StyleSheet.create({ whole: { flex: 1 } });
+/** Until its parts are here. */
+function Panes() {
+  return <View style={styles.none}><Words tone="l2" style={styles.middle}>The chat’s agents, plan and changes come here with a later part.</Words></View>;
+}
+
+const styles = StyleSheet.create({ whole: { flex: 1 }, none: { flex: 1, alignItems: "center", justifyContent: "center", padding: 40 }, middle: { textAlign: "center" } });

@@ -6,6 +6,7 @@ import { LibraryPage, type LibraryId } from "../around/Library";
 import { LimitsSheet } from "../around/LimitsSheet";
 import { SearchSheet } from "../around/SearchSheet";
 import { Settings } from "../around/Settings";
+import { NEW } from "../chat/fresh";
 import { ListsProvider, type Acts } from "../chats/desk";
 import type { Chat } from "../chats/types";
 import { chatKey } from "../../../src/ui/rules/family.js";
@@ -40,10 +41,10 @@ export function Asking() {
 }
 
 /** What each page still to come does with a press, said in its words. */
-const LATER: Record<string, string> = { "new-chat": "A new chat", space: "A Space's page", folders: "Folders and worktrees", watch: "A watcher", reload: "Reload", "load-into": "Load into a new chat" };
+const LATER: Record<string, string> = { space: "A Space's page", folders: "Folders and worktrees", watch: "A watcher", reload: "Reload", "load-into": "Load into a new chat" };
 
 export function Lists({ children }: { children: ReactNode }) {
-  const { desk, view, acts: doing, wire } = useMine();
+  const { desk, view, acts: doing, fresh, wire } = useMine();
   const say = useToast();
   const screen = useRef<Screen>(null);
   const acts = useMemo<Acts>(() => {
@@ -117,6 +118,10 @@ export function Lists({ children }: { children: ReactNode }) {
       "copy-id": (chat) => copy(chat.chain, "the session ID"),
     };
     const inProject: Record<string, (at: ProjectAt) => void> = {
+      "new-chat": ({ machine, name, cwd, real }) => {
+        fresh.choose({ machine, project: real && cwd ? { name, cwd } : null, own: false });
+        showKey(NEW);
+      },
       "copy-path": (at) => copy(at.cwd, "the path"),
       "make-space": (at) => run(doing.makeSpace(at)),
       "bring-space": (at) => run(doing.bringSpace(at)),
@@ -127,6 +132,7 @@ export function Lists({ children }: { children: ReactNode }) {
     };
     const opens: Record<string, (id: string) => void> = {
       chat: showKey,
+      "new-chat": () => showKey(NEW),
       search: () => open(<SearchSheet />),
       settings: () => screen.current?.deep(<Settings />),
       library: (id) => (id === "accounts" ? open(<LimitsSheet />) : screen.current?.deep(<LibraryPage id={id as LibraryId} />)),
@@ -167,6 +173,6 @@ export function Lists({ children }: { children: ReactNode }) {
       },
       inProject: (what, at) => (Object.hasOwn(inProject, what) ? inProject[what]!(at) : later(what)),
     };
-  }, [desk, doing, say, view, wire]);
+  }, [desk, doing, fresh, say, view, wire]);
   return <Below value={screen}><ListsProvider desk={desk} view={view} acts={acts}>{children}</ListsProvider></Below>;
 }

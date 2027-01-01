@@ -1,6 +1,7 @@
 // What the chat runs on: its model, or an agent of the person's that a model runs, and where it goes on from there.
 import { useEffect } from "react";
 import { StyleSheet, View } from "react-native";
+import { NEW } from "../chat/fresh";
 import { useTalk, useTalks } from "../chat/talk";
 import { useColors } from "../look/Look";
 import { Words } from "../look/Words";
@@ -13,9 +14,10 @@ import { RunsLine } from "./RunsLine";
 import { CardTile } from "./SetupTile";
 import { Unread } from "./Unread";
 
-export function ModelSheet() {
+/** `words`: what is searched for as it opens. */
+export function ModelSheet({ words }: { words?: string }) {
   const c = useColors();
-  const { acts } = useTalk();
+  const { acts, place } = useTalk();
   const { close } = useSheet();
   const setup = useTalks((now) => now.setup);
   const picks = useTalks((now) => now.picks);
@@ -29,7 +31,7 @@ export function ModelSheet() {
   };
   return (
     <Sheet tall>
-      <Picker
+      <Picker words={words}
         picks={picks} book={book} family={family} card={card} missing={setup.settings && !family ? setup.model : ""} hint="Models, orchestrators, agents, or fast, 1M…" reads={<Unread />}
         onModel={acts.model} onCard={acts.card} onDefault={() => acts.model(null)}
       >
@@ -45,7 +47,7 @@ export function ModelSheet() {
           </View>
         ) : null}
       </Picker>
-      <Falls />
+      {place.chain === NEW ? null : <Falls />}
     </Sheet>
   );
 }

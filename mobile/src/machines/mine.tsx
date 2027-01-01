@@ -5,7 +5,9 @@ import { createActs, type Acts } from "../acts/acts";
 import { createChanges } from "../acts/changes";
 import { tidyDrafts } from "../asks/drafts";
 import { createWaits } from "../asks/waiting";
+import { createFresh, type FreshChat } from "../chat/fresh";
 import { createOpenChats, movedBy, type OpenChats } from "../chat/open";
+import type { Pieces } from "../composer/attach";
 import { createOutbox, type Outbox } from "../composer/outbox";
 import { createSend, type Send } from "../acts/send";
 import { docsOf, type Docs } from "../acts/settings";
@@ -27,12 +29,12 @@ import { phone } from "../wire/phone";
 import { createWire, type Wire } from "../wire/wire";
 import { createMachines, type Machines, type Now } from "./machines";
 
-export type Mine = { machines: Machines; wire: Wire; kept: Kept; desk: Reads<Desk>; view: Store<View>; acts: Acts; chats: OpenChats; box: Outbox; inbox: Reads<Inbox>; waits: ReturnType<typeof createWaits>; outcomes: Outcomes; opened: Pick<ReturnType<typeof createOpened>, "open">; said: SaidStore; send: Send; docs: Docs; knobs: ReturnType<typeof knobsOf>; prefs: ReturnType<typeof keptPrefs> };
+export type Mine = { machines: Machines; wire: Wire; kept: Kept; desk: Reads<Desk>; view: Store<View>; acts: Acts; chats: OpenChats; box: Outbox; pieces: Pieces; fresh: FreshChat; inbox: Reads<Inbox>; waits: ReturnType<typeof createWaits>; outcomes: Outcomes; opened: Pick<ReturnType<typeof createOpened>, "open">; said: SaidStore; send: Send; docs: Docs; knobs: ReturnType<typeof knobsOf>; prefs: ReturnType<typeof keptPrefs> };
 const Current = createContext<Mine | null>(null);
 export const MineProvider = ({ mine, children }: { mine: Mine; children: ReactNode }) => <Current value={mine}>{children}</Current>;
 
 /** Everything between the phone and its machines, from the app's start to its end. */
-export function start(transport: Transport, files: Files): Mine {
+export function start(transport: Transport, files: Files, pieces: Pieces): Mine {
   const wire = createWire({ transport, phone, tab: `phone-${Math.random().toString(36).slice(2, 10)}` });
   const machines = createMachines({ transport, wire });
   const kept = createKept({ files, wire, machines: machines.now, phone });
@@ -51,12 +53,12 @@ export function start(transport: Transport, files: Files): Mine {
     prefsOnly(prefs, paired);
   });
   const docs = docsOf({ send, said });
-  const box = createOutbox({ written: kept.written, send, feeds: changes.now, moved: movedBy });
+  const box = createOutbox({ written: kept.written, send, feeds: changes.now, moved: movedBy, pieces });
   const acts = createActs({ send, changes, box, desk: { clear }, machines: machines.now, library: kept.library, lists: { again(machine) { shelf.again(machine); opened.again(machine); } } });
   const chats = createOpenChats({ wire, kept, feeds: opened.now });
   tidyDrafts(changes.now);
   void machines.load().catch(() => {});
-  return { machines, wire, kept, desk, view, acts, chats, box, inbox: createInbox({ feeds: changes.now, desk, view }), waits: createWaits(changes.now), outcomes: createOutcomes(acts.outcome), opened, said, send, docs, knobs: knobsOf(docs), prefs };
+  return { machines, wire, kept, desk, view, acts, chats, box, pieces, fresh: createFresh({ said, send, machines: machines.now, desk, view, box, written: kept.written }), inbox: createInbox({ feeds: changes.now, desk, view }), waits: createWaits(changes.now), outcomes: createOutcomes(acts.outcome), opened, said, send, docs, knobs: knobsOf(docs), prefs };
 }
 
 export function useMine() {

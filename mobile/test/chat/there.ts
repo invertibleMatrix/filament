@@ -1,6 +1,7 @@
 // A chat on a machine, both played: its turns as the machine would answer them (src/http/admin/sessions.js), their runs'
 // logs, and every address the phone asked.
 import { Refused, type Send } from "../../src/acts/send";
+import { pieces } from "../composer/pieces";
 import { createWaits } from "../../src/asks/waiting";
 import { createOpenChats, movedBy } from "../../src/chat/open";
 import type { Picture, Row } from "../../src/chat/rows";
@@ -119,7 +120,7 @@ export function sends({ feeds }: Pick<ReturnType<typeof there>, "feeds">) {
     }
     return { at: machine, said: (await said) ?? (path.endsWith("/turns") ? { turn: 9, run: "r9" } : {}) };
   };
-  const box = createOutbox({ written: createWritten({ words: [], write: async () => {} } as never), send, feeds, moved: movedBy });
+  const box = createOutbox({ written: createWritten({ words: [], write: async () => {} } as never), send, feeds, moved: movedBy, pieces: pieces().here });
   return { box, says, mine: { box, send, waits: createWaits(feeds) } as unknown as Mine, /** What was sent since. */ did: () => asked.splice(0).map(({ ask, body }) => [ask.replace("/sessions/c/", ""), body]) };
 }
 

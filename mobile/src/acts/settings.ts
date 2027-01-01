@@ -10,13 +10,13 @@ export type Change = { patch?: object; unset?: readonly string[] };
 export type Doc = { flat?: Readonly<Record<string, unknown>>; effective?: any; sources?: Readonly<Record<string, string>>; [more: string]: any };
 
 const isSection = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
-const leaves = (patch: object, at = ""): [string, unknown][] =>
+export const leaves = (patch: object, at = ""): [string, unknown][] =>
   Object.entries(patch).flatMap(([key, value]) => (isSection(value) ? leaves(value, `${at}${key}.`) : [[at + key, value] as [string, unknown]]));
 const merged = (was: any, patch: unknown): unknown =>
   isSection(patch) ? { ...(isSection(was) ? was : {}), ...Object.fromEntries(Object.entries(patch).map(([key, value]) => [key, merged(was?.[key], value)])) } : patch;
 
 /** What stands without a setting is its machine's to say: until it has, one that is given back is none here, and its section as it was. */
-function laidOver(doc: Doc, { patch = {}, unset = [] }: Change): Doc {
+export function laidOver(doc: Doc, { patch = {}, unset = [] }: Change): Doc {
   const set = leaves(patch);
   return {
     ...doc, flat: { ...doc.flat, ...Object.fromEntries(unset.map((path) => [path, undefined])), ...Object.fromEntries(set) },

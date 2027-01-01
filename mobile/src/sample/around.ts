@@ -1,7 +1,7 @@
 // What the made-up machines answer the pages round the chats: the plans of their coding agents, their Library, what new
 // chats start with, and a search that finds words said in a chat.
 import type { Row } from "../store/disk";
-import { createBook, flatten } from "./book";
+import { createBook, flatten, nested } from "./book";
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -88,7 +88,7 @@ export function sampleAround(machine: string, method: string, path: string, body
   if (path === "/api/defaults/settings") {
     if (method === "PATCH") flat[machine] = { ...settings(machine), ...Object.fromEntries(flatten(body.patch ?? {})), ...Object.fromEntries((body.unset ?? []).map((path: string) => [path, undefined])) };
     const now = settings(machine);
-    return { flat: now, layer: { loop: { rules: now["loop.rules"] } } };
+    return { flat: now, layer: { loop: { rules: now["loop.rules"] } }, ...nested(now) };
   }
   if (path.startsWith("/api/memory/sessions?") && path.includes("&q=")) {
     const words = decodeURIComponent(path.slice(path.indexOf("&q=") + 3));

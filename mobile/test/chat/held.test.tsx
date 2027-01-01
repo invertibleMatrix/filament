@@ -13,10 +13,10 @@ import { sends, there } from "./there";
 const C = { machine: "pc", chain: "c" };
 let to: ReturnType<typeof sends>;
 let made: ReturnType<typeof there>;
-const write = jest.fn();
+const back = jest.fn();
 beforeEach(() => {
   jest.useFakeTimers({ now: 1_800_000_600_000 });
-  write.mockClear();
+  back.mockClear();
 });
 afterEach(() => {
   to.box.close();
@@ -31,7 +31,7 @@ async function show(words: string, answers: Record<string, unknown> = {}) {
   Object.assign(made.answers, { "/api/sessions/c/compose?": SAMPLE_WEIGHED, "/api/sessions/c/settings": {}, "/api/agent-accounts": { agents: SPENT }, "/api/upstreams": { upstreams: [{ id: "openrouter", name: "OpenRouter" }] }, "/api/fallback-order": createBook()("GET", "/api/fallback-order", null, []) }, answers);
   to = sends(made);
   to.says["/turns"] = stops(words);
-  await draw(<All />, to.mine, { chat: made.chat, write });
+  await draw(<All />, to.mine, { chat: made.chat, back });
   await act(async () => void to.box.post(C, words));
   await settle();
   to.did();
@@ -205,7 +205,7 @@ describe("an account that ran out", () => {
 it.each(["cold", "switch", "order", "nowhere"])("is not sent now, and its words are back in the box: %s", async (words) => {
   await show(words);
   await press(screen, "Not now");
-  expect(write).toHaveBeenCalledWith(words);
+  expect(back).toHaveBeenCalledWith(expect.objectContaining({ text: words }));
   expect(to.box.sending(C)).toEqual([]);
   expect(to.did()).toEqual([]);
 });
@@ -216,6 +216,6 @@ it("is deleted, and those after it go", async () => {
   await settle();
   expect(screen.getByText("Waits for the one before it")).toBeTruthy();
   await more(/^Delete the message/);
-  expect(write).not.toHaveBeenCalled();
+  expect(back).not.toHaveBeenCalled();
   expect(to.did()).toEqual([["POST turns", expect.objectContaining({ content: [{ type: "text", text: "And this" }] })]]);
 });

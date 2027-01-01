@@ -28,7 +28,7 @@ export async function draw(body: ReactNode, mine: Mine, here: Pick<Here, "chat">
   await render(
     <GestureHandlerRootView><SafeAreaProvider initialMetrics={metrics}><LookProvider theme="dark"><MineProvider mine={mine}><ToastProvider>
       <ListsProvider desk={desk} view={view} acts={fakeActs()}><PagesProvider><MenuProvider><SheetProvider>
-        <TalkProvider place={{ machine: "pc", chain: "c" }} chat={here.chat} talk={talk} state={createStore({}) as unknown as Reads<never>} facts={createStore({}) as unknown as Reads<never>} acts={{} as TalkActs}><HereProvider value={{ key: KEY, on: "Main PC", viewOnly: false, go: jest.fn(), copy: jest.fn(), fork: jest.fn(), write: jest.fn(), ...here }}>{body}</HereProvider></TalkProvider>
+        <TalkProvider place={{ machine: "pc", chain: "c" }} chat={here.chat} talk={talk} state={createStore({}) as unknown as Reads<never>} facts={createStore({}) as unknown as Reads<never>} acts={{} as TalkActs}><HereProvider value={{ key: KEY, on: "Main PC", viewOnly: false, go: jest.fn(), copy: jest.fn(), fork: jest.fn(), back: jest.fn(), write: jest.fn(), ...here }}>{body}</HereProvider></TalkProvider>
       </SheetProvider></MenuProvider></PagesProvider></ListsProvider>
     </ToastProvider></MineProvider></LookProvider></SafeAreaProvider></GestureHandlerRootView>,
   );

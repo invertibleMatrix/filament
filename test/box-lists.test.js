@@ -11,7 +11,7 @@ import { agentCommandRows, cardRows, chatRows, listEmpty, listHead, mentionParts
 import { pageFree } from "./helpers/page-free.js";
 
 test("the box's rules are page-free, as the phone needs them", () => {
-  for (const f of ["queue-rules.js", "slash-rows.js", "modes.js", "attached.js", "context-figures.js", "cache-words.js", "flow-words.js", "../../lib/cost.js", "../../lib/figures.js"]) pageFree(f);
+  for (const f of ["queue-rules.js", "slash-rows.js", "tag-words.js", "modes.js", "attached.js", "context-figures.js", "cache-words.js", "flow-words.js", "../../lib/cost.js", "../../lib/figures.js"]) pageFree(f);
 });
 
 describe("the box's lists", () => {
@@ -72,6 +72,7 @@ describe("what a message carries beside its words", () => {
     assert.match(String(pastDoor([a], 100, b)), /^b\.txt would take this message to 120 bytes, past the 100 bytes Filament takes in one request/);
     assert.match(String(pastDoor([a, b], 100)), /^This message's attachments come to 120 bytes, .*take some out and send again$/);
     assert.deepEqual([pastDoor([a, b], 120), pastDoor([a, b], 0)], [null, null]);
+    assert.match(String(pastDoor([a, { kind: "image", name: "c.png", carries: 60 }], 100)), /come to 120 bytes/, "the phone's app holds a picture's bytes in a file, and says its length alone");
   });
 });
 

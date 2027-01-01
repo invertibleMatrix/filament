@@ -123,12 +123,12 @@ describe("a file that is of no use", () => {
     const { open } = files;
     files.open = (name) => { if (name === "written.db") throw new Error("unable to open database file"); return open(name); };
     disk = openDisk(files);
-    expect(disk.words).toEqual([]);
+    expect([disk.words, disk.whole]).toEqual([[], false]);
     await disk.write([{ machine: "pc", chat: "1", kind: "draft", value: "lost" }]);
     await disk.close();
     files.open = open;
     disk = openDisk(files);
-    expect(disk.words).toMatchObject([{ value: "words" }]);
+    expect([disk.words, disk.whole]).toMatchObject([[{ value: "words" }], true]);
     await spoil("written.db");
     expect(disk.words).toEqual([]);
     expect(disk.feeds).toHaveLength(1);
@@ -152,9 +152,10 @@ it("forgets every machine but those it is told of", async () => {
     await disk.keepPage(machine, "1", [machine]);
     await disk.write([{ machine, chat: "1", kind: "draft", value: machine }]);
   }
+  await disk.write([{ machine: "", chat: "new", kind: "draft", value: "For none yet" }]);
   await disk.only(["mac"]);
   await again();
-  expect([disk.feeds, disk.words].map((all) => all.map(({ machine }) => machine))).toEqual([["mac"], ["mac"]]);
+  expect([disk.feeds, disk.words].map((all) => all.map(({ machine }) => machine).sort())).toEqual([["mac"], ["", "mac"]]);
   expect(disk.feeds[0]!.rows).toHaveLength(2);
   expect([await disk.page("pc", "1"), await disk.page("mac", "1")]).toEqual([null, ["mac"]]);
 });

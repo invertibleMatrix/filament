@@ -26,14 +26,16 @@ type Line = { key: string; label: string } | { key: string; tab: PickTab; item: 
  * @param reads in its place, while there are no `picks` @param children between the search and the lists
  * @param onDefault gives the choice back to what stands without it @param onDone what follows a press: its sheet closes, once it could be seen
  */
-export function Picker({ picks, book, family, card = null, missing = "", hint, reads, children, onModel, onCard, onDefault, onDone }: {
+export function Picker({ words: first = "", picks, book, family, card = null, missing = "", hint, reads, children, onModel, onCard, onDefault, onDone }: {
+  /** What is searched for as it opens. */
+  words?: string;
   picks: Picks | null; book: Book; family: Family | null; card?: Card | null; missing?: string; hint: string; reads: ReactNode; children?: ReactNode;
   onModel: (family: Family) => void; onCard?: (card: Card) => void; onDefault?: () => void; onDone?: () => void;
 }) {
   const c = useColors();
   const { close } = useSheet();
   const [picked, setPicked] = useState("");
-  const [asked, setAsked] = useState("");
+  const [asked, setAsked] = useState(first);
   const tabs = useMemo(() => picks?.tabs() ?? [], [picks]);
   // A model that its provider does not list opens on that provider's all the same, and it is said over the list.
   const homeless = useMemo(() => (missing ? picks?.sourceOf(missing) ?? "" : ""), [missing, picks]);
@@ -89,7 +91,7 @@ function Rows({ lines, row, style, at = -1, over = "", empty }: { lines: readonl
   const [drawn, setDrawn] = useState(() => Math.max(DRAWN, at + DRAWN / 2));
   const [to, setTo] = useState(0);
   return (
-    <SheetScroll pad={false} style={styles.fill} inside={style} to={to} onNear={drawn < lines.length ? () => setDrawn((now) => now + DRAWN) : undefined}>
+    <SheetScroll pad={false} style={styles.rows} inside={style} to={to} onNear={drawn < lines.length ? () => setDrawn((now) => now + DRAWN) : undefined}>
       {over ? <View style={styles.over}><Note>{over}</Note></View> : null}
       {lines.slice(0, drawn).map((line, i) => (i === at && i > 4 && !to ? <View key={line.key} onLayout={(e) => setTo(Math.max(0, e.nativeEvent.layout.y - 120))}>{row(line, i)}</View> : row(line, i)))}
       {lines.length ? null : <Note>{empty}</Note>}
@@ -132,6 +134,8 @@ function Offer({ name, says, runs, card, on, onPress }: { name: string; says: st
 
 const styles = StyleSheet.create({
   fill: { flex: 1, minWidth: 0 },
+  // Each said by itself: on an iPhone the sheet's own `flexGrow` stands over a `flex`.
+  rows: { flexGrow: 1, flexBasis: 0, minWidth: 0 },
   pick: { flex: 1, minHeight: 0, flexDirection: "row", borderTopWidth: 1 },
   none: { padding: 14 },
   sources: { width: 152, flexGrow: 0, flexShrink: 0, borderRightWidth: 1 },

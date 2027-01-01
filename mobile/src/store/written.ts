@@ -3,7 +3,8 @@
 import type { Disk, Words } from "./disk";
 import { createStore, type Reads } from "./store";
 
-export type Kind = "draft" | "queue" | "sending";
+/** `files`: what goes with the draft. `asked`: what a new chat was asked to be made as. */
+export type Kind = "draft" | "files" | "queue" | "sending" | "asked";
 type Place = Omit<Words, "value">;
 const keyOf = ({ machine, chat, kind }: Place) => JSON.stringify([machine, chat, kind]);
 
@@ -28,6 +29,7 @@ export function createWritten(disk: Disk) {
     }));
 
   return {
+    whole: disk.whole,
     /** The chats with words of these kinds. */
     chats: (kinds: readonly Kind[]) => [...places].flatMap(([key, { machine, chat, kind }]) => (kinds.includes(kind as Kind) && now.get()[key] !== undefined ? [{ machine, chat }] : [])),
     now: now as Reads<Record<string, unknown>>,
@@ -40,10 +42,10 @@ export function createWritten(disk: Disk) {
       now.set({ [key]: value });
       return save();
     },
-    /** Forgets what was written to any machine but these. The disk is told of it by itself. */
+    /** Forgets what was written to any machine but these; what is for none yet stays. The disk is told of it by itself. */
     only(machines: readonly string[]) {
       for (const [key, { machine }] of places) {
-        if (machines.includes(machine)) continue;
+        if (!machine || machines.includes(machine)) continue;
         places.delete(key);
         moved.delete(key);
         now.set({ [key]: undefined });

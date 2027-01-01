@@ -52,7 +52,7 @@ export async function show(rows: readonly Row[], { viewOnly = false, answers = {
   const prefs = keptPrefs({ settings: {}, set: async () => {} });
   const mine = { acts, send, prefs, said: createSaid(send), desk: made.desk, view: made.view, waits: createWaits(made.changes.now), wire: { at: () => chat } } as unknown as Mine;
   const tidied = tidyDrafts(made.changes.now);
-  const here = { chat: chat.chat, key: KEY, on: "Main PC", viewOnly, go: jest.fn(), copy: jest.fn(), fork: jest.fn(), write: jest.fn() };
+  const here = { chat: chat.chat, key: KEY, on: "Main PC", viewOnly, go: jest.fn(), copy: jest.fn(), fork: jest.fn(), back: jest.fn(), write: jest.fn() };
   await render(
     <GestureHandlerRootView><SafeAreaProvider initialMetrics={metrics}><LookProvider theme="dark"><MineProvider mine={mine}><ToastProvider>
       <Lists><PagesProvider><MenuProvider><SheetProvider><DeepPages><HereProvider value={here}><Asking /><AskDock /></HereProvider></DeepPages></SheetProvider></MenuProvider></PagesProvider></Lists>

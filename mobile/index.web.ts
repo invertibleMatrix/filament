@@ -4,6 +4,7 @@ import { registerRootComponent } from "expo";
 import { loadAsync } from "expo-font";
 import { createElement } from "react";
 import App from "./App";
+import { pieces } from "./src/composer/pieces";
 import { start } from "./src/machines/mine";
 import { sampleTransport } from "./src/sample/machines";
 import { noFiles } from "./src/store/disk";
@@ -12,7 +13,7 @@ document.head.insertAdjacentHTML("beforeend", "<style>input:focus,textarea:focus
 const said = new URLSearchParams(location.search);
 const asked = said.get("theme");
 const theme = asked === "light" || asked === "dark" ? asked : undefined;
-const mine = start(sampleTransport(!said.has("alone"), said.has("asks")), noFiles);
+const mine = start(sampleTransport(!said.has("alone"), said.has("asks")), noFiles, pieces);
 
 loadAsync({
   "Inter-Regular": require("./assets/fonts/Inter-Regular.ttf"),

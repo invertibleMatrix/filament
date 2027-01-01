@@ -7,7 +7,7 @@ import { chatKey } from "../../../src/ui/rules/family.js";
 import { AskDock } from "../asks/AskDock";
 import { ownAsk } from "../asks/waiting";
 import { useDesk, useLists, useView } from "../chats/desk";
-import { BOX, Composer, Strip, STRIP } from "../composer/Composer";
+import { BOX, Strip, STRIP } from "../composer/Composer";
 import { EffortSheet } from "../composer/EffortSheet";
 import { ModelSheet } from "../composer/ModelSheet";
 import { ModeSheet } from "../composer/ModeSheet";
@@ -15,6 +15,7 @@ import type { Row } from "../composer/outbox";
 import { SendSheet } from "../composer/SendSheet";
 import type { Opens } from "../composer/types";
 import { Waiting } from "../composer/Waiting";
+import { Writing, type Said as Written } from "../composer/Writing";
 import { soft } from "../look/colors";
 import { useColors } from "../look/Look";
 import { Words } from "../look/Words";
@@ -27,7 +28,9 @@ import { Top } from "../parts/Top";
 import { useStore } from "../store/store";
 import { ChatHead } from "./ChatHead";
 import { ContextSheet } from "./ContextSheet";
+import { NEW } from "./fresh";
 import { HereProvider, useHere, type Here } from "./here";
+import { NewChat } from "./NewChat";
 import { SoFarSheet } from "./SoFarSheet";
 import { StatusSheet } from "./StatusSheet";
 import { useFacts, useTalk, useTalks } from "./talk";
@@ -41,6 +44,7 @@ export function ChatPage() {
   const opened = useView((view) => view.chat);
   // One that went on on another machine is read there.
   const key = useDesk((desk) => desk.chats[opened]?.key);
+  if (opened === NEW) return <NewChat />;
   if (!key) return <None />;
   return <Open key={key} chat={key} />;
 }
@@ -59,14 +63,19 @@ function Open({ chat: key }: { chat: string }) {
     const chat = chats.at(key);
     if (!chat) return null;
     const { machine } = chat.place;
+    const write = (words: string, between = "\n\n") => {
+      const was = box.draft(chat.place);
+      box.write(chat.place, was.trim() ? words + between + was : words);
+      input.current?.focus();
+    };
     return {
       chat, key, on, viewOnly: wire.at(machine)?.machine().scope !== "full",
       go: (goes) => ("web" in goes ? void Linking.openURL(goes.web).catch(() => {}) : acts.ask("chat", chatKey(machine, goes.chat))),
       copy: (words) => acts.copy(words, "the answer"),
-      write(words, between = "\n\n") {
-        const was = box.draft(chat.place);
-        box.write(chat.place, was.trim() ? words + between + was : words);
-        input.current?.focus();
+      write,
+      back({ text, files = [] }) {
+        box.attach(chat.place, [...files, ...box.files(chat.place)]);
+        write(text);
       },
       fork: (turn) => acts.forkAt(key, turn.n),
     };
@@ -130,7 +139,7 @@ function Writes({ input }: { input: RefObject<TextInputInstance | null> }) {
   return (
     <>
       <Transcript high={high} foot={BOX + STRIP} under={under} up={up} after={after} />
-      <Riding up={up} part={part} foot={<Under live={live} />} onHigh={setHigh}><AskDock /><Waiting live={live} /><Box input={input} live={live} /></Riding>
+      <Riding up={up} part={part} foot={<Under live={live} />} onHigh={setHigh}><Box input={input} live={live} /></Riding>
     </>
   );
 }
@@ -168,37 +177,40 @@ function useOpens() {
 }
 
 function Box({ input, live }: { input: RefObject<TextInputInstance | null>; live: boolean }) {
-  const { chat: { place } } = useHere();
-  const { box, waits } = useMine();
+  const { chat } = useHere();
+  const { place } = chat;
+  const { acts: does, box, waits } = useMine();
   const say = useToast();
   const { open } = useSheet();
   const setup = useTalks((now) => now.setup);
   const facts = useFacts((now) => now);
-  const draft = useStore(box.words, () => box.draft(place));
+  const folder = useDesk((desk) => (desk.chats[chatKey(place.machine, place.chain)] ? does.about(place).folder : ""));
+  const run = useStore(chat.now, ({ turns }) => (setup.family?.codingAgent ? String(turns.findLast(({ runId }) => runId)?.runId ?? "") : ""));
   const stopping = useStore(box.stops, () => box.stopping(place));
   const acts = useMemo(() => {
     const told = (done: void | Promise<void>) => void Promise.resolve(done).catch((why: Error) => say(why.message));
     return {
-      send(words: string, row?: Row) {
+      send({ text, ...beside }: Written, row?: Row) {
         box.write(place, "");
+        box.attach(place, []);
         // The question that stands over the box is one they saw: these words are its answer, where no turn takes them.
-        told(box.post(place, words.trim(), row, { answers: ownAsk(waits(place).get()) }));
+        told(box.post(place, text, row, { ...beside, answers: ownAsk(waits(place).get()) }));
       },
       stop: (force = false) => told(box.stop(place, force)),
     };
   }, [box, place, say, waits]);
   return (
-    <Composer
-      setup={setup}
+    <Writing
+      at={place}
+      on={{ ...place, folder, run }}
+      over={<><AskDock /><Waiting live={live} /></>}
+      input={input}
       facts={facts}
       live={live}
       stopping={stopping}
       hint={stopping ? "Stopping…" : live ? "Write to it while it works" : "Ask for follow-up changes"}
-      box={input}
-      draft={draft}
-      onDraft={(words) => box.write(place, words)}
       onSend={acts.send}
-      onWays={(words) => open(<SendSheet at={place} onSend={(row) => acts.send(words, row)} onStop={acts.stop} />)}
+      onWays={(said) => open(<SendSheet at={place} onSend={(row) => acts.send(said(), row)} onStop={acts.stop} />)}
       onStop={acts.stop}
       onOpen={useOpens()}
     />

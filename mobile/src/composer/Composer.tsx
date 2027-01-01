@@ -1,5 +1,5 @@
 // The desktop's composer on a phone: the box, its bar and its strip, over the keyboard.
-import { useEffect, useState, type RefObject } from "react";
+import { useEffect, useState, type ReactNode, type RefObject } from "react";
 import { StyleSheet, TextInput, View, type TextInputInstance } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
 import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
@@ -24,16 +24,22 @@ export const STRIP = 42;
 /** The box with one line in it. */
 export const BOX = 96;
 
-export function Composer({ setup, facts, live, stopping, hint, fresh, box, draft, onDraft, onSend, onWays, onStop, onOpen }: {
+export function Composer({ setup, facts, live, stopping, hint, fresh, box, draft, ready, reads, busy, over, hears, onHeard, onDraft, onCursor, onBlur, onSend, onWays, onStop, onOpen }: {
   setup: Setup; facts: Facts; hint: string;
   /** A turn runs: a message goes into it, or waits for it. `stopping`: it was asked to stop. */
   live?: boolean; stopping?: Stopping;
   /** A new chat: nothing used yet, nothing to queue behind. */
   fresh?: boolean;
   box: RefObject<TextInputInstance | null>;
-  draft: string; onDraft: (words: string) => void; onSend: (words: string) => void;
+  draft: string; onDraft: (words: string) => void; onCursor: (at: number) => void; onBlur: () => void; onSend: () => void;
+  /** There is something to send. `reads`: and more of it is on its way, which it waits for. `busy`: it is being sent. */
+  ready: boolean; reads?: boolean; busy?: boolean;
+  /** What goes with the words, over them. */
+  over?: ReactNode;
+  /** What the person says is written down, until they say that they are done. */
+  hears?: boolean; onHeard: () => void;
   /** Send is held: how else it could go. */
-  onWays?: (words: string) => void;
+  onWays?: () => void;
   onStop: (force: boolean) => void; onOpen: (what: Opens) => void;
 }) {
   const { c, dark } = useLook();
@@ -49,17 +55,18 @@ export function Composer({ setup, facts, live, stopping, hint, fresh, box, draft
     "worklet";
     room.value = { back: true, on: true };
   });
-  const lit = !!draft.trim();
+  const lit = ready && !reads && !busy;
   const send = () => {
-    if (!lit) return box.current?.focus();
+    if (!lit) return busy || reads ? undefined : box.current?.focus();
     doneTap();
-    onSend(draft);
+    onSend();
   };
   const mode = MODES.find((m) => m.id === setup.mode);
   const { face: tuned, family } = setup;
   return (
     <View style={[styles.box, { backgroundColor: c.raised, borderColor: c.hair, boxShadow: `inset 0 1px 0 ${c.edge}, ${c.lift}` }]}>
       <Animated.View pointerEvents="none" style={[styles.ring, { borderColor: soft(c.blue, 0.46), boxShadow: `0 0 0 3.5px ${soft(c.blue, 0.16)}` }, ring]} />
+      {over}
       <GestureDetector gesture={touch} touchAction="auto">
         <TextInput
           ref={box}
@@ -68,7 +75,9 @@ export function Composer({ setup, facts, live, stopping, hint, fresh, box, draft
           value={draft}
           onChangeText={onDraft}
           onFocus={() => setWriting(true)}
-          onBlur={() => setWriting(false)}
+          onBlur={() => { setWriting(false); onBlur(); }}
+          onSelectionChange={({ nativeEvent: { selection } }) => onCursor(selection.end)}
+          editable={!busy}
           placeholder={hint}
           accessibilityLabel="Message"
           accessibilityHint={hint}
@@ -80,26 +89,40 @@ export function Composer({ setup, facts, live, stopping, hint, fresh, box, draft
         />
       </GestureDetector>
       <View style={styles.bar}>
-        <Pill round label="Add to the message" onPress={() => onOpen("add")}><Icon name="plus" size={18} color={c.l1} /></Pill>
-        {mode ? (
+        {hears ? <Hears onDone={onHeard} /> : <Pill round label="Add to the message" onPress={() => onOpen("add")}><Icon name="plus" size={18} color={c.l1} /></Pill>}
+        {hears ? null : mode ? (
           <Pill round label={`${mode.label}. What the agent may do`} onPress={() => onOpen("mode")} back={setup.mode === "auto" ? soft(c.red, 0.14) : undefined}>
             <Icon name={mode.icon} size={18} color={c[mode.tone]} />
           </Pill>
         ) : null}
         <View style={styles.gap} />
-        {fresh || !facts.ring ? null : <Context ring={facts.ring} onPress={() => onOpen("context")} />}
-        <Pill cuts label={`${setup.name}. Pick a model`} onPress={() => onOpen("model")}>
-          <Tile maker={makerOf(setup.on)} size={18} />
-          <Words size={14} weight={500} numberOfLines={1} style={styles.cuts} maxFontSizeMultiplier={1.15}>{setup.short}</Words>
-        </Pill>
-        {tuned.show ? (
+        {hears || fresh || !facts.ring ? null : <Context ring={facts.ring} onPress={() => onOpen("context")} />}
+        {hears ? null : (
+          <Pill cuts label={`${setup.name}. Pick a model`} onPress={() => onOpen("model")}>
+            <Tile maker={makerOf(setup.on)} size={18} />
+            <Words size={14} weight={500} numberOfLines={1} style={styles.cuts} maxFontSizeMultiplier={1.15}>{setup.short}</Words>
+          </Pill>
+        )}
+        {tuned.show && !hears ? (
           <Pill label={`${family?.effort ? `Effort ${tuned.label}` : tuned.label}${tuned.fast && family?.effort ? ", fast" : ""}. Tune the model`} onPress={() => onOpen("effort")}>
             {family?.effort ? <Bars of={tuned.of} lit={tuned.lit} fast={tuned.fast} /> : <Icon name={family?.speed || family?.codexSpeed ? "zap" : family?.window ? "maximize2" : "sparkles"} size={15} color={tuned.fast ? c.fill : c.l2} />}
           </Pill>
         ) : null}
-        {live && !lit ? <Stop stopping={stopping} onPress={onStop} /> : <Send lit={lit} onPress={send} onHold={live && lit && onWays ? () => onWays(draft) : undefined} />}
+        {live && !ready && !reads ? <Stop stopping={stopping} onPress={onStop} /> : <Send lit={lit} busy={busy} onPress={send} onHold={live && lit ? onWays : undefined} />}
       </View>
     </View>
+  );
+}
+
+/** The phone listens: what it heard is in the box already. */
+function Hears({ onDone }: { onDone: () => void }) {
+  const c = useColors();
+  return (
+    <Press sinks label="Stop listening" onPress={onDone} style={[styles.pill, styles.hears, { backgroundColor: soft(c.red, 0.16) }]}>
+      <Icon name="mic" size={17} color={c.red} />
+      <Words accessibilityLiveRegion="polite" size={14} weight={500} maxFontSizeMultiplier={1.15}>Listening…</Words>
+      <Words size={14} weight={600} tone="err" maxFontSizeMultiplier={1.15}>Done</Words>
+    </Press>
   );
 }
 
@@ -135,7 +158,7 @@ export function Bars({ of, lit, fast }: { of: number; lit: number; fast?: boolea
   );
 }
 
-function Send({ lit, onPress, onHold }: { lit: boolean; onPress: () => void; onHold?: () => void }) {
+function Send({ lit, busy, onPress, onHold }: { lit: boolean; busy?: boolean; onPress: () => void; onHold?: () => void }) {
   const c = useColors();
   const at = useSharedValue(lit ? 1 : 0);
   useEffect(() => {
@@ -143,9 +166,9 @@ function Send({ lit, onPress, onHold }: { lit: boolean; onPress: () => void; onH
   }, [at, lit]);
   const fill = useAnimatedStyle(() => ({ opacity: at.value, transform: [{ scale: 0.7 + 0.3 * at.value }] }));
   return (
-    <Press sinks label="Send" state={{ disabled: !lit }} onPress={onPress} onHold={onHold} lit={lit ? "rgba(0,0,0,0.14)" : undefined} style={[styles.send, { backgroundColor: c.ctl2 }]}>
+    <Press sinks label={busy ? "Sending" : "Send"} state={{ disabled: !lit, busy }} onPress={onPress} onHold={onHold} lit={lit ? "rgba(0,0,0,0.14)" : undefined} style={[styles.send, { backgroundColor: c.ctl2 }]}>
       <Animated.View style={[styles.fill, { backgroundColor: c.blue }, fill]} />
-      <View><Icon name="arrowUp" size={20} color={lit ? "#fff" : c.l3} stroke={2.6} /></View>
+      <View>{busy ? <Arc size={20} width={2} color={c.blue} /> : <Icon name="arrowUp" size={20} color={lit ? "#fff" : c.l3} stroke={2.6} />}</View>
     </Press>
   );
 }
@@ -167,13 +190,13 @@ function Stop({ stopping, onPress }: { stopping?: Stopping; onPress: (force: boo
 const SAYS = {
   idle: ["l2", null], working: ["blue", "blue"], asks: ["needs", "fill"], room: ["teal", "teal"], stopped: ["err", "red"], later: ["l2", null],
 } as const;
-/** Under the box: what is at work, the branch and what changed on it, the cache and the cost. */
-export function Strip({ facts, live, fresh, onOpen }: { facts: Facts; live?: boolean; fresh?: boolean; onOpen: (what: Opens) => void }) {
+/** Under the box: what is at work, the branch and what changed on it, the cache and the cost. `fresh`: a new chat's, with where it is to work. */
+export function Strip({ facts, live, fresh, onOpen }: { facts: Facts; live?: boolean; fresh?: string; onOpen: (what: Opens) => void }) {
   const c = useColors();
   if (fresh)
     return (
       <View style={styles.strip}>
-        <Fact label="Where it works" onPress={() => onOpen("place")}><Icon name="gitFork" size={15} /><Words size={13} tone="l2">In the project's folder</Words></Fact>
+        <Fact label="Where it works" onPress={() => onOpen("place")}><Icon name="gitFork" size={15} /><Words size={13} tone="l2" numberOfLines={1}>{fresh}</Words></Fact>
       </View>
     );
   const { status, branch, files = 0, added = 0, removed = 0 } = facts;
@@ -214,6 +237,7 @@ const styles = StyleSheet.create({
   bar: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 9, marginLeft: -6 },
   gap: { flex: 1 },
   pill: { flexDirection: "row", alignItems: "center", gap: 7, height: 36, paddingHorizontal: 11, borderRadius: 18 },
+  hears: { gap: 9, paddingHorizontal: 13 },
   round: { width: 36, paddingHorizontal: 0, justifyContent: "center" },
   bare: { paddingHorizontal: 4 },
   model: { flexShrink: 1, minWidth: 0, paddingLeft: 9, paddingRight: 12 },

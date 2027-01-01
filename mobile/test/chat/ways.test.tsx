@@ -39,7 +39,7 @@ async function show(turns: any[], { agents = SPENT as readonly object[], viewOnl
   const All = () => <>{useStore(made.chat.rows, same).map((row) => <ChatRow key={row.key} row={row} />)}</>;
   await render(
     <GestureHandlerRootView><SafeAreaProvider initialMetrics={metrics}><LookProvider theme="dark"><MineProvider mine={to.mine}><ToastProvider><ListsProvider desk={desk} view={view} acts={acts}><PagesProvider><MenuProvider><SheetProvider>
-      <HereProvider value={{ chat: made.chat, key: KEY, on: "Main PC", viewOnly, go: jest.fn(), copy: jest.fn(), fork: jest.fn(), write }}><All /></HereProvider>
+      <HereProvider value={{ chat: made.chat, key: KEY, on: "Main PC", viewOnly, go: jest.fn(), copy: jest.fn(), fork: jest.fn(), back: jest.fn(), write }}><All /></HereProvider>
     </SheetProvider></MenuProvider></PagesProvider></ListsProvider></ToastProvider></MineProvider></LookProvider></SafeAreaProvider></GestureHandlerRootView>,
   );
   await settle();

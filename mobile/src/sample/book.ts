@@ -7,6 +7,11 @@ import book from "./models.json";
 const on = (path: string, value: unknown) => path.split(".").reduceRight<unknown>((all, key) => ({ [key]: all }), value);
 const isSection = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
 const merged = (was: any, more: any): any => (isSection(more) ? { ...(isSection(was) ? was : {}), ...Object.fromEntries(Object.entries(more).map(([key, value]) => [key, merged(was?.[key], value)])) } : more);
+/** A machine's settings as its document has them beside their paths. */
+export const nested = (flat: Record<string, unknown>) => ({
+  effective: Object.entries(flat).filter(([, value]) => value !== undefined).reduce((all, [path, value]) => merged(all, on(path, value)), { model: { name: "claude-opus-5-6", effort: "high" } } as any),
+  sources: Object.fromEntries(Object.keys(flat).map((path) => [path, "yours"])),
+});
 export const flatten = (patch: object, at = ""): [string, unknown][] =>
   Object.entries(patch).flatMap(([key, value]) => (isSection(value) ? flatten(value, `${at}${key}.`) : [[at + key, value] as [string, unknown]]));
 

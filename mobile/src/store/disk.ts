@@ -50,12 +50,12 @@ export const noFiles: Files = { open: () => nowhere, remove() {} };
 /** SQLite's own words for a file that is none of its, or is one no more. */
 const RUINED = /not a database|malformed/i;
 
-/** Opens a file and reads it. One that does not open is thrown away and made anew where `anew` says so of its fault. */
-function opened<T>(files: Files, name: string, read: (db: Db) => T, anew: (fault: unknown) => boolean): [Db, T] {
-  const open = (): [Db, T] => {
+/** Opens a file and reads it, last whether it is on the disk. One that does not open is thrown away and made anew where `anew` says so of its fault. */
+function opened<T>(files: Files, name: string, read: (db: Db) => T, anew: (fault: unknown) => boolean): [Db, T, boolean] {
+  const open = (): [Db, T, boolean] => {
     const db = files.open(name);
     try {
-      return [db, read(db)];
+      return [db, read(db), db !== nowhere];
     } catch (e) {
       db.closeSync();
       throw e;
@@ -70,7 +70,7 @@ function opened<T>(files: Files, name: string, read: (db: Db) => T, anew: (fault
         return open();
       }
     } catch {}
-    return [nowhere, read(nowhere)];
+    return [nowhere, read(nowhere), false];
   }
 }
 
@@ -97,7 +97,7 @@ export function openDisk(files: Files) {
       facts: db.getAllSync<Fact & { value: string }>("select machine, name, value from facts").map((one) => ({ ...one, value: JSON.parse(one.value) })),
     };
   }, () => true);
-  const [written, { words, settings }] = opened(files, "written.db", (db): { words: Words[]; settings: Record<string, unknown> } => {
+  const [written, { words, settings }, whole] = opened(files, "written.db", (db): { words: Words[]; settings: Record<string, unknown> } => {
     // What it took is on the disk by the time it says so: a message goes out once it is written down.
     db.execSync(`pragma journal_mode = wal; pragma synchronous = full;${WRITTEN}`);
     return {
@@ -107,7 +107,7 @@ export function openDisk(files: Files) {
   }, (fault) => RUINED.test(String((fault as Error)?.message)));
   const ofKnown = inTurn();
   const ofWritten = inTurn();
-  const only = (db: Db, table: string, machines: readonly string[]) => db.runAsync(`delete from ${table} where machine not in (select value from json_each(?))`, JSON.stringify(machines));
+  const only = (db: Db, table: string, machines: readonly string[]) => db.runAsync(`delete from ${table} where machine <> '' and machine not in (select value from json_each(?))`, JSON.stringify(machines));
 
   return {
     /** As they stood when the app began. */
@@ -115,6 +115,8 @@ export function openDisk(files: Files) {
     facts,
     words,
     settings,
+    /** `words` is all that was written: false where the disk did not say. */
+    whole,
     /** Writes down how a machine's rows moved, with the version they are of now: all of it or nothing. */
     feed: ({ machine, version, at, rows, gone }: Known & { gone: readonly string[] | "all" }) =>
       ofKnown(() => known.withTransactionAsync(async () => {
@@ -143,7 +145,7 @@ export function openDisk(files: Files) {
           if (value === undefined) await written.runAsync("delete from words where machine = ? and chat = ? and kind = ?", machine, chat, kind);
           else await written.runAsync("insert or replace into words values (?, ?, ?, ?)", machine, chat, kind, JSON.stringify(value));
       })),
-    /** Forgets every machine but these. */
+    /** Forgets every machine but these, and nothing that is of none. */
     async only(machines: readonly string[]) {
       await Promise.all([
         ofKnown(() => known.withTransactionAsync(async () => { for (const table of ["rows", "feeds", "facts", "pages"]) await only(known, table, machines); })),

@@ -21,8 +21,7 @@
         "android.permission.SYSTEM_ALERT_WINDOW",
         "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.WRITE_EXTERNAL_STORAGE",
-        "android.permission.READ_MEDIA_IMAGES",
-        "android.permission.RECORD_AUDIO"
+        "android.permission.READ_MEDIA_IMAGES"
       ]
     },
     "web": { "bundler": "metro", "output": "single" },
@@ -39,9 +38,24 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Filament uses the camera to scan a pairing code from your computer.",
-          "microphonePermission": false,
+          "cameraPermission": "Filament uses the camera to scan a pairing code from your computer, and to add a picture to a message.",
+          "microphonePermission": "Filament listens while you speak a message, and writes it down for you.",
           "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Filament adds the pictures you pick to a message.",
+          "cameraPermission": "Filament uses the camera to scan a pairing code from your computer, and to add a picture to a message.",
+          "microphonePermission": "Filament listens while you speak a message, and writes it down for you."
+        }
+      ],
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Filament listens while you speak a message, and writes it down for you.",
+          "speechRecognitionPermission": "Filament turns what you say into the words of a message."
         }
       ],
       [

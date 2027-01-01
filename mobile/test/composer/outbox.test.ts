@@ -1,6 +1,6 @@
 import { Refused } from "../../src/acts/send";
 import type { Outbox, Row } from "../../src/composer/outbox";
-import { C, there } from "./there";
+import { C, phone, there } from "./there";
 
 let pc: ReturnType<typeof there>;
 let box: Outbox;
@@ -519,8 +519,8 @@ it("interrupts or weighs aside as the person asked", async () => {
   pc.begin("Theirs");
   await post("Now", "interrupt");
   await post("Aside", "aside");
-  await post("/btw this too");
-  expect(pc.notes().map(({ body }) => [body.text, body.interrupt, body.weigh])).toMatchObject([["Now", undefined, undefined], ["Aside", undefined, true], expect.anything()]);
+  await post("/steer-fork this too");
+  expect(pc.notes().map(({ body }) => [body.text, body.interrupt, body.weigh])).toEqual([["Now", undefined, undefined], ["Aside", undefined, true], ["this too", undefined, true]]);
 });
 
 it("keeps a draft for each chat over the app's end", async () => {
@@ -531,4 +531,61 @@ it("keeps a draft for each chat over the app's end", async () => {
   box.write(C, "");
   await pass();
   expect(pc.disk.size).toBe(0);
+});
+
+it("keeps a side question for the turn's end: the agent at work is not who it asks", async () => {
+  await post("Work");
+  await post("/btw what is this?");
+  expect([pc.notes(), waits()]).toEqual([[], ["/btw what is this?"]]);
+});
+
+describe("what goes with a message", () => {
+  const piece = async (name: string, kind: "image" | "text" = "image") => ({ id: name, kind, name, type: kind === "image" ? "image/png" : "text/plain", size: 9, file: await phone.here.keep(kind === "image" ? { uri: "x" } : { text: "hello" }, name) });
+  const send = async (text: string, more: object, row?: Row) => { void box.post(C, text, row, more); await pass(); };
+
+  it("goes with the turn it begins, its bytes by the phone's own files", async () => {
+    await send("Look", { files: [await piece("a"), await piece("b", "text")], use: ["qa"] });
+    const { body, carries } = pc.turns[0]!;
+    expect(body).toMatchObject({ use: ["qa"], content: [{ type: "image", source: { data: "carried-a" } }, { text: "\n\nFile: b\n```\nhello\n```" }, { text: "Look" }] });
+    expect(carries).toEqual({ "carried-a": expect.stringMatching(/^own:/) });
+  });
+
+  it("goes into a turn that reads pictures, and waits for the end of one that does not, or where it is no picture", async () => {
+    box.close();
+    start({ run: { steerImages: true } });
+    await post("Work");
+    await send("This", { files: [await piece("a")] });
+    expect(pc.notes()).toMatchObject([{ text: "This", body: { images: [{ name: "a", mediaType: "image/png", data: "carried-a" }] } }]);
+    await send("And this", { files: [await piece("b", "text")] });
+    expect(waits()).toEqual(["And this"]);
+    // Left unread, it is the next message with all that came with it.
+    await end();
+    expect(pc.turns[1]!.body.content).toMatchObject([{ source: { data: "carried-a" } }, { text: "This" }]);
+    box.close();
+    start();
+    await post("Work");
+    await send("This", { files: [await piece("c")] });
+    expect([pc.notes(), waits()]).toEqual([[], ["This"]]);
+  });
+
+  it("stops where a file is gone, and says which", async () => {
+    const files = [await piece("a")];
+    phone.here.only([]);
+    await send("Look", { files });
+    expect(box.sending(C)).toMatchObject([{ state: "stopped", why: "a is no longer on this phone: take it out, or add it again" }]);
+  });
+
+  it("stays with a draft over the app's end and to another machine, and is let go once nothing has it", async () => {
+    const [a, b, c] = [await piece("a"), await piece("b"), await piece("c")];
+    box.attach(C, [a]);
+    pc.begin("Theirs");
+    await send("Later", { files: [b] }, "when-done");
+    restart();
+    expect(phone.own.has(c.file)).toBe(false);
+    expect([box.files(C), phone.own.has(a.file), phone.own.has(b.file)]).toEqual([[a], true, true]);
+    pc.move("mac");
+    await pass();
+    expect(box.files({ machine: "mac", chain: "c" })).toEqual([a]);
+    expect(box.take({ machine: "mac", chain: "c" }, box.queue(C).items[0]!.id)).toMatchObject({ text: "Later", files: [b] });
+  });
 });

@@ -2,6 +2,7 @@
 // The phone's messages over a real Filament: each is there once and in the order it was written, though answers are lost,
 // the app is closed on the way, or the turn it was meant for ends as it goes.
 import { roomOptions } from "../../../src/ui/harness/lib/room-ways.js";
+import { pieces } from "./pieces";
 import { Refused } from "../../src/acts/send";
 import { createBehind } from "../../src/chat/behind";
 import { movedBy } from "../../src/chat/open";
@@ -14,7 +15,7 @@ jest.setTimeout(60_000);
 let there: Awaited<ReturnType<typeof filament>>;
 let phone: App;
 let box: Outbox;
-const open = () => (box = createOutbox({ written: phone.kept.written, send: phone.send, feeds: phone.kept.feeds, moved: movedBy }));
+const open = () => (box = createOutbox({ written: phone.kept.written, send: phone.send, feeds: phone.kept.feeds, moved: movedBy, pieces: pieces().here }));
 beforeAll(async () => {
   there = await filament("PC");
   phone = await app([there]);

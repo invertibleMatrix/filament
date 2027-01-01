@@ -4,7 +4,6 @@
 // before, however often the answer was lost. They go in the order they were written. They are written down for the chat's
 // machine, and go along where the chat goes on on another.
 import { transcriptTurns } from "../../../src/ui/harness/conversation/history.js";
-import { messageContent } from "../../../src/ui/harness/lib/attached.js";
 import { FLOW_USAGE, flowWordsOf } from "../../../src/ui/harness/lib/flow-words.js";
 import { steerForkOf, steerForkRefusal, STEER_FORK_USAGE } from "../../../src/ui/harness/lib/labels.js";
 import { planWordsOf } from "../../../src/ui/harness/lib/plan-ask.js";
@@ -15,6 +14,7 @@ import { MAYBE, Refused, type Ask, type Begun, type Send } from "../acts/send";
 import type { Feed } from "../store/feeds";
 import { createStore, type Reads } from "../store/store";
 import type { Kind, Written } from "../store/written";
+import { contentOf as carrying, Gone, picturesOf, type Piece, type Pieces } from "./attach";
 import { takesNone } from "./ways";
 
 /** How a message goes while a turn runs, by the names its machine keeps them by. */
@@ -28,8 +28,10 @@ export type Room = { method?: "summary" | "fold"; way?: "own" | "self"; once?: {
 export type With = { sendAsIs?: true; carry?: string; fallback?: unknown; room?: Room; answers?: string; continues?: number; overrules?: unknown };
 /** What answered one card answers no other. */
 const ANEW = { sendAsIs: undefined, carry: undefined, fallback: undefined, room: undefined, answers: undefined };
+/** What goes with its words. `use`: the saved agents it names for its agent to use, by their tags. */
+export type Beside = { files?: readonly Piece[]; use?: readonly string[] };
 /** `id`: its own name, on this phone and there. */
-export type Message = With & { id: string; text: string; at: number; via?: { row: Row; by: "click" | "auto" } };
+export type Message = With & Beside & { id: string; text: string; at: number; via?: { row: Row; by: "click" | "auto" } };
 /**
  * `waits`: for its turn, or for its machine. `goes`: it is asked now. `in`: the turn that runs has it, and reads it in its own
  * time. `taken`: it began a turn. `stopped`: it did not go, and the person says how it goes on.
@@ -46,8 +48,8 @@ export type Going = Message & {
 };
 /** `heard`: the turn whose end it went by last. `on`: when the person let it go on, whatever the last turn came to. */
 export type Queue = Omit<QueueState, "items"> & { items: Message[]; heard?: string; on?: number };
-/** A run as its machine knows it, of what a message into it goes by. */
-export type Run = { kind: string; steer: string; interrupts: boolean; weighs: boolean; over: boolean; events: number };
+/** A run as its machine knows it, of what a message into it goes by. `pictures`: it reads those too. */
+export type Run = { kind: string; steer: string; interrupts: boolean; weighs: boolean; pictures: boolean; over: boolean; events: number };
 /** A stop that is on its way. `late`: the turn runs on all the same, and may be ended now. */
 export type Stopping = { late: boolean; forced: boolean };
 
@@ -72,13 +74,14 @@ const TAIL = 200;
 /** These wait for the end of a turn, and go into none. */
 const AFTER: ReadonlySet<string> = new Set<Row>(["when-done", "stop-and-send", "unread-note"]);
 const rowOf = ({ via }: Message) => via?.row ?? "";
-const WRITTEN: readonly Kind[] = ["draft", "queue", "sending"];
+const WRITTEN: readonly Kind[] = ["draft", "files", "queue", "sending"];
+const NO_FILES: readonly Piece[] = [];
 const NONE: readonly Going[] = [];
 const EMPTY: Queue = { ...queueState(), items: [] };
 export const newSend = () => `phone-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
 const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 /** A command that is a message of its own: it goes into no turn. */
-const alone = (text: string) => flowWordsOf(text) != null || planWordsOf(text) != null || /^\/goal(\s|$)/i.test(text.trim());
+const alone = (text: string) => flowWordsOf(text) != null || planWordsOf(text) != null || /^\/(goal|btw)(\s|$)/i.test(text.trim());
 
 /** What became of a message, by its machine's word of it: one tried before may have gone the other way. */
 const wentAs = ({ turn, run, message }: any): Partial<Going> => (message ? { state: "in", run: String(run), note: String(message.id) } : { state: "taken", turn: Number(turn) || 0 });
@@ -94,8 +97,8 @@ class Stops extends Error {
   constructor(words: string, readonly asks?: any) { super(words); }
 }
 
-export function createOutbox({ written, send, feeds, moved, now = Date.now }: {
-  written: Pick<Written, "now" | "get" | "put" | "chats">; send: Send; feeds: Reads<{ by: Readonly<Record<string, Feed>> }>;
+export function createOutbox({ written, send, feeds, moved, pieces, now = Date.now }: {
+  written: Pick<Written, "now" | "get" | "put" | "chats" | "whole">; send: Send; pieces: Pieces; feeds: Reads<{ by: Readonly<Record<string, Feed>> }>;
   /** What a feed says of a chat that moves as a turn of it does. */
   moved: (rows: Feed["rows"], chain: string) => string;
   now?: () => number;
@@ -117,6 +120,8 @@ export function createOutbox({ written, send, feeds, moved, now = Date.now }: {
     return written.put(machine, chain, kind, value);
   }
   const sending = (at: Place) => read<readonly Going[]>(at, "sending") ?? NONE;
+  const files = (at: Place) => read<readonly Piece[]>(at, "files") ?? NO_FILES;
+  const attach = (at: Place, all: readonly Piece[]) => void put(at, "files", all.length ? all : undefined);
   const queue = (at: Place) => read<Queue>(at, "queue") ?? EMPTY;
   const putSending = (at: Place, all: readonly Going[]) => put(at, "sending", all.length ? all : undefined);
   const change = (at: Place, id: string, to: Partial<Going> | null) => putSending(at, sending(at).flatMap((one) => (one.id !== id ? [one] : to ? [{ ...one, ...to }] : [])));
@@ -130,13 +135,14 @@ export function createOutbox({ written, send, feeds, moved, now = Date.now }: {
   function follow(at: Place, machine: string) {
     const from = nowAt(at), to = { machine, chain: at.chain };
     if (from.machine === machine) return;
-    const [left, waits, draft] = [sending(from), queue(from), read<string>(from, "draft")];
+    const [left, waits, draft, attached] = [sending(from), queue(from), read<string>(from, "draft"), files(from)];
     for (const kind of WRITTEN) if (read(from, kind) !== undefined) void put(from, kind, undefined);
     went.delete(nameOf(to));
     went.set(nameOf(from), to);
     if (left.length) void putSending(to, [...left, ...sending(to)]);
     if (waits.items.length) void put(to, "queue", { ...waits, heard: undefined, items: [...waits.items, ...queue(to).items] });
     if (draft) void put(to, "draft", [draft, read<string>(to, "draft")].filter(Boolean).join("\n\n"));
+    if (attached.length) attach(to, [...attached, ...files(to)]);
   }
   /** The machine a chat is on by what each says of it: the last that gave it away names the next, and one that is not there now knows less than one that is. */
   function standsOn({ machine, chain }: Place) {
@@ -173,8 +179,8 @@ export function createOutbox({ written, send, feeds, moved, now = Date.now }: {
     if (was && !anew) return was;
     try {
       const { run } = await ask(at, `/runs/${encodeURIComponent(id)}`);
-      const { steer, interrupts, weighs } = run.meta ?? {};
-      const read = { kind: String(run.kind), steer: String(steer ?? ""), interrupts: interrupts === true, weighs: weighs === true, over: run.endedAt != null, events: Number(run.events) || 0 };
+      const { steer, interrupts, weighs, steerImages } = run.meta ?? {};
+      const read = { kind: String(run.kind), steer: String(steer ?? ""), interrupts: interrupts === true, weighs: weighs === true, pictures: steerImages === true, over: run.endedAt != null, events: Number(run.events) || 0 };
       known.set(id, read);
       return read;
     } catch (why) {
@@ -185,12 +191,13 @@ export function createOutbox({ written, send, feeds, moved, now = Date.now }: {
 
   // ---- one message on its way
 
-  const contentOf = (m: Message) => messageContent(flowWordsOf(m.text) ?? m.text, [], null);
+  const contentOf = (m: Message) => carrying(flowWordsOf(m.text) ?? m.text, m.files ?? NO_FILES, pieces);
   /** Makes the room a message goes in. One whose answer was lost goes on there: it is waited for, and what it made is found. */
   async function makeRoom(at: Place, m: Going, { words: _words, ...how }: Room) {
     for (;;) {
       try {
-        await tell(at, `${root(at)}/compact`, { method: "POST", again: {}, body: { ...how, sending: true, message: contentOf(m) } });
+        const { content, carries } = await contentOf(m);
+        await tell(at, `${root(at)}/compact`, { method: "POST", again: {}, carries, body: { ...how, sending: true, message: content } });
         return;
       } catch (why) {
         if (!(why instanceof Refused) || !why.status) throw why;
@@ -204,13 +211,14 @@ export function createOutbox({ written, send, feeds, moved, now = Date.now }: {
   async function asTurn(at: Place, m: Going) {
     const flow = flowWordsOf(m.text);
     if (flow === "") throw new Stops(FLOW_USAGE);
+    const { content, carries } = await contentOf(m);
     const { turn, run }: Begun = await tell(at, `${root(at)}/turns`, {
-      method: "POST", begins: true, again: {},
+      method: "POST", begins: true, again: {}, carries,
       // What the person did not see is not answered by words they meant for something else.
       headers: { "x-filament-sent-at": String(now()), ...(m.answers && feedOf(at)?.rows[m.answers] ? {} : { "x-filament-asks": "none" }), ...viaHeader(m.via) },
       body: {
-        content: contentOf(m), stream: true, sendId: m.id,
-        ...(flow ? { flow: true } : {}), ...(planWordsOf(m.text) != null ? { plan: true } : {}),
+        content, stream: true, sendId: m.id,
+        ...(flow ? { flow: true } : m.use?.length ? { use: m.use } : {}), ...(planWordsOf(m.text) != null ? { plan: true } : {}),
         ...(m.sendAsIs ? { sendAsIs: true } : {}), ...(m.carry ? { carry: m.carry } : {}), ...(m.fallback ? { fallback: m.fallback } : {}),
         ...(m.continues ? { continues: m.continues } : {}), ...(m.overrules ? { overrules: m.overrules } : {}),
       },
@@ -226,14 +234,21 @@ export function createOutbox({ written, send, feeds, moved, now = Date.now }: {
       toQueue(at, m);
       return true;
     }
+    // What it cannot read while it runs goes as the message after it.
+    const attached = m.files ?? NO_FILES;
+    if (attached.length && !(run.pictures && attached.every(({ kind }) => kind === "image"))) {
+      toQueue(at, m);
+      return true;
+    }
+    const { images, carries } = picturesOf(attached, pieces);
     const fork = steerForkOf(m.text);
     if (fork === "") throw new Stops(STEER_FORK_USAGE);
     const weigh = m.via?.row === "aside" || fork != null;
     if (weigh && agent && !run.weighs) throw new Stops(steerForkRefusal("agent"));
     try {
       const said = await tell(at, `/runs/${encodeURIComponent(id)}/steer`, {
-        method: "POST", again: {},
-        body: { kind: "note", from: "harness", text: fork ?? m.text, sendId: m.id, ...(m.via?.row === "interrupt" && agent && run.interrupts ? { interrupt: true } : {}), ...(weigh ? { weigh: true } : {}), via: m.via ?? { row: "next-step", by: "click" } },
+        method: "POST", again: {}, ...(images.length ? { carries } : {}),
+        body: { kind: "note", from: "harness", text: fork ?? m.text, sendId: m.id, ...(images.length ? { images } : {}), ...(m.use?.length ? { use: m.use } : {}), ...(m.via?.row === "interrupt" && agent && run.interrupts ? { interrupt: true } : {}), ...(weigh ? { weigh: true } : {}), via: m.via ?? { row: "next-step", by: "click" } },
       });
       await change(at, m.id, wentAs({ run: id, ...said }));
       return true;
@@ -300,7 +315,7 @@ export function createOutbox({ written, send, feeds, moved, now = Date.now }: {
         return true;
       } catch (why) {
         if (!(why instanceof Refused)) {
-          await change(at, m.id, { state: "stopped", why: why instanceof Stops ? why.message : "The app could not send it", room: undefined, asks: why instanceof Stops ? why.asks : undefined });
+          await change(at, m.id, { state: "stopped", why: why instanceof Stops || why instanceof Gone ? why.message : "The app could not send it", room: undefined, asks: why instanceof Stops ? why.asks : undefined });
           return true;
         }
         const { status, body, lost, message } = why;
@@ -418,7 +433,7 @@ export function createOutbox({ written, send, feeds, moved, now = Date.now }: {
         const left = new Set(events.filter(({ type }) => type === "steer-unread").flatMap(({ ids }) => ids ?? []).map(String));
         const back = sending(at).filter((one) => one.run === id && left.has(one.note!));
         void putSending(at, sending(at).filter((one) => one.state !== "in" || one.run !== id));
-        if (back.length) inQueue(at, (all) => void queueUnheard(all as unknown as QueueState, back.map(({ note, text, at }) => ({ id: noteSendId(id, note!), text, files: [], at, via: { row: "unread-note", by: "auto" as const } })), false));
+        if (back.length) inQueue(at, (all) => void queueUnheard(all as unknown as QueueState, back.map(({ note, text, files = [], use, at }) => ({ id: noteSendId(id, note!), text, files: [...files], ...(use ? { use } : {}), at, via: { row: "unread-note", by: "auto" as const } })), false));
       } catch (why) {
         if (!(why instanceof Refused)) throw why;
         all = false;
@@ -463,10 +478,16 @@ export function createOutbox({ written, send, feeds, moved, now = Date.now }: {
     const at = { machine, chain: chat };
     void putSending(at, sending(at).filter(({ state }) => state !== "taken").map((one) => (one.state === "goes" ? { ...one, state: "waits", maybe: true } : one)));
   }
+  // No message and no draft has these any more, where the disk said what each has.
+  if (written.whole) pieces.only(written.chats(WRITTEN).flatMap(({ machine, chat }) => {
+    const at = { machine, chain: chat };
+    return [...files(at), ...[...sending(at), ...queue(at).items].flatMap((m) => m.files ?? NO_FILES)].map(({ file }) => file);
+  }));
   const stop = feeds.subscribe(look);
   const tick = setInterval(() => { for (const { machine, chat } of written.chats(["queue", "sending"])) if (feeds.get().by[machine]?.current) void settle({ machine, chain: chat }); }, TICK_MS);
   look();
 
+  const reads = createStore<Readonly<Record<string, number>>>({});
   const stops = createStore<Readonly<Record<string, Stopping | undefined>>>({});
   /** Asks the turn that runs to stop, or ends it now, and watches it until it has. */
   async function stopTurn(at: Place, force = false) {
@@ -489,7 +510,7 @@ export function createOutbox({ written, send, feeds, moved, now = Date.now }: {
   }
 
   return {
-    /** What `sending`, `queue` and `draft` read of. */
+    /** What `sending`, `queue`, `draft` and `files` read of. */
     words: written.now,
     sending, queue, liveIn,
     /** What the turn that runs there does with a message, null where none runs, or none is known yet. */
@@ -501,8 +522,23 @@ export function createOutbox({ written, send, feeds, moved, now = Date.now }: {
     stopping: (at: Place) => stops.get()[keyOf(at)],
     draft: (at: Place) => read<string>(at, "draft") ?? "",
     write: (at: Place, words: string) => void put(at, "draft", words || undefined),
+    /** What goes with the draft. */
+    files, attach,
+    /** How many lots are being read for the draft, which goes with none of them missing. */
+    reads: reads as Reads<Readonly<Record<string, number>>>,
+    reading: (at: Place) => (reads.get()[keyOf(at)] ?? 0) > 0,
+    async read(at: Place, work: () => Promise<void>) {
+      const key = keyOf(at);
+      const more = (by: number) => reads.set((now) => ({ [key]: (now[key] ?? 0) + by }));
+      more(1);
+      try {
+        await work();
+      } finally {
+        more(-1);
+      }
+    },
     /** Sends it, by `row` where a turn runs. */
-    post(at: Place, text: string, row?: Row, more: With = {}) {
+    post(at: Place, text: string, row?: Row, more: With & Beside = {}) {
       const m: Message = { id: newSend(), text, at: now(), ...(row ? { via: { row, by: "click" } } : {}), ...more };
       if (row === "when-done" || row === "stop-and-send") {
         inQueue(at, (all) => { if (row === "when-done") all.items.push(m); else { all.items.unshift(m); all.now = true; } });

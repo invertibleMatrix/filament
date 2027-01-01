@@ -1,5 +1,6 @@
 // The app's lists over a real Filament on scratch data (test/transport/real.mjs), with what the person does to a chat.
 import { rmSync } from "node:fs";
+import { pieces } from "../composer/pieces";
 import type { Machine } from "../../modules/filament-transport";
 import { createActs } from "../../src/acts/acts";
 import { createChanges } from "../../src/acts/changes";
@@ -37,7 +38,7 @@ export async function app(there: readonly Filament[], code: "/code" | "/code-vie
   const changes = createChanges(opened.now);
   const { desk, clear, close } = createDesk({ machines, feeds: changes.now, library: kept.library, view, phone, lacks: shelf.lacks });
   const send = createSend({ wire, machines });
-  const box = createOutbox({ written: kept.written, send, feeds: changes.now, moved: movedBy });
+  const box = createOutbox({ written: kept.written, send, feeds: changes.now, moved: movedBy, pieces: pieces().here });
   const acts = createActs({ send, changes, box, desk: { clear }, machines, library: kept.library, lists: { again(machine) { shelf.again(machine); opened.again(machine); } } });
   wire.machines(all);
   // Lost this often in a row, a line waits longer each time before it opens itself again. The person's next press opens it at once: this is theirs.

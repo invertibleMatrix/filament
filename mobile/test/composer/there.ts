@@ -1,6 +1,7 @@
 // A chat on a machine that takes its messages as Filament does (src/http/admin/sessions.js, runs.js): one name is one
 // message, whichever way it comes; a turn holds the chat; a note goes into the run that reads it, or is left unread.
 import { movedBy } from "../../src/chat/open";
+import { pieces } from "./pieces";
 import { Refused, type Send } from "../../src/acts/send";
 import { createOutbox } from "../../src/composer/outbox";
 import type { Feed } from "../../src/store/feeds";
@@ -11,9 +12,10 @@ import { feedOf } from "../chats/given";
 
 const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 export const C = { machine: "pc", chain: "c" };
-type Turn = { n: number; said: string; sends: string[]; by: "open" | "done" | "stopped" | "error"; endedAt?: number; headers?: any; body?: any };
+type Turn = { n: number; said: string; sends: string[]; by: "open" | "done" | "stopped" | "error"; endedAt?: number; headers?: any; body?: any; carries?: any };
 type Note = { id: string; text: string; read: boolean; body: any };
 
+export const phone = pieces();
 export function there({ run = {} }: { run?: Record<string, unknown> } = {}) {
   const turns: Turn[] = [];
   const runs = new Map<string, { notes: Note[]; dropped: string[]; over: boolean }>();
@@ -57,7 +59,7 @@ export function there({ run = {} }: { run?: Record<string, unknown> } = {}) {
     last.endedAt = Date.now();
     say();
   }
-  function answer(path: string, method: string, { body = {}, headers }: any): unknown {
+  function answer(path: string, method: string, { body = {}, headers, carries }: any): unknown {
     const [, id = ""] = /^\/runs\/([^/?]+)/.exec(path) ?? [];
     const at = runs.get(id);
     if (path.endsWith("/live-state")) return { live: live() && { window: has.window, ...(has.window === "harness" ? {} : { own: true }), requestId: `r${live()!.n}` } };
@@ -81,7 +83,7 @@ export function there({ run = {} }: { run?: Record<string, unknown> } = {}) {
       const { refuse } = has;
       has.refuse = null;
       if (refuse) no(refuse.status, refuse.body);
-      const n = begin(body.content[0]?.text ?? body.content, { sends: [body.sendId], headers, body });
+      const n = begin(body.content[0]?.text ?? body.content, { sends: [body.sendId], headers, body, carries });
       names.set(body.sendId, { turn: n });
       return { turn: n, run: `r${n}` };
     }
@@ -115,8 +117,8 @@ export function there({ run = {} }: { run?: Record<string, unknown> } = {}) {
   };
   /** The app from its start, with what it wrote down before. */
   const app = () => createOutbox({
-    written: createWritten({ words: [...disk.values()], write: async (all) => { for (const one of all) { const key = `${one.machine} ${one.chat} ${one.kind}`; if (one.value === undefined) disk.delete(key); else disk.set(key, structuredClone(one)); } } } as any),
-    send, feeds, moved: movedBy,
+    written: createWritten({ whole: true, words: [...disk.values()], write: async (all) => { for (const one of all) { const key = `${one.machine} ${one.chat} ${one.kind}`; if (one.value === undefined) disk.delete(key); else disk.set(key, structuredClone(one)); } } } as any),
+    send, feeds, moved: movedBy, pieces: phone.here,
   });
   say();
   return {

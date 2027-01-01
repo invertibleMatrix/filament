@@ -11,6 +11,7 @@ import { SAMPLE_WEIGHED, sampleHeld, sampleOffer } from "./held";
 import { answerTo, RUNNING, sampleRun, type SampleRun } from "./run";
 import { samplePicture, sampleSaid, turnsOf, type Said } from "./said";
 import { createSwitches } from "./switch";
+import { sampleTyped } from "./typed";
 
 const PRINT = "4c1f9ae077b25d08a36ef129c48b10de53970abc621df845e9307ec1842b96af";
 const LAN = "https://192.168.1.24:20343";
@@ -58,6 +59,8 @@ export function sampleTransport(paired = true, asks = false): Transport {
     return run;
   }
   function aroundOf(machine: string, method: string, path: string, body: any) {
+    const typed = method === "GET" ? sampleTyped(path, rows[machine] ?? []) : undefined;
+    if (typed) return typed;
     if (path === "/api/spaces") return sampleSpaces(machine);
     if (asks && machine === "srv" && path === "/api/agent-accounts") return { agents: SPENT };
     if (path.endsWith("/reset-credit")) return { outcome: "reset" };
@@ -80,6 +83,8 @@ export function sampleTransport(paired = true, asks = false): Transport {
     const said: any = sampleSaid(all, path, runsOf);
     return asks && chain === "crab" && said ? stopped(said) : said;
   }
+  /** How many chats were begun here. */
+  let made = 0;
   /** What stops the making of room in a chat. */
   const rooms = new Map<string, () => void>();
   /** The rows that a chat's Clear took out of its machine's feed. */
@@ -109,12 +114,19 @@ export function sampleTransport(paired = true, asks = false): Transport {
       told(machine, waits ? [] : goes(), [answer.gone]);
     }
     if (answer) return answer.said;
+    if (method === "POST" && path === "/api/memory/projects/everything") return { project: "none", cwd: "/w/everything" };
+    if (method === "POST" && path === "/api/sessions") {
+      const id = `new${++made}`;
+      const project = rows[machine]!.find((one) => one.id.startsWith("project:") && one.cwd === body.cwd);
+      told(machine, [{ id: `chat:${id}`, chain: id, title: "New chat", project: project?.name ?? "No Project", projectId: project?.project ?? "none", cwd: body.cwd, remoteKey: project?.remoteKey ?? null, when: Date.now(), kind: "interactive", ranOn: { model: "claude-opus-5-6", upstream: "claude" } }]);
+      return { id, cwd: body.cwd };
+    }
     const last = runsOf(chain).at(-1);
     if (method === "POST" && path.endsWith("/turns") && body?.sendId) {
       const been = runsOf(chain).find((one) => one.send === body.sendId);
       if (been) return new Head({ sent: true, turn: been.n }, 409);
       if (last && !last.over()) return new Head({ holder: { window: "harness" }, error: "A turn runs in this chat" }, 409);
-      const said = typeof body.content === "string" ? body.content : body.content.map((block: any) => block.text ?? "").join("");
+      const said = typeof body.content === "string" ? body.content : body.content.map((block: any) => (block.text?.startsWith("\n\nFile: ") ? "" : block.text ?? "")).join("");
       const asked = body.sendAsIs || body.carry || body.fallback ? undefined : sampleHeld(said);
       if (asked) return new Head(asked, 409);
       const run = begin(machine, row(`chat:${chain}`)!, { ...answerTo(said), ...sampleOffer(said) }, body.sendId);
@@ -165,7 +177,7 @@ export function sampleTransport(paired = true, asks = false): Transport {
       return all.find((one) => one.id === id)!;
     },
     forget: async (id) => void (all = all.filter((one) => one.id !== id)),
-    request: (_id, machine, { path, file }) => file ? after(300, { ...reply(null), body: "", file: samplePicture(path) }) : after(200, reply((sampleAnswer(rows[machine] ?? [], "GET", path, null)?.said ?? aroundOf(machine, "GET", path, null) ?? saidOf(machine, path)) ?? (machine === "studio" || path === "/api/remote/me" ? SAID[path] : path === "/api/remote/tailscale" ? { platform: samplePlatform[machine] } : undefined) ?? {})),
+    request: async (_id, machine, { method = "GET", path, body, file }) => method !== "GET" ? after(250, null).then(() => done(machine, method, path, body && JSON.parse(body))).then((said) => (said instanceof Head ? { ...reply(said.body, said.status), headers: said.headers } : reply(said ?? {}))) : file ? after(300, { ...reply(null), body: "", file: samplePicture(path) }) : after(200, reply((sampleAnswer(rows[machine] ?? [], "GET", path, null)?.said ?? aroundOf(machine, "GET", path, null) ?? saidOf(machine, path)) ?? (machine === "studio" || path === "/api/remote/me" ? SAID[path] : path === "/api/remote/tailscale" ? { platform: samplePlatform[machine] } : undefined) ?? {})),
     async connect(id, machine) {
       open.set(id, { machine, feed: null });
       await after(300, null);

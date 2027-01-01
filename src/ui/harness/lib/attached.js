@@ -81,8 +81,11 @@ export function attachedSaid(a) {
   };
 }
 
-/** What a message carries of an attachment: a picture's or a PDF's base64, a file's or a result's text. @param {any} a */
-const carried = (a) => (a.kind === "image" || a.kind === "pdf" ? String(a.data || "").length : String(a.text || "").length);
+/**
+ * What a message carries of an attachment: a picture's or a PDF's base64, a file's or a result's text; its length alone
+ * (`carries`) where the phone's app holds its bytes in a file. @param {any} a
+ */
+const carried = (a) => (typeof a.carries === "number" ? a.carries : a.kind === "image" || a.kind === "pdf" ? String(a.data || "").length : String(a.text || "").length);
 
 /**
  * Why a message cannot carry these: together they pass what Filament takes in one request (`door`, `server.maxBodyBytes`;

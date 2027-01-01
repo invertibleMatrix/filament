@@ -7,7 +7,7 @@ import { askNever, askOf, askQuestion, type Ask, type AskKept } from "../../../s
 import { switchAsked, switchChoices, switchSends, type SwitchKept } from "../../../src/ui/harness/lib/switch-ask.js";
 import { Buttons, More, Question, Small } from "../asks/parts";
 import { useNow } from "../chats/desk";
-import type { Going, With } from "../composer/outbox";
+import type { Going, Message, With } from "../composer/outbox";
 import { useMine } from "../machines/mine";
 import { Button } from "../parts/Button";
 import type { MenuItem } from "../parts/Menu";
@@ -32,13 +32,13 @@ type Shown = {
 };
 
 export function Held({ m }: { m: Going }) {
-  const { chat, write } = useHere();
+  const { chat, back } = useHere();
   const { box } = useMine();
   const ask = useMemo(() => askOf(m.asks, null), [m.asks]);
-  const take = (then: (text: string) => void) => () => { const one = box.take(chat.place, m.id); if (one) then(one.text); };
+  const take = (then?: (one: Message) => void) => () => { const one = box.take(chat.place, m.id); if (one) then?.(one); };
   const shown: Shown = {
-    m, go: (more) => box.again(chat.place, m.id, more), notNow: take(write),
-    leave: [{ label: "Delete the message", icon: "trash2", bad: true, onPress: take(() => {}) }],
+    m, go: (more) => box.again(chat.place, m.id, more), notNow: take(back),
+    leave: [{ label: "Delete the message", icon: "trash2", bad: true, onPress: take() }],
   };
   return !ask ? <Next {...shown} /> : ask.kind === "switched" ? <Switch {...shown} ask={ask} /> : <Room {...shown} ask={ask} />;
 }
