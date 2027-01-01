@@ -171,7 +171,10 @@ export function createTerminal({ id, line, tell, ears, mine }: { id: string; lin
     write(bytes: string): boolean {
       if (!stream || now.get().stands !== "live") return false;
       if (!now.get().mine) take();
-      if (bytes) stream.say({ t: "i", d: bytes });
+      if (bytes) {
+        stream.say({ t: "i", d: bytes });
+        put({ end: true });
+      }
       return true;
     },
     put,

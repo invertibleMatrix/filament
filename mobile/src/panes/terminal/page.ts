@@ -20,6 +20,8 @@ export type Told =
   | { choose: boolean }
   /** What stands on the screen is asked for. */
   | { read: true }
+  /** The person wrote: the end of it is shown. */
+  | { end: true }
   | { look: ReturnType<typeof lookOf> }
   | { letters: number };
 export type PageSaid = {
@@ -99,6 +101,7 @@ function told(m){
   else if(m.windows)term.options.windowsPty=m.windows;
   else if(m.look){term.options.theme=m.look;document.body.style.background=m.look.background;document.body.style.color=m.look.foreground}
   else if(m.letters){letters=m.letters;lay()}
+  else if(m.end)term.scrollToBottom();
   else if(m.choose!==undefined)choose(m.choose);
   else if(m.read)say({read:text(term.buffer.active.viewportY,term.rows)});
 }

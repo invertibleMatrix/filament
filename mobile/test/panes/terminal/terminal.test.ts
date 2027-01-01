@@ -56,7 +56,8 @@ it("is looked at in its shell's own size, and takes the phone's once the person 
   says(terminal, { size: [44, 30] });
   expect(streams[0]!.told).toEqual([]);
   expect(terminal.write("l")).toBe(true);
-  expect(took()).toEqual([{ mine: true }]);
+  drawn(terminal);
+  expect(took()).toEqual([{ mine: true }, { end: true }]);
   says(terminal, { size: [44, 30] });
   expect(streams[0]!.told).toEqual([{ t: "i", d: "l" }, { t: "r", c: 44, r: 30 }]);
 });
