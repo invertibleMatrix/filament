@@ -1,10 +1,10 @@
 // @ts-check
 // Full control (the owner's "YOLO mode" of 11-09, fc-turn): another machine's agents' chat whose device holds Full
 // control here runs as the person's own chat — Filament's tools that reach past its folder, its MCP servers, skills,
-// the person's instruction files, where this Filament listens, and Auto as Auto. What it may never do stays: its agent
-// tool and bash_background take no machine of this Filament's, so no work goes on to a third machine (an A -> B -> A
-// loop). Read once a turn: Full control switched off, the chat's next turn is fenced again. And the machine that sent
-// them says "full control" in list_machines. Two real Filaments (helpers/two-machines.js).
+// the person's instruction files, where this Filament listens, and Auto as Auto. What it may never do stays: its
+// bash_background takes no machine of this Filament's, so no work goes on to a third machine (an A -> B -> A loop). Read
+// once a turn: Full control switched off, the chat's next turn is fenced again. And the machine that sent them says
+// "full control" in its list of machines. Two real Filaments (helpers/two-machines.js).
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -150,13 +150,12 @@ describe("another machine's agents' chat under Full control", () => {
       assert.deepEqual(callOf("STILL full").tools, full.tools);
       assert.deepEqual(latestCheck()?.changes, []);
       assert.equal(accessRows().length, 1);
-      const agent = full.tools.find((/** @type {any} */ t) => t.name === "agent");
-      assert.ok(agent, "it keeps its agent tool");
-      for (const field of ["machine", "list_machines", "cwd"]) assert.ok(!(field in agent.input_schema.properties), `its agent tool takes no ${field}`);
-      assert.ok(!("machine" in (full.tools.find((/** @type {any} */ t) => t.name === "bash_background")?.input_schema?.properties || {})), "its bash_background takes no machine");
+      assert.ok(full.tools.some((/** @type {any} */ t) => t.name === "agent"), "it keeps its agent tool");
+      const bg = full.tools.find((/** @type {any} */ t) => t.name === "bash_background");
+      assert.ok(bg && !("machine" in bg.input_schema.properties), "its bash_background takes no machine");
       // The person's chat, the control: a machine there.
       await turn(there.api, personChat, "PERSON machines");
-      assert.ok("machine" in (callOf("PERSON machines").tools.find((/** @type {any} */ t) => t.name === "agent")?.input_schema?.properties || {}));
+      assert.ok("machine" in (callOf("PERSON machines").tools.find((/** @type {any} */ t) => t.name === "bash_background")?.input_schema?.properties || {}));
       // Off again: fenced from the next turn.
       await grants({ full: false });
       await turn(agents, id, "FENCED again");
@@ -213,14 +212,14 @@ describe("another machine's agents' chat under Full control", () => {
   });
 });
 
-// (fails before: yes — list_machines said the grant by its key, "full")
-test("list_machines says a machine's Full control in words", async () => {
+// (fails before: yes — the list said the grant by its key, "full")
+test("the machines' list says a machine's Full control in words", async () => {
   const rows = [{ name: "MacBook", machine: { id: "id-mac", name: "MacBook" }, device: { scope: "agent" } }];
   const store = /** @type {any} */ ({
     list: () => rows,
     find: () => rows[0],
     clientOf: async () => ({
-      state: { system: { os: "macOS 26.6.2", arch: "arm64" } },
+      state: { system: { os: "macOS 26.6.2", arch: "arm64" }, takes: ["threads"] },
       get: async (/** @type {string} */ path) => {
         if (path === "/remote/me") return { device: { grants: { agents: true, models: false, unasked: false, codingAgents: false, full: true } } };
         throw Object.assign(new Error(`HTTP 404 for ${path}`), { status: 404 });

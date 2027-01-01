@@ -18,7 +18,6 @@ import { allowThroughFirewall, firewallVerdict, readFirewall } from "../../servi
 import { lowerHeaders } from "../../core/headers.js";
 import { networkShare, outsideRootsWords, realFolder, underRoots } from "../../app/agent/turn.js";
 import { MODEL_MARKS } from "../../app/acp-turn.js";
-import { isWorkerSpeed } from "../../core/routing.js";
 import { SUBAGENT_EFFORTS } from "../../core/schema.js";
 import { PERMISSION_MODES } from "../../app/agent/prompt.js";
 import { GRANTS, heldGrant, machineIdOf } from "../../services/devices.js";
@@ -27,8 +26,6 @@ import { THREAD_LIMITS } from "../../core/threads.js";
 import { copiesRootOf } from "../../services/copies.js";
 import { CREDENTIAL_FOLDERS, credentialFolderOf } from "../../core/secret-files.js";
 import { keptFromAgents, keptRefusal } from "../../adapters/tools/fs-fence.js";
-import { CARD_SERVERS_MOST, SERVER_NAME_RE } from "../../core/card-mcp.js";
-import { CARD_CACHES } from "../../services/agent-cards.js";
 import { PROTO_KEYS, flatten, keepsProblem } from "../../services/session-settings.js";
 import { CONVERSATION_HEADERS } from "../../core/conversation.js";
 
@@ -95,9 +92,9 @@ export const viewReads = (method, pattern) => !!pattern && ((method === "GET" &&
  * is named here. A row of a chat or a run answers them for the chats they started alone (index.js `notTheirs`).
  */
 export const AGENT_ROUTES = Object.freeze([
-  // Who they are, what Filament is, the clones of a project it knows, the models that answer here, and what this machine
-  // has to work with now.
-  "GET /remote/me", "GET /state", "GET /clones", "GET /models", "GET /machine/caps", "GET /machine/load",
+  // Who they are, what Filament is, the clones of a project it knows, the models that answer here, which one a thread of
+  // theirs would run on, and what this machine has to work with now.
+  "GET /remote/me", "GET /state", "GET /clones", "GET /models", "GET /models/choice", "GET /machine/caps", "GET /machine/load",
   // A chat: started, its turns sent, followed, stopped.
   "POST /sessions", "GET /sessions/:id", "GET /sessions/:id/live-state", "POST /sessions/:id/turns", "GET /runs/:id/events", "POST /sessions/:id/stop",
   // Its asks, listed and answered.
@@ -167,10 +164,10 @@ export function agentRefusal(method, path, pattern, device) {
  */
 export const AGENT_BODIES = Object.freeze({
   // `lead`: the chat on their machine whose agent starts this one as its thread (`leadRefusal`).
-  // `card`: what the card of the sub-agent whose chat it is leaves it (`workerCardRefusal`).
-  "POST /sessions": ["cwd", "model", "title", "autoTitle", "preset", "settings", "lead", "worker", "card"],
+  // `worker`: a sub-agent of theirs, which an older Filament sends and this one refuses in words (`NO_WORKERS`).
+  "POST /sessions": ["cwd", "model", "title", "autoTitle", "preset", "settings", "lead", "worker"],
   // `by`: their thread's brief alone (`by: "thread"`), its chat's first message; every other turn is their chat's own.
-  "POST /sessions/:id/turns": ["content", "stream", "runEvents", "sendAsIs", "sendId", "settingsPatch", "workerSpeed", "by"],
+  "POST /sessions/:id/turns": ["content", "stream", "runEvents", "sendAsIs", "sendId", "settingsPatch", "by"],
   // A letter from the chat that started their thread, or that chat's person's word (http/admin/sessions.js).
   "POST /sessions/:id/letters": ["id", "subject", "text", "reply", "answers", "heard"],
   // Their thread archived, or brought back: never the threads under a chat, which theirs start none of.
@@ -206,39 +203,27 @@ const META_TAG_RE = /^[a-z][a-z0-9-]{1,23}$/;
  * words to learn whether it was taken. `mode`: a chat's permission mode (AGENT_SETTINGS `loop.permissions`);
  * `exec-mode`: a command's, the mode of the chat that sent it (POST /exec `mode`, exec.js); `transfer`: a copy of their
  * project, sent as a git bundle into their machine's store (transfers.js); `copy`: one checked out into a copy of
- * theirs for a launch, whose chat holds it (POST /transfers/place); `back`: what its sub-agent changed there, read
+ * theirs for a thread, whose chat holds it (POST /transfers/place); `back`: what its chat changed there, read
  * back (POST /transfers/back); `repo`: what tells their project's repository from another of its folder's name, which
  * its store and copies here are found by (`repo` beside `project` in the transfers' rows); `person-copy`: a copy placed
  * for the person's own chat (POST /transfers/place `for: "person"`), which their machine's app starts there as its full
- * device and reads back as a launch's, under their grant Agents or Copies (`COPY_ROUTES`); `threads`: their chat started
+ * device and reads back as a thread's, under their grant Agents or Copies (`COPY_ROUTES`); `threads`: their chat started
  * as the thread of a chat on their machine (POST /sessions `lead`), its first message that chat's agent's brief (POST
  * /sessions/:id/turns `by: "thread"`); `thread-starts`: a key that start carries (`lead.start`), by which what it made
  * is archived where their machine never heard its answer (POST /thread-starts/:key/archive); `meta`: a thread run as
  * one of this machine's orchestrators (`model.meta`, GET /remote/me `orchestrators`); `custom`: one run as one of its
- * worker cards, a Custom agent in the thread's mode (GET /remote/me `agents`, the owner's of 12-11).
- * `thread-views` lets the starter ask the owner to share a thread with one of its paired viewers; `worker-card`: the
- * tools and servers a sub-agent's card leaves it, held in its chat here (POST /sessions `card`); `worker-cache`: with
- * how long that card keeps its prompt cache (`card.cache`).
+ * worker cards, a Custom agent in the thread's mode (GET /remote/me `agents`, the owner's of 12-11); `model-choice`:
+ * which model a thread of theirs would run on, by its name, provider and effort as they are said (GET /models/choice).
+ * `thread-views` lets the starter ask the owner to share a thread with one of its paired viewers; `worker-sessions`:
+ * said so that an older Filament's start of a sub-agent here says what it is (POST /sessions `worker`), and is refused
+ * in words (`NO_WORKERS`).
  */
-export const AGENT_TAKES = Object.freeze(["mode", "exec-mode", "transfer", "copy", "back", "repo", "person-copy", "copy-set", "threads", "thread-starts", "meta", "custom", "thread-views", "worker-sessions", "codex-speed", "worker-card", "worker-cache"]);
-/** The longest name a sub-agent's card is sent with. */
-const CARD_NAME_MOST = 120;
+export const AGENT_TAKES = Object.freeze(["mode", "exec-mode", "transfer", "copy", "back", "repo", "person-copy", "copy-set", "threads", "thread-starts", "model-choice", "meta", "custom", "thread-views", "worker-sessions"]);
 /**
- * What is wrong, in words, with the card a sub-agent of theirs starts its chat here with, or null: `{ name, toolsOff,
- * servers, cache? }`, its tool switches off (services/agent-cards.js `CARD_TOOLS`) and the MCP servers it is given, null for
- * every one. It only narrows the chat (core/meta-words.js `heldToOf`); a switch this Filament does not know holds nothing.
- * @param {any} card @returns {string | null}
+ * What an older Filament's sub-agent sent here hears, at its start and at a message to one started before: sub-agents
+ * run on their own machine alone (the owner's of 2027-01-01), and a thread runs on any.
  */
-function workerCardRefusal(card) {
-  if (!card || typeof card !== "object" || Array.isArray(card)) return "a sub-agent's card is an object: { name, toolsOff, servers, cache }";
-  const more = Object.keys(card).find((k) => !["name", "toolsOff", "servers", "cache"].includes(k));
-  if (more) return `a sub-agent's card holds name, toolsOff, servers and cache alone; ${more} is more than that`;
-  if (typeof card.name !== "string" || !card.name.trim() || card.name.length > CARD_NAME_MOST) return `a sub-agent's card needs a name of ${CARD_NAME_MOST} characters at most`;
-  if (card.cache !== undefined && !CARD_CACHES.includes(card.cache)) return `a sub-agent's card keeps its cache ${CARD_CACHES.join(" or ")}`;
-  const names = (/** @type {unknown} */ v) => Array.isArray(v) && v.length <= CARD_SERVERS_MOST && v.every((x) => typeof x === "string" && SERVER_NAME_RE.test(x));
-  if (!names(card.toolsOff)) return "a sub-agent's card names the tools it goes without in a list, toolsOff: [] for none";
-  return card.servers === null || names(card.servers) ? null : `a sub-agent's card names the MCP servers it is given in a list, ${CARD_SERVERS_MOST} at most, or null for every one`;
-}
+export const NO_WORKERS = "this Filament runs no sub-agent of another machine any more: start a thread here instead (the thread tool's machine), and update Filament on your machine";
 /**
  * How a chat on their machine is named to this one: by its id there, kept as words — never read as a chat of this
  * machine's, whose ids the same shape may take.
@@ -333,7 +318,6 @@ export function agentBodyRefusal(row, body) {
   const b = /** @type {Record<string, any>} */ (body);
   const more = Object.keys(b).find((k) => !fields.includes(k));
   if (more) return `another machine's agents send ${row} ${fields.length ? `${fields.join(", ")} alone` : "nothing"}; ${more} is more than that`;
-  if (Object.hasOwn(b, "workerSpeed") && !isWorkerSpeed(b.workerSpeed)) return "workerSpeed needs choice (inherit, standard or fast) and inherited (true or false)";
   for (const k of ["settings", "settingsPatch"]) {
     const flat = b[k] && typeof b[k] === "object" ? flatten(b[k]) : null;
     const extra = flat ? Object.keys(flat).find((p) => !AGENT_SETTINGS.includes(p)) : null;
@@ -351,11 +335,7 @@ export function agentBodyRefusal(row, body) {
   const model = Object.hasOwn(b, "model") ? agentModelRefusal("model", b.model) : null;
   if (model) return model;
   if (Array.isArray(b.content) && !b.content.every(plainBlock)) return "another machine's agents send words, and pictures or documents carried whole (base64): content holds more than that";
-  if (Object.hasOwn(b, "worker") && (b.worker !== true || Object.hasOwn(b, "lead"))) return "only a sub-agent starts with worker set to true, and a thread with a lead is a separate chat";
-  if (Object.hasOwn(b, "card")) {
-    const wrong = b.worker === true ? workerCardRefusal(b.card) : "card goes with a sub-agent's chat alone";
-    if (wrong) return wrong;
-  }
+  if (Object.hasOwn(b, "worker")) return NO_WORKERS;
   const lead = Object.hasOwn(b, "lead") ? leadRefusal(b.lead) : null;
   if (lead) return lead;
   if (Object.hasOwn(b, "by") && b.by !== "thread") return `another machine's agents begin a turn as their chat's own message, or as their thread's brief (by: "thread"); by is ${JSON.stringify(b.by)}`;

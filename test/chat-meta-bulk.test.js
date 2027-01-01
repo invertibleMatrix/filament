@@ -38,7 +38,6 @@ describe("a chat's bulky meta", () => {
     assert.deepEqual(a.metaOf(id, ["graph", "muted", "none"]), { graph, muted: true });
     assert.deepEqual(a.openGraphs(), [{ id, graph }]);
     assert.deepEqual(a.threadsNamed(["sa_2"]), [{ chainId: id, thread: threads[1] }]);
-    assert.deepEqual(a.chainsCutThere(), [id]);
     a.updateMeta(id, (m) => { m.graph.closed = 9; delete m.muted; });
     assert.deepEqual(a.getChain(id)?.meta, { cwd: "C:\\p", subagentThreads: threads, subagentMarks: [{ word: "x" }], graph: { ...graph, closed: 9 } });
     assert.deepEqual(a.openGraphs(), []);

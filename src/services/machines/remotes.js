@@ -716,7 +716,7 @@ export async function modelsWayOf(dataDir, which, { agents = false, connectMs = 
  * How long a pinned machine's wire, once it passed (`modelsWayOf`), goes unasked: its model calls pay no look each.
  * A machine updated meanwhile onto another wire is said so by its first call past it.
  */
-export const WIRE_KEPT_MS = 60_000;
+const WIRE_KEPT_MS = 60_000;
 /** The pinned machines whose wire passed, by data folder, id, address and pin: when. @type {Map<string, number>} */
 const wirePassed = new Map();
 

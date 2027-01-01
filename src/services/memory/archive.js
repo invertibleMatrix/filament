@@ -3385,17 +3385,6 @@ export class Archive {
     }
     return out;
   }
-  /**
-   * The chats that keep a thread of a sub-agent on another machine (`remote`) with an exchange whose end was never kept
-   * (`outcome` null): a process here ended while its turn there ran. One pass over the chats that keep threads at all.
-   * @returns {string[]}
-   */
-  chainsCutThere() {
-    const open = "SELECT 1 FROM json_each(t.value, '$.exchanges') x WHERE json_type(x.value, '$.outcome') IS NULL OR json_type(x.value, '$.outcome') = 'null'";
-    return this.#q(`SELECT DISTINCT b.chain_id AS chain FROM chain_bulk b, json_each(b.value) t WHERE b.key = 'subagentThreads' AND json_type(t.value, '$.remote') = 'object' AND EXISTS (${open})`)
-      .all()
-      .map((r) => String(r.chain));
-  }
   getProject(projectId) {
     return plain(this.#q("SELECT * FROM projects WHERE id = ?").get(projectId));
   }

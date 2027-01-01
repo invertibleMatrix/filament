@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSubagentRegistry } from "../src/app/agent/subagents.js";
 import { PROMPT, PROMPT_VERSION, TOOL_TEXT, systemPromptFor } from "../src/app/agent/prompt.js";
-import { AGENT_TOOL, SUBAGENT_OFF, agentToolFor, coderAgentToolFor, launchesNow, loopToolArgs, toolSetFor } from "../src/app/agent/tools.js";
+import { AGENT_TOOL, CODER_AGENT_TOOL, SUBAGENT_OFF, launchesNow, loopToolArgs, toolSetFor } from "../src/app/agent/tools.js";
 import { askablesOf, createAgentCardStore } from "../src/services/agent-cards.js";
 import { askLine, isAskLine, withoutAskLine } from "../src/core/messages.js";
 import { foldedTranscript, messagesTranscript, turnTranscript } from "../src/app/sessions/compaction.js";
@@ -57,7 +57,6 @@ const textOf = (m) => (typeof m?.content === "string" ? m.content : (m?.content 
 describe("the agent tool of a session that names agents", () => {
   // (fails before: yes — OA1 case 4: the list said nothing of what each may do, and a worker's tag was listed apart)
   test("the list beside it names each with its line and its level; the tool is one, its kind field any tag", () => {
-    assert.equal(agentToolFor(), AGENT_TOOL, "the tool itself, byte for byte");
     assert.equal(
       launchesNow({ asks: ASKS }, "your tools").split("\n")[1],
       "Saved agents you may ask, by tag: `pm` (PM): Scope, priority and what to leave out (edits in its own copy). `designer` (Designer): How it reads and feels (reads only).",
@@ -81,7 +80,7 @@ describe("the agent tool of a session that names agents", () => {
 describe("the instructions", () => {
   const base = { root: "R", delegateRead: false };
   test("say when to ask only where agents are named, the agent tool is on, and the run is the session's own agent", () => {
-    assert.equal(PROMPT_VERSION, 145);
+    assert.equal(PROMPT_VERSION, 146);
     const named = systemPromptFor({ ...base, asks: true });
     // (the owner's of 11-14: while Parallelize tasks is off, the line on the person's card stands between them)
     assert.ok(named.includes(`${PROMPT.agent}\n${PROMPT.agentRecipes}\n${PROMPT.parallelOff}\n${PROMPT.agentAsk}`), "what an answer is worth: after the agent tool's own line, its three recipes and the hold");
@@ -338,8 +337,7 @@ describe("the agent asks a saved agent the developer's message names in plain wo
   test("the tool takes it by name or tag in one field of its own, the same bytes in every session", () => {
     const field = { type: "string", description: TOOL_TEXT.agentSaved };
     assert.deepEqual(AGENT_TOOL.input_schema.properties.saved_agent, field);
-    assert.equal(agentToolFor(true).input_schema.properties.saved_agent, AGENT_TOOL.input_schema.properties.saved_agent, "a session that sends work to machines carries the same field");
-    assert.equal(coderAgentToolFor({ asks: ASKS }).input_schema.properties.saved_agent, AGENT_TOOL.input_schema.properties.saved_agent, "and so does a coding agent's tool");
+    assert.equal(CODER_AGENT_TOOL.input_schema.properties.saved_agent, AGENT_TOOL.input_schema.properties.saved_agent, "and so does a coding agent's tool");
   });
 
   test("the message's names are kept for its session: a new message replaces them, a note adds its own, and a name no card holds is never among them", () => {

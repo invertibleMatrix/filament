@@ -17,7 +17,6 @@ import { createRunLog } from "../src/services/runs.js";
 import { KNOBS } from "../src/services/session-settings.js";
 import { answeredByPerson, answerWords, lapsedAnswer } from "../src/adapters/agents/asks.js";
 import { thereReply } from "../src/app/agent/remote-commands.js";
-import { remoteAsked } from "../src/app/agent/subagents.js";
 import { pauseOf } from "../src/ui/harness/lib/labels.js";
 import { queuedAnswer } from "../src/ui/harness/lib/queue-rules.js";
 import { TURN_BY } from "../src/core/turn-by.js";
@@ -72,13 +71,6 @@ describe("Filament's no for a card nobody answered, as each asker takes it", () 
   test("a card for another machine's command reads as nobody's no, its wait with it", () => {
     assert.deepEqual(thereReply(/** @type {any} */ (lapsedAnswer(/** @type {any} */ (judged), 10 * MINUTE))), { allow: false, words: "", lapsed: 10 * MINUTE });
     assert.deepEqual(thereReply(/** @type {any} */ ({ outcome: "answered", answers: { permission: { chosen: ["deny"], words: " not now " } } })), { allow: false, words: "not now" });
-  });
-
-  // (fails before: yes — this machine said no for the person to a card of another machine's chat, which reached that
-  // machine as the person's own words, though that machine waits its own card out)
-  test("an ask that waits on another machine is that machine's to end: its card here takes no wait of this machine's", () => {
-    assert.equal(remoteAsked("Box", /** @type {any} */ ({ kind: "permission", from: "chat", tool: "bash", command: "ls" })).waitsThere, true);
-    assert.equal(remoteAsked("Box", /** @type {any} */ ({ kind: "question", from: "chat", question: "Which?" })).waitsThere, true);
   });
 
   // (fails before: yes — a press named no card: an Allow queued behind Filament's no ran the next card's call)

@@ -16,7 +16,7 @@ import { createAgentTools } from "../src/app/agent-tools.js";
 import { createGraphRunner } from "../src/app/agent/graph-runner.js";
 import { PROMPT_VERSION } from "../src/app/agent/prompt.js";
 import { noSuchSubagent } from "../src/app/agent/subagents.js";
-import { AGENT_TOOL, agentToolFor, argSummary, coderAgentToolFor } from "../src/app/agent/tools.js";
+import { AGENT_TOOL, CODER_AGENT_TOOL, argSummary } from "../src/app/agent/tools.js";
 import { whoseStop } from "../src/core/relay-words.js";
 import * as tg from "../src/core/task-graph.js";
 import { cardOf } from "../src/core/tool-vocab.js";
@@ -75,11 +75,10 @@ const others = async (w, n, spec) => {
 
 // (fails before: yes — neither tool had the field, nor either tool's text the sentence)
 test("both agent tools keep Stop beside agent_id and explain its immediate effect", () => {
-  assert.equal(PROMPT_VERSION, 145);
+  assert.equal(PROMPT_VERSION, 146);
   const loop = /** @type {any} */ (AGENT_TOOL.input_schema.properties);
-  const coder = /** @type {any} */ (coderAgentToolFor({ asks: [] })).input_schema.properties;
-  const machines = /** @type {any} */ (coderAgentToolFor({ asks: [], machines: true })).input_schema.properties;
-  for (const props of [loop, coder, machines, /** @type {any} */ (agentToolFor(true)).input_schema.properties]) {
+  const coder = /** @type {any} */ (CODER_AGENT_TOOL).input_schema.properties;
+  for (const props of [loop, coder]) {
     assert.deepEqual(props.stop, { type: "boolean", description: STOP_WORDS });
     const keys = Object.keys(props);
     assert.equal(keys[keys.indexOf("agent_id") + 1], "stop", "after agent_id");
@@ -91,7 +90,7 @@ test("both agent tools keep Stop beside agent_id and explain its immediate effec
     assert.match(guide, /busy one at its next step.*Kind and context are ignored.*stop: true alone with agent_id/);
     assert.match(guide, /partial report and changes survive/);
   }
-  assert.ok(/** @type {any} */ (coderAgentToolFor({ asks: [], machines: true })).description.length < 2048, "a coding agent's, with the machines' sentence, stays whole where Claude Code cuts a description");
+  assert.ok(/** @type {any} */ (CODER_AGENT_TOOL).description.length < 2048, "a coding agent's stays whole where Claude Code cuts a description");
 });
 
 for (const coder of [false, true]) {
@@ -188,12 +187,9 @@ test("what a stop cannot carry is refused in words, each naming what to leave ou
     [{ saved_agent: "Product" }, "saved_agent"],
     [{ subagent_type: "reviewer" }, "subagent_type"],
     [{ context: "folded" }, "context"],
-    [{ machine: "workstation" }, "machine"],
-    [{ cwd: "/w" }, "cwd"],
     [{ list_models: true }, "list_models"],
-    [{ list_machines: true }, "list_machines"],
     [{ prompt: "Stop, then apply.", apply_changes: true, overlap: "mine" }, "prompt, apply_changes and overlap"],
-    [{ list_models: true, model: "opus", machine: "workstation" }, "model, list_models and machine"],
+    [{ list_models: true, model: "opus", effort: "high" }, "model, effort and list_models"],
   ];
   for (const [more, fields] of cases) await assert.rejects(t.call({ agent_id: id, stop: true, ...more }), { message: alone(fields) }, fields);
   // What says nothing is no field given: a blank, a false, the call's own line and where a launch would run.

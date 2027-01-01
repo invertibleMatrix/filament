@@ -29,7 +29,7 @@ Filament may be older.
 | Reaching Filament from elsewhere: pairing a machine, phone or browser (`filament pair`, `connect`, `open`), the ways in (network, Tailscale, an SSH tunnel), the certificate, devices and signing one out, the owner key and Programs on this computer | **filament-remote-access** |
 | Working across machines: a chat moved to another machine or brought back here, which machine is free (CPU, memory, disk), one chat list with chats in place, the machines menu and page, Run on and Bring back, a machine that does not answer, versions | **filament-machines** |
 | Git accounts: signing in to GitHub or GitLab, which account a repository uses, `gh`, an SSH address, git refused, the logins lent to the person's other machines, `filament git` | **filament-git** |
-| Agents on another machine: a sub-agent, thread, background command or model there, and what a machine lets the others do (the grants on its card) | **filament-remote-agents** |
+| Work on another machine: which machine can run a model, a thread, background command or model there, and what a machine lets the others do (the grants on its card) | **filament-remote-agents** |
 | A server, a cloud VM, a Windows host or a Mac run with no one at it: install, service, update, set up over SSH | **filament-servers** |
 | Providers and the model proxy: adding a provider step by step, a model's row (agents at once), connecting Claude Code, Codex or an SDK, model names, routes, failover, a busy or refusing provider, reading every request, endpoints, cost | **filament-proxy** |
 | One check run on every machine at once, with one table of what passed where | **run-everywhere** |

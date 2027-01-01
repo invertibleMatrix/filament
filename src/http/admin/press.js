@@ -233,6 +233,7 @@ export const PRESS_TABLE = [
   // upstreams.js
   ["POST /models/ping", READS],
   ["GET /models", READS],
+  ["GET /models/choice", READS],
   ["POST /models/caps", READS],
   ["GET /acp/status", READS],
   ["GET /acp/profiles", READS],

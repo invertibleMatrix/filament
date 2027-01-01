@@ -8,12 +8,12 @@ import { estimateTokens } from "../src/core/tokens.js";
 import { createAgentTurns } from "../src/app/agent-inbox.js";
 import { createAgentTools } from "../src/app/agent-tools.js";
 import { runAgentTurn } from "../src/app/agent/loop.js";
-import { agentToolFor, TASKS_TOOL } from "../src/app/agent/tools.js";
+import { AGENT_TOOL, TASKS_TOOL } from "../src/app/agent/tools.js";
 import { THREAD_TOOL_THERE } from "../src/app/agent/thread-tool.js";
 import { ARTIFACT_GUIDE, ARTIFACT_TOOL } from "../src/app/agent/artifacts.js";
 import { BROWSER_TOOL } from "../src/app/agent/browser-tool.js";
 
-const loop = [agentToolFor(true), TASKS_TOOL, ARTIFACT_TOOL, BROWSER_TOOL, THREAD_TOOL_THERE];
+const loop = [AGENT_TOOL, TASKS_TOOL, ARTIFACT_TOOL, BROWSER_TOOL, THREAD_TOOL_THERE];
 const ctx = /** @type {any} */ ({ chain: "chat", cwd: tmpdir(), launch: true, graph: true, browser: true, artifacts: true, thread: true, held: true });
 const tools = createAgentTools(/** @type {any} */ ({
   memory: null, memoryToolsOn: () => false, turns: createAgentTurns(),
@@ -45,8 +45,8 @@ test("tool-guide prints the same local help, including the native and artifact v
   assert.match(await read(["bogus"], EXIT.usage), /Choose agent/);
 });
 
-// (a18b) A plain chat's tool takes machine whatever is paired, so its guide says how; another machine's agents' chat
-// takes none, and its guide says nothing of machines.
+// (a18b) A plain chat's thread tool takes machine whatever is paired, so its guide says how; another machine's agents'
+// chat takes none, and its guide says nothing of it. The agent tool takes none in either: a sub-agent runs here.
 test("a guide cannot turn on a disabled tool, and speaks of machines only where the tool takes machine", async () => {
   for (const name of ["agent", "tasks", "thread", "browser"]) {
     const off = await tools.call(name, { action: "guide" }, { ...ctx, launch: false, graph: false, thread: false, browser: false });
@@ -61,10 +61,11 @@ test("a guide cannot turn on a disabled tool, and speaks of machines only where 
   for (const name of ["agent", "thread"]) {
     const plain = await of(null).call(name, { action: "guide" }, ctx);
     assert.ok(!plain.isError, plain.text);
-    assert.match(plain.text, /list_machines/);
+    assert.match(plain.text, name === "agent" ? /A worker runs on this machine alone\. For work on another machine start a thread there/ : /call action machines with the model, provider and effort/);
     const agents = await theirs.call(name, { action: "guide" }, ctx);
     assert.ok(!agents.isError, agents.text);
-    assert.doesNotMatch(agents.text, /list_machines|100 MB/);
+    assert.doesNotMatch(agents.text, /action machines|100 MB/);
+    if (name === "agent") assert.equal(agents.text, plain.text);
   }
 });
 
@@ -109,9 +110,9 @@ test("all five tools fit with parameter help, including the paired machine field
 });
 
 const rules = {
-  agent: [/stop: true/, /overlap/, /send_back/, /100 MB/, /3.75 MB/, /twice/, /list_models/, /saved_agent/, /commit/, /sync/, /under its name/],
+  agent: [/stop: true/, /overlap/, /send_back/, /on this machine alone/, /3.75 MB/, /twice/, /list_models/, /saved_agent/, /commit/, /sync/, /under its name/],
   tasks: [/200,000/, /10 MB/, /acceptance/, /reopen/, /parallel/, /checkpoint/, /under/, /found_by/, /side_by_side/, /names what can run together/],
-  thread: [/last commit/, /uncommitted/, /folder/, /notify/, /you can track/, /2 levels/, /first copy/, /standard agent/, /this chat's mode/, /this chat's model/],
+  thread: [/last commit/, /uncommitted/, /folder/, /notify/, /you can track/, /2 levels/, /first copy/, /standard agent/, /this chat's mode/, /Without model the thread uses this chat's/, /100 MB/],
   browser: [/ref/, /snapshot/, /20 steps/, /read-only/i, /1280/, /390/, /sign-ins/, /secret/, /scaled/, /resizes/],
 };
 

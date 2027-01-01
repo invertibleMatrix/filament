@@ -98,7 +98,6 @@
  *   (adapters/agents/acp/room-step.js); null where no window is known
  * @property {import("../sessions/account-route.js").AccountRoute} [accountRoute]  the chat's automatic choice, local to this send
  * @property {import("../sessions/fallback-pins.js").Pin | null} [fallbackPin]
- * @property {import("../../core/routing.js").WorkerSpeed} [workerSpeed]  for this worker message alone, outside the chat’s settings and prompt
  * @property {SwitchHook | null} [switching]  a session turn's: the change of its chat's model or effort made while it
  *   runs (sessions/service.js `switchHook`, the owner's of 12-05)
  * @property {{ ttlMs: number, until: number } | null} [warmCache]  the preceding request still cached when this turn starts

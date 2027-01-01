@@ -429,6 +429,30 @@ test("refused in words before anything is made: a model that does not answer the
   }
 });
 
+// (fails before: yes — a start on another machine refused a provider, and sent the effort unread)
+test("a start that names its model, provider and effort asks that machine first: on what it says they run as there, refused in its words with nothing sent; an older one takes a model's name alone", async () => {
+  /** @type {any[]} */
+  const asked = [];
+  const side = (/** @type {any} */ said) => machineSide({ at: { machine: { id: "m1", name: "Box" }, models: ["m-1", "m-2"], modes: { auto: "edit" }, choose: async (/** @type {any} */ w) => (asked.push(w), said) } });
+  const ok = side({ ok: true, model: "kimi/kimi-k3", effort: "high", level: "high", provider: "Kimi", note: "" });
+  const t = await ok.runner.start(startOf({ model: "Kimi K3", provider: "Moonshot", effort: "max" }));
+  assert.deepEqual(asked, [{ model: "Kimi K3", provider: "Moonshot", effort: "max", asked: true }]);
+  assert.deepEqual([t.model, t.effort], ["kimi/kimi-k3", "high"]);
+  assert.deepEqual(ok.calls.find((c) => c[0] === "chat")?.[2].settings, { model: { effort: "high" }, loop: { permissions: "auto" } });
+  ok.runner.stop();
+  // A level its name spells there: the name says it, no setting beside it.
+  const spelled = side({ ok: true, model: "cursor/grok-4.7-low", effort: null, level: "low", provider: "Cursor", note: "" });
+  const t2 = await spelled.runner.start(startOf({ effort: "low", effortAsked: false }));
+  assert.deepEqual(asked.at(-1), { model: "m-2", provider: null, effort: "low", asked: false }, "the lead's own model and effort are asked for too");
+  assert.deepEqual([t2.model, t2.effort, spelled.calls.find((c) => c[0] === "chat")?.[2].settings], ["cursor/grok-4.7-low", "low", { loop: { permissions: "auto" } }]);
+  spelled.runner.stop();
+  const no = side({ ok: false, why: '"Kimi K3" isn\'t at Codex: kimi/kimi-k3 (Kimi) serves it' });
+  await assert.rejects(no.runner.start(startOf({ model: "Kimi K3", provider: "Codex" })), (/** @type {any} */ e) => e.status === 400 && e.message === 'Kimi K3 at Codex cannot run on Box: "Kimi K3" isn\'t at Codex: kimi/kimi-k3 (Kimi) serves it. To see its models, call with action machines and machine "Box"');
+  const older = side(null);
+  await assert.rejects(older.runner.start(startOf({ model: "m-1", provider: "Codex" })), (/** @type {any} */ e) => e.status === 400 && e.message === "Box reads no provider's name yet: update Filament on Box, or name the model alone, as that machine lists it");
+  for (const m of [no, older]) assert.deepEqual([m.calls.map((c) => c[0]), m.made], [["at"], []], "nothing sent, nothing made");
+});
+
 test("remote orchestrator thread: succeeds when remote advertises meta + orchestrator tag, refuses cleanly before copy/chat when missing", async () => {
   const withMeta = machineSide({ at: { machine: { id: "m1", name: "Box" }, models: ["m-1", "m-2"], modes: null, meta: true, orchestrators: ["orchestrator", "bughunter"] } });
   const t = await withMeta.runner.start(startOf({
@@ -1440,7 +1464,7 @@ describe("a thread on another machine, from the machine of the chat that starts 
     }
     up = await fakeUpstream(brain);
     const models = (/** @type {any} */ cfg) => {
-      cfg.upstreams = [{ id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true, models: ["m-1"] }];
+      cfg.upstreams = [{ id: "m", name: "Mock AI", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true, models: ["m-1"] }];
       cfg.routes = [{ match: "m-*", upstream: "m", upstreamModel: "{model}", enabled: true }];
       cfg.agentLoop = { ...cfg.agentLoop, enabled: true, permissions: "edit", roots: [], readerModel: "" };
     };
@@ -1587,12 +1611,44 @@ describe("a thread on another machine, from the machine of the chat that starts 
     assert.match(String((await r.json()).error), /^this thread runs on Workstation: write in it there, or send it a letter with the envelope tool$/);
   });
 
+  // (fails before: yes — only the agent tool listed the machines, for a sub-agent there, and no machine was asked whether
+  // it can run a model at a provider)
+  test("the thread tool's machines says which answer and whether each can run what is wanted; one named lists its models; nothing is started", async () => {
+    const lead = await chat(widgets, "m-1");
+    const chats = await theirChats();
+    next = { action: "machines", model: "m-1", effort: "high" };
+    const all = textOf(await turn(lead, "CALL THREAD"));
+    assert.match(all, /^HEARD: Machines a thread of this chat may run on \(1\):\n- Workstation: answers · .+\n.+\n.+1 model answers.*\n {2}can run m-1, high effort: as m-1/);
+    assert.match(all, /\nStart a thread on one with machine: "<its name>", and its model, provider and effort as you would say them\./);
+    next = { action: "machines", machine: "Workstation" };
+    assert.match(textOf(await turn(lead, "CALL THREAD")), /^HEARD: Workstation, where a thread of this chat may run:\n[\s\S]*\n {2}its models:\n {2}- m-1/);
+    next = { action: "machines", model: "no-such-model" };
+    assert.match(textOf(await turn(lead, "CALL THREAD")), /\n {2}cannot run no-such-model: no model is called "no-such-model" here\n/);
+    next = { action: "machines", machine: "Nowhere" };
+    assert.match(textOf(await turn(lead, "CALL THREAD")), /^HEARD: Error: no machine "Nowhere" for this Filament's agents — the machines this Filament's agents may work on: Workstation\.$/);
+    // Under Full control there, this Filament's agents are told who serves each.
+    const full = async (/** @type {boolean} */ on) => assert.equal((await two.there.api(`/api/remote/devices/${encodeURIComponent(deviceId)}`, { method: "PATCH", body: { grants: { full: on } } })).status, 200);
+    await full(true);
+    try {
+      next = { action: "machines", model: "M-1", provider: "mock ai", effort: "high" };
+      assert.match(textOf(await turn(lead, "CALL THREAD")), /\n {2}can run M-1 at mock ai, high effort: as m-1 \(Mock AI\)/);
+      next = { action: "machines", machine: "Workstation", provider: "nobody" };
+      assert.match(textOf(await turn(lead, "CALL THREAD")), /\n {2}no model answers at nobody there; its providers: Mock AI\n/);
+    } finally {
+      await full(false);
+    }
+    assert.equal(await theirChats(), chats);
+    assert.deepEqual(threadsOf(lead), []);
+  });
+
   // (fails before: yes — the thread tool took no machine)
   test("refused in words, nothing started there: a model that does not answer there, a machine not kept, the agents' grant off there", async () => {
     const lead = await chat(widgets, "m-1");
     const chats = await theirChats();
     next = { brief: "x", machine: "Workstation", model: "no-such-model" };
-    assert.match(textOf(await turn(lead, "CALL THREAD")), /Not started: no-such-model does not answer on Workstation: name a model that does \(.*m-1/);
+    assert.match(textOf(await turn(lead, "CALL THREAD")), /Not started: no-such-model cannot run on Workstation: no model is called "no-such-model" here\. To see its models, call with action machines and machine "Workstation"/);
+    next = { brief: "x", machine: "Workstation", model: "m-1", provider: "m" };
+    assert.match(textOf(await turn(lead, "CALL THREAD")), /Not started: m-1 at m cannot run on Workstation: this Filament tells your agents no provider's name/);
     next = { brief: "x", machine: "Nowhere" };
     assert.match(textOf(await turn(lead, "CALL THREAD")), /Not started: no machine "Nowhere" for this Filament's agents/);
     await grant(false);

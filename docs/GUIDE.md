@@ -252,7 +252,7 @@ tool. This explains its options without starting work. Artifact guides cover one
 | `remotes.json` | The machines this command line is connected to (`filament connect`), and beside each the agents' device the desktop app keeps where this Filament's agents may work ([Remote access](#remote-access-this-filament-from-another-machine)): each one's address, id, name, device token and pinned certificate fingerprint. Readable by its owner alone; each token is encrypted with `secret.key` (unless Seal secrets on disk is off), and one written before that is encrypted the first time it is read. |
 | `git-accounts.json` | Your [git accounts](#git-accounts-github-and-gitlab-signed-in-to-once), their tokens encrypted with `secret.key`: which one a repository uses where you picked it, and whether your other machines may ask for them. |
 | `git-logins/` | While Filament runs and an account is there: what git and `gh` read to find them, readable by its owner alone. git's part names Filament and holds no login; `gh`'s holds one per account, as `gh` itself keeps it where there is no keychain. Removed as Filament stops, or as it next starts where it was ended before it could. |
-| `remote-sends.json` | The projects each of your machines was sent a copy of with your yes, for a sub-agent or a thread there, so a project's first copy to a machine is asked once whoever sends it. Delete it and the next copy of each project to each machine asks again. |
+| `remote-sends.json` | The projects each of your machines was sent a copy of with your yes, for a thread there, so a project's first copy to a machine is asked once whoever sends it. Delete it and the next copy of each project to each machine asks again. |
 | `remote-threads-owed.json` | What this Filament owes the machines its threads run on, where they did not answer: a thread's chat there to archive or bring back, as you archived, deleted, detached or brought back its stand-in here, and what a start whose answer never came made there, by the key that start carried. Each goes as that machine answers, also after a restart, and leaves the file once that machine took it, or never will. |
 | `chat-owners/`, `moves/`, `moves-kept/` | Chats continued on another machine: which machine each may be written on, what a move under way has done so far, so it goes on after a restart, and how the project stood when it left, so the way back brings only what changed. In `moves-kept/` are also your own versions of files a returning chat replaced, each for 30 days. Delete none of them while a chat is on another machine: this one would no longer know where the chat is. |
 | `lan-tls/` | The certificate On my network serves, and its key (readable by its owner alone): made the first time it is turned on, and renewed a month before its 825 days run out with the same key, a Filament that runs all along included (it looks once a day) — a new fingerprint, which each paired machine and command line that reached it since this version takes by its key (`key-pins.json`). **New key…**, beside Certificate under Settings › Machines › On my network, makes the key anew: every machine and command line paired over the network pairs again, and a browser warns once more. |
@@ -796,10 +796,10 @@ device switches nothing itself. With **Run its chats here** on, their chats:
 - take words, pictures and documents, a model by its name alone (no `@` mode, `#` session or `$`), effort and a
   permission mode by its name — no other setting, no Allow, no mode switch or permissions sent with a turn, no memory loaded and no chat command (`/set`, `@mem`…):
   each is refused, named; a chat made from theirs — a fork, a thread it starts — is theirs too;
-- run in the mode of the chat that sent them, a sub-agent's chat and a single command alike (else in that machine's
+- run in the mode of the chat that sent them, a thread and a single command alike (else in that machine's
   own, Settings › Permissions › New chats start in), with memory off, their
   sub-agents' too: nothing of your other chats reaches them. What a chat asks waits there, and their device answers it by the asks route ([Admin
-  API](#admin-api-api)), so it comes to the person in the chat that launched them. *Auto* (Full access) is judged as *edit* for them —
+  API](#admin-api-api)), so it comes to the person at the machine they came from. *Auto* (Full access) is judged as *edit* for them —
   their commands ask, in their chats on Filament's own agent or on a coding agent, their sub-agents and single commands
   run there, and Filament runs no command task or check of theirs, nor lifts an ask for a command a brief grants —
   until **Act without asking**, another switch of theirs, is on: then *auto* runs their work as it runs
@@ -982,12 +982,11 @@ Off switches it off there; **Forget…**, shown while that machine does not answ
 the token go. While it does not answer, that switch and Full control say *not known until it answers*. **Full control**,
 once **Run my chats there** is on, switches Full control on there (above), after asking in words that say what it
 crosses; off switches it off. Each read of the page and each switch keeps the address and certificate the app reaches the machine by now, so the
-agents' sub-agents, commands and models follow a machine that moved. Its agents keep every other way the app has to the
+agents' threads, commands and models follow a machine that moved. Its agents keep every other way the app has to the
 machine too, the ones it says it has among them, kept as the app starts and as they are learned. Where the address
 kept does not answer as that machine within a second and a half, its other ways are asked at once — yours by where they
 reach, then the home network's it said, an address on this computer such as an SSH tunnel's end last — and the first
-that answers as it is its address from then on: a machine that is off is said so in one wait. A sub-agent's stream
-that is already running stays on the way it started on; the next call moves. A read of the list that fails after one that
+that answers as it is its address from then on: a machine that is off is said so in one wait. A read of the list that fails after one that
 worked leaves the list as last read, and says so. Under *In this window*, **List its chats in the left bar** says whether
 that machine's chats are listed in this computer's left bar, on by default and moved whether it answers or not: the same
 switch as the left bar's Machines and its **⋯** in the machines menu (above), redrawn as either moves it.
@@ -1000,7 +999,7 @@ here, and the machine answers one that sends no device's token as itself: there 
 device, not the tunnel. The app ends a tunnel two minutes after a better way takes its place; the agents then go by
 that way, which they keep too.
 Switch it on only where you would let your agents work as freely as here: an agent with a shell on this computer can
-use this computer's sign-ins to the other machine. Your chats here then send sub-agents there
+use this computer's sign-ins to the other machine. Your chats here then start threads there
 ([Your agents on your other machines](#your-agents-on-your-other-machines)) and run commands there
 ([A command on another machine](#a-command-on-another-machine)).
 
@@ -1160,9 +1159,10 @@ opens the whole sheet, and **Not now** puts the card away.
 
 ### Your agents on your other machines
 
-Your agent can send a sub-agent to another machine paired with this one — the Mac for its build, a server with the
-GPU. It works there, in that machine's clone of your project, and its report comes back to your chat as any
-sub-agent's does. What its chat may do on that machine is in
+Your agent can start a [thread](#threads-a-chat-your-agent-starts-linked-to-yours) on another machine paired with this
+one — the Mac for its build, a server with the GPU —, on the model, provider and effort you name: a chat of its own
+there, linked to yours. It can also [run a command there](#a-command-on-another-machine). Its sub-agents run on this
+computer alone. What its chats may do on that machine is in
 [Another machine's agents](#remote-access-this-filament-from-another-machine); this is your side of it.
 
 **Switching a machine on.** In the desktop app: Settings › Machines, pick it, and switch on **Run my chats there** under
@@ -1171,50 +1171,32 @@ Settings › Machines switches it off or unlinks it. **Full control** beside it 
 *auto* unasked and your MCP servers and memory there
 ([Another machine's agents](#remote-access-this-filament-from-another-machine)): a cleanup, a build, an upload, as you
 would at that machine. It needs the machine added to the app as a full device — over the network, the
-tailnet, or by `ssh://`, which pairs one over SSH; through a tunnel with no device there, the page says so. The sub-agent's chat
+tailnet, or by `ssh://`, which pairs one over SSH; through a tunnel with no device there, the page says so. A thread's chat there
 runs in your chat's permission mode, *auto* only with **Act without asking** or **Full control** on there
 ([Filament on a server](server.md#6-let-your-laptops-agents-work-there)).
 
-**Asking for it.** In plain words, naming the machine:
+**Asking for it.** In plain words, naming the machine, and the model where you care which:
 
-> Run the Mac build on Studio and tell me what fails.
+> Start a thread on Studio, GPT-5.6 Codex at high effort, that gets the Mac build passing.
 
-1. Your agent calls its agent tool with `machine: "Studio"` and the task.
-2. Filament finds the folder on Studio: the call's `cwd`; else, where your chat's folder is in git, a copy of it made
-   for this sub-agent there (*Its own copy*, below); else — where Studio's Filament takes no copies — Studio's clone
-   of this project, matched by its git remote in either form (`git@github.com:o/r.git` is `https://github.com/o/r`; no
-   credentials are sent), a clone on your branch first, then a clean one. With none, the call is refused in words
-   before anything starts.
-3. A chat starts there, in your chat's permission mode, on the model the call names as Studio lists it, else Studio's
-   own; where Studio names none for a new chat, on your chat's model if it answers there, else the first that does.
-   The sub-agent's brief
-   opens with *Where you run*: Studio, its system and shell, the folder, the branch and commit there and here, and
-   how to catch up — nothing at the same commit; on the same branch with nothing uncommitted, `git fetch` then a
-   fast-forward to your commit itself; else a worktree of your commit beside it, never a checkout, pull or merge in the
-   folder there. A commit not pushed cannot be fetched:
-   `changes` on the call (`uncommitted`, say) hands your work here over as a patch. In its own copy, nothing to catch
-   up: the copy is your folder as it stands, and the brief says what was held back.
-4. Its rows in your chat — sent off, and back — say *on Studio* with a dot in its run's state; its row in the Sub
-   Agents tab and its thread say *on Studio* too. Its thread here (**Open**, or **Open beside**) shows it working as
-   one of this machine's: its thinking and words as they are written, its calls and their output, each turn there a
-   run here kept as runs are, its rounds numbered as its card says them. Its asks stay on its card (*What it asks*,
-   below); the pictures, artifacts and sub-agents it makes stay on Studio. Its cards' files are Studio's: an edit says
-   its change is in the file there, a picture it read or made says it is there, and a file's chip opens its chat on
-   Studio — never this computer's file of that name. Where the stream from Studio drops, its words come whole as each
-   round ends. In the desktop app, **Open on Studio** on its rows and in its thread's head opens its chat there, in
-   place beside the left bar: a message you send there is a turn of that chat's, and while it runs one from here is
-   refused as busy. A thread gone from the list takes its **Open on** with it.
-   On Studio, its chat stands in the sidebar with whose agents started it under
-   its name (*From Laptop's agents*, by this machine's name in Settings › Machines), and the agents'
-   mark in its header.
-5. Its report comes back to your chat. In its own copy, what it changed there comes back with it as each turn ends:
-   **Apply** takes it into your folder as a sub-agent's on this machine does, a file you changed meanwhile merged with
-   yours; where they overlap, keep yours or take both with git's markers — **Send back** and **Sync** don't reach that
-   copy. In a folder of yours there, its changes stay on Studio: **Apply** has nothing to take, and your agent is told
-   to have it commit its own change alone, on a branch of its own, push that branch, and fetch it here — never your
-   uncommitted work there. Say in the task where you want it to commit there.
+1. Your agent asks your machines first: its thread tool with `action: "machines"` and the model, provider and effort
+   you named. Studio answers whether it can run that, as what and at which effort, or why it cannot, with what it has
+   near it ([Choosing a machine](#choosing-a-machine-and-one-check-on-every-machine)). Nothing starts by it.
+2. It starts the thread with `machine: "Studio"` and the same three. What Studio cannot run is refused in Studio's words
+   before anything is sent, never run on another model instead. Left out, the thread runs on your chat's model, where
+   that answers there.
+3. The thread works in a copy of your chat's folder, made for it on Studio (*Its own copy*, below), or in a folder of
+   Studio's your agent names. Its first message is your agent's brief.
+4. It stands in your left bar under your chat, with Studio's mark, and opens there; your agent and it write each other
+   letters, and what it asks is yours to answer. All of that, and how it ends, is in
+   [Threads](#threads-a-chat-your-agent-starts-linked-to-yours) (*On another machine*).
+5. What it changed in its copy comes back as its branch here, `thread/<its title>`, as each of its turns there ends. Look
+   at it, then merge it.
 
-**Its own copy.** A launch that names no folder there, from a chat whose folder is in git, works in a copy of that
+A Studio that runs an older Filament cannot say which provider serves a model: a provider named is then refused, and the
+model alone is taken.
+
+**Its own copy.** A thread started with no folder named there, from a chat whose folder is in git, works in a copy of that
 folder made for it on Studio: no clone, git remote or git account is needed there, and no folder of yours on Studio is
 touched. The copy is your folder as git sees it, committed or not, new files included, less what `.gitignore` leaves
 out — install dependencies there — and what stays here: a secret's file by its name or kind (`.env`, keys, `*.pem`,
@@ -1223,90 +1205,49 @@ track whose first lines are a private key, a credentials folder, a link out of t
 leads to, a submodule, a file over 100 MB. A repository that is a credentials folder or holds one (a dotfiles
 repository of `~/.config` or `~/.ssh`), like your home folder's, is never sent, nor one in a merge not finished: it
 says which files wait to be resolved, and goes once they are. A project's first copy
-to a machine waits on your press: its sub-agent's line in your chat says it *wants to send a copy of widgets to Studio:
-214 files, 1.2 MB; kept here: .env*, its question names the files in no commit yet, which go too, and **Allow** sends it; **Deny**, words or a stop send nothing, and the launch ends
-saying so. Later launches send what changed, unasked. On Studio it lies in its copies folder (*From Laptop › widgets ›
-1*; *Copies* in [Remote access](#remote-access-this-filament-from-another-machine)): held while its chat works in it
-and for half an hour after, so a follow-up finds it as it was left; then the next launch of that project takes it
-again, its installs kept, and a follow-up to the chat whose copy went is refused in words. What that chat changed
-there and had not sent back is kept on Studio first, a week from its last turn or the last try to bring it, and still
-comes back from there; where Studio cannot keep it, the copy is left as it is and the launch gets another. Two
-projects whose folders share a name have copies of their own on Studio. A second launch while one
-holds its copy gets one of its own, and a copy whose chat still has a sub-agent or a background command going, or a
-question waiting for you, stays that chat's. Its HEAD is your folder as it stood, its history only the copies sent
+to a machine waits on your press: a card of your chat's turn asks *Send a copy of widgets to Studio for the thread “Mac
+build” to work in? 214 files, 1.2 MB as a bundle*, naming the files in no commit yet, which go too, and what is kept
+here; **Allow** sends it; **Deny**, words or a stop send nothing, and no thread is started. Later starts send what
+changed, unasked. On Studio it lies in its copies folder (*From Laptop › widgets ›
+1*; *Copies* in [Remote access](#remote-access-this-filament-from-another-machine)), held for the thread until the thread is
+archived or deleted; then the next start of that project there may take it again, its installs kept. What the thread
+changed there and had not sent back is kept on Studio first, a week from its last turn or the last try to bring it, and
+still comes back from there. Two projects whose folders share a name have copies of their own on Studio. Its HEAD is your
+folder as it stood, its history only the copies sent
 before, not your project's: `git diff` there shows what it changed. Files Git LFS keeps arrive as their pointers, their
 content not sent. A folder with two paths that differ only by the case of their letters is not checked out on a
-machine whose disk reads them as one (Windows, macOS): the launch ends naming the two. A launch stopped while its copy went sends it with its follow-up. What it changes there comes back as
-each of its turns ends, a stopped one's too (step 5): its files as it left them, committed or not, read by Filament
+machine whose disk reads them as one (Windows, macOS): the start ends naming the two. What it changes there comes back
+with its files as it left them, committed or not, read by Filament
 through its own record of the copy, never the copy's `.git`, no filter of git's running on them, and checked as a copy
 sent there is, a link out of the folder or a junction refused (on Windows, a path it would not take too), 2 GB at most; what
 `.gitignore` leaves out, a secret's file, a file over 100 MB and a repository made inside the copy stay there, one that was sent coming back as it was.
-What it made or changed there that stays is named in its report and in its Changes, by kind, count and name (*a
-secret's file by its name: 1 (.env.local)*), never its content: a turn that made only such files is not said to have
-changed nothing. What git ignores is among them (*ignored by git: none is sent: 2 (dist/, node_modules/)*): a build's
-output or an install, a folder ignored whole by its own name, a hundred names at most with how many there are in all
-— and only what was made or changed since this launch took the copy, so what an earlier launch installed or built
-there is not said again. Nothing is read from a copy while a turn of its chat runs in it, or while a stop it is owed has not
-reached Studio: it is asked again. One cut short on its way (Studio asleep, its network gone) is tried again for half an hour, while the
-copy is held — each ask for it holds the copy half an hour more —, and at its next turn's end; one whose copy went
-to a newer launch comes back from what Studio kept of it, and is said gone once that is kept no more. A restart of Filament on Studio ends what held a copy for work, which then stays its chat's half an
-hour, as after a turn. Where Studio's Filament cannot send a copy's change back, it
-sends nothing: its changes stay in that copy, its report saying what it changed, until Studio is updated.
-
-**What it asks.** Its chat on Studio starts in your chat's permission mode, which decides what asks there; in *auto*,
-with **Act without asking** or **Full control** on there, nothing does, and without either *auto* asks as *edit* does. An ask shows in your chat
-as that sub-agent's ask, its words naming the machine (*On Studio, it asks to run …*), with **Allow** and **Deny**,
-or a question's choices. Only your press goes to Studio: never your agent, its tools or its sub-agents, a
-switch of this chat's mode (*auto* included), or words alone, which deny. Unanswered, it waits there until
-you answer, someone at Studio answers it there (it then leaves your chat), or the stop. After a stop, a follow-up
-does not answer a pause still waiting there: that pause is shown to you first.
-
-**Following up and stopping.** `agent_id` sends a follow-up: a new turn in the same chat on Studio. Words to it while
-it works are refused; they go as a follow-up once its turn ends. **Stop** stops its turn there, and so do a restart of
-Filament here and deleting the chat that launched it. A stop that does not reach Studio is said so — its turn there
-may still run — and is owed: kept with its thread across a restart, it goes again ahead of its next message, before
-anything is brought from its copy, and when Filament next starts. A stop that reached Studio before its turn was seen
-there is checked once: a turn found running is stopped again, else the stop is owed. A connection silent for 45 seconds is let go of, and the
-run's events are read again from where they stopped; one dropped before its run's first event finds the run its
-message began there, or sends a stop. A Studio that stops answering ends nothing: its turn goes on there, and
-Filament asks it again, a second later at first, then up to 30 seconds apart. After 5 minutes its sub-agent is said
-*unreachable: it may still be running on Studio* — on its card, and to your agent, whose call and turn wait for it no
-more — and Studio is asked every minute from then; nothing is stopped there and nothing brought back meanwhile. Once
-Studio answers, its turn is followed again from where it stood, or said as it ended there, and its report comes as a
-message. A revoke or the grant switched off there ends
-it, failed, in words that say why, with what it had said by then, and its turn there is sent a stop. A folder named
-there that Studio's fence keeps from your agents is refused before anything starts, in Studio's words.
+Nothing is read from a copy while a turn of its chat runs in it: it is asked again.
 
 **What stays here.** Your conversation, the plan and memory stay on this machine. The chat there runs with memory
 off (under Full control, with that machine's memory as its own chats have it) and sees nothing of your chat but
-its brief; its report joins your chat as any report does. Its model runs on
-Studio's keys and sign-ins.
+its brief and your agent's letters. Its model runs on Studio's keys and sign-ins.
 
-**The tool's fields.** Your chat's agent tool takes `machine` (a machine
-paired for agents, by name or id), `cwd` (a folder there) and `list_machines` (each machine, whether it answers now,
-its system and what it may do there, what it has to work with — its CPUs and their load, memory free, its GPU, the
-coding agents signed in there, how many models answer there — and its clones of your project, each with its branch
-and whether it is clean); `list_models` with `machine` lists the models that answer there. How your agent chooses
-is in [Choosing a machine](#choosing-a-machine-and-one-check-on-every-machine). What a machine has says nothing of
-whose it is: no data folder, user, environment or account.
-Claude Code, Codex and Cursor get the same fields on Filament's agent tool. The tool is the same whether a machine is
-paired or not: the machines paired now are named in Filament's list of who the tool launches, which your agent reads
+**The tool's fields.** Your chat's thread tool takes `machine` (a machine paired for agents, by name or id) and the action
+`machines`, on Filament's own agent, Claude Code, Codex and Cursor alike. The tool is the same whether a machine is
+paired or not: the machines paired now are named in Filament's list of who the agent tool launches, which your agent reads
 beside it, so pairing one or letting one go never makes a chat reread its history. With none paired, a call that names
 a machine is refused in words that say how to pair one; a chat another machine's agents started takes none of these
-fields. A call with `machine` runs as Builder or Reviewer; one that forks your chat or shows it a view (`context`), or
-names a saved agent, a graph task or one of this machine's providers, is refused in words. For one command there,
-without a sub-agent, see [A command on another machine](#a-command-on-another-machine).
+fields.
+
+**Sub-agents from before.** Up to version 0.9.99 a sub-agent could run on another machine too. Such a sub-agent stays in
+its chat to read, its card saying *on Studio*, and a change of its that came back can still be applied; it takes no further
+message. A machine with this version refuses one an older Filament sends it, in words that say to start a thread.
 
 ### A command on another machine
 
 Your agent can run one command on another machine paired for its agents — the Mac build, the test suite on the
-server — and read its output here, with no sub-agent and no model running there.
+server — and read its output here, with no thread and no model running there.
 
-**A command or a sub-agent.** A command when you know what to run and want its output: a build, a test run, a log to
-read, a script. Nothing thinks on that machine; your agent reads the output here and decides. A sub-agent
+**A command or a thread.** A command when you know what to run and want its output: a build, a test run, a log to
+read, a script. Nothing thinks on that machine; your agent reads the output here and decides. A thread
 ([Your agents on your other machines](#your-agents-on-your-other-machines)) when the work there needs judgment along
-the way: fixing what the build broke, trying again, reading files there as it goes — it runs a model there and sends
-back a report.
+the way: fixing what the build broke, trying again, reading files there as it goes — it runs a model there and
+writes back.
 
 **Asking for it.** In plain words, naming the machine:
 
@@ -1314,8 +1255,9 @@ back a report.
 
 1. Your agent calls `bash_background` with `machine: "Studio"` (Claude Code, Codex and Cursor: Filament's
    `background_command`, with the same field).
-2. The folder there is found as a sub-agent's is: the call's `cwd`, else Studio's clone of this project, matched by
-   its git remote; with none, the call is refused in words before anything runs. The command runs in that folder, in
+2. The folder there is the call's `cwd`, else Studio's clone of this project, matched by its git remote in either form
+   (`git@github.com:o/r.git` is `https://github.com/o/r`; no credentials are sent), a clone on your branch first, then a
+   clean one; with none, the call is refused in words before anything runs. The command runs in that folder, in
    Studio's shell, for up to an hour.
 3. Your chat's permission mode judges it there, as it stands when the call is made, with Studio's own rules, as far
    as Studio lets your agents go: *auto* runs it only where Studio's **Act without asking** (or **Full control**) is on
@@ -1351,16 +1293,18 @@ to pair one; a chat another machine's agents started takes none of these fields.
 Name the machine and your agent uses it. Leave it out (*run the Mac build*, *train this on the GPU*) and your agent
 chooses, from what each machine has.
 
-**What it reads.** The agent tool with `list_machines: true` asks every machine kept for your agents, in parallel and
-for 5 seconds at most each, and answers a few lines per machine:
+**What it reads.** The thread tool with `action: "machines"` asks every machine kept for your agents, in parallel and
+for 5 seconds at most each, and answers a few lines per machine; given a model, and a provider and an effort where you
+named them, each line ends with what that would run as there, or why it cannot:
 
 ```
-Machines this Filament's agents may work on (2):
+Machines a thread of this chat may run on (2):
 - Studio: answers · macOS 15.1 arm64 · grants on there: agents, models
   12 CPUs (Apple M2 Max), load 1.8 · 22 of 64 GB memory free · GPU: Apple M2 Max's, sharing the machine's memory
   coding agents signed in: Claude Code · 3 models answer · clone of this project at /Users/kai/code/app on main (clean)
+  can run GPT-5.6 Codex, high effort: as codex/gpt-5.6-codex (Codex) at high effort
 - Build box: does not answer now (No Filament answers at https://192.168.1.40:7443)
-Launch a sub-agent there with machine: "<its name>" — its report comes back here.
+Start a thread on one with machine: "<its name>", and its model, provider and effort as above.
 ```
 
 Load is the load average; on Windows, how busy its CPUs were over a quarter-second. The GPU line comes from
@@ -1369,24 +1313,23 @@ Load is the load average; on Windows, how busy its CPUs were over a quarter-seco
 unseen. Coding agents are named alone, never their accounts. A machine running an older Filament leaves what it cannot
 say unsaid. The clones are the ones whose git remote is this chat's, each with its branch and whether it is clean.
 
-**How it chooses.** The agent tool's text tells your agent to choose by what the work needs — macOS for a Mac
-build, a GPU for training or local models, the idle one for a long suite — and to call `list_machines` first when it
-is unsure. One without a clone of the project gets a `cwd` from you, or no
-run: your agent does not clone a repository there unasked.
+**How it chooses.** By what the work needs — macOS for a Mac build, a GPU for training or local models, the idle one for
+a long suite —, and its tool's guide has it ask the machines first. A command needs a clone of the project there, or a
+`cwd` from you; a thread takes its own copy with it: your agent does not clone a repository there unasked.
 
 **One check on every machine.** *Run the tests on all my machines* — Filament ships a skill for it,
 *run-everywhere*. Like every skill Filament ships but its index it is on nowhere and in no list, so your
-agent learns of it where it lists your machines, and from the index, *filament-skill*: `list_machines` ends by naming it, and the agent loads it with its
-skill tool before the runs, which turns nothing on. Write `$run-everywhere` in your message to have it loaded at once. It tells your agent to:
+agent learns of it where it lists your machines, and from the index, *filament-skill*: the list of machines ends by naming
+it, and the agent loads it with its skill tool before the runs, which turns nothing on. Write `$run-everywhere` in your message to have it loaded at once. It tells your agent to:
 
 1. List the machines first, then run on each that answers and has a clone of the project, and on this one.
 2. Make every run test this machine's commit, and print the commit it ran at. A clone there is left as it is: each
    run goes in a worktree of the commit beside it (`git worktree add --detach`), taken away after. A commit
    reaches another machine only by a push: one not pushed is said, and your agent asks you to push
-   it first (`changes: "uncommitted"` hands a sub-agent your uncommitted files, never your commits).
+   it first (a thread's own copy carries your folder as it stands, pushed or not).
 3. Start every run in one reply, in parallel, this machine's too: a command (`bash_background` with `machine`, or a
    coding agent's `background_command`) that reaches the commit, prints it and runs the check, when only its output
-   is wanted; a sub-agent when the run needs judgment there — a worktree and an install, reading a failure, a
+   is wanted; a thread when the run needs judgment there — an install, reading a failure, a
    screenshot of a page that machine serves — with this machine's run beside them as a command.
 4. Answer with one table, then one line on what differs. A machine that does not answer is a row, not a stop.
 
@@ -1398,7 +1341,7 @@ skill tool before the runs, which turns nothing on. Write `$run-everywhere` in y
 | Studio | macOS 15 arm64 | a1b2c3d | 2 failed of 12,566 | 6 min 10 s | `dist/mac: codesign: no identity` |
 | Build box | — | — | did not answer | — | no Filament answers at its address |
 
-*Fails on macOS alone, at signing: the identity is missing on Studio.* Each command or sub-agent there asks what that
+*Fails on macOS alone, at signing: the identity is missing on Studio.* Each command or thread there asks what that
 machine's permission mode asks, in your chat, as above.
 
 ### Models from your other machines
@@ -2183,7 +2126,7 @@ A sub-agent goes without its own question to the person too — Claude Code's As
 `request_user_input`, Grok Build's `AskQuestion` (1.x's `ask_user_question`), refused at its call with words that send
 what is open to its report — as Filament's own
 sub-agents have no ask. Filament's reviewer always opens without what your claude.ai or ChatGPT account adds, which it
-only reads past, and so does a sub-agent another machine started here; every other sub-agent follows its chat's switch
+only reads past; every other sub-agent follows its chat's switch
 (*Agent account access*, under Connectors). A Codex sub-agent is served Filament's tools as one on Claude Code is: its
 `background_command`, and the envelope that writes whoever launched it.
 
@@ -2832,6 +2775,7 @@ with `lapsed: true` and `days`. Mutating calls from a browser page must come fro
 | `GET /api/usage/breakdown?days=&from=&to=` | Settings › Usage stats' one read for a range — the last `days` days by the server's calendar, or `from`/`to`, or neither for all time: what is on record, each day's sums, the range's total with its rows by upstream and model, each account's name and billing, what caching saved at today's list prices, and who asked by client and by project. |
 | `GET /api/events` | Live server-sent events: `start`, `progress`, `finish` with the request record, and every operation; a `progress`'s record leaves out `priorChanges` (its `start`, `first-byte` and `finish` carry them). A stream that names a harness page's tab (`?tab=`) carries no record or operation, and each run's move instead (`run-moved`: its id, kind, chat, status and count of events, at its start and end and as a chat's turn's standing moves). |
 | `GET /api/models?refresh=1` | Advertised models per upstream, with the source of each list (discovered, cache, stale, manual). |
+| `GET /api/models/choice?model=&provider=&effort=` | What a model named as a person says it would run as here — `{ ok: true, model, effort, level, provider?, note? }` —, or why it cannot, `{ ok: false, why }`. Another machine's agents ask it before they start a thread here. |
 | `POST /api/models/ping` | Send a tiny request through a route to one model. |
 | `GET /api/upstreams/<id>/test`, `POST /api/upstreams/test` | Connectivity test for a saved upstream, or for a draft in the body: each `__SECRET__` of a draft — its key, an extra header, a coding agent's environment credential — is the saved upstream's, the one it was read as (`renamedFrom` for one renamed and not yet saved); the models listing sends the upstream's extra headers under its key. While the desktop app runs, a draft that stands for no saved upstream, or that names another program, address or header than the saved one, is tested from the app's window alone (403 elsewhere on this computer). |
 | `POST /api/health/<id>/reset` | Clear an upstream's cooldown and every concurrency cap its models learned from a 429. |
@@ -7829,8 +7773,7 @@ copy*: where it can, it starts your app in its copy, goes through it in the brow
   too: each such call is refused as the agent asks to make it, its session left as it is. A call the agent asks
   nobody about (Codex's hosted web search, the Cursor SDK's own web tools, a call an agent's own allow list runs) only
   hears the card's words. A patch an agent applies through its shell is its edits, which the level judges. The card's face says *Web off*, or how many
-  are off, and its whole **Goes without**. A sub-agent on another machine is refused them there too, and so are those it
-  starts there itself; an older Filament there leaves it every tool.
+  are off, and its whole **Goes without**.
 - **Connectors it is given.** Under **Your connectors**, an agent's editor says which of the chat's connectors (its MCP
   servers) the agent is given: **All the chat has**, or **Only those you choose**, ticked in **Add connectors…**, yours
   and your plugins'. So an artist can have the picture tools and nothing else, and a builder never sees them. It holds
@@ -7921,8 +7864,7 @@ They are the same agents whether the main agent is Filament's own or a coding ag
 
   Until Codex has its own folder, a sub-agent on it asks before it starts. Sign in, run it on another model, or let
   sub-agents show in the app: **Show sub-agents in the Codex app…** on the account's menu, and **Keep sub-agents out
-  of the Codex app** to go back. On paired machines, check the account where the sub-agent runs. If the
-  machine list warns that workers run as chats, update Filament there before sending work that should stay private.
+  of the Codex app** to go back.
 
   To review a waiting worker in a terminal, run `filament chats workers <id> --json` with the chat ID.
   Use the decision ID and a model from `filament models` in `filament chats workers <id> <choice> --model <name> --json`.
@@ -8921,14 +8863,14 @@ another machine of yours to run it on. You make threads too (see *Threads you ma
   **Threads** switch in the chat's tools (`thread` in `loop.tools`) turns the tool off for one chat.
 - **On another machine.** In a chat of yours the tool also takes `machine`, paired or not; where a machine of yours is
   paired for Filament's agents and lets this one's work there (**Run my chats there**, Settings › Machines), your agent can start the thread
-  there: a chat of its own on that machine, on the model it names or your chat's, where that model answers there —
-  never another picked quietly; a
-  provider named is refused, as is a model that does not answer there, with that machine's models. It runs in your
+  there: a chat of its own on that machine, on the model it names or your chat's, where that model answers there,
+  never another picked quietly —, at the provider and effort it names. It can ask first, with `action: "machines"`: which
+  machines answer now, and whether each can run that. What that machine cannot run is refused before anything is sent, in
+  its own words. It runs in your
   chat's mode as far as that machine lets this one's agents (Full access runs unasked there only where **Without
   asking** or **Full control** is on), kept to your chat's rules that refuse or ask, the commands you refused, the tools you switched off and learning or indexing switched off; your allow rules and added folders
   stay here, as that machine judges its own, and the tool's answer says how many. It works in a copy of your chat's
-  folder sent there, or in a folder there your agent names. Before a project's first copy goes to a machine — for a
-  thread or a sub-agent, whichever asks first — your chat's turn asks you on its card: *Send a copy of widgets to
+  folder sent there, or in a folder there your agent names. Before a project's first copy goes to a machine, your chat's turn asks you on its card: *Send a copy of widgets to
   Studio for the thread “Parser” to work in? 1204 files, 3.2 MB as a bundle.*, with what of it is in no commit and
   what stays here; later starts send what changed. Here it is a
   stand-in under your chat in the left bar that runs no turn: a message in it is refused, *this thread runs on Studio:

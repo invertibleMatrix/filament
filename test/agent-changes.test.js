@@ -11,15 +11,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fakeUpstream, anthropicReply, startApp } from "./helpers/app.js";
 import { until } from "./helpers/wait.js";
-import { CHANGE_SOURCES, changeSource, changesView, snapshotChangesView } from "../src/app/sessions/changes-view.js";
+import { CHANGE_SOURCES, changeSource, changesView } from "../src/app/sessions/changes-view.js";
 import { isRev } from "../src/adapters/git/changes.js";
-import { bundleSnapshot } from "../src/adapters/git/send.js";
 import { snapshotTree } from "../src/adapters/git/snapshot.js";
 import { parseSubagentCommand } from "../src/app/commands/parse.js";
 import { createSubagentRegistry } from "../src/app/agent/subagents.js";
-import { AGENT_TOOL, coderAgentToolFor } from "../src/app/agent/tools.js";
+import { AGENT_TOOL, CODER_AGENT_TOOL } from "../src/app/agent/tools.js";
 import { TOOL_TEXT } from "../src/app/agent/prompt.js";
-import { createAgentCardStore, askablesOf } from "../src/services/agent-cards.js";
+import { createAgentCardStore } from "../src/services/agent-cards.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";
 
 /** @type {string[]} */
@@ -68,12 +67,9 @@ describe("the change a launch names", () => {
   });
 
   test("the agent's tool has the field, in each of its forms", () => {
-    const cards = createAgentCardStore({ dataDir: null });
-    const asks = askablesOf(["product"], (tag) => cards.find(tag));
     assert.deepEqual(AGENT_TOOL.input_schema.properties.changes, { type: "string", description: TOOL_TEXT.agentChanges });
     for (const source of ["running (", "turn (", "uncommitted (", "since:<ref> ("]) assert.ok(TOOL_TEXT.agentChanges.includes(source), source);
-    assert.equal(coderAgentToolFor({ asks })?.input_schema.properties.changes, AGENT_TOOL.input_schema.properties.changes, "a coding agent launching Filament's sub-agents");
-    assert.equal(coderAgentToolFor({ asks })?.input_schema.properties.changes, AGENT_TOOL.input_schema.properties.changes, "and one that only asks saved agents");
+    assert.equal(CODER_AGENT_TOOL.input_schema.properties.changes, AGENT_TOOL.input_schema.properties.changes, "a coding agent launching Filament's sub-agents");
   });
 });
 
@@ -245,56 +241,23 @@ describe("what holds a secret is in no patch", () => {
     for (const source of ["turn", "running"]) holds(await changesView({ source, folder: dir, turn: 3, rounds }), HELD);
   });
 
-  // (fails before: yes — the patch a copy's launch hands its sub-agent named nothing its copy held back for a secret)
-  test("a copy sent to another machine: its patch names what the copy held back for a secret, in the copy's words", async () => {
-    const dir = secrets();
-    const b = await bundleSnapshot(dir, { machine: "m", project: "p" });
-    assert.ok(b.ok, b.ok ? "" : b.error);
-    if (b.dir) made.push(b.dir);
-    assert.deepEqual(b.left, [
-      { path: ".env", why: NAMED },
-      { path: ".npmrc", why: "a secret's file changed here: the committed one goes" },
-      { path: "notes/deploy.txt", why: KEYED },
-    ]);
-    holds(await snapshotChangesView({ repo: b.repo, head: b.head, commit: b.commit, left: b.left }), b.left.map((l) => `${l.path} (${l.why})`));
-  });
-
-  // (fails before: yes — t-copy-changes-kinds: a copy's turn, running turn and range were read from the folder, not from
-  // what its snapshot held, so what the copy held back was named in the folder's words, an edit made after the snapshot
-  // was in the patch, and a file that changed while a command ran after it was named)
-  test("a copy sent to another machine, its turn's, its running turn's and a range's: what its snapshot held, what the copy held back named in its words", async () => {
+  // (fails before: yes — a file of its own changed by hand while a later command ran counted as one "more", with
+  // nothing said of the lines shown as its)
+  test("a turn whose later command ran while a file was made and another of its own changed: each said", async () => {
     const dir = secrets();
     const head = git(dir, "rev-parse", "HEAD");
     const s = await snapshotTree(dir, { name: "c1/3-1" });
     const place = git(dir, "rev-parse", "--show-toplevel");
     /** @type {import("../src/services/memory/archive.js").RoundChange[]} */
     const rounds = [{ place, round: 1, agent: "", before: head, after: String(s.commit), base: "round", own: ["a.txt", ".npmrc", ".env.example", ".env", "notes/deploy.txt"], command: false }];
-    const b = await bundleSnapshot(dir, { machine: "m", project: "p" });
-    assert.ok(b.ok, b.ok ? "" : b.error);
-    if (b.dir) made.push(b.dir);
-    const snapshot = { repo: b.repo, head: b.head, commit: b.commit, left: b.left };
-    // After the snapshot: an edit by hand, and a round of the turn that wrote again and ran a command, while a file
-    // was made.
     writeFileSync(join(dir, ".env.example"), "TOKEN=\nMORE=\nAFTER=\n");
     writeFileSync(join(dir, "a.txt"), "one\ntwo\nthree, after\n");
     writeFileSync(join(dir, "b.txt"), "made while a command ran\n");
     const later = await snapshotTree(dir, { name: "c1/3-2", previous: String(s.commit) });
     const went = [...rounds, { ...rounds[0], round: 2, before: String(s.commit), after: String(later.commit), own: ["a.txt"], command: true }];
-    const copied = b.left.map((l) => `${l.path} (${l.why})`);
-    const ran = "changed while its commands ran — by them or by someone else, Filament cannot tell: b.txt.)";
     const here = (await changesView({ source: "turn", folder: dir, turn: 3, rounds: went })).text;
-    assert.ok(here.includes(`(Filament: 1 more file ${ran}`), "the folder's read names it");
-    // (fails before: yes — a file of its own changed by hand while a later command ran counted as one "more", with
-    // nothing said of the lines shown as its)
+    assert.ok(here.includes("(Filament: 1 more file changed while its commands ran — by them or by someone else, Filament cannot tell: b.txt.)"), here);
     assert.ok(here.includes("(Filament: 1 of these also changed while its commands ran, so what is shown of it may hold someone else's lines: .env.example.)"), here);
-    for (const source of ["turn", "running"]) {
-      const v = await changesView({ source, folder: dir, turn: 3, rounds: went, snapshot });
-      assert.ok(!v.text.includes("AFTER=") && !v.text.includes("three, after") && !v.text.includes("b.txt"), v.text);
-      holds(v, copied);
-    }
-    const since = await changesView({ source: "since:v1", folder: dir, turn: 0, rounds: null, snapshot });
-    assert.ok(!since.text.includes("AFTER=") && !since.text.includes("three, after") && !since.text.includes("b.txt"), since.text);
-    holds(since, copied);
   });
 
   /**
@@ -328,7 +291,7 @@ describe("what holds a secret is in no patch", () => {
   // (fails before: yes — the review of 0.9.87: each file's first lines were read as it stands after the change alone: a
   // key's file the change deleted, or whose key it blanked, read as no file or no key, and its old lines went into the
   // patch as `-` lines)
-  test("a key a change deletes or blanks is held back too, read where the change starts: uncommitted, since a point, a turn's, a copy's", async () => {
+  test("a key a change deletes or blanks is held back too, read where the change starts: uncommitted, since a point, a turn's", async () => {
     const dir = repo("filament-chg-oldkey-");
     keysIn(dir);
     const head = git(dir, "rev-parse", "HEAD");
@@ -339,11 +302,6 @@ describe("what holds a secret is in no patch", () => {
     /** @type {import("../src/services/memory/archive.js").RoundChange[]} */
     const rounds = [{ place: git(dir, "rev-parse", "--show-toplevel"), round: 1, agent: "", before: head, after: String(s.commit), base: "round", own: ["a.txt", "config/app.json", "notes/deploy.txt"], command: false }];
     for (const source of ["turn", "running"]) holdsOld(await changesView({ source, folder: dir, turn: 3, rounds }));
-    const b = await bundleSnapshot(dir, { machine: "m", project: "p" });
-    assert.ok(b.ok, b.ok ? "" : b.error);
-    if (b.dir) made.push(b.dir);
-    holdsOld(await snapshotChangesView({ repo: b.repo, head: b.head, commit: b.commit, left: b.left }));
-    holdsOld(await changesView({ source: "since:keys", folder: dir, turn: 0, rounds: null, snapshot: { repo: b.repo, head: b.head, commit: b.commit, left: b.left } }));
   });
 });
 
@@ -497,12 +455,14 @@ const isChild = (/** @type {any} */ c) => JSON.stringify(c.body?.system ?? "").i
 
 describe("through the app", () => {
   /** @type {string} */ let folder;
+  /** @type {string} */ let other;
   /** @type {any} */ let up;
   /** @type {any} */ let shim;
   let reports = 0;
 
   before(async () => {
     folder = repo("filament-chg-app-");
+    other = repo("filament-chg-unrecorded-");
     up = await fakeUpstream(async (call) => {
       const lastText = textOf((call.body?.messages || []).at(-1));
       const blocks = (/** @type {any[]} */ b, stop = "end_turn") => anthropicReply("", { model: call.body?.model || "m-1", stop, blocks: b, usage: { input_tokens: 5, output_tokens: 3 } });
@@ -518,7 +478,7 @@ describe("through the app", () => {
       configure: (cfg) => {
         cfg.upstreams = [{ id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true }];
         cfg.routes = [{ match: "m-*", upstream: "m", upstreamModel: "{model}", enabled: true }];
-        cfg.agentLoop = { enabled: true, permissions: "edit", roots: [folder], readerModel: "" };
+        cfg.agentLoop = { enabled: true, permissions: "edit", roots: [folder, other], readerModel: "" };
         cfg.memory.autopilot = { enabled: false };
         cfg.memory.engine = { ...(cfg.memory.engine || {}), autoInstall: false };
       },
@@ -587,5 +547,41 @@ describe("through the app", () => {
     const lostRow = await ended(id, (await lost.json()).subagent.id);
     assert.deepEqual([lostRow.status, lostRow.exchanges[0].error], ["failed", "git knows no commit, tag or branch `v9` in this repository"]);
     assert.equal(sideCalls(mark).length, before, "no model was asked");
+  });
+
+  // (fails before: yes — t-changes-unrecorded: a launch's patch was read through its session's view, which answers
+  // nothing for a chat the archive holds no record of: the sub-agent was handed no patch at all)
+  test("a launch from a chat the archive holds no record of is handed what is uncommitted and a range all the same, a secret's file held back; the last turn's says in words that the record could not be read", async () => {
+    const dir = other;
+    const registry = /** @type {any} */ (shim.app).subagents;
+    let n = 0;
+    /** The agent tool's call from a turn of a chat nothing keeps. @param {any} input */
+    const call = async (input) => {
+      const door = registry.openTurn({ chainId: "c-unrecorded", runId: `unrecorded-${++n}`, cwd: dir, mode: "edit", model: "m-1", thinking: null, fork: null });
+      try {
+        return await door.subagents.run({ id: `toolu_u${n}`, input: { description: "Read the patch", subagent_type: "reviewer", run_in_background: false, ...input }, emit: () => {}, signal: null });
+      } finally {
+        door.close();
+      }
+    };
+    /** The first message of the sub-agent whose task is `prompt`. @param {string} prompt */
+    const openingOf = (prompt) => textOf(up.received.filter(isChild).find((/** @type {any} */ c) => textOf(c.body.messages[0]).endsWith(prompt))?.body.messages[0]);
+    writeFileSync(join(dir, "a.txt"), "one\nedited here\n");
+    writeFileSync(join(dir, ".env"), "TOKEN=pawls\n");
+    for (const [changes, head] of [["uncommitted", '<changes source="uncommitted" files="2">'], ["since:v1", '<changes source="since" since="v1" files="2">']]) {
+      const prompt = `Read the ${changes} patch.`;
+      const res = await call({ prompt, changes });
+      assert.equal(res.ok, true, res.text);
+      const first = openingOf(prompt);
+      assert.ok(first.includes(head), first);
+      assert.match(first, /\+\+\+ b\/a\.txt[\s\S]*\+edited here/);
+      assert.ok(first.includes("\n(Filament: 1 file held back for a secret it holds, none of its lines shown here: .env (a secret's file by its name).)\n</changes>"), first);
+      assert.doesNotMatch(first, /TOKEN=pawls/, "a secret's file, held back");
+    }
+    const res = await call({ prompt: "Read the turn's patch.", changes: "turn" });
+    assert.equal(res.ok, true, res.text);
+    const unread = "the session's last finished turn is not known: the session's record could not be read (no such session)";
+    assert.ok(openingOf("Read the turn's patch.").startsWith(`<changes source="turn" files="0">\n${unread}: there is no patch to show.`), openingOf("Read the turn's patch."));
+    assert.ok(res.text.includes(`[Filament: no change was handed to it as a patch — ${unread}.`), res.text);
   });
 });

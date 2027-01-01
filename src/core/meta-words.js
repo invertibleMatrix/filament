@@ -72,8 +72,8 @@ export function holdMetaOf(archive, chainId) {
 }
 
 /**
- * The card of another machine's sub-agent whose chat this is, as that machine sent it (http/admin/remote.js
- * `workerCardRefusal`), or null: its tool switches and its servers hold the chat, and each sub-agent the chat starts.
+ * The card of another machine's sub-agent whose chat this is, as an older Filament started it here (none is started any
+ * more), or null: its tool switches and its servers hold the chat, and each sub-agent the chat starts.
  * @param {{ heldTo?: any } | null | undefined} meta @returns {{ name: string, toolsOff: string[], servers: string[] | null, cache?: "5m" | "1h" } | null}
  */
 export const heldToOf = (meta) => (meta?.heldTo && typeof meta.heldTo === "object" ? meta.heldTo : null);

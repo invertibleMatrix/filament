@@ -774,13 +774,18 @@
 // Version 145 (the owner's of 12-19): the craft line on the file tools says they read anywhere, the keys past the
 // folder asking first (2240a9c87); the shell tools' sentence on the filtered environment (hands.js `ENV_WORDS`) and
 // the secret tool's words have a missing variable asked for on the card, its place `command` (tools/passed-env.js).
+//
+// Version 146 (the owner's of 2027-01-01: sub-agents run on this machine alone, threads on any): the agent tool takes no
+// machine, cwd or list_machines, its machine sentence (`agentMachine`) gone with them. The list of who it launches still
+// names the machines paired for Filament's agents, for a thread or a background command there, which take machine; the
+// thread tool's action machines asks them first.
 
 import { doorLines } from "../../core/mcp-door.js";
 // The graph section's line while Parallelize tasks is on (the owner's of 11-09, k2): kept with the side-by-side words.
 import { PARALLEL_CONSENT } from "../../core/task-graph.js";
 import { TOOLS_OFF_WORDS } from "../../core/tools-off.js";
 
-export const PROMPT_VERSION = 145;
+export const PROMPT_VERSION = 146;
 
 const GRAPH_COMMAND =
   "- Mechanical work — a mutation pass, test shards, a typecheck, builds — needs no model: give it to command. Filament runs it in copies of your folder, several items at once, and its end reaches you as a message naming each run that did not pass, with the end of its output. When those are what you ran it to find — the mutants that survived, say — take it as done with tasks done, and the tasks that need it start.";
@@ -1199,7 +1204,6 @@ export const TOOL_TEXT = Object.freeze({
   agentAttach: "Paths or picture N from this turn. Up to 8 items.",
   agentStop: "With agent_id alone, stop immediately. Never send a stop message.",
   agentKind: "builder (the default) or reviewer, or the tag of a saved agent you may ask: Filament's list of who this tool launches says what each does.",
-  agentMachine: "Where a machine is paired for Filament's agents (its list of who this tool launches names them), one can work on a copy of this project there. The remote copy returns edits for apply. With cwd, edits stay there.",
   // After bash_background's text and a coding agent's background_command's, where the chat may send work to a machine of
   // this Filament's, paired or not (the remote-agents plan's c-tools, a18b): their fields machine and cwd (tools.js
   // COMMAND_MACHINE_FIELDS).

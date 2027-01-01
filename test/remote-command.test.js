@@ -5,8 +5,8 @@
 // turn or waking the chat, bash_kill and the panel's Stop sent there. This chat's mode judges it there, its Auto as
 // Edit unless that machine lets this one's agents run without asking (a Filament there from before judges it by its
 // own); its ask shows on this chat's permission card, answered by the person's press alone — never this chat's model,
-// its sub-agents, the words in its run or a switch of its mode. Two real Filaments (helpers/two-machines.js), set up as test/remote-subagent.test.js sets
-// them up: `here`'s chat works in a clone of the project, `there` keeps another, the folder of a chat its person started.
+// its sub-agents, the words in its run or a switch of its mode. Two real Filaments (helpers/two-machines.js):
+// `here`'s chat works in a clone of the project, `there` keeps another, the folder of a chat its person started.
 // The loop's turns are driven as a page sends them, on a model scripted by the words of the person's message.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -24,7 +24,7 @@ import { AGENTS_CHAT_THERE, CWD_HERE, ENDED_THERE, NOT_OFFERED_THERE, createRemo
 import { EXEC_GRACE_MS } from "../src/http/admin/exec.js";
 import { runAgentTurn } from "../src/app/agent/loop.js";
 import { toolSetFor } from "../src/app/agent/tools.js";
-import { ANSWERED_THERE } from "../src/app/agent/remote-agents.js";
+import { ANSWERED_THERE, createRemoteAgents } from "../src/app/agent/remote-agents.js";
 import { createAgentPermits } from "../src/app/agent-permits.js";
 import { disposeBackgroundShells, keepRemoteShell, runHand } from "../src/adapters/tools/hands.js";
 import { ANY_WAKE_LINE, WAKE_LINE } from "../src/app/sessions/wake.js";
@@ -1016,5 +1016,47 @@ describe("a background command on another machine, its exec stream as that machi
     const done = await within(disposeBackgroundShells().then(() => true), 10_000);
     assert.equal(done, true, "the shutdown went on");
     assert.ok(Date.now() - t < 6000, `it waited ${Date.now() - t} ms`);
+  });
+});
+
+describe("the folder there a command that names none runs in, and one it names", () => {
+  const repo = mkdtempSync(join(tmpdir(), "filament-remote-where-"));
+  after(() => removeTreeSync(repo));
+  before(() => {
+    gitIn(repo, "init", "-q", "-b", "main");
+    gitIn(repo, "remote", "add", "origin", ORIGIN);
+    writeFileSync(join(repo, "a.txt"), "a\n");
+    gitIn(repo, "add", ".");
+    gitIn(repo, "commit", "-q", "-m", "first");
+  });
+  /** Box, which answers `/clones` with `answer`; what it was asked is in `asked`. @param {any} answer */
+  const box = (answer) => {
+    /** @type {string[]} */
+    const asked = [];
+    const m = { machine: { id: "m-box", name: "Box" }, name: "Box", device: { scope: "agent" } };
+    const client = { state: { platform: "darwin", takes: ["transfer", "copy"] }, get: async (/** @type {string} */ path) => (asked.push(path), answer) };
+    const machines = /** @type {any} */ ({ list: () => [m], find: () => m, clientOf: async () => client });
+    return { asked, place: (/** @type {{ cwd?: string, folder: string }} */ o) => createRemoteAgents({ machines }).place("Box", o) };
+  };
+  const clone = (/** @type {string} */ path, /** @type {string} */ branch, /** @type {boolean} */ dirty) => ({ path, head: "b".repeat(40), branch, dirty });
+
+  test("the clone on this chat's branch first, then a clean one; a folder named is that folder", async () => {
+    const all = box({ clones: [clone("/w/feature", "feature", false), clone("/w/main-dirty", "main", true), clone("/w/main", "main", false)] });
+    assert.deepEqual(await all.place({ folder: repo }), { machine: { id: "m-box", name: "Box" }, cwd: "/w/main" });
+    assert.equal((await box({ clones: [clone("/w/dirty", "feature", true), clone("/w/clean", "other", false)] }).place({ folder: repo })).cwd, "/w/clean");
+    assert.equal((await all.place({ cwd: "/w/feature", folder: repo })).cwd, "/w/feature");
+    assert.match(all.asked.at(-1) ?? "", /^\/clones\?remote=.+&cwd=%2Fw%2Ffeature$/, "named, it is asked about, for that machine's fence");
+  });
+
+  test("no clone there, a folder outside git, and one that machine's fence keeps from this machine's agents are refused in words", async () => {
+    await assert.rejects(box({ clones: [] }).place({ folder: repo }), /Box keeps no clone of https:\/\/github\.com\/acme\/widgets\.git in the folders of its projects and chats: name a folder there with cwd, or clone it there/);
+    const plain = mkdtempSync(join(tmpdir(), "filament-remote-plain-"));
+    try {
+      await assert.rejects(box({ clones: [] }).place({ folder: plain }), /has no git remote to find its clone on Box by: name a folder there with cwd/);
+    } finally {
+      removeTreeSync(plain);
+    }
+    const fenced = box({ clones: [clone("/w/main", "main", false)], named: null, refused: "another machine's agents never work in a credentials folder" });
+    await assert.rejects(fenced.place({ cwd: "/Users/x/.ssh", folder: repo }), /^Error: Box keeps \/Users\/x\/\.ssh from this Filament's agents: another machine's agents never work in a credentials folder$/);
   });
 });

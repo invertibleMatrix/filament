@@ -208,8 +208,8 @@ describe("another machine's agents' chat", () => {
     for (const r of results) assert.match(r, /not available here/, r);
   });
 
-  // (fails before: yes — the agents' chat's agent tool took machine, list_machines and cwd where there keeps a machine)
-  test("where this machine keeps a machine for its own agents, the agents' chat's agent tool and bash_background take no machine; the person's chat's do", async () => {
+  // (fails before: yes — the agents' chat's tools took machine where there keeps a machine)
+  test("where this machine keeps a machine for its own agents, the agents' chat's bash_background takes no machine; the person's chat's does", async () => {
     const remote = (/** @type {string} */ name, /** @type {string} */ scope) => ({ name, url: "https://127.0.0.1:1", token: `tok-${name}-${scope}`, machine: { id: `id-${name}`, name }, device: { id: `dev-${name}`, name: "Workstation", scope }, connectedAt: 1 });
     const file = join(there.dataDir, "remotes.json");
     await personTurn(personChat, "MACHINES before");
@@ -217,19 +217,18 @@ describe("another machine's agents' chat", () => {
     try {
       await personTurn(personChat, "MACHINES paired");
       assert.deepEqual(offered("MACHINES paired"), offered("MACHINES before"), "pairing preserves a warm chat's tool list");
-      assert.match(calls.findLast(c => c.last.includes("MACHINES paired"))?.last || "", /\nMachines paired for Filament's agents \(machine\): Studio\.$/, "the machine paired said beside the tool, which kept its bytes");
+      assert.match(calls.findLast(c => c.last.includes("MACHINES paired"))?.last || "", /\nMachines paired for Filament's agents, for a thread or a background command there \(machine\): Studio\.$/, "the machine paired said beside the tool, which kept its bytes");
       const fresh = await there.api("/api/sessions", { method: "POST", body: { cwd: project, model: MODEL, preset: "plain" } });
       assert.equal(fresh.status, 200, await fresh.clone().text());
       await personTurn(String((await fresh.json()).id), "MACHINES person");
       const person = offered("MACHINES person");
-      assert.ok("machine" in (person.find((t) => t.name === "agent")?.input_schema?.properties || {}), "the person's chat's agent tool takes machine");
+      assert.ok("machine" in (person.find((t) => t.name === "bash_background")?.input_schema?.properties || {}), "the person's chat's bash_background takes machine");
       const id = await theirChat();
       await theirTurn(id, "MACHINES theirs");
       const theirs = offered("MACHINES theirs");
-      const agent = theirs.find((t) => t.name === "agent");
-      assert.ok(agent, "the agents' chat keeps its agent tool");
-      for (const field of ["machine", "list_machines", "cwd"]) assert.ok(!(field in agent.input_schema.properties), `its agent tool takes no ${field}`);
-      assert.ok(!("machine" in (theirs.find((t) => t.name === "bash_background")?.input_schema?.properties || {})), "its bash_background takes no machine");
+      assert.ok(theirs.some((t) => t.name === "agent"), "the agents' chat keeps its agent tool");
+      const bg = theirs.find((t) => t.name === "bash_background");
+      assert.ok(bg && !("machine" in bg.input_schema.properties), "its bash_background takes no machine");
     } finally {
       rmSync(file, { force: true });
     }

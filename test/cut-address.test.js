@@ -64,7 +64,7 @@ const ORIGIN = "https://github.com/acme/widgets.git";
 const LONG_BRANCH = `feature/${"a-long-branch-name-".repeat(8)}end`;
 const LONG_MODEL = `org/${"a-model-with-a-long-name-".repeat(6)}v2`;
 
-/** Another machine as list_machines and list_models reach it: Studio, with a clone and a model of long names. */
+/** Another machine as the machines' list reaches it: Studio, with a clone and a model of long names. */
 const machineStore = () => {
   const rows = [{ name: "Studio", machine: { id: "id-Studio", name: "Studio" }, device: { scope: "agent" } }];
   /** @type {Record<string, any>} */
@@ -77,7 +77,7 @@ const machineStore = () => {
     list: () => rows,
     find: (/** @type {string} */ w) => rows.find((m) => m.name === w) ?? null,
     clientOf: async () => ({
-      state: { system: { os: "macOS 15.1", arch: "arm64" }, takes: ["worker-sessions", "codex-speed"] },
+      state: { system: { os: "macOS 15.1", arch: "arm64" }, takes: ["threads"] },
       get: async (/** @type {string} */ path) => {
         if (answers[path] === undefined) throw Object.assign(new Error(`HTTP 404 for ${path}`), { status: 404 });
         return answers[path];
@@ -87,23 +87,20 @@ const machineStore = () => {
 };
 
 // (fails before: yes — group A 2 and 3: a clone's path and branch, and a model's id, were cut at 100 characters)
-test("list_machines names a clone's path and branch whole; list_models with machine, each model's id", async () => {
+test("the machines' list names a clone's path and branch whole, and, one named, each model's id", async () => {
   const repo = fresh("repo");
   execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
   execFileSync("git", ["remote", "add", "origin", ORIGIN], { cwd: repo });
   const agents = createRemoteAgents({ machines: machineStore() });
   const text = await agents.machinesText({ folder: repo });
   assert.ok(text.includes(`clone of this project at ${LONG_PATH} on ${LONG_BRANCH} (clean)`), text);
-  const models = await agents.modelsText("Studio");
-  assert.ok(models.split("\n").includes(`- ${LONG_MODEL}`), models);
+  const one = await agents.machinesText({ folder: repo, machine: "Studio" });
+  assert.ok(one.includes(LONG_MODEL), one);
 });
 
-// (fails before: yes — group A 7 and 4: a held-back path was cut at 100 characters in a remote brief, and at 200 in
-// what stayed there, its brackets rewritten)
-test("a remote copy's brief and its report name each file held back there whole", () => {
-  const agents = createRemoteAgents({ machines: machineStore() });
-  const p = /** @type {any} */ ({ machine: { name: "Studio" }, cwd: "/w/copy", system: {}, here: null, copy: { project: "widgets", left: [{ path: LONG_PATH, why: "larger than 100 MB" }], reused: false } });
-  assert.ok(agents.whereWords(p).includes(`Held back there, so not here: ${LONG_PATH} (larger than 100 MB).`), agents.whereWords(p));
+// (fails before: yes — group A 4: a held-back path was cut at 200 characters in what stayed there, its brackets
+// rewritten)
+test("the line on what stayed on another machine names each file whole", () => {
   assert.match(leftLine([{ path: LONG_PATH, why: "ignored" }], 4), /and 4 more left there$/);
   assert.equal(leftLine([{ path: LONG_PATH, why: "larger than 100 MB" }]), `larger than 100 MB: 1 (${LONG_PATH})`);
 });

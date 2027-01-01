@@ -8,7 +8,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { agentsMachines, launchKey } from "../src/app/agent/tools.js";
+import { agentsMachines } from "../src/app/agent/tools.js";
+import { NO_MACHINE } from "../src/app/agent/subagents.js";
 import { launchesWords } from "../src/app/agent-launch.js";
 import { PROMPT } from "../src/app/agent/prompt.js";
 import { createMachines } from "../src/services/machines/index.js";
@@ -45,13 +46,13 @@ test("every fact of who the agent tool launches moves neither a loop chat's requ
   const send = (/** @type {string} */ words) => (turns++, chat.send(words));
   const rewrites = () => (/** @type {any} */ (app.app).usage.byId.get(ticks(chat).at(-1).agentOf).promptRewrites || []).map((/** @type {any} */ r) => r.event);
   const prefix = (/** @type {any} */ b) => JSON.stringify([b.system, b.tools]);
-  // A coding agent's side of the same chat: its Filament tools as tools/list gives them, the word its session opens on,
-  // and the list its standing block says, each from the offer as it stands now.
+  // A coding agent's side of the same chat: its Filament tools as tools/list gives them, and the list its standing
+  // block says, each from the offer as it stands now.
   const coder = () => {
     const launch = { .../** @type {any} */ (app.app).subagents.offer(id, { meta: false }), machines: true, paired: agentsMachines(machines) };
     const tools = /** @type {any} */ (app.app).acp.agentTools.list({ cwd: root, upstream: "claude-code", chain: id, turn: null, graph: false, launch });
     assert.ok(tools.some((/** @type {any} */ t) => t.name === "agent"), "the coding agent is given the agent tool");
-    return { tools: JSON.stringify(tools), key: launchKey(launch), words: launchesWords(launch) };
+    return { tools: JSON.stringify(tools), words: launchesWords(launch) };
   };
 
   const first = await send("start");
@@ -65,7 +66,7 @@ test("every fact of who the agent tool launches moves neither a loop chat's requ
     ["the chat's own list", () => door.chatAsks(["enduser"]), /Saved agents you may ask, by tag: `enduser` \(End user\): /],
     ["a named card's line", () => door.card("enduser", { goodFor: GOOD_FOR }), /`enduser` \(End user\): Finding where the parser drops a line \(runs things in its own copy, keeps nothing\)\./],
     ["Reviewer's level", () => door.card("reviewer", { may: "copy" }), /reviewer: [^.]* in its own copy of the project/],
-    ["a machine paired for Filament's agents", () => door.paired([MAC]), /Machines paired for Filament's agents \(machine\): Mac\./],
+    ["a machine paired for Filament's agents", () => door.paired([MAC]), /Machines paired for Filament's agents, for a thread or a background command there \(machine\): Mac\./],
   ];
   for (const [what, flip, says] of flips) {
     await flip();
@@ -83,7 +84,6 @@ test("every fact of who the agent tool launches moves neither a loop chat's requ
     assert.ok(!JSON.stringify(quiet.messages.at(-1)).includes(LIST), what + ": said once");
     const now = coder();
     assert.equal(now.tools, own.tools, what + ": a coding agent's tools, byte for byte");
-    assert.equal(now.key, own.key, what + ": the word its session opens on");
     assert.notEqual(now.words, words, what + ": its list said again");
     assert.match(now.words, says, what);
     words = now.words;
@@ -108,7 +108,7 @@ test("every fact of who the agent tool launches moves neither a loop chat's requ
   archive.addCompaction(id, { fromTurn: 1, toTurn: turns, summaryText: "Earlier work", kind: "manual", method: "fold", window: "harness" });
   const compacted = await send("after the compaction");
   assert.equal(JSON.stringify(compacted.tools), JSON.stringify(first.tools), "the tools held across the compaction too");
-  assert.ok(JSON.stringify(compacted.system).includes("Machines paired for Filament's agents (machine): Mac."), "the rewrite carries the list as it is");
+  assert.ok(JSON.stringify(compacted.system).includes("Machines paired for Filament's agents, for a thread or a background command there (machine): Mac."), "the rewrite carries the list as it is");
   assert.ok(!JSON.stringify(compacted.messages).includes(HELD), "no note after the compaction");
   const settled = await send("settled");
   assert.equal(prefix(settled), prefix(compacted));
@@ -117,8 +117,8 @@ test("every fact of who the agent tool launches moves neither a loop chat's requ
 }));
 
 // (fails before: no — it pins that a call is judged by the list as it stands: the tool names no tag, so a tag named
-// since launches with no tool's change, and one nobody named, or a machine none is paired as, is refused in words that
-// say who or what there is)
+// since launches with no tool's change, and one nobody named is refused in words that say who there is. A call that names
+// a machine, as an earlier Filament's tool took, is refused in words that name the thread tool's)
 test("a loop chat's agent call is judged by who it launches now, its tools the same throughout", () => {
   /** @type {Record<string, any>} */
   const calls = {
@@ -156,9 +156,9 @@ test("a loop chat's agent call is judged by who it launches now, its tools the s
     const unnamed = await result("ask nobody");
     assert.match(unnamed.said, /`nobody` is not one you may ask\. This session's agent may ask: `product` \(Product\) — or launch a builder or a reviewer sub-agent\./);
     const machine = await result("on the Mac");
-    assert.match(machine.said, /no machine \\"Mac\\" for this Filament's agents — no machine is kept for this Filament's agents: pair one in Settings › Machines/);
+    assert.ok(machine.said.includes(NO_MACHINE), machine.said);
     const listed = await result("list the machines");
-    assert.ok(listed.said.includes("No machine is kept for this Filament's agents: pair one in Settings › Machines, and let its agents work there."), listed.said);
+    assert.ok(listed.said.includes(NO_MACHINE), listed.said);
     assert.ok(chat.rounds.some(b => subs.has(b)), "a sub-agent ran");
     const main = chat.rounds.filter(b => !subs.has(b));
     assert.deepEqual([...new Set(main.map(b => JSON.stringify(b.tools)))], [tools], "the chat's tools the same throughout");

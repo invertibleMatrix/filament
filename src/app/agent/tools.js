@@ -517,19 +517,10 @@ export const AGENT_TOOL = Object.freeze({
   },
 });
 /**
- * The agent tool's fields for a sub-agent on another machine (the remote-agents plan's s-tools), after its own: offered
- * wherever the session may send work to a machine of this Filament's, paired or not yet (a18b) — one with none paired
- * is refused at the call, naming how to pair one.
- */
-export const AGENT_MACHINE_FIELDS = Object.freeze({
-  machine: { type: "string", description: "Paired machine name or id. Remote models filter by name only." },
-  cwd: { type: "string", description: "Path on machine. Default project copy or clone." },
-  list_machines: { type: "boolean", description: "List machines, load, CPU, memory, GPU, agents, models and clones. Combine with list_models." },
-});
-/**
  * A background command's fields for one on another machine (the remote-agents plan's c-tools), after its own —
- * bash_background's and a coding agent's background_command's —: offered where the agent tool's are. Its cwd left out
- * is the clone there, which a launch's copy is not.
+ * bash_background's and a coding agent's background_command's —: offered wherever the session may send work to a
+ * machine of this Filament's, paired or not yet (a18b) — one with none paired is refused at the call, naming how to
+ * pair one. Its cwd left out is the clone there.
  */
 export const COMMAND_MACHINE_FIELDS = Object.freeze({
   machine: { type: "string", description: "Another machine paired for Filament's agents, by its name or id: the command runs there." },
@@ -556,8 +547,9 @@ const LEVEL_WORDS = Object.freeze({ read: "reads only", copy: "runs things in it
  * Who the agent tool launches now, said beside the tool and never in it (a18b, the lead's ruling 3 of 12-18: a tool's
  * definition holds no runtime fact, so a saved agent's edit or a machine paired moves no tool's bytes): Builder's and
  * Reviewer's places, each with what it does; the saved agents the session names, each with its line and level; and,
- * where the tool takes `machine` (`machines` not null), the machines paired for Filament's agents by name. `only`: its
- * orchestrator launches those named and nobody else (`launchKinds`).
+ * where the session may send work to a machine (`machines` not null), those paired for Filament's agents by name: a
+ * thread or a background command runs there, never a sub-agent. `only`: its orchestrator launches those named and
+ * nobody else (`launchKinds`).
  * @param {{ asks?: readonly Askable[], places?: readonly Askable[], machines?: readonly string[] | null, only?: boolean }} o
  * @param {string} tools  whose tools a worker's are, as the reader knows them
  */
@@ -569,23 +561,11 @@ export function launchesNow({ asks = [], places = [], machines = null, only = fa
     kinds.own.length ? `Who Filament's agent tool launches now (subagent_type): ${ownWords(kinds.own, tools)}` : "",
     named.length ? `Saved agents you may ask, by tag: ${named.join(" ")}` : "",
     only ? "Nobody else: a launch of any other agent, and the thread tool, is refused in this chat." : "",
-    !machines ? "" : machines.length ? `Machines paired for Filament's agents (machine): ${machines.join(", ")}.` : "No machine is paired for Filament's agents now.",
+    !machines ? "" : machines.length ? `Machines paired for Filament's agents, for a thread or a background command there (machine): ${machines.join(", ")}.` : "No machine is paired for Filament's agents now.",
   ]
     .filter(Boolean)
     .join("\n");
 }
-/** The loop's agent tool where it takes `machine` (the remote-agents plan's s-tools): the machine fields after its own. */
-const AGENT_TOOL_THERE = Object.freeze({
-  ...AGENT_TOOL,
-  description: `${TOOL_TEXT.agent} ${TOOL_TEXT.agentMachine}`,
-  input_schema: { ...AGENT_TOOL.input_schema, properties: { ...AGENT_TOOL.input_schema.properties, ...AGENT_MACHINE_FIELDS } },
-});
-/**
- * The loop's agent tool: one definition, or the one with `machine` where the session may send work to a machine of this
- * Filament's at all — a fact of the session, never of what is paired now (a18b).
- * @param {boolean} [machines]
- */
-export const agentToolFor = (machines = false) => (machines ? AGENT_TOOL_THERE : AGENT_TOOL);
 /** The model's own pause for its background sub-agents (HarnessV3-Responsiveness R5): the loop answers it the moment a
  *  report lands, the developer types, or the time is up — the proper form of the sleep-and-poll a model reaches for. */
 export const WAIT_MAX_SECONDS = 600;
@@ -657,23 +637,21 @@ export const WEIGH_REFUSALS = Object.freeze({
  * agents its agent may ask, and Builder and Reviewer where what they may do is set on them (`places`,
  * HarnessV4_ShippedAgents_Plan SA1). No model: a launch's falls back to the agent's own (the owner's of 11-06). The
  * agents' context block (PROMPT.coderAgent) distinguishes a client's own helper. `machines`: the session may send work
- * to a machine of this Filament's, and the tool takes `machine`; `paired`, the machines kept for its agents now, which
- * the list beside the tool names (`launchesNow`) — neither the list nor `paired` moves the tool (a18b). `only`: those of
- * `asks` and nobody else (`launchKinds`).
+ * to a machine of this Filament's; `paired`, those kept for its agents now, which the list beside the tool names
+ * (`launchesNow`) — nothing of an offer moves the tool (a18b). `only`: those of `asks` and nobody else (`launchKinds`).
  * @typedef {{ asks: readonly Askable[], places?: readonly Askable[], only?: boolean, held?: boolean, machines?: boolean, paired?: readonly string[] }} LaunchOffer
  */
 /**
  * Filament's agent tool in a coding agent's own chat: Builder and Reviewer on the model a launch names, else on this
  * chat's and their cards' models, else the agent's own — never as a fork (the agent's request is not Filament's to
- * copy) — and the saved agents the session names by their tags. One definition, or the one with `machine` (a18b): who
- * it launches is said beside it (`launchesNow`).
- * @param {boolean} machines
+ * copy) — and the saved agents the session names by their tags. One definition (a18b): who it launches is said beside it
+ * (`launchesNow`).
  */
-const coderAgentTool = (machines) => {
+export const CODER_AGENT_TOOL = (() => {
   const props = AGENT_TOOL.input_schema.properties;
   return Object.freeze({
     name: AGENT_TOOL.name,
-    description: `${TOOL_TEXT.agent}${machines ? ` ${TOOL_TEXT.agentMachine}` : ""}`,
+    description: TOOL_TEXT.agent,
     input_schema: {
       type: "object",
       properties: {
@@ -701,24 +679,15 @@ const coderAgentTool = (machines) => {
         attach: ATTACH_FIELD,
         check: CHECK_FIELD,
         list_models: props.list_models,
-        ...(machines ? AGENT_MACHINE_FIELDS : {}),
       },
     },
   });
-};
-const CODER_AGENT_TOOL = coderAgentTool(false);
-const CODER_AGENT_TOOL_THERE = coderAgentTool(true);
-/** A coding agent's agent tool for an offer: by `machines` alone. @param {LaunchOffer} o */
-export const coderAgentToolFor = ({ machines = false }) => (machines ? CODER_AGENT_TOOL_THERE : CODER_AGENT_TOOL);
-/** @param {boolean} machines */
-const keyOf = (machines) => createHash("sha256").update(JSON.stringify(coderAgentToolFor({ asks: [], machines }))).digest("hex").slice(0, 16);
-const LAUNCH_KEYS = Object.freeze({ here: keyOf(false), there: keyOf(true) });
+})();
 /**
- * The offer as one word: a session opened under one word has that word's tools, so a changed word says the session
- * takes other tools now — the tool's own bytes, which move only where Filament's words for it do (a18b).
- * @param {LaunchOffer} o
+ * The agent tool as one word: a session opened under one word has that word's tool, so a changed word says the session
+ * takes another now — the tool's own bytes, which move only where Filament's words for it do (a18b).
  */
-export const launchKey = ({ machines = false }) => (machines ? LAUNCH_KEYS.there : LAUNCH_KEYS.here);
+export const LAUNCH_KEY = createHash("sha256").update(JSON.stringify(CODER_AGENT_TOOL)).digest("hex").slice(0, 16);
 /** A coding agent's wait for Filament's sub-agents: it answers with their reports, since nothing else hands them over meanwhile. */
 export const CODER_WAIT_TOOL = Object.freeze({ name: "wait", description: TOOL_TEXT.coderWait, input_schema: WAIT_TOOL.input_schema });
 
@@ -788,9 +757,8 @@ const LOOP_OWN = [...HAND_TOOLS, LSP_TOOL, ASK_TOOL, PLAN_TOOL, AGENT_TOOL, WAIT
  * (agent/craft-tool.js), after it for the same reason, and `comeBack`, a harness chat's own agent's come_back
  * (agent/come-back.js), after them, and `runCheck`, run_check of a sub-agent that only reads and holds its task's check
  * (agent/run-check.js, x20), then the same own agent's secret (agent/secret-tool.js, t-secret-card), last. `machines`:
- * the session may send work to a machine of this Filament's, and the loop's agent tool takes `machine`
- * (`agentToolFor`), and so do bash_background (`BASH_BACKGROUND_THERE`, c-tools) and thread (`THREAD_TOOL_THERE`,
- * rt2a) — each while it is on. Who the agent tool launches and what is paired are no part of a set (a18b, `launchesNow`).
+ * the session may send work to a machine of this Filament's, and bash_background (`BASH_BACKGROUND_THERE`, c-tools) and
+ * thread (`THREAD_TOOL_THERE`, rt2a) take `machine` — each while it is on. Who the agent tool launches and what is paired are no part of a set (a18b, `launchesNow`).
  * @param {string} kind @param {readonly any[]} own @param {any} tasks
  * @param {{ delegateRead: boolean, disabled?: readonly string[], web?: { fetch?: boolean, search?: boolean } | null, graph?: boolean, report?: boolean, browser?: boolean, craft?: boolean, comeBack?: boolean, runCheck?: boolean, machines?: boolean }} args
  */
@@ -806,14 +774,12 @@ function frozenSet(kind, own, tasks, { delegateRead, disabled = [], web = null, 
   // The chat's own agent asks the person for a secret on its card (agent/secret-tool.js), where it may come back.
   const secretOn = comeBack && !off.has(SECRET);
   const runCheckOn = runCheck && !off.has(RUN_CHECK);
-  const machinesOn = machines && !off.has(AGENT_TOOL.name);
   const commandsThere = machines && !off.has(BASH_BACKGROUND_THERE.name);
   const threadsThere = machines && !off.has(THREAD);
-  const key = `${kind}|${delegateRead ? "d" : "-"}|${[...off].sort().join(",")}|${fetchOn ? "f" : "-"}${searchOn ? "s" : "-"}${graph ? "g" : "-"}${report ? "r" : "-"}${browserOn ? "b" : "-"}${craftOn ? "c" : "-"}${comeBackOn ? "w" : "-"}${secretOn ? "z" : "-"}${runCheckOn ? "x" : "-"}${machinesOn ? "m" : "-"}${commandsThere ? "k" : "-"}${threadsThere ? "t" : "-"}`;
+  const key = `${kind}|${delegateRead ? "d" : "-"}|${[...off].sort().join(",")}|${fetchOn ? "f" : "-"}${searchOn ? "s" : "-"}${graph ? "g" : "-"}${report ? "r" : "-"}${browserOn ? "b" : "-"}${craftOn ? "c" : "-"}${comeBackOn ? "w" : "-"}${secretOn ? "z" : "-"}${runCheckOn ? "x" : "-"}${commandsThere ? "k" : "-"}${threadsThere ? "t" : "-"}`;
   let set = SETS.get(key);
   if (!set) {
-    const named = machinesOn ? own.map((t) => (t === AGENT_TOOL ? agentToolFor(true) : t)) : own;
-    const mine = commandsThere || threadsThere ? named.map((t) => (commandsThere && t.name === BASH_BACKGROUND_THERE.name ? BASH_BACKGROUND_THERE : threadsThere && t === THREAD_TOOL ? THREAD_TOOL_THERE : t)) : named;
+    const mine = commandsThere || threadsThere ? own.map((t) => (commandsThere && t.name === BASH_BACKGROUND_THERE.name ? BASH_BACKGROUND_THERE : threadsThere && t === THREAD_TOOL ? THREAD_TOOL_THERE : t)) : own;
     set = Object.freeze(
       [
         ...(graph ? mine.flatMap((t) => (t === PLAN_TOOL ? [t, tasks] : [t])) : mine),
@@ -842,8 +808,8 @@ function frozenSet(kind, own, tasks, { delegateRead, disabled = [], web = null, 
  * `report`: the run is a graph task's sub-agent's, which ends with its report (G2-4). `craft`: the chat is
  * a crafter chat, whose main agent has the craft tool. `comeBack`: the agent is a harness chat's own, which may come
  * back to it later (agent/come-back.js). `runCheck`: a sub-agent that only reads, holding the check of the graph task
- * it looks at (agent/run-check.js, x20). `machines`: the session may send work to a machine of this Filament's, and the
- * agent tool and bash_background take `machine`.
+ * it looks at (agent/run-check.js, x20). `machines`: the session may send work to a machine of this Filament's, and
+ * bash_background and thread take `machine`.
  * @param {{ delegateRead: boolean, disabled?: readonly string[], web?: { fetch?: boolean, search?: boolean } | null, graph?: boolean, report?: boolean, browser?: boolean, craft?: boolean, comeBack?: boolean, runCheck?: boolean, machines?: boolean }} args
  */
 export const toolSetFor = (args) => frozenSet("loop", LOOP_OWN, TASKS_TOOL, args);
@@ -861,8 +827,7 @@ export const toolSetFor = (args) => frozenSet("loop", LOOP_OWN, TASKS_TOOL, args
  * browser switch (HarnessV4_Browser_Plan BR-D5); `craft`,
  * a crafter chat's main agent (agent/craft-tool.js); `comeBack`, a harness chat's own agent, which may come back to it
  * later (agent/come-back.js); `runCheck`, a sub-agent that only reads and holds its task's check (agent/run-check.js);
- * `machines`, the session may send work to a machine of this Filament's — the agent's own agent tool and
- * bash_background take `machine`.
+ * `machines`, the session may send work to a machine of this Filament's — bash_background and thread take `machine`.
  * @param {{ delegateRead?: boolean, disabled?: readonly string[], web?: { fetch?: boolean, search?: boolean } | null, recall?: boolean, graph?: boolean, report?: boolean, browser?: boolean, craft?: boolean, comeBack?: boolean, runCheck?: boolean, machines?: boolean }} [args]
  * @returns {any[]}
  */

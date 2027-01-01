@@ -18,13 +18,12 @@ export const HOLD_MS = 60_000;
 const KEPT = 5;
 
 /**
- * One launch on a card, as the person reads it. `where`: in its own copy of the folder, in the person's folder, or on
- * another machine (`machine` names it). `declines`: why the card, unanswered, keeps it with the agent — no model is known
+ * One launch on a card, as the person reads it. `where`: in its own copy of the folder, or in the person's folder. `declines`: why the card, unanswered, keeps it with the agent — no model is known
  * for it — or "" where it starts. `attached`: what the agent attached to it (attach.js), each by name. `agent`: the
  * sub-agent it started as, once the card is accepted.
  * `kept`: its card's clock left it with the agent while it started others. `queued`: accepted, a task of the graph that
  * waits to start — Filament starts it once a slot is free and the chat's turn runs.
- * @typedef {{ n: number, description: string, kind: string, model: string, where: "copy" | "folder" | "machine", machine?: string, attached?: { files: string[], pictures: string[] }, declines: string, agent?: string, kept?: boolean, queued?: boolean }} HeldLaunch
+ * @typedef {{ n: number, description: string, kind: string, model: string, where: "copy" | "folder", attached?: { files: string[], pictures: string[] }, declines: string, agent?: string, kept?: boolean, queued?: boolean }} HeldLaunch
  */
 /**
  * A card, as the page draws it and the agent is told of it. `until`: when it answers itself, by the server's clock;

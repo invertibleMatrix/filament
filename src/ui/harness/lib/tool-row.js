@@ -542,6 +542,19 @@ function moveOfferRow(t, a, facts) {
   };
 }
 
+/** The machines its agent asked about by the same tool before it starts a thread on one: what each must run, where the call named it; else why it heard nothing. @param {any} t @param {any} a @param {string} facts */
+function askedMachinesRow(t, a, facts) {
+  const named = (/** @type {unknown} */ v) => line(String(v ?? "").trim());
+  const wants = [named(a.model), named(a.provider) && `at ${named(a.provider)}`, named(a.effort) && `${named(a.effort)} effort`].filter(Boolean).join(" · ");
+  const failed = t.state === "failed";
+  return {
+    icon: "laptop", kind: failed ? "Machines not asked" : t.state === "running" ? "Asking your machines" : "Asked your machines",
+    primary: [named(a.machine) || "which answer now"],
+    secondary: failed ? line(String(t.preview || "").replace(/^Error: /, "")) || facts : wants || facts,
+    body: answerBox(t),
+  };
+}
+
 /**
  * A thread the agent started (core/threads.js) — Filament's own tool, or a coding agent's call of it over Filament's MCP
  * server: the thread by its title, which opens it, the model it runs on and where; a refusal says why on its line;
@@ -551,7 +564,9 @@ function moveOfferRow(t, a, facts) {
  */
 export function describeThread(t, a, facts) {
   const said = String(t.preview || "");
-  if (String(a.action || "").trim().toLowerCase() === "move") return moveOfferRow(t, a, facts);
+  const action = String(a.action || "").trim().toLowerCase();
+  if (action === "move") return moveOfferRow(t, a, facts);
+  if (action === "machines") return askedMachinesRow(t, a, facts);
   // Its head, as thread-tool.js `startedWords` says it: the title, its chat, the orchestrator it runs as where one leads
   // it, by its name and then its tag, which holds no space (its name may say anything), the model and how hard it thinks;
   // then where it works (`threadWhere`).

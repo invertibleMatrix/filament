@@ -12,6 +12,7 @@ import { readFileSync } from "node:fs";
 import { sendJson as send } from "../../app/pipeline/respond.js";
 import { maskAnswer } from "../../services/mcp-servers.js";
 import { guard as guardWith } from "./guard.js";
+import { NO_WORKERS } from "./remote.js";
 import { lowerHeaders } from "../../core/headers.js";
 import { isHouseCall } from "../../services/house.js";
 import { agentsDevice, deviceCaller, endsWithDevice, markSessionTurn, pressRefused } from "../guards.js";
@@ -658,12 +659,12 @@ export function sessionRoutes(a) {
         const settings = agentsDevice(r.who) ? b.settings ?? null : native().started(b.settings ?? null, b.model ?? null, { visitor: !!visitor });
         // `agents`: started by another machine's agents' device — the one kind of chat Filament's copies folder is a root for.
         const args = { cwd: b.cwd, model: b.model ?? null, title: b.title ?? null, autoTitle: b.autoTitle === true, settings, preset: b.preset ?? null, kind: b.kind || "interactive", ...(b.from ? { from: { space: String(b.from.space) } } : {}), ...(agentsDevice(r.who) ? { agents: true } : {}), ...(visitor ? { visitor, siteKey: b.siteKey ?? null } : {}) };
-        // A copy another launch's chat works in is that chat's alone: a second chat there would work under its turns. One
+        // A copy another thread's chat works in is that chat's alone: a second chat there would work under its turns. One
         // whose chat never ran a turn there goes to this one (copies.js `bind`): the launch never heard that chat named.
         const taken = agentsDevice(r.who) && typeof b.cwd === "string" ? a.remoteCopies?.copyAt(r.who.device.id, b.cwd) : null;
         // A copy placed for the person's own chat (transfers.js `place` `for: "person"`) is never their agents' to start in.
         if (taken?.owned) return sendJson(r.res, 403, { error: `${b.cwd} is in a copy placed for a chat of the person's own: another machine's agents start none there` });
-        if (taken?.chat && taken.ran) return sendJson(r.res, 409, { error: `${b.cwd} is in a copy another launch's chat works in: a launch that names no folder takes a copy of its own` });
+        if (taken?.chat && taken.ran) return sendJson(r.res, 409, { error: `${b.cwd} is in a copy another thread's chat works in: a thread that names no folder takes a copy of its own` });
         // Run on: the person's chat, started by their machine's app — the full device that machine's agents' devices were
         // minted by — in the copy placed for it (services/copies.js `ownedAt`): bound to it below as a launch's chat is,
         // so its turns hold it and what it changes is read back from there; it works there whatever agentLoop.roots
@@ -723,16 +724,16 @@ export function sessionRoutes(a) {
           const leadMachine = b.lead ? paired || machineIdOf(b.lead.machine) : "";
           // The start's key, where their machine sent one: what it made is archived by it where they never heard its
           // answer (`startArchive`).
-          const lead = b.lead ? { agentLead: { chat: String(b.lead.chat), title: cleanName(b.lead.title, THREAD_LIMITS.title), notify: b.lead.notify === true, ...(b.lead.notify === true ? { owes: true } : {}), ...(leadMachine ? { machine: leadMachine } : {}), ...(typeof b.lead.start === "string" ? { start: b.lead.start } : {}) }, ...(b.lead.keeps ? { leadKeeps: b.lead.keeps } : {}) } : b.card ? { heldTo: { name: cleanName(b.card.name, THREAD_LIMITS.title), toolsOff: b.card.toolsOff, servers: b.card.servers, ...(b.card.cache ? { cache: b.card.cache } : {}) } } : {};
+          const lead = b.lead ? { agentLead: { chat: String(b.lead.chat), title: cleanName(b.lead.title, THREAD_LIMITS.title), notify: b.lead.notify === true, ...(b.lead.notify === true ? { owes: true } : {}), ...(leadMachine ? { machine: leadMachine } : {}), ...(typeof b.lead.start === "string" ? { start: b.lead.start } : {}) }, ...(b.lead.keeps ? { leadKeeps: b.lead.keeps } : {}) } : {};
           // The agent it runs as holds it as a thread's of this machine's does (core/meta-words.js `cardHold`): one that
           // only reads keeps it reading if its card changes.
           const leads = holdsToReading(a.agentCards?.find(String(b.settings?.model?.meta || ""))) ? { readOnlyMeta: true } : {};
-          memory.archive?.mergeMeta(String(made.id), { agentDevice: r.who.device.id, ...leads, ...(b.worker === true ? { agentWorker: true } : {}), ...(from ? { agentFrom: String(from) } : {}), ...bound, ...lead });
+          memory.archive?.mergeMeta(String(made.id), { agentDevice: r.who.device.id, ...leads, ...(from ? { agentFrom: String(from) } : {}), ...bound, ...lead });
           // Two starts in one copy at once both passed the 409 above, and the other's chat ran a turn first: this one is
           // let go, as the 409 would have said (the swarm's review of 11-10). A chat never bound there would work in it unheld.
           if (copy && !bound.copy) {
             await memory.deleteSession(String(made.id)).catch(() => null);
-            return sendJson(r.res, 409, { error: `${b.cwd} is in a copy another launch's chat works in: a launch that names no folder takes a copy of its own` });
+            return sendJson(r.res, 409, { error: `${b.cwd} is in a copy another thread's chat works in: a thread that names no folder takes a copy of its own` });
           }
         }
         if (b.sendId) memory.archive?.keepSent("", b.sendId, made);
@@ -1215,9 +1216,8 @@ export function sessionRoutes(a) {
     // Allow, runs the call; without it the words answer it "Not run" in them, whatever they say; with `modeSwitch: true`
     // the words are their permission switch, and the call is judged again under the mode now in force (AH-F1). `ask`,
     // when given, is the number of the question it answers (HarnessV3-TaskGraph-v2 TG2-D42): one settled, or never
-    // asked, is answered 409 with the one that waits now. A question another machine's chat asks there takes `choice`,
-    // the number of one of its choices, or the words alone — never `allow`. Only the session's writer answers, as only it
-    // sends the session's turns.
+    // asked, is answered 409 with the one that waits now. Only the session's writer answers, as only it sends the
+    // session's turns.
     [
       "POST",
       "/sessions/:id/subagents/:sid/answer",
@@ -1225,10 +1225,9 @@ export function sessionRoutes(a) {
         const b = await r.json();
         if (!b || typeof b.answer !== "string" || !b.answer.trim()) return sendJson(r.res, 400, { error: "a JSON object is required: { answer, allow? } — allow: true runs the call; without it, answer says what to do instead" });
         if (b.ask != null && !(Number.isInteger(b.ask) && b.ask >= 1)) return sendJson(r.res, 400, { error: "ask is the number of the question the answer is for: a whole number from 1" });
-        if (b.choice != null && typeof b.choice !== "string") return sendJson(r.res, 400, { error: "choice is the number of the question's choice, from 1, as a string" });
         const sa = subagentsOn().get(r.params.sid);
         if (!sa || sa.chainId !== r.params.id) return sendJson(r.res, 404, { error: "no such sub-agent in this session" });
-        const out = subagentsOn().answer(sa.id, r.params.id, b.answer, { allow: b.allow === true, modeSwitch: b.modeSwitch === true, n: b.ask ?? null, choice: b.choice ?? null });
+        const out = subagentsOn().answer(sa.id, r.params.id, b.answer, { allow: b.allow === true, modeSwitch: b.modeSwitch === true, n: b.ask ?? null });
         return out.ok ? sendJson(r.res, 200, { ok: true, subagent: subagentsOn().get(sa.id) }) : sendJson(r.res, 409, { error: out.error });
       })),
     ],
@@ -2009,6 +2008,8 @@ export function sessionRoutes(a) {
         // A website's visitor sends none either, nor their website for them (`commands: false`).
         const agents = agentsDevice(r.who);
         const plain = agents || r.who?.kind === "guest" || b.commands === false;
+        // A chat an older Filament's sub-agent was started in here is the person's to read and to go on in: its agent goes on in none.
+        if (agents && memory.archive?.metaOf(r.params.id, ["agentWorker"])?.agentWorker === true) return sendJson(r.res, 403, { error: NO_WORKERS });
         // Who begins the turn (core/turn-by.js), read as the service reads it: what follows must know before it does.
         const begun = turnBy(b);
         if ("error" in begun) return sendJson(r.res, 400, { error: begun.error });

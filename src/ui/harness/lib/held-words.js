@@ -7,7 +7,7 @@ import { prettyModel } from "./families.js";
 /**
  * A launch on a card (app/agent/held-launch.js `HeldLaunch`): `kept`, its card's clock left it with the agent; `queued`,
  * accepted, it waits to start — a free slot, the chat's turn; `attached`, what the agent attached to it, by name.
- * @typedef {{ n: number, description: string, kind: string, model: string, where: "copy" | "folder" | "machine", machine?: string, attached?: { files: string[], pictures: string[] }, declines: string, agent?: string, kept?: boolean, queued?: boolean }} HeldLaunch
+ * @typedef {{ n: number, description: string, kind: string, model: string, where: "copy" | "folder", attached?: { files: string[], pictures: string[] }, declines: string, agent?: string, kept?: boolean, queued?: boolean }} HeldLaunch
  */
 /**
  * A card as the server says it (app/agent/held-launch.js `HoldView`): `left`, how long it had to go as it was said.
@@ -25,8 +25,7 @@ export const heldTitle = (v) =>
   v.launches.length > 1 ? `Your agent asks to run ${count(v.launches.length)} sub-agents in parallel` : "Your agent asks to hand this to a sub-agent";
 
 /** Where a launch would work, in words. @param {HeldLaunch} l */
-export const heldWhereWords = (l) =>
-  l.where === "copy" ? "in its own copy of the folder" : l.where === "machine" ? `on ${l.machine || "another machine"}` : "in your folder itself";
+export const heldWhereWords = (l) => (l.where === "copy" ? "in its own copy of the folder" : "in your folder itself");
 
 /** A launch's line under its name. @param {HeldLaunch} l */
 export const heldLaunchSub = (l) => [l.model ? `on ${prettyModel(l.model)}` : "no model named", heldWhereWords(l), attachedWords(l.attached), l.agent ? `started as ${l.agent}` : l.kept ? "stayed with your agent" : l.queued ? "waits to start" : ""].filter(Boolean).join(" · ");

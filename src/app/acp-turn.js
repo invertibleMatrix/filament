@@ -90,7 +90,7 @@ import { createLaunchTurn } from "./agent-launch.js";
 import { BACKGROUND_COMMAND, COMMANDS_HELD_MS, attendCommands, commandsStillRun } from "./agent/commands.js";
 import { createLoopHooks, describeHook, hookContext, hookEvent, hookLabel, hookRefusal, hooksAsk, hooksFor, postToolNote, preToolRefusal, preToolRepatch, preToolRewrite, preToolUncarried, preToolUnpatched, recordHookRuns, startSaidOf, startedMeta, turnEndSaid, withheldWords } from "./agent/hooks.js";
 import { CODEX_PATCH, callRewritten, claudeCall, filamentCalls, filamentResult, hooksSeeCall, patchRewritten } from "../core/plugin-hooks.js";
-import { CODER_CHECKLIST_TOOL, CODER_TASKS_TOOL, CODER_UNPLANNED_LINE, changesWhatFailed, agentsMachines, launchKey, plainSleepSeconds, SLEEP_REFUSAL, SLEEP_REFUSAL_REASON, SLEEP_REFUSE_SECONDS, cardOffTools } from "./agent/tools.js";
+import { CODER_CHECKLIST_TOOL, CODER_TASKS_TOOL, CODER_UNPLANNED_LINE, changesWhatFailed, agentsMachines, LAUNCH_KEY, plainSleepSeconds, SLEEP_REFUSAL, SLEEP_REFUSAL_REASON, SLEEP_REFUSE_SECONDS, cardOffTools } from "./agent/tools.js";
 import { cardServers, givesServer } from "../core/card-mcp.js";
 import { callsCardOff, cardOffWords } from "../core/tools-off.js";
 import { FILAMENT, FILAMENT_HEAD, aloneSaid, carryOnPrompt, mixedPrompt, relayedWords, saidJoin, whoseStop } from "../core/relay-words.js";
@@ -189,7 +189,6 @@ import { openHeardIn, openIn } from "../core/open-told.js";
  * @property {(() => number | null) | null} [lineNow]  a harness session's own turn: its compaction line as it stands, in
  *   tokens, read at each of its agent's steps, so a line moved under what the agent holds makes room in the turn
  *   (adapters/agents/acp/room-step.js); null where none is known
- * @property {import("../core/routing.js").WorkerSpeed} [workerSpeed]
  * @property {import("./pipeline/context.js").SwitchHook | null} [switching]  a harness session's own turn: a change of
  *   its chat's model or effort made while it runs (sessions/service.js `switchHook`, the owner's of 12-05), which the turn
  *   tells what it holds so far (`soFar`)
@@ -520,7 +519,6 @@ export function createAcpTurn(deps) {
     recoverFold,
     toolsStale = null,
     lineNow = null,
-    workerSpeed,
     switching = null,
   }) {
     const startedAt = Date.now();
@@ -564,9 +562,9 @@ export function createAcpTurn(deps) {
     // The person's git accounts (tools/git-login-env.js) go to their own chats: another person's agents' and a website's
     // visitor's go without.
     const gitLogins = (!theirs || deps.ownAgents?.(agentDevice) === true) && visitorOf(memory?.archive, chainRefOf(inboundHeaders) || String(mem?.chain || "")) === null;
-    // Only the house, the registry or a paired machine's recorded worker start can set a helper's purpose.
+    // Only the house and the registry set a helper's purpose, and the mark of a chat an older Filament's sub-agent of
+    // another machine was started in here.
     const sessionPurpose = ownCall ? "job" : host || remoteWorker ? "worker" : "chat";
-    const peerSpeed = remoteWorker && !host ? workerSpeed : undefined;
     // How the folder rules judge its folders (turn.js `folderVerdict`): Filament's copies folder is a root for their chat
     // alone, and for a chat of the person's the copy placed for it (`deps.ownCopy`) alone.
     const whose = { person: !theirs, copy: theirs ? "" : deps.ownCopy?.(chainRefOf(inboundHeaders) || String(mem?.chain || "")) || "" };
@@ -755,9 +753,9 @@ export function createAcpTurn(deps) {
     const offer = mem?.sit?.composed && !host && !ownCall && memChain && registry ? registry.offer(memChain, { meta: false }) : null;
     // Whether its own sub-agent tool is held back beside Filament's (toolset.js `CLAUDE_OWN_AGENTS`) is the bridge's to
     // say as it opens the session: the agent declares the adapter that holds it as it starts, which may be after now.
-    // Its agent tool takes machine wherever the chat may send work to a machine of this Filament's (the remote-agents
-    // plan's s-tools): a fact of the chat, never of what is paired now, so a pairing moves no tool (a18b) — the machines
-    // paired, read once for the turn, are named beside it (`paired`). Another machine's agents' chat takes none: what
+    // Its threads and its background commands take machine wherever the chat may send work to a machine of this
+    // Filament's: a fact of the chat, never of what is paired now, so a pairing moves no tool (a18b) — the machines
+    // paired, read once for the turn, are named beside the agent tool (`paired`). Another machine's agents' chat takes none: what
     // this Filament keeps there is for the person's agents.
     const launchOffer = offer ? (!theirs && visitorOf(memory?.archive, memChain) === null ? { ...offer, machines: true, paired: agentsMachines(deps.machines) } : offer) : null;
     // A turn the session holds to reading: a /plan's and an answer it waits on, a watcher's wake that reads, a turn of
@@ -1186,8 +1184,8 @@ export function createAcpTurn(deps) {
     // A follow-up still has the turn's original briefing. If the agent compacted meanwhile, let the next
     // memory preparation supply the new window's copy.
     let laterContext = { ...context, deferBriefing: true, memory: undefined, prompt: [] };
-    // `launch`: the offer as one word — a changed word is a changed tool, which a session takes as it opens.
-    const launch = launchOffer ? launchKey(launchOffer) : "";
+    // `launch`: the agent tool as one word — a changed word is a changed tool, which a session takes as it opens.
+    const launch = launchOffer ? LAUNCH_KEY : "";
     const toolsTurn = (host ? mem?.prep?.launchTurn : mem?.prep?.turn) || null;
     // A harness chat shows the agent's visuals (HarnessV4_Visuals_Plan E16), kept on the turn as the loop's are — a
     // sub-agent's on the turn that launched it, one no turn launched on its session (VS-D48), and the chat's own agent's
@@ -6382,8 +6380,8 @@ export function createAcpTurn(deps) {
           conversationId,
           sessionPurpose,
           cacheTtl: ownCall ? undefined : (host ? host.card?.cache : cardCacheOf(holdMeta, activeMeta)) ?? (sessionPurpose === "worker" ? host?.cacheDefault ?? workerCacheNow(config()) : undefined),
-          codexSpeed: harnessChat && takesCodexSpeed(upstream) ? host?.codexSpeed ?? peerSpeed?.choice ?? mem?.sit?.settings?.model?.codexSpeed : undefined,
-          codexSpeedInherited: host?.codexSpeedInherited ?? peerSpeed?.inherited ?? false,
+          codexSpeed: harnessChat && takesCodexSpeed(upstream) ? host?.codexSpeed ?? mem?.sit?.settings?.model?.codexSpeed : undefined,
+          codexSpeedInherited: host?.codexSpeedInherited ?? false,
           effort: acp.effortTemplate ? null : effort,
           resumeSessionId,
           mcpBase: selfBase(),
@@ -7067,7 +7065,6 @@ export function createAcpTurn(deps) {
     const turnCost = Math.round(((billed ?? 0) + launchedSpent() + forks.usd) * 1e6) / 1e6;
     await endRun(status, {
       stopReason: endedAs || "end_turn",
-      ...(remoteWorker && result.codexSpeed ? { codexSpeed: result.codexSpeed } : {}),
       inputTokens: inTokens,
       outputTokens: outTokens,
       childCostUsd: turnCost,

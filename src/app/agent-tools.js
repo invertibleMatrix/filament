@@ -20,7 +20,7 @@
 // the turn, its tasks are the session's graph, and a launch goes through the door
 // its turn holds in the registry.
 import { WEIGH_REFUSAL } from "../adapters/agents/turn-bridge.js";
-import { ASK_OWN_TOOL, CODER_CHECKLIST_TOOL, CODER_TASKS_TOOL, CODER_WAIT_TOOL, ENVELOPE_MAIN_TOOL, ENVELOPE_SUB_TOOL, ENVELOPE_TOOL, FORK_REFUSALS, REPORT_TOOL, WEIGH_REFUSALS, AGENT_TOOL, checklistOf, coderAgentToolFor } from "./agent/tools.js";
+import { ASK_OWN_TOOL, CODER_CHECKLIST_TOOL, CODER_TASKS_TOOL, CODER_WAIT_TOOL, ENVELOPE_MAIN_TOOL, ENVELOPE_SUB_TOOL, ENVELOPE_TOOL, FORK_REFUSALS, REPORT_TOOL, WEIGH_REFUSALS, AGENT_TOOL, CODER_AGENT_TOOL, checklistOf } from "./agent/tools.js";
 import { agentMemoryMcpTools, callAgentMemoryTool, isMemoryTool, isRecallTool, memoryToolDefs, recallToolDef } from "./memory-tools.js";
 import { recallAsync } from "./sessions/recall.js";
 import { REPORT_IN, readReport, stepsRefused } from "../core/task-graph.js";
@@ -92,6 +92,8 @@ const REPORT_DEF = defOf(REPORT_TOOL);
 const ASK_OWN_DEF = defOf(ASK_OWN_TOOL);
 /** A plain chat's wait for Filament's sub-agents. */
 const CODER_WAIT_DEF = defOf(CODER_WAIT_TOOL);
+/** A plain chat's agent tool: one definition whoever the session names, who it launches said beside it (tools.js `launchesNow`, a18b). */
+const AGENT_DEF = defOf(CODER_AGENT_TOOL);
 /**
  * The envelope tool (HarnessV4_Envelopes_Plan EN3), beside the wait wherever a wait is (EN-D12): an envelope's line
  * names it (the owner's tool plan of 11-08, in place of EN-D15's held name). A sub-agent's is the short one that opens
@@ -314,16 +316,13 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
    * Whether a call's agent may send work to a machine of this Filament's: a plain chat's, never another machine's
    * agents' chat, nor a website's visitor's — a fact of the chat, never of what is paired now, so a pairing moves no tool (a18b); a call with none
    * paired is refused in words. Its thread takes `machine` there wherever it has the thread tool (rt2a), as the loop's
-   * does; its agent tool and its background_command where it is given the agent tool. @param {AgentToolCtx} ctx
+   * does; its background_command where it is given the agent tool. @param {AgentToolCtx} ctx
    */
   const machineKept = (ctx) => !!ctx.chain && !agentsChat(ctx.chain) && visitorOf(memory?.archive, ctx.chain) === null;
   /** Whether a call's background_command takes `machine`: where its agent is given the agent tool. @param {AgentToolCtx} ctx */
   const machinesFor = (ctx) => !!ctx.launch && machineKept(ctx);
-  /**
-   * A plain chat's agent tool, or null for a call given none — with `machine` where `kept`: one definition whoever the
-   * session names, who it launches said beside it (tools.js `launchesNow`, a18b). @param {AgentToolCtx} ctx @param {boolean} kept
-   */
-  const launchTool = (ctx, kept) => (ctx.launch && ctx.chain && subagents() ? coderAgentToolFor({ asks: [], machines: kept }) : null);
+  /** Whether a call is given the plain chat's agent tool. @param {AgentToolCtx} ctx */
+  const launchesAgents = (ctx) => !!ctx.launch && !!ctx.chain && !!subagents();
   /**
    * Whether a call stands where a command's end has a turn to reach: a session given the envelope tool (BG-D1), or a
    * sub-agent's, whose run hears the ends of its own and stays open until they came (h1, the owner's of 11-08).
@@ -394,7 +393,6 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
       const threadOn = !!threadAt(ctx)?.on?.();
       // `machine` on the agent tool and background_command, and the thread's.
       const kept = machinesFor(ctx);
-      const launch = launchTool(ctx, kept);
       // The order of the owner's tool plan of 11-08: the most used first, each family together, reads before writes; then
       // the rest. A client's list is fixed for its session, so the order moves no cache.
       return [
@@ -403,7 +401,7 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
         // The chat's record, or what Filament kept whole of the session's answers, which a pointer reads back from.
         ...((ctx.chain && memory?.archive) || (ctx.results && memory?.results) ? [RECALL_DEF] : []),
         ...(asksLsp(ctx) ? [LSP_DEF] : []),
-        ...(launch ? [defOf(launch), CODER_WAIT_DEF, ENVELOPE_DEF] : []),
+        ...(launchesAgents(ctx) ? [AGENT_DEF, CODER_WAIT_DEF, ENVELOPE_DEF] : []),
         ...(writesLead(ctx) ? [ENVELOPE_SUB_DEF] : []),
         ...(runsCommands(ctx) ? [kept ? BACKGROUND_MACHINE_DEF : BACKGROUND_DEF] : []),
         ...(holdsCheck(ctx) ? [RUN_CHECK_DEF] : []),

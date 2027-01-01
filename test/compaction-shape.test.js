@@ -24,7 +24,7 @@ import * as curation from "../src/services/memory/curator.js";
 import { REWRITE_PROMPT, briefingHead } from "../src/services/memory/brain.js";
 import { agentContext } from "../src/app/agent-context.js";
 import { buildAgentTools } from "../src/app/agent-tools.js";
-import { ASK_OWN_TOOL, coderAgentToolFor } from "../src/app/agent/tools.js";
+import { ASK_OWN_TOOL, CODER_AGENT_TOOL } from "../src/app/agent/tools.js";
 import { SECRET_OWN_TOOL } from "../src/app/agent/secret-tool.js";
 import { DOOR_SERVED, DOOR_ALONE_SERVED } from "../src/core/mcp-door.js";
 import { serverInstructions } from "../src/http/mcp.js";
@@ -57,13 +57,12 @@ test("the loop prompt, every offered tool, built-in skills and memory instructio
 });
 
 test("coding-agent MCP tools, standing instructions, briefings and preset cards omit requests for private reasoning", () => {
-  for (const tool of [...buildAgentTools(), DOOR_SERVED, DOOR_ALONE_SERVED, ASK_OWN_TOOL, SECRET_OWN_TOOL])
+  for (const tool of [...buildAgentTools(), DOOR_SERVED, DOOR_ALONE_SERVED, ASK_OWN_TOOL, SECRET_OWN_TOOL, CODER_AGENT_TOOL])
     assert.doesNotMatch(JSON.stringify(tool), asksForReasoning, tool.name);
   for (const [tag, card] of Object.entries(SHIPPED_CARDS))
     assert.doesNotMatch(JSON.stringify(card), asksForReasoning, tag);
   for (const native of [true, false]) {
     assert.doesNotMatch(serverInstructions({ native, cwd: "/project", space: true, thread: true, flow: true, secret: true, asks: true, background: true, comeBack: true, door: true }), asksForReasoning);
-    assert.doesNotMatch(JSON.stringify(coderAgentToolFor({ asks: [], held: native, machines: native })), asksForReasoning);
     const blocks = agentContext({
       format: "anthropic", body: { messages: [] }, graph: true, work: "main", briefing: briefingHead(native),
       trailer: true, edits: true, parallel: native, care: true,

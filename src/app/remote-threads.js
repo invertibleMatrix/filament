@@ -96,11 +96,12 @@ const MODELS_SAID = 8;
 /**
  * A start on another machine, as app/threads.js hands it once its own checks passed and its slot is taken: the lead
  * (`starter`), the brief and title, the machine as named, the model named (`model`, null for the lead's own, `models`:
- * its names here, tried in turn), the effort's level (null for the model's own), the folder named there ("" for a copy
+ * its names here, tried in turn), who serves it there where the start names one (`provider`), the effort's level (null for
+ * the model's own; `effortAsked` false where the lead hands its own on), the folder named there ("" for a copy
  * of the lead's folder, `cwd`), whether its first reply comes back, the lead's mode now and its effective settings, and
  * what the lead's turn gives a start (`ctx`).
  * @typedef {{ starter: { id: string, title: string }, brief: string, title: string, machine: string, model: string | null, models: string[], effort: string | null,
- *   efforts?: Record<string, string> | null, fallbackEffort?: string | null, meta?: { tag: string, name: string, may?: string, shipped?: boolean, custom?: boolean } | null,
+ *   provider?: string | null, effortAsked?: boolean, efforts?: Record<string, string> | null, fallbackEffort?: string | null, meta?: { tag: string, name: string, may?: string, shipped?: boolean, custom?: boolean } | null,
  *   folder: string, cwd: string, worktreeSet?: string, notify: boolean, mode: string | null, effective: any, ctx: import("./threads.js").ThreadCtx }} RemoteStart
  */
 /**
@@ -1102,6 +1103,18 @@ export function createRemoteThreads(deps) {
       for (const id of [...followers.keys()]) unfollow(id);
     },
     /**
+     * The machines a thread may run on, each with whether it can run what is wanted (agent/remote-agents.js
+     * `machinesText`); a machine not kept is refused in words.
+     * @param {Parameters<typeof deps.remote.machinesText>[0]} o @returns {Promise<string>}
+     */
+    async machines(o) {
+      try {
+        return await deps.remote.machinesText(o);
+      } catch (/** @type {any} */ e) {
+        throw refused(400, String(e?.message || e));
+      }
+    },
+    /**
      * A thread started on another machine, or refused in words: the machine read first (`threadAt`: that it answers,
      * takes threads, its models and the modes it runs), the model, what the lead keeps it to, its folder there (a copy
      * of the lead's, sent on the person's yes for a project's first copy there), then its chat there, its stand-in here,
@@ -1138,15 +1151,32 @@ export function createRemoteThreads(deps) {
           throw refused(400, `"${o.meta.name}" (${tag}) is not available on ${name}${lists.length ? ` (available there: ${lists.join("; ")})` : ""}: pick one of ${name}'s, create "${tag}" in Library > Agents on ${name}, or start a standard thread with its instructions in the brief`);
         }
       }
-      const model = o.model ? (at.models.includes(o.model) ? o.model : null) : (o.models.find((x) => at.models.includes(x)) ?? null);
+      // The model it runs on there: the one named, else the first of this chat's that answers there. That machine reads
+      // its name, provider and effort as it reads a launch's of its own, before anything goes there; one too old to
+      // (`choose` null) knows a model by its own name alone.
+      const want = o.model ?? o.models.find((x) => at.models.includes(x)) ?? null;
+      const cardEffort = !o.model && want && o.efforts && typeof o.efforts[want] === "string" ? o.efforts[want] : null;
+      const level = o.effort ?? (cardEffort === "model" ? null : cardEffort || o.fallbackEffort || null);
+      /** @type {import("./agent/remote-agents.js").ChoiceThere | null} */
+      let choice = null;
+      if (want)
+        try {
+          choice = (await at.choose?.({ model: want, provider: o.provider ?? null, effort: level, asked: o.effortAsked !== false })) ?? null;
+        } catch (/** @type {any} */ e) {
+          throw refused(502, String(e?.message || e));
+        }
+      if (choice && !choice.ok)
+        throw refused(400, `${want}${o.provider ? ` at ${o.provider}` : ""} cannot run on ${name}: ${choice.why}. To see its models, call with action machines and machine "${name}"`);
+      if (!choice && o.provider) throw refused(400, `${name} reads no provider's name yet: update Filament on ${name}, or name the model alone, as that machine lists it`);
+      const model = choice?.ok ? choice.model : want && at.models.includes(want) ? want : null;
       if (!model) {
         const said = at.models.slice(0, MODELS_SAID).join(", ");
         const more = at.models.length > MODELS_SAID ? `, and ${at.models.length - MODELS_SAID} more` : "";
         const what = o.model ? o.model : `this chat's model${o.models[0] ? ` (${o.models[0]})` : ""}`;
         throw refused(400, `${what} does not answer on ${name}${said ? `: name a model that does (${said}${more})` : ", and no model answers there now"}`);
       }
-      const rawCardEffort = !o.model && o.efforts && typeof o.efforts[model] === "string" ? o.efforts[model] : null;
-      const effort = o.effort ?? (rawCardEffort === "model" ? null : rawCardEffort || o.fallbackEffort || null);
+      // What its chat is set to, and the level it thinks at, which its model's name may spell.
+      const effort = choice?.ok ? choice.effort : level;
       const mode = o.mode && /** @type {readonly string[]} */ (PERMISSION_MODES).includes(o.mode) ? o.mode : null;
       const runs = mode ? (at.modes?.[mode] ?? null) : null;
       const kept = threadKeepsOf(o.effective);
@@ -1174,7 +1204,7 @@ export function createRemoteThreads(deps) {
           cwd = placed.cwd;
           copy = placed.copy?.id ?? null;
           const c = placed.copy;
-          if (c?.set) workspace = deps.remote.whereWords(placed, { back: true });
+          if (c?.set) workspace = deps.remote.workspaceWords(placed, c.set);
           if (c) sent = { ...(c.set ? { set: c.set } : {}), commit: c.commit, repo: c.repo, back: c.back, head: c.head, left: c.left };
         } catch (/** @type {any} */ e) {
           throw refused(e?.said ? 403 : 502, String(e?.message || e));
@@ -1260,7 +1290,7 @@ export function createRemoteThreads(deps) {
         id: standIn,
         title: o.title,
         model,
-        effort,
+        effort: choice?.ok ? choice.level : effort,
         ...(o.meta ? { meta: { tag: o.meta.tag, name: o.meta.name } } : {}),
         folder: cwd,
         branch,

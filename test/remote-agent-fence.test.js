@@ -270,7 +270,10 @@ describe("another machine's agents' fence", () => {
     assert.deepEqual([j.machine?.id, j.device?.scope, j.viewer], [there.machine.id, "agent", "remote"]);
     assert.deepEqual(j.takes, [...AGENT_TAKES]);
     assert.ok(AGENT_TAKES.includes("mode"), "a chat's mode by its name");
-    assert.ok(AGENT_TAKES.includes("codex-speed"), "a worker's Codex speed");
+    // (the owner's of 2027-01-01: no sub-agent of another machine runs here) An older Filament still says a start of one
+    // is one, and is refused in words; what only such a sub-agent sent is said no more.
+    assert.ok(AGENT_TAKES.includes("worker-sessions"));
+    for (const gone of ["codex-speed", "worker-card", "worker-cache"]) assert.ok(!AGENT_TAKES.includes(gone), gone);
     // (fails before: yes — the swarm's review of 11-10: its shells' programs were said by their paths, a user's folder in them)
     assert.deepEqual(Object.keys(j.system.shell).sort(), ["kind", "name"], "a shell by its kind and name alone");
     assert.ok(j.system.powershell === null || Object.keys(j.system.powershell).sort().join() === "kind,name");

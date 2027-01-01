@@ -296,7 +296,6 @@ export const dispatch = (agentTurn) => async (ctx, deps) => {
         toolsStale: transfer ? null : toolsStaleAt(candUp.id),
         // The session's compaction line as it stands, read at each of its agent's steps (acp/room-step.js).
         lineNow: transfer ? () => transfer.line : ctx.pre?.api === "session" ? ctx.pre.lineNow ?? null : null,
-        workerSpeed: ctx.pre?.api === "session" ? ctx.pre.workerSpeed : undefined,
         // A change of the chat's model or effort made while the turn runs, which the turn tells what it holds so far.
         switching: ctx.pre?.api === "session" ? ctx.pre.switching ?? null : null,
       }));

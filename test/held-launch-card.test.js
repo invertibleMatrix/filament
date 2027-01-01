@@ -35,14 +35,14 @@ describe("the card's words", () => {
     assert.equal(heldTitle(view()), "Your agent asks to run two sub-agents in parallel");
     assert.equal(heldTitle(view(ONE)), "Your agent asks to hand this to a sub-agent");
     assert.equal(heldLaunchSub(view().launches[0]), `on ${prettyModel("claude-opus-5-5")} · in its own copy of the folder`);
-    assert.equal(heldLaunchSub({ ...view().launches[0], where: "machine", machine: "DESKTOP-1", model: "", agent: "sa_1" }), "no model named · on DESKTOP-1 · started as sa_1");
+    assert.equal(heldLaunchSub({ ...view().launches[0], where: "folder", model: "", agent: "sa_1" }), "no model named · in your folder itself · started as sa_1");
     assert.deepEqual([clockWords(60_000), clockWords(41_200), clockWords(0)], ["1:00", "0:42", "0:00"]);
     assert.equal(heldClockWords(view(), 42_000), "They start by themselves in 0:42: each works in its own copy, and nothing reaches your folder until it is applied.");
     assert.equal(heldClockWords(view(ONE), 9_000), "With no answer in 0:09, the work stays with your agent: no model is named for it.");
     // One in the person's folder itself starts by itself too: the clock no longer says each works in a copy.
     const inFolder = view({ launches: [view().launches[0], { ...view().launches[1], where: "folder" }] });
     assert.equal(heldClockWords(inFolder, 42_000), "They start by themselves in 0:42, each where its line says.");
-    assert.equal(heldClockWords(view({ launches: [{ ...view().launches[0], where: "machine", machine: "DESKTOP-1" }] }), 42_000), "It starts by itself in 0:42, where its line says.");
+    assert.equal(heldClockWords(view({ launches: [{ ...view().launches[0], where: "folder" }] }), 42_000), "It starts by itself in 0:42, where its line says.");
     assert.equal(heldClockWords(view(), 0), "Starting them…");
     assert.equal(heldClockWords(view({ launches: view().launches.slice(0, 1) }), -5), "Starting it…");
   });

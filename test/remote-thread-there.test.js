@@ -237,7 +237,7 @@ describe("a thread from another machine, on the machine it runs on", () => {
   const refused = async (r, status, words) => {
     const j = await r.json();
     assert.equal(r.status, status, JSON.stringify(j));
-    assert.match(String(j.error), words);
+    assert.match(String(j.error?.message ?? j.error), words);
   };
   /** Their chat started there: its id. @param {Record<string, unknown>} [more] */
   const start = async (more = {}) => {
@@ -321,6 +321,23 @@ describe("a thread from another machine, on the machine it runs on", () => {
     await up?.close();
     await removeDirs(base);
   });
+
+  /**
+   * A chat of a sub-agent an earlier Filament's agents ran here, as that version marked it: its id.
+   * @param {Record<string, unknown>} [more] @param {Record<string, unknown>} [meta]
+   */
+  const workerChat = async (more = {}, meta = {}) => {
+    const id = await start(more);
+    /** @type {any} */ (there.app).memory.archive.mergeMeta(id, { agentWorker: true, ...meta });
+    return id;
+  };
+  /** A message of the person's there, its answer's text. @param {string} id @param {string} content */
+  const personSays = async (id, content) => {
+    const r = await there.api(`${S(id)}/turns`, { method: "POST", body: { content, stream: false } });
+    const text = await r.text();
+    assert.equal(r.status, 200, text);
+    return text;
+  };
 
   // (fails before: yes — neither `threads` among what it takes nor how their chat runs was said)
   test("it says it takes threads, and how a chat of theirs runs here in each mode, as their grants stand", async () => {
@@ -499,41 +516,38 @@ describe("a thread from another machine, on the machine it runs on", () => {
     assert.equal(turn.status, 200, await turn.clone().text());
   });
 
+  // (fails before: yes — the owner's of 2027-01-01: a start with `worker` ran a sub-agent of theirs here)
+  test("a sub-agent an older Filament starts here is refused in words, no chat made; its message in the chat of one started before too", async () => {
+    const chats = async () => ((await (await there.api("/api/memory/sessions?limit=100")).json()).sessions || []).length;
+    const before = await chats();
+    for (const more of [{ worker: true }, { worker: true, card: { name: "QA", toolsOff: [], servers: null } }])
+      await refused(await agents("/api/sessions", { method: "POST", body: { cwd: project, model: MODEL, ...more } }), 400, /^(this Filament runs no sub-agent of another machine any more|another machine's agents send POST \/sessions .*; card is more than that)/);
+    assert.equal(await chats(), before);
+    const id = await workerChat();
+    await refused(await agents(`${S(id)}/turns`, { method: "POST", body: { content: "Go on", stream: false } }), 403, /^this Filament runs no sub-agent of another machine any more: start a thread here instead/);
+    assert.match(await personSays(id, "Go on"), /HELLO FROM THE THREAD/, "the person here may go on in it");
+  });
+
   // (fails before: yes — a command typed here became another prompt for the remote worker)
-  test("the person here can ask a remote worker's cost but cannot attach a personal session", async () => {
+  test("in the chat of a sub-agent of theirs from before, the person here can ask its cost but cannot attach a personal session", async () => {
     await grants({ codingAgents: true });
     try {
-      const id = await start({ worker: true, model: "coder/fake-a" });
-      /** @param {string} content */
-      const local = async (content) => {
-        const r = await there.api(`${S(id)}/turns`, { method: "POST", body: { content, stream: false } });
-        assert.equal(r.status, 200, await r.clone().text());
-        return JSON.stringify((await r.json()).content);
-      };
-      assert.match(await local("/cost"), /nothing has been spent/);
-      assert.match(await local("/Resume 3716601d"), /worker.*session/i);
-      await refused(await agents(`${S(id)}/turns`, { method: "POST", body: { content: "/cost", stream: false } }), 400, /commands/);
+      const id = await workerChat({ model: "coder/fake-a" });
+      assert.match(await personSays(id, "/cost"), /nothing has been spent/);
+      assert.match(await personSays(id, "/Resume 3716601d"), /worker.*session/i);
     } finally {
       await grants({ codingAgents: false });
     }
   });
 
   // (fails before: yes — a remote worker was treated as a regular Codex chat, on the Default profile too)
-  test("a paired Codex worker stays on the receiving machine's separate account through follow-ups", async () => {
+  test("the chat of a Codex sub-agent of theirs from before stays on this machine's separate account", async () => {
     await grants({ codingAgents: true });
     try {
-      /** @param {string} id @param {string} content */
-      const send = (id, content) => agents(`${S(id)}/turns`, { method: "POST", body: { content, stream: false } });
-      const blocked = await start({ worker: true, model: "cx/gpt-6-astra" });
-      const answer = await send(blocked, "one");
-      assert.match(await answer.text(), /Show sub-agents in the Codex app/);
+      await refused(await there.api(`${S(await workerChat({ model: "cx/gpt-6-astra" }))}/turns`, { method: "POST", body: { content: "one", stream: false } }), 400, /Show sub-agents in the Codex app/);
       assert.deepEqual(readdirSync(personal), []);
-      const id = await start({ worker: true, model: "cx-staff/gpt-6-astra" });
-      for (const content of ["two", "three"]) {
-        const reply = await send(id, content);
-        assert.equal(reply.status, 200, await reply.clone().text());
-        assert.match(await reply.text(), new RegExp(content));
-      }
+      const id = await workerChat({ model: "cx-staff/gpt-6-astra" });
+      for (const content of ["two", "three"]) assert.match(await personSays(id, content), new RegExp(content));
       assert.equal(readdirSync(staff).length, 1);
       assert.deepEqual(readdirSync(personal), []);
     } finally {
@@ -541,48 +555,21 @@ describe("a thread from another machine, on the machine it runs on", () => {
     }
   });
 
-  // (fails before: yes — a worker was indistinguishable from a user's chat on the receiving machine)
-  test("only a remote worker start marks its own chat for the worker's history", async () => {
-    assert.ok(AGENT_TAKES.includes("worker-sessions"));
-    const id = await start({ worker: true });
-    assert.equal(metaOf(id, ["agentWorker"]).agentWorker, true);
-    for (const other of [await start(), await start({ lead: LEAD })])
-      assert.equal(metaOf(other, ["agentWorker"]).agentWorker, undefined);
-    for (const bad of [{ worker: "true" }, { worker: false }, { worker: true, lead: LEAD }])
-      await refused(await agents("/api/sessions", { method: "POST", body: { cwd: project, model: MODEL, ...bad } }), 400, /worker/);
-    await refused(await there.api("/api/sessions", { method: "POST", body: { cwd: project, model: MODEL, worker: true } }), 400, /worker/);
-  });
-
   // (fails before: yes — a sub-agent whose card goes without a tool, or a connector, had it on another machine)
-  test("a sub-agent's chat is held to what its card leaves it, a fork of it too, until the person there picks it an agent; anything but a card, a chat that is no sub-agent's and anyone but their agents are refused it", async () => {
-    assert.ok(AGENT_TAKES.includes("worker-card"));
+  test("the chat of a sub-agent of theirs from before is held to what its card left it, a fork of it too, until the person here picks it an agent", async () => {
     const card = { name: "QA", toolsOff: ["shell", "a-later-switch"], servers: ["play"] };
-    const id = await start({ worker: true, card });
+    const id = await workerChat({}, { heldTo: card });
     const held = (/** @type {string} */ chat) => cardHold(holdMetaOf(/** @type {any} */ (there.app).memory.archive, chat), null, null);
     assert.deepEqual(held(id), { reads: false, ...card });
-    assert.equal((await agents(`${S(id)}/turns`, { method: "POST", body: { content: "Play it", stream: false } })).status, 200);
+    await personSays(id, "Play it");
     const fork = await (await there.api(`${S(id)}/fork`, { method: "POST", body: { atTurn: 1 } })).json();
     assert.deepEqual(held(fork.chainId), held(id));
     assert.equal(metaOf(id, ["agentLead"]).agentLead, undefined, "it is no lead's thread");
-    // (fails before: yes — their next message could name it an agent and so lift the card; a chat started from it with
-    // an agent of its own had lost it as it was made)
-    const again = await agents(`${S(id)}/turns`, { method: "POST", body: { content: "Go on", stream: false, settingsPatch: { model: { meta: "builder" } } } });
-    assert.equal(again.status, 200, await again.clone().text());
+    // (fails before: yes — a chat started from it with an agent of its own had lost it as it was made)
     const box = String(/** @type {any} */ (there.app).sessions.create({ cwd: project, model: MODEL, title: "Its box", thread: id, settings: { model: { meta: "bughunter" } } }).id);
-    for (const chat of [id, box]) assert.deepEqual(held(chat), { reads: false, ...card }, chat);
+    assert.deepEqual(held(box), { reads: false, ...card });
     assert.equal((await there.api(`${S(id)}/settings`, { method: "PATCH", body: { patch: { model: { meta: "reviewer" } } } })).status, 200);
     assert.deepEqual(held(id), { reads: false, toolsOff: [], servers: null });
-    const made = (/** @type {any} */ api, /** @type {any} */ body) => api("/api/sessions", { method: "POST", body: { cwd: project, model: MODEL, ...body } });
-    for (const [bad, words] of /** @type {const} */ ([
-      ["qa", /is an object: \{ name, toolsOff, servers, cache \}$/],
-      [{ ...card, may: "edit" }, /holds name, toolsOff, servers and cache alone; may is more than that$/],
-      [{ ...card, cache: "12h" }, /keeps its cache 5m or 1h$/],
-      [{ ...card, name: " " }, /needs a name of 120 characters at most$/],
-      [{ ...card, toolsOff: "shell" }, /names the tools it goes without in a list/],
-      [{ ...card, servers: ["Not One"] }, /names the MCP servers it is given in a list, 50 at most, or null for every one$/],
-    ])) await refused(await made(agents, { worker: true, card: bad }), 400, words);
-    await refused(await made(agents, { card }), 400, /card goes with a sub-agent's chat alone/);
-    await refused(await made(there.api, { card }), 400, /card is what another machine's agents hold a sub-agent of theirs to/);
   });
 
   // (fails before: yes — a lead was refused them as an unknown field, and taken from anyone else as nothing at all)

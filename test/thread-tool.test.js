@@ -89,7 +89,7 @@ function archiveOn(starter) {
  * `worktreeSet`: the worktree set the starter works in, and `worktreeSets` the sets, as the server wires them.
  * @param {{ starter?: any, known?: string[], turn?: () => Promise<{ status: number, body: any }>, models?: Record<string, string | null>, facts?: Map<string, any>,
  *   meta?: any, threadOf?: string, effective?: any, archive?: ReturnType<typeof archiveOn>, slow?: boolean, modeOf?: (model: string) => string | null,
- *   cwd?: string, places?: any, hold?: boolean, remote?: { start: (o: any) => Promise<any> }, mainEffort?: { level: string, asked: boolean },
+ *   cwd?: string, places?: any, hold?: boolean, remote?: { start: (o: any) => Promise<any>, machines?: (o: any) => Promise<string> }, mainEffort?: { level: string, asked: boolean },
  *   upstreamOf?: (model: string) => string | null, projects?: boolean, agentCards?: { find: (w: unknown) => any, list: () => any[] } | null,
  *   worktreeSet?: string, worktreeSets?: any }} [o]
  *   `mainEffort`: the starter's effort, as the registry reads it (subagents.js `mainEffort`); `upstreamOf`: who serves a model.
@@ -823,7 +823,7 @@ describe("the thread tool", () => {
   });
 
   // (fails before: yes — the remote threads plan's rt2a: a start took no machine, and ran here in this chat's folder)
-  test("a start that names a machine goes to its runner once this machine's checks passed: its slot taken, no folder asked, the chat's models, mode and settings handed on; refused with no runner, with a provider, from another machine's agents' chat", async () => {
+  test("a start that names a machine goes to its runner once this machine's checks passed: its slot taken, no folder asked, the chat's models, mode and settings handed on; refused with no runner, from another machine's agents' chat", async () => {
     /** @type {any[]} */
     const got = [];
     const started = { id: "st1", title: "Hello", model: "m-1", effort: null, folder: "/c/widgets", branch: null, shares: null, made: false, asked: true, notify: false, machine: { name: "Box", chat: "c9", mode: "edit", sent: "edit", copy: true, stays: { allows: 0, folders: 0 } } };
@@ -834,22 +834,40 @@ describe("the thread tool", () => {
     const [o] = got;
     assert.deepEqual(
       { ...o, ctx: null, effective: null },
-      { starter: { id: "s1", title: "Worker" }, brief: "Say hello.", title: "Hello", machine: "Box", model: null, models: ["claude-code/sonnet", "sonnet"], effort: "high", folder: "/w", cwd: here, notify: false, mode: "edit", effective: null, ctx: null },
+      { starter: { id: "s1", title: "Worker" }, brief: "Say hello.", title: "Hello", machine: "Box", model: null, models: ["claude-code/sonnet", "sonnet"], provider: null, effort: "high", effortAsked: true, folder: "/w", cwd: here, notify: false, mode: "edit", effective: null, ctx: null },
     );
     assert.equal(o.ctx, ctx, "what the turn gives a start: its card and its stop");
     assert.deepEqual(o.effective.privacy, { bashDeny: ["rm -rf"] }, "the chat's settings, which its runner narrows the thread by");
     assert.deepEqual([r.made, r.posted], [[], []], "nothing made or posted here");
     // No turn's mode: the chat's own; a model named goes as named, that machine's to answer.
-    await r.threads.start("s1", { brief: "Say hello.", machine: "Box", model: "m-1" });
-    assert.deepEqual([got[1].mode, got[1].model, got[1].title], ["read-only", "m-1", "Say hello."]);
+    await r.threads.start("s1", { brief: "Say hello.", machine: "Box", model: "Kimi K3", provider: "Moonshot" });
+    assert.deepEqual([got[1].mode, got[1].model, got[1].provider, got[1].title], ["read-only", "Kimi K3", "Moonshot", "Say hello."]);
     // Refused by its runner, in its words.
     const failing = rig({ remote: { start: async () => Promise.reject(Object.assign(new Error("m-9 does not answer on Box"), { status: 400 })) } });
     await assert.rejects(failing.threads.start("s1", { brief: "x", machine: "Box" }), /m-9 does not answer on Box/);
     await assert.rejects(rig().threads.start("s1", { brief: "x", machine: "Box" }), /this Filament starts no thread on another machine/);
-    await assert.rejects(r.threads.start("s1", { brief: "x", machine: "Box", model: "m-1", provider: "m" }), /provider names who serves a model on this machine: a thread on Box runs on a model named alone/);
+    await assert.rejects(r.threads.start("s1", { brief: "x", machine: "Box", provider: "m" }), /provider names who serves the thread's model: name the model too/);
     const theirs = rig({ starter: { id: "s1", kind: "interactive", title: "Worker", device: "d1" }, remote: { start: async () => started } });
     await assert.rejects(theirs.threads.start("s1", { brief: "x", machine: "Box" }), /a chat of another machine's agents starts no thread on this machine/);
     assert.equal(await theirs.threads.refusal("s1", { brief: "x", machine: "Box" }), "a chat of another machine's agents starts no thread on this machine");
+  });
+
+  // (fails before: yes — no tool a thread starts by asked which machines it may run on)
+  test("machines asks the chat's machines what it was asked, of the chat's folder, and starts nothing; refused from a chat that starts no thread, as a start is", async () => {
+    /** @type {any[]} */
+    const asked = [];
+    const remote = { start: async () => assert.fail("nothing is started"), machines: async (/** @type {any} */ o) => (asked.push(o), "Machines") };
+    const on = (/** @type {any} */ r) => ({ chain: "s1", start: r.threads.start, machines: (/** @type {any} */ i) => r.threads.machines("s1", i) });
+    const call = (/** @type {any} */ input, /** @type {any} */ r = rig({ remote })) => threadCall({ action: "machines", ...input }, /** @type {any} */ (on(r)));
+    assert.deepEqual(await call({}), { ok: true, text: "Machines" });
+    assert.deepEqual(await call({ machine: " Box ", model: "Kimi K3", provider: "Moonshot", effort: "High" }), { ok: true, text: "Machines" });
+    assert.deepEqual(asked, [{ folder: here, machine: "", model: "", provider: "", effort: "" }, { folder: here, machine: "Box", model: "Kimi K3", provider: "Moonshot", effort: "high" }]);
+    assert.deepEqual(await call({ effort: "turbo" }), { ok: false, error: "effort is one of model, low, medium, high, xhigh, max." });
+    assert.deepEqual(await call({}, rig({ starter: { id: "s1", kind: "interactive", title: "Theirs", device: "d1" }, remote })), { ok: false, error: "a chat of another machine's agents starts no thread on this machine." });
+    assert.deepEqual(await call({}, rig()), { ok: false, error: "this Filament starts no thread on another machine." });
+    // The loop asks the person for no folder, nor refuses the question, before it runs.
+    const at = threadAtOf(/** @type {any} */ ({ starts: () => true, on: () => true, start: async () => null, asks: () => ({ folder: "/x", fresh: true }), refusal: async () => "no brief" }), "s1");
+    assert.deepEqual([at?.asks?.(/** @type {any} */ ({ action: "machines" })), await at?.refusal?.(/** @type {any} */ ({ action: "machines" }))], [null, null]);
   });
 
   // (fails before: yes — rt2a: the answer had no words for a thread on another machine; rt2d: nor for where its work goes)

@@ -253,7 +253,7 @@ and change whatever Filament's account on the server can, its keys and Filament'
 Filament there as the server's owner: with no app on the server, that is pairing a device of its own, which outlasts Full control. A
 command **Act without asking** lets run unasked can do the same. Switch either on only for a server that is yours.
 
-Your laptop's agents then send sub-agents there and run commands there — one check, or the same check on every machine —
+Your laptop's agents then start threads there and run commands there — one check, or the same check on every machine —
 and the asks of both come to your chat on the laptop
 ([Your agents on your other machines](GUIDE.md#your-agents-on-your-other-machines)).
 

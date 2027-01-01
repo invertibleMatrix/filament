@@ -14,7 +14,7 @@ import { ATTACH_LIMITS, attachments, earlierPictures, fileBlocks, openingPicture
 import { redactorOf } from "../src/core/redact.js";
 import { heldWords } from "../src/app/agent/held-launch.js";
 import { runAgentTurn } from "../src/app/agent/loop.js";
-import { AGENT_TOOL, agentToolFor, coderAgentToolFor, toolSetFor } from "../src/app/agent/tools.js";
+import { AGENT_TOOL, CODER_AGENT_TOOL, toolSetFor } from "../src/app/agent/tools.js";
 import { PROMPT_VERSION, TOOL_TEXT } from "../src/app/agent/prompt.js";
 import { watched } from "./helpers/registry.js";
 import { until } from "./helpers/wait.js";
@@ -255,21 +255,21 @@ test("the pictures of a request's newest user message: its own blocks, an Anthro
 });
 
 // (fails before: yes — neither agent tool took attach)
-test("both agent tools take attach after changes, one field in the same words, on every copy; version 127", () => {
-  assert.equal(PROMPT_VERSION, 145);
+test("both agent tools take attach after changes, one field in the same words; version 127", () => {
+  assert.equal(PROMPT_VERSION, 146);
   const field = /** @type {any} */ (AGENT_TOOL.input_schema.properties).attach;
   assert.deepEqual(field, { type: "array", items: { type: "string" }, description: TOOL_TEXT.agentAttach });
   assert.match(TOOL_TEXT.agentAttach, /Paths or picture N from this turn.*8 items/);
   const guide = toolGuide("agent", { coder: false, machines: false }) || "";
   assert.match(guide, /8 paths or picture N.*starting at 1.*200,000 text characters total, 3.75 MB per image/);
   assert.match(guide, /your own read rules.*binary, PDF, secret file, .git or Filament data path refuses the whole call/);
-  for (const tool of [AGENT_TOOL, agentToolFor(true), coderAgentToolFor({ asks: [] }), coderAgentToolFor({ asks: [], held: true, machines: true })]) {
+  for (const tool of [AGENT_TOOL, CODER_AGENT_TOOL]) {
     const props = /** @type {any} */ (tool).input_schema.properties;
     assert.equal(props.attach, field, "one field, shared");
     const keys = Object.keys(props);
     assert.equal(keys[keys.indexOf("changes") + 1], "attach");
   }
-  assert.ok(/** @type {any} */ (coderAgentToolFor({ asks: [], machines: true })).description.length < 2048, "a coding agent's description, which the field leaves as it was, stays whole");
+  assert.ok(/** @type {any} */ (CODER_AGENT_TOOL).description.length < 2048, "a coding agent's description, which the field leaves as it was, stays whole");
 });
 
 // (fails before: yes — the loop told nobody of the pictures its steers carried)

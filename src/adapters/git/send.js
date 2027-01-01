@@ -231,13 +231,6 @@ export async function heldOnDisk(top, paths) {
   return held;
 }
 
-/**
- * Whether a file a copy left out (`bundleSnapshot`'s `left`) stays here for a secret it holds — by its name or its
- * folder, by a private key in its first lines, or as a secret's change, the committed one gone in its place —, not for
- * its kind or its size. @param {{ path: string, why: string }} l
- */
-export const secretLeft = (l) => !!secretFileOf(l.path) || l.why === KEYED || l.why === SECRET_CHANGED;
-
 /** Why what lies through a junction stays here, said once, by the junction. */
 const JUNCTION = "a junction: what it leads to is not sent";
 

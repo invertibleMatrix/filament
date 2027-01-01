@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { createSubagentRegistry } from "../src/app/agent/subagents.js";
 import { createLaunchTurn } from "../src/app/agent-launch.js";
 import { runAgentTurn } from "../src/app/agent/loop.js";
-import { AGENT_TOOL, coderAgentToolFor, toolSetFor } from "../src/app/agent/tools.js";
+import { AGENT_TOOL, CODER_AGENT_TOOL, toolSetFor } from "../src/app/agent/tools.js";
 import { waitsOn } from "../src/app/agent/watch-lines.js";
 import { deferred } from "./helpers/registry.js";
 import { until } from "./helpers/wait.js";
@@ -137,7 +137,7 @@ const textsIn = (post) =>
 
 describe("generic agent tool: check + 2x auto-bounce", () => {
   test("both loop and coder agent schemas expose check and reason with no em dashes", () => {
-    for (const tool of [AGENT_TOOL, coderAgentToolFor({ asks: [] })]) {
+    for (const tool of [AGENT_TOOL, CODER_AGENT_TOOL]) {
       const p = /** @type {any} */ (tool.input_schema.properties);
       assert.equal(p.check.type, "array");
       assert.deepEqual([p.check.minItems, p.check.maxItems], [1, 5]);

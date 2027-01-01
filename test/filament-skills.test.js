@@ -259,7 +259,7 @@ test("the account skills distinguish a preview, a paid start and a continuation"
 });
 
 // (fails before: yes — no guidance on saving a worker separately from personal Codex history)
-test("worker and memory skills explain Codex history, consent and remote support", () => {
+test("worker and memory skills explain Codex history and consent, and the remote one a Codex thread's place there", () => {
   const coding = skillOf("filament-coding-agents").body;
   assert.match(coding, /filament agents sign-in codex/);
   assert.match(coding, /agents account workers codex share --account Default/);
@@ -271,7 +271,7 @@ test("worker and memory skills explain Codex history, consent and remote support
   assert.match(coding, /in a folder of Filament's own: none of its threads show in the Codex app/);
   assert.match(coding, /chat's \*\*Agents\*\* tab, pick a model from the new account under \*\*Agents run on/i);
   assert.match(skillOf("filament-agents").body, /Codex Recents/);
-  assert.match(skillOf("filament-remote-agents").body, /Codex Recents/);
+  assert.match(skillOf("filament-remote-agents").body, /A Codex thread there is a chat of that machine's: it can show in the Codex app's own list there/);
   assert.match(skillOf("filament-memory").body, /temporary session/);
 });
 
@@ -297,9 +297,9 @@ test("filament-machines tells the work across machines by the words on the page:
   assert.match(skillOf("filament-skill").body, /Working across machines: [^|]*moved to another machine[^|]*\| \*\*filament-machines\*\*/);
 });
 
-test("filament-remote-agents has the agent tool's fields for another machine and every grant, and the skills around it point to it", () => {
+test("filament-remote-agents has the thread tool's words for another machine and every grant, and the skills around it point to it", () => {
   const body = skillOf("filament-remote-agents").body;
-  for (const f of ["machine", "cwd", "list_machines", "changes"]) assert.ok(body.includes(`\`${f}`), f);
+  for (const f of ["machine", "action: \"machines\"", "provider", "effort", "folder", "cwd"]) assert.ok(body.includes(`\`${f}`), f);
   const flat = body.replace(/\s+/g, " ");
   for (const g of [...GRANT_ROWS.map((x) => x.label), THERE_LABEL, MODELS_LABEL, BROWSER_LABEL]) assert.ok(flat.includes(`**${g}**`), g);
   for (const name of ["filament-machines", "filament-remote-access", "filament-servers", "filament-settings", "filament-threads", "filament-agents", "filament-coding-agents"])

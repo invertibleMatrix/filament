@@ -101,7 +101,7 @@ const tooDeep = (from) =>
  *   upstreamOf?: (model: string) => string | null,
  *   places?: { own: (cwd: string, name: string) => Promise<({ ok: true } & ThreadTree) | { ok: false, outside: string } | { ok: false, error: string, cannot?: "roots" | "lacks" }>, takeBack: (made: { main: string, folder: string, branch: string }) => Promise<string | null>,
  *     template?: (chatId: string, made: ThreadTree) => unknown, untemplate?: (chatId: string, why: string) => unknown },
- *   remote?: { start: (o: import("./remote-threads.js").RemoteStart) => Promise<ThreadStarted> } | null,
+ *   remote?: { start: (o: import("./remote-threads.js").RemoteStart) => Promise<ThreadStarted>, machines?: (o: { folder: string | null, machine: string, model: string, provider: string, effort: string }) => Promise<string> } | null,
  *   agentCards?: () => { list: () => import("../services/agent-cards.js").AgentCard[], find: (tag: string) => import("../services/agent-cards.js").AgentCard | null } | null,
  *   parallelFor?: (chainId: string) => boolean | "one",
  *   log?: (level: string, msg: string) => void,
@@ -603,12 +603,10 @@ export function createThreads(deps) {
   };
 
   /**
-   * What a start needs, read and judged before anyone is asked and anything is made: its starter, brief, orchestrator,
-   * model and effort, title, place and where its starter stands among the links (`standingOf`) — or the refusal, in
-   * words.
-   * @param {string} starterId @param {ThreadStart} input
+   * The chat a start starts from and where it stands among the links (`standingOf`), or why it starts no thread, in
+   * words. @param {string} starterId
    */
-  const checked = async (starterId, input) => {
+  const starterOf = (starterId) => {
     const a = deps.archive();
     const id = String(starterId || "");
     const starter = a?.chainHead?.(id) ?? a?.getChain?.(id);
@@ -631,6 +629,16 @@ export function createThreads(deps) {
     // there to follow it.
     const stands = standingOf(a, starter.id);
     if (stands.depth >= THREAD_LIMITS.depth) throw refused(403, tooDeep(String(stands.from)));
+    return { starter, stands };
+  };
+
+  /**
+   * What a start needs, read and judged before anyone is asked and anything is made: its starter, brief, orchestrator,
+   * model and effort, title, place and where its starter stands among the links — or the refusal, in words.
+   * @param {string} starterId @param {ThreadStart} input
+   */
+  const checked = async (starterId, input) => {
+    const { starter, stands } = starterOf(starterId);
     const problem = briefProblem(input.brief);
     if (problem) throw refused(400, problem);
     const brief = String(input.brief).replace(/\r\n?/g, "\n").trim();
@@ -656,15 +664,17 @@ export function createThreads(deps) {
     // read as it starts; nothing here is asked of this machine's models or folders.
     if (machine) {
       if (!deps.remote) throw refused(400, "this Filament starts no thread on another machine");
-      if (provider) throw refused(400, `provider names who serves a model on this machine: a thread on ${machine} runs on a model named alone, as list_models with machine lists that machine's`);
       const metaModels = !named && Array.isArray(metaCard?.models) ? metaCard.models : [];
       const models = [...new Set([...metaModels, info.full, info.model].filter(Boolean).map(String))];
-      const inh = wanted ? null : inherited(null)?.level ?? null;
+      const from = wanted ? null : inherited(null);
+      const inh = from?.level ?? null;
       const hasMetaEfforts = !wanted && !named && !!metaCard?.efforts && Object.keys(metaCard.efforts).length > 0;
       const level = wanted ?? (hasMetaEfforts ? null : inh);
       const there = {
         machine,
         model: named || null,
+        provider: provider || null,
+        effortAsked: !!wanted || hasMetaEfforts || from?.asked !== false,
         models,
         effort: level && level !== "model" ? level : null,
         ...(hasMetaEfforts ? { efforts: metaCard.efforts } : {}),
@@ -747,6 +757,20 @@ export function createThreads(deps) {
         if (Number.isInteger(e?.status)) return String(e.message);
         throw e;
       }
+    },
+    /**
+     * The machines a thread of this chat may run on, and whether each can run the model, provider and effort wanted
+     * (agent/remote-agents.js `machinesText`): the thread tool's `machines`, asked before a start there. Starts nothing.
+     * @param {string} starterId @param {{ machine?: unknown, model?: unknown, provider?: unknown, effort?: unknown }} input
+     * @returns {Promise<string>}
+     */
+    async machines(starterId, input) {
+      const { starter } = starterOf(starterId);
+      if (!deps.remote?.machines) throw refused(400, "this Filament starts no thread on another machine");
+      const word = (/** @type {unknown} */ v) => String(v ?? "").trim();
+      const effort = word(input.effort).toLowerCase();
+      if (effort && !SUBAGENT_EFFORTS.includes(effort)) throw refused(400, `effort is one of ${SUBAGENT_EFFORTS.join(", ")}`);
+      return deps.remote.machines({ folder: String(deps.sessions.launchInfo(starter.id)?.cwd || "") || null, machine: word(input.machine), model: word(input.model), provider: word(input.provider), effort });
     },
     /**
      * A chat's turn let go of it (server.js, as its holder goes): a thread whose first reply is owed sends it now

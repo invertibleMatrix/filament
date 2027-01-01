@@ -2,10 +2,9 @@
 // What each machine has, so the agent chooses where to run (the remote-agents plan's p-caps): GET /api/machine/caps
 // answers another machine's agents' device what this machine has to work with now — its CPUs and their load, its memory
 // free, its GPU (services/machine-caps.js), the coding agents signed in here — and nothing of whose machine it is.
-// list_machines says it per machine, with how many models answer there and its clones of this chat's project; the agent
-// tool's sentence says to choose the machine by what the work needs, only where a machine is kept for the agents: a
-// Filament with none sends the tools it always sent, byte for byte (prompt version 96, which p-caps shares).
-import { toolGuide } from "../src/app/agent/tool-guides.js";
+// The machines' list (the thread tool's action machines) says it per machine, with how many models answer there and its
+// clones of this chat's project. A Filament with none kept sends the tools it always sent, byte for byte (prompt
+// version 96, which p-caps shares).
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -23,8 +22,8 @@ import { RUN_EVERYWHERE_LINE, createRemoteAgents } from "../src/app/agent/remote
 import { GPU_KEPT_MS, GPU_TIMEOUT_MS, NVIDIA_ARGS, SAMPLE_MS, VM_STAT, createMachineCaps, macAvailable, nvidiaGpus } from "../src/services/machine-caps.js";
 import { systemRoutes } from "../src/http/admin/system.js";
 import { AGENT_ROUTES } from "../src/http/admin/remote.js";
-import { PROMPT_VERSION, TOOL_TEXT } from "../src/app/agent/prompt.js";
-import { AGENT_TOOL, coderAgentToolFor, loopToolArgs } from "../src/app/agent/tools.js";
+import { PROMPT_VERSION } from "../src/app/agent/prompt.js";
+import { AGENT_TOOL, CODER_AGENT_TOOL, loopToolArgs } from "../src/app/agent/tools.js";
 import { HAND_TOOLS } from "../src/adapters/tools/hands.js";
 
 const JSON_TYPE = { "content-type": "application/json" };
@@ -292,16 +291,16 @@ describe("two Filaments: what Workstation has, read by Laptop's agents", () => {
     }
   });
 
-  // (fails before: yes — list_machines said each machine's name, system and grants alone: nothing of its CPUs, load,
+  // (fails before: yes — the list said each machine's name, system and grants alone: nothing of its CPUs, load,
   // memory, GPU, coding agents, models or clones, so an agent could not choose a machine by them)
-  test("list_machines: each machine's system, what it has now, its coding agents and models, and its clone of this project; one that does not answer, a line", async (t) => {
+  test("the machines' list: each machine's system, what it has now, its coding agents and models, and its clone of this project; one that does not answer, a line", async (t) => {
     const dead = await deadPort();
     const store = createMachines({ dataDir: two.here.dataDir });
     store.keep({ url: `https://127.0.0.1:${dead}`, fingerprint: two.remote.fingerprint, machine: { id: "11111111-1111-4111-8111-111111111111", name: "Offline box" }, device: { id: "d-off", name: "Filament agents", scope: "agent" }, token: "fdt_offline" });
     const text = await createRemoteAgents({ machines: store }).machinesText({ folder: hereRepo });
     t.diagnostic(text);
     const lines = text.split("\n");
-    assert.equal(lines[0], "Machines this Filament's agents may work on (2):");
+    assert.equal(lines[0], "Machines a thread of this chat may run on (2):");
     const at = lines.findIndex((l) => l.startsWith("- Workstation: "));
     assert.match(lines[at], /^- Workstation: answers · .+ · grants on there: agents$/);
     assert.match(lines[at + 1], /^ {2}\d+ CPUs? (\(.+\))?, (load [\d.]+|\d+% busy) · [\d.]+ of [\d.]+ GB memory free · disk: ([A-Z]: )?[\d.]+ [GT]B free of [\d.]+ [GT]B \(.*the system.*\).* · GPU: .+$/);
@@ -319,7 +318,7 @@ describe("two Filaments: what Workstation has, read by Laptop's agents", () => {
 });
 
 // (fails before: yes — machinesText had no caps, models or clones to say: each machine's line held its system and grants alone)
-test("list_machines' lines, as said for each kind of machine: one with a clone, one without, one older, one that does not answer", async () => {
+test("the list's lines, as said for each kind of machine: one with a clone, one without, one older, one that does not answer", async () => {
   const repo = mkdtempSync(join(tmpdir(), "filament-caps-repo-"));
   try {
     gitIn(repo, "init", "-q", "-b", "main");
@@ -357,8 +356,8 @@ test("list_machines' lines, as said for each kind of machine: one with a clone, 
       clientOf: async (/** @type {any} */ m) => {
         if (m.name === "Away") throw new Error("No Filament answers at https://10.0.0.9:7443");
         return {
-          // Laptop knows worker sessions but cannot inherit speed. Old box supports neither.
-          state: { system: /** @type {any} */ (systems)[m.name], takes: m.name === "Old box" ? [] : m.name === "Laptop" ? ["worker-sessions"] : ["worker-sessions", "codex-speed"] },
+          // Old box takes no thread.
+          state: { system: /** @type {any} */ (systems)[m.name], takes: m.name === "Old box" ? [] : ["threads"] },
           get: async (/** @type {string} */ path) => {
             const j = answers[m.name][path];
             if (j === undefined) throw Object.assign(new Error(`HTTP 404 for ${path}`), { status: 404 });
@@ -371,7 +370,7 @@ test("list_machines' lines, as said for each kind of machine: one with a clone, 
     assert.equal(
       text,
       [
-        "Machines this Filament's agents may work on (5):",
+        "Machines a thread of this chat may run on (5):",
         "- Studio: answers · macOS 15.1 arm64 · grants on there: agents, models",
         "  12 CPUs (Apple M2 Pro), load 0.42 · 12 of 32 GB memory free · GPU: Apple M2 Pro's, sharing the machine's memory",
         "  coding agents signed in: Claude Code, Codex · 2 models answer · clones of this project: /Users/dev/work/widgets on main (clean); /Users/dev/work/widgets-ui on ui (uncommitted changes)",
@@ -380,12 +379,12 @@ test("list_machines' lines, as said for each kind of machine: one with a clone, 
         "  no coding agent signed in · 1 model answers · no clone of this project",
         "- Laptop: answers · Windows 11 Home x64 · grants on there: agents",
         "  16 CPUs (AMD Ryzen 9), 12% busy · 20 of 64 GB memory free · GPU: none nvidia-smi sees",
-        "  no coding agent signed in · no models answer · no clone of this project · Workers use this machine’s own Codex speed. Update Filament there to inherit speed.",
-        "- Old box: answers · Windows 11 Pro x64 · grants on there: agents",
+        "  no coding agent signed in · no models answer · no clone of this project",
+        "- Old box: answers · Windows 11 Pro x64 · grants on there: agents · takes no thread yet: update Filament there",
         "  its CPUs, memory, GPU and coding agents unsaid",
-        "  its models unsaid · clone of this project at D:\\src\\widgets on a detached HEAD · Workers run as chats and may appear in Codex Recents. Update Filament there for worker history controls. · Workers use this machine’s own Codex speed. Update Filament there to inherit speed.",
+        "  its models unsaid · clone of this project at D:\\src\\widgets on a detached HEAD",
         "- Away: does not answer now (No Filament answers at https://10.0.0.9:7443)",
-        `Launch a sub-agent there with machine: "<its name>" — its report comes back here.`,
+        `Start a thread on one with machine: "<its name>", and its model, provider and effort as you would say them.`,
         RUN_EVERYWHERE_LINE,
       ].join("\n"),
     );
@@ -397,23 +396,12 @@ test("list_machines' lines, as said for each kind of machine: one with a clone, 
 describe("the tool text", () => {
   // (fails before: no — it guards that a Filament with no agents' machine sends the tools it always sent, byte for byte)
   test("no machine kept for the agents: the agent tool, a coding agent's and bash_background as they were", () => {
-    assert.equal(PROMPT_VERSION, 145, "p-caps shares the remote-agents plan's release (106); 107 to 116 move none of these tools, 117 the agent tool's line on what a sub-agent goes without alone (asV116Tools), and 118 none of them either (a running task's checklist as its steps), nor 119; 120 a coding agent's task field alone (asV119Tools); 123 bash_background's sentence on the filtered environment alone (asV122Tools); 134 the thread tool's machine alone, none of these, nor 135 (the thread tool's sentence on a thread there), nor 136 (its defaults: this chat's model, provider and effort), nor 137 (a thread started from the command line, told to its lead), nor 138 (a thread there's branch, in its start's answer), nor 139 (a letter to a thread there held while it is archived here), nor 140 (a team lead's tasks tool, its actions said at action), nor 142 (Filament's notes at a call, after the results); 144 the agent tool's kind field and its machine sentence (a18b); 145 bash_background's sentence on the filtered environment again (asV144, the owner's of 12-19), read back first of all");
+    assert.equal(PROMPT_VERSION, 146, "p-caps shares the remote-agents plan's release (106); 107 to 116 move none of these tools, 117 the agent tool's line on what a sub-agent goes without alone (asV116Tools), and 118 none of them either (a running task's checklist as its steps), nor 119; 120 a coding agent's task field alone (asV119Tools); 123 bash_background's sentence on the filtered environment alone (asV122Tools); 134 the thread tool's machine alone, none of these, nor 135 (the thread tool's sentence on a thread there), nor 136 (its defaults: this chat's model, provider and effort), nor 137 (a thread started from the command line, told to its lead), nor 138 (a thread there's branch, in its start's answer), nor 139 (a letter to a thread there held while it is archived here), nor 140 (a team lead's tasks tool, its actions said at action), nor 142 (Filament's notes at a call, after the results); 144 the agent tool's kind field and its machine sentence (a18b); 145 bash_background's sentence on the filtered environment again (asV144, the owner's of 12-19), read back first of all; 146 the agent tool's machine fields and sentence gone, none of these");
     assert.equal(sha(asV116Tools(AGENT_TOOL)), LOOP_AGENT_TOOL_SHA);
     assert.equal(loopToolArgs({}).find((t) => t.name === "agent"), AGENT_TOOL);
-    assert.equal(sha(asV119Tools(coderAgentToolFor({ asks: [] }))), CODER_AGENT_TOOL_SHA);
+    assert.equal(sha(asV119Tools(CODER_AGENT_TOOL)), CODER_AGENT_TOOL_SHA);
     const bg = HAND_TOOLS.find((t) => t.name === "bash_background");
     assert.equal(sha(asV122Tools(bg)), BASH_BACKGROUND_SHA);
     assert.equal(loopToolArgs({}).find((t) => t.name === "bash_background"), bg);
-  });
-
-  // (fails before: yes — the machine sentence said where a sub-agent there runs, never which machine to choose or that
-  // list_machines says what each has)
-  test("a machine kept: the agent tool says to choose the machine by what the work needs, list_machines first when unsure; a coding agent's copy stays whole", () => {
-    assert.match(toolGuide("agent", { coder: false, machines: true }) || "", /Choose a machine for the work, using list_machines first when unsure/);
-    const agent = /** @type {any} */ (loopToolArgs({ machines: true }).find((t) => t.name === "agent"));
-    assert.ok(agent.description.endsWith(TOOL_TEXT.agentMachine));
-    assert.match(agent.input_schema.properties.list_machines.description, /load, CPU, memory, GPU, agents, models and clones/);
-    const coder = coderAgentToolFor({ asks: [], machines: true });
-    assert.ok(coder.description.length < 2048, `${coder.description.length}: whole where Claude Code cuts a description at 2,048 characters`);
   });
 });

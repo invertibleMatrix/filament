@@ -17,8 +17,8 @@ import { removeDirs } from "./helpers/wait.js";
 import { anthropicReply, fakeUpstream, startApp } from "./helpers/app.js";
 import { pinnedFetch } from "../src/cli/pinned.js";
 import { createDevices } from "../src/services/devices.js";
-import { agentBodyRefusal, agentFolderRefusal } from "../src/http/admin/remote.js";
-import { agentsModels } from "../src/http/admin/upstreams.js";
+import { NO_WORKERS, agentBodyRefusal, agentFolderRefusal } from "../src/http/admin/remote.js";
+import { agentsModels } from "../src/app/their-models.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";
 
 const JSON_TYPE = { "content-type": "application/json" };
@@ -308,16 +308,19 @@ test("the store: grants off by default and kept across a restart; an old devices
 });
 
 // (fails before: yes — worker overrides changed the destination's stored settings)
-test("Codex speed is a worker turn choice only, never a stored change on the other machine", () => {
-  for (const choice of ["inherit", "standard", "fast"]) {
-    for (const inherited of [false, true])
-      assert.equal(agentBodyRefusal("POST /sessions/:id/turns", { content: "go", workerSpeed: { choice, inherited } }), null);
-    const settings = { model: { codexSpeed: choice } };
-    assert.match(String(agentBodyRefusal("POST /sessions", { worker: true, settings })), /settings: model\.codexSpeed/);
-    assert.match(String(agentBodyRefusal("POST /sessions/:id/turns", { content: "go", settingsPatch: settings })), /settingsPatch: model\.codexSpeed/);
-  }
-  for (const workerSpeed of [null, "fast", { choice: "priority", inherited: true }, { choice: "fast", inherited: 1 }, { choice: "standard", inherited: false, extra: true }])
-    assert.match(String(agentBodyRefusal("POST /sessions/:id/turns", { content: "go", workerSpeed })), /workerSpeed/);
+test("another machine's agents set no Codex speed here, in a chat's settings or in a turn", () => {
+  const settings = { model: { codexSpeed: "fast" } };
+  assert.match(String(agentBodyRefusal("POST /sessions", { cwd: "x", settings })), /settings: model\.codexSpeed/);
+  assert.match(String(agentBodyRefusal("POST /sessions/:id/turns", { content: "go", settingsPatch: settings })), /settingsPatch: model\.codexSpeed/);
+  assert.match(String(agentBodyRefusal("POST /sessions/:id/turns", { content: "go", workerSpeed: { choice: "fast", inherited: false } })), /workerSpeed is more than that$/);
+});
+
+// (fails before: yes — a start of theirs with `worker` made a sub-agent's chat here: the owner's of 2027-01-01)
+test("another machine's agents start no sub-agent here, whatever else the start says: refused in words that name a thread", () => {
+  for (const more of [{}, { worker: false }, { lead: { chat: "c1", title: "Lead", notify: false } }, { settings: { model: { effort: "high" } } }])
+    assert.equal(agentBodyRefusal("POST /sessions", { cwd: "x", worker: true, ...more }), NO_WORKERS, JSON.stringify(more));
+  assert.match(NO_WORKERS, /start a thread here instead \(the thread tool's machine\), and update Filament on your machine$/);
+  assert.equal(agentBodyRefusal("POST /sessions", { cwd: "x" }), null);
 });
 
 // (fails before: yes — any value passed as their effort: a number, a word no level is)

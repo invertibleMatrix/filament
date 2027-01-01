@@ -19,8 +19,8 @@ it: **filament-servers**. One check run on every machine at once: **run-everywhe
 | "Bring it back", "move this to my PC" | **Continue here…** on its copy here: the chat comes home with its files |
 | "Get that chat from my Mac", "carry on here with what I did there" | *Continue here*, below: any chat of that machine's comes to this one |
 | "I only want the files it changed there" | **Bring back changes**: the chat stays there |
-| "Start something new on the Mac" | **Run on**, for a new chat of theirs. For work this chat leads there, a thread or a sub-agent (skill **filament-remote-agents**) |
-| "Which machine is free?", "Is my PC overloaded?", "What is the orange gauge on the Machines button?" | *How loaded each machine is*, below: `filament machines --load`, or `list_machines` |
+| "Start something new on the Mac" | **Run on**, for a new chat of theirs. For work this chat leads there, a thread (skill **filament-remote-agents**) |
+| "Which machine is free?", "Is my PC overloaded?", "What is the orange gauge on the Machines button?" | *How loaded each machine is*, below: `filament machines --load`, or the `thread` tool's `action: "machines"` |
 | "Where is this chat now?" | Its row says "on <machine>"; `filament chats continue <id>` |
 | "Add my laptop", "I lost my laptop" | Once for all their machines: skill **filament-remote-access** |
 | "It says offline", "I see old words" | *One row*, below: the copy here, with **Try again** |
@@ -57,8 +57,8 @@ it: **filament-servers**. One check run on every machine at once: **run-everywhe
   memory is short), or under 20 GB that is also under a tenth of the disk.
 - **Settings › Machines** has the same gauges on each card of its **Map**.
 - Where a machine is chosen, its line says how idle it is, its free memory and the free disk its projects are on: the
-  sheet of *Continue on another machine*, **Run on**'s menu, `filament chats continue <id>`, and the agent tool's
-  `list_machines`.
+  sheet of *Continue on another machine*, **Run on**'s menu, `filament chats continue <id>`, and the `thread`
+  tool's `action: "machines"`.
 - From a shell: `filament machines --load` (`--json` for figures), this machine and each this command line is
   connected to. An older Filament there has no figures: its line says to update it, and the rest works on.
 - **Overloaded while chats work there**: the app's Machines button wears a small orange gauge, and that machine's row in
@@ -208,7 +208,7 @@ it: **filament-servers**. One check run on every machine at once: **run-everywhe
   folder at the start of each path, such as `game/version.txt`. If either side changed after the preview, read
   the new preview before choosing again.
 - It refuses while the chat still works there, says when it changed again since you looked, and says what the folder
-  would not take. A sub-agent's copy on another machine comes back by its own apply, not Bring back.
+  would not take. A thread's copy there comes back as its branch here, not by Bring back.
 
 ## Versions
 

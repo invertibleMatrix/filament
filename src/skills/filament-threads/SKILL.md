@@ -29,7 +29,7 @@ Build, Qoder, Antigravity…) start one the same way, through Filament's tool.
 
 | Field | What it takes |
 | --- | --- |
-| `action` | read `guide` once before starting a thread, or use `filament tool-guide thread` offline. Omit for a start (`run`). `move` starts none: it offers the person to continue this chat on `machine` (skill **filament-machines**). |
+| `action` | read `guide` once before starting a thread, or use `filament tool-guide thread` offline. Omit for a start (`run`). `machines` starts none: it says which machines answer now and whether each can run the `model`, `provider` and `effort` you give (below). `move` starts none: it offers the person to continue this chat on `machine` (skill **filament-machines**). |
 | `brief` (required to start) | its first message with the role, task, lead and what to send back when |
 | `title` | its name in the left bar; left out, the brief's first line |
 | `as` | the agent it runs as, by its tag: an orchestrator (`orchestrator`, `bughunter`, or one of the person's), which leads its own workers in the thread, or one of the person's worker agents, which runs it as a Custom agent (its words and skills, in this chat's mode, whatever its card's level); `model` and `effort` then pick its backing model, else its card's models. Left out, a standard agent (a `model` naming an orchestrator starts it as one too; a plugin's agent runs once copied) |
@@ -77,11 +77,13 @@ Refused in words before the person is asked, where no answer of theirs would let
 
 ## A thread on another machine
 
-`machine` starts it on a machine paired for Filament's agents (the `agent` tool's `list_machines: true` lists them)
-that lets this one's agents run chats there (skill **filament-remote-agents**):
+`machine` starts it on a machine paired for Filament's agents that lets this one's agents run chats there (skill
+**filament-remote-agents**). Ask first with `action: "machines"` and the `model`, `provider` and `effort` you want: each
+machine's line says whether it answers, how busy it is and what that would run as there, or why it cannot.
 
-- **Its model**: the one named, else this chat's, where it answers there; never another picked quietly. A `provider`
-  is refused with `machine`: `list_models` with `machine` lists the models that answer there.
+- **Its model**: the one named, at the `provider` and `effort` named, else this chat's, where it answers there; never
+  another picked quietly. What that machine cannot run is refused in its words before anything is sent. One whose
+  Filament is older takes no `provider`: name the model alone.
 - **Its mode**: this chat's, as far as that machine lets this one's agents (Full access runs unasked only where
   **Act without asking** or **Full control** is on there). This chat's rules that refuse or ask, refused commands, second
   look, tools switched off, learning and indexing off go with it; allow rules and added folders stay here, as that

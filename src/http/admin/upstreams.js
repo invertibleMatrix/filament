@@ -6,7 +6,6 @@ import { isDeepStrictEqual } from "node:util";
 import { changeConfig } from "../../app/config-change.js";
 import { sendJson } from "../../app/pipeline/respond.js";
 import { agentsDevice, drives, readBody } from "../guards.js";
-import { heldGrant } from "../../services/devices.js";
 import { houseAuth } from "../../services/house.js";
 import { loopbackPost } from "../../services/loopback.js";
 import { closedRecord } from "../../services/records.js";
@@ -31,22 +30,9 @@ import {
 } from "../../adapters/agents/cursor-sdk.js";
 import * as qoder from "../../adapters/providers/qoder.js";
 import { testUpstream } from "../../app/upstream-test.js";
+import { agentsModels, theirChoice } from "../../app/their-models.js";
 import { dumpModelCache, probeProviderModels } from "../../adapters/providers/http.js";
 import { offlineWords } from "../../adapters/providers/filament.js";
-
-/**
- * The models another machine's agents' device reads here: those that answer, by name and label alone — never a third
- * machine's, which that machine lends to this one alone (the m-upstream hunt's), and a coding agent's only while their
- * device may use the coding agents here (`codingAgents`, or Full control): listed else, their chat on one is refused
- * (acp-turn.js), and a sub-agent sent here could be put on it (remote-agents.js `modelThere`).
- * @param {any[]} models @param {any} cfg @param {any} device  their device as it stands
- */
-export function agentsModels(models, cfg, device) {
-  const coders = heldGrant(device, "codingAgents");
-  return models
-    .filter((m) => m.answers && !isMachineUpstream(findUpstream(cfg, m.upstream)) && (coders || !isAgentUpstream(findUpstream(cfg, m.upstream))))
-    .map((m) => ({ id: m.id, ...(m.label ? { label: m.label } : {}), answers: true }));
-}
 
 /**
  * @param {any} a  the admin context
@@ -292,10 +278,12 @@ export function upstreamRoutes(a) {
           const off = /** @type {any} */ (out.upstreams)?.[u.id]?.offline;
           if (off) m.offline = off;
         }
-        // Another machine's agents read the models that answer, by name and label alone: the providers this machine
-        // keeps, and what asking them said, are the person's. A third machine's models are not theirs: that machine lends
-        // them to this one alone (the m-upstream hunt's).
-        if (agentsDevice(r.who)) return sendJson(res, 200, { models: agentsModels(out.models, cfg, /** @type {any} */ (r.who).device) });
+        // Another machine's agents read the models that answer, and who serves each only where that machine is one of
+        // the person's own (app/their-models.js): what asking a provider said stays the person's.
+        if (agentsDevice(r.who)) {
+          const { device } = /** @type {any} */ (r.who);
+          return sendJson(res, 200, { models: agentsModels(out.models, cfg, device, a.tellsProviders?.(device) ? buildFamilies(cfg, out.models) : null) });
+        }
         // The harness picks models, not ids: the catalogue folded into families with their parameters (effort,
         // speed, thinking, window), each saying whether a choice is a member id or a setting Filament applies.
         const profiles = url.searchParams.get("memory") === "1" ? bridge.profiles.all() : null;
@@ -305,6 +293,18 @@ export function upstreamRoutes(a) {
           return memory.problem ? [] : [{ ...model, memory }];
         }) : out.models;
         return sendJson(res, 200, { ...out, models, families: buildFamilies(cfg, models) });
+      },
+    ],
+    [
+      "GET",
+      "/models/choice",
+      // Which model a thread of another machine's agents would run on here, its name, provider and effort as they were
+      // said, or why none can (app/their-models.js): asked before that machine sends anything.
+      async (r) => {
+        if (!agentsDevice(r.who)) return sendJson(r.res, 403, { error: "another machine's agents ask which model a thread of theirs runs on here; this machine's own read GET /models" });
+        const { device } = /** @type {any} */ (r.who);
+        const q = (/** @type {string} */ k) => (r.url.searchParams.get(k) || "").slice(0, 300);
+        return sendJson(r.res, 200, theirChoice({ model: q("model"), provider: q("provider"), effort: q("effort"), asked: q("asked") !== "0" }, await a.modelChoices(), device, a.tellsProviders(device)));
       },
     ],
     [

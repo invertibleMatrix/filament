@@ -11,6 +11,7 @@
 import { toolGuide } from "../src/app/agent/tool-guides.js";
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -27,7 +28,7 @@ import { heardBlock } from "../src/core/watchers.js";
 import { createAgentTools } from "../src/app/agent-tools.js";
 import { PROMPT, TOOL_TEXT } from "../src/app/agent/prompt.js";
 import { createSubagentRegistry } from "../src/app/agent/subagents.js";
-import { AGENT_TOOL, CODER_WAIT_TOOL, WAIT_TOOL, agentToolFor, coderAgentToolFor, launchKey, launchesNow } from "../src/app/agent/tools.js";
+import { AGENT_TOOL, CODER_AGENT_TOOL, CODER_WAIT_TOOL, LAUNCH_KEY, WAIT_TOOL, launchesNow } from "../src/app/agent/tools.js";
 import { serverInstructions } from "../src/http/mcp.js";
 import { tellLater, untoldOf } from "../src/adapters/tools/hands.js";
 import { createAgentCardStore } from "../src/services/agent-cards.js";
@@ -65,17 +66,14 @@ const idIn = (/** @type {any} */ text) => String(/sa_[0-9a-f]{8}/.exec(String(te
 
 // (fails before: yes — a coding agent's session had no agent tool of Filament's unless its agent led a team)
 describe("Filament's agent tool for a coding agent's own chat", () => {
-  test("the tool's two kinds, never a fork, one frozen tool per offer", () => {
-    const tool = /** @type {any} */ (coderAgentToolFor({ asks: [] }));
-    assert.equal(coderAgentToolFor({ asks: [] }), tool, "the same offer sends the same tool");
+  test("the tool's two kinds, never a fork, one frozen tool", () => {
+    const tool = /** @type {any} */ (CODER_AGENT_TOOL);
     assert.ok(Object.isFrozen(tool));
     assert.equal(tool.name, "agent");
     assert.equal(tool.description, TOOL_TEXT.agent);
     // The standing prompt distinguishes the client's own helper. The tool speaks only for Filament.
     assert.match(PROMPT.coderAgent, /never pass that name to your own tool as an agent type/);
     assert.match(tool.description, /Filament sub-agent/);
-    const held = coderAgentToolFor({ asks: [], held: true });
-    assert.equal(held, tool, "the client's helper changes only its instructions");
     // (a18b) The kind field takes any tag, checked at the call: who it launches stands beside the tool.
     assert.equal(tool.input_schema.properties.subagent_type.description, TOOL_TEXT.agentKind);
     assert.ok(!("enum" in tool.input_schema.properties.subagent_type));
@@ -99,27 +97,19 @@ describe("Filament's agent tool for a coding agent's own chat", () => {
 
   // (fails before: yes — whom it may ask stood in the tool, so a saved agent named or edited changed the tool and
   // reopened the session; a18b, the lead's ruling 3 of 12-18)
-  test("with agents named beside the model: the same tool, and a list beside it that names each with its line, with the loop's words for asking", () => {
-    const tool = /** @type {any} */ (coderAgentToolFor({ asks: ASKS }));
-    assert.equal(tool, coderAgentToolFor({ asks: [] }), "the same tool whoever is named");
-    assert.equal(tool.description, TOOL_TEXT.agent);
-    assert.ok(tool.description.length < 2048, "whole where a client cuts a long description");
-    assert.notEqual(tool, agentToolFor(), "the loop's and the coding agent's are two tools");
+  test("with agents named beside the model: a list beside the tool names each with its line, with the loop's words for asking", () => {
     const list = launchesWords({ asks: ASKS });
     assert.equal(list, `<filament-context kind="${LAUNCHES_BLOCK}">\n${launchesNow({ asks: ASKS }, "Filament's file and shell tools")}\n${PROMPT.askFirst}\n${PROMPT.agentAsk}\n</filament-context>`);
     assert.ok(list.includes(`\nSaved agents you may ask, by tag: ${LINES}\n`), "every agent named, each with its line and level");
     assert.ok(!launchesWords({ asks: [] }).includes(PROMPT.askFirst) && !launchesWords({ asks: [] }).includes(PROMPT.agentAsk), "nobody named: no words for asking");
-    assert.doesNotMatch(launchesWords({ asks: [] }), /[Mm]achine/, "a tool that takes no machine: none said");
+    assert.doesNotMatch(launchesWords({ asks: [] }), /[Mm]achine/, "a chat that sends nothing to a machine: none said");
     assert.match(launchesWords({ asks: [], machines: true, paired: [] }), /\nNo machine is paired for Filament's agents now\.\n/);
-    assert.match(launchesWords({ asks: [], machines: true, paired: ["Mac"] }), /\nMachines paired for Filament's agents \(machine\): Mac\.\n/);
+    assert.match(launchesWords({ asks: [], machines: true, paired: ["Mac"] }), /\nMachines paired for Filament's agents, for a thread or a background command there \(machine\): Mac\.\n/);
   });
 
   test("its wait says its reports come with the answer; the session's word is its tool's", () => {
     assert.deepEqual([CODER_WAIT_TOOL.name, CODER_WAIT_TOOL.description, CODER_WAIT_TOOL.input_schema], ["wait", TOOL_TEXT.coderWait, WAIT_TOOL.input_schema]);
-    const keys = [launchKey({ asks: [] }), launchKey({ asks: ASKS }), launchKey({ asks: [ASKS[1], ASKS[0]] }), launchKey({ asks: [{ ...ASKS[0], goodFor: "Other." }, ASKS[1]] }), launchKey({ asks: ASKS, paired: ["Mac"] })];
-    assert.equal(new Set(keys).size, 1, "who is named, their order and their lines move no tool, so no word");
-    assert.ok(/^[0-9a-f]{16}$/.test(keys[0]), "never none: the tool stands whatever the session names (E23-D8)");
-    assert.notEqual(launchKey({ asks: [], machines: true }), keys[0], "machine on the tool is another tool, and another word");
+    assert.equal(LAUNCH_KEY, createHash("sha256").update(JSON.stringify(CODER_AGENT_TOOL)).digest("hex").slice(0, 16), "one word, of the tool's bytes: who is named moves neither");
   });
 });
 
@@ -149,7 +139,7 @@ describe("the words that stand in the agent's session", () => {
     // (fails before: yes — the review of 11-08: "as the envelope tool says" pointed at a tool whose words say a result
     // waits sealed, false in a chat that takes results whole, subagents.envelopes)
     assert.match(PROMPT.coderAgentRules, /^A report or an answer reaches you as a message from Filament, or waits sealed for its envelope tool where Filament's line says so\./);
-    assert.match(/** @type {any} */ (coderAgentToolFor({ asks: [] })).input_schema.properties.run_in_background.description, /True for concurrent launches.*Default false waits for report/);
+    assert.match(/** @type {any} */ (CODER_AGENT_TOOL).input_schema.properties.run_in_background.description, /True for concurrent launches.*Default false waits for report/);
     assert.match(toolGuide("agent", { coder: true, machines: false }) || "", /Background reports arrive as messages or sealed envelopes/);
     const model = launchWords({});
     assert.ok(!model.includes(PROMPT.agentAsk) && !model.includes(PROMPT.askFirst), "the words for asking stand in the list's block");
@@ -209,8 +199,7 @@ describe("the tools a session is given", () => {
     const list = tools.list({ ...at, launch: true });
     // The envelope tool beside the wait (HarnessV4_Envelopes_Plan EN3).
     assert.deepEqual(list.map((t) => t.name), ["agent", "wait", "envelope"]);
-    // A plain chat's: with machine, whatever is paired (a18b).
-    const offered = /** @type {any} */ (coderAgentToolFor({ ...now, machines: true }));
+    const offered = /** @type {any} */ (CODER_AGENT_TOOL);
     assert.deepEqual([list[0].description, list[0].inputSchema, list[1].description, list[2].description], [offered.description, offered.input_schema, TOOL_TEXT.coderWait, TOOL_TEXT.envelope]);
     // With the task graph, the graph's tool and Filament's checklist come first (the owner's tool plan of 11-08).
     assert.deepEqual(tools.list({ ...at, launch: true, graph: true }).map((t) => t.name), ["tasks", "checklist", "agent", "wait", "envelope"]);
@@ -219,7 +208,7 @@ describe("the tools a session is given", () => {
     now.asks = [];
     // (fails before: yes — HarnessV4_Tasks E23-D8: with nothing named the session lost the tool)
     assert.deepEqual(tools.list({ ...at, launch: true }).map((t) => t.name), ["agent", "wait", "envelope"], "with nobody named it stands: a launch runs on the agent's own model where nothing else names one");
-    assert.equal(tools.list({ ...at, launch: true })[0].description, /** @type {any} */ (coderAgentToolFor({ asks: [], machines: true })).description);
+    assert.equal(tools.list({ ...at, launch: true })[0].description, /** @type {any} */ (CODER_AGENT_TOOL).description);
   });
 
   test("its calls go to the turn that holds the door, with the agent's patience; with none, in words; there is no worker tool", async () => {
@@ -697,7 +686,7 @@ describe("through the app", () => {
     const listed = await toolsAt(first.mcpUrl);
     const names = listed.map((/** @type {any} */ x) => x.name);
     assert.ok(names.includes("agent") && names.includes("wait") && !names.includes("worker"), names.join(", "));
-    assert.equal(listed.find((/** @type {any} */ x) => x.name === "agent").description, `${TOOL_TEXT.agent} ${TOOL_TEXT.agentMachine}`, "its tool identifies Filament without repeating the client rule");
+    assert.equal(listed.find((/** @type {any} */ x) => x.name === "agent").description, TOOL_TEXT.agent, "its tool identifies Filament without repeating the client rule");
     // (fails before: yes — Claude Code holds a server's tools by name until the model looks one up, and held these so)
     // Every tool of Filament's loads whole, in the words that client reads (n7, k4: TL-03), as the loop offers every tool
     // in its requests: the visuals, the artifact, the Space, the team, thread and flow tools and the browser too (k4).
@@ -917,7 +906,7 @@ describe("through the app", () => {
     try {
       await whole(id, "plain fifth");
       const fifth = /** @type {any} */ (promptWith("plain fifth")).prompt;
-      assert.ok(fifth.startsWith(`${UPDATE_HEAD}\n\n<filament-context kind="${LAUNCHES_BLOCK}">`) && fifth.includes("\nMachines paired for Filament's agents (machine): Mac.\n"), fifth);
+      assert.ok(fifth.startsWith(`${UPDATE_HEAD}\n\n<filament-context kind="${LAUNCHES_BLOCK}">`) && fifth.includes("\nMachines paired for Filament's agents, for a thread or a background command there (machine): Mac.\n"), fifth);
     } finally {
       keep([]);
     }
@@ -1042,7 +1031,7 @@ describe("the tool through Codex and through Cursor's SDK", () => {
   const handed = (text) => {
     const offer = now.gone ? null : { asks: now.asks };
     const body = { model: "m", max_tokens: 100, messages: [{ role: "user", content: text }] };
-    return { body, context: agentContext({ format: "anthropic", body, graph: false, launch: offer }), toolsAt: { chain: "c1", turn: "t1", graph: false, team: false, launch: offer ? launchKey(offer) : "" } };
+    return { body, context: agentContext({ format: "anthropic", body, graph: false, launch: offer }), toolsAt: { chain: "c1", turn: "t1", graph: false, team: false, launch: offer ? LAUNCH_KEY : "" } };
   };
   before(() => {
     dir = mkdtempSync(join(tmpdir(), "filament-coder-launch-bridges-"));

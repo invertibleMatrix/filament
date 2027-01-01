@@ -122,7 +122,7 @@ export function startAnatomy({ cfg, eff, cwd, projectId, text = "", memory = nul
   const wordsOnly = loop && !!engine.model && modelCapsFor(cfg, engine.model)?.tools?.available === false;
   // Its tools take machine as the turn's do, a fact of the chat and not of what is paired (a18b); who its agent tool
   // launches is its prompt's, as the turn says it: none paired where the caller names none (`paired`).
-  const machines = !wordsOnly && (!off.includes("agent") || !off.includes("bash_background") || !off.includes(THREAD));
+  const machines = !wordsOnly && (!off.includes("bash_background") || !off.includes(THREAD));
   const launches = off.includes("agent") ? "" : launchesNow({ asks, places, only, machines: machines ? paired ?? [] : null }, "your tools");
   const skillOn = !!skillsBase && !wordsOnly && !sendOff.includes(SKILL_TOOL_NAME) && skillsBase.skills.length + (skillsBase.library?.length ?? 0) > 0;
   const skillsSaid = card ? cardSkills?.(card, loop ? skillOn : true) || "" : "";

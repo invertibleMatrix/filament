@@ -107,7 +107,7 @@ test("a name two machines share finds neither, and says each by its id and its a
     assert.equal(machines.find("Nowhere", { agents: true }), null, "a name no machine has is still none");
     assert.equal(machines.find("Studio", { agents: false }), null, "none is kept so for the person");
     assert.equal(machines.find(B, { agents: true })?.url, atB);
-    await assert.rejects(createRemoteAgents({ machines }).modelsText("Studio"), (/** @type {any} */ e) => e.message === words("Studio"));
+    await assert.rejects(createRemoteAgents({ machines }).machinesText({ machine: "Studio" }), (/** @type {any} */ e) => e.message === words("Studio"));
     // Its models added by that name: refused as a name that finds no machine is, a 400, in the same words.
     const providers = createProviders({ config: /** @type {any} */ ({ get: () => ({}) }), machines });
     assert.throws(() => providers.add({ type: "filament", machine: "Studio" }), (/** @type {any} */ e) => e.status === 400 && e.message === words("Studio"));

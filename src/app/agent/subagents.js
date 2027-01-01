@@ -51,7 +51,7 @@ import { findingsOf, mergeFindings, mergedWords } from "../../core/findings.js";
 import { bothCards, cardServers, givesServer } from "../../core/card-mcp.js";
 import { cardWriters, onlyWorkers } from "../../core/meta-words.js";
 import { callLog } from "../../core/messages.js";
-import { callLines, isCommandNote, kindOfName, pathsWritten, toolsOfTurn } from "../../core/tool-vocab.js";
+import { callLines, kindOfName, pathsWritten, toolsOfTurn } from "../../core/tool-vocab.js";
 import { wireFormatOf } from "../../core/turn-adapter.js";
 import { cutReportOfRun } from "../../core/run-work.js";
 import { isArtifactName } from "../../core/artifacts.js";
@@ -74,14 +74,14 @@ import { CODEX_SPEEDS, SUBAGENT_EFFORTS, isAgentUpstream, isMachineUpstream } fr
 import { orderFor } from "../../core/account-priority.js";
 import { agentKey } from "../../core/catalogues.js";
 import { takesCodexSpeed } from "../../core/model-caps.js";
-import { changeSource, heldInChange } from "../sessions/changes-view.js";
+import { changeSource } from "../sessions/changes-view.js";
 import { AGENT_CACHE_MS, workerCacheNow } from "../sessions/cache-clock.js";
 import { sideLineMostNow, sideLineMostOf, sideLineOf, summaryHead, summaryLead, summaryOfReply } from "../sessions/compaction.js";
 import { ASSUMED_WINDOW, FORK_SUMMARY_INSTRUCTION } from "../sessions/compactor.js";
 import { IDLE_COMPACT_MIN_TOKENS, createIdleCompactor } from "../sessions/idle-compact.js";
 import { sessionWindowFor } from "../../core/model-families.js";
 import { workerCompare, workerDiff, workerFiles, workerMarks } from "../worktree-apply.js";
-import { CHOICES, DEPENDENCY_DIRS, MARK_KEPT_MS, appliedCommit, applyTaskWork, compareApply, copyFacts, copyHeldBy, copyHoldsPath, fetchLfsFile, foundWhole, previewApply, writtenIn, captureTaskWork, changedFiles, diffTaskWork, dropMarkHold, dropTaskRefs, endBatch, folderSnapshot, holdMarkedWork, holdCopyCommit, dropCopyCommit, joinBatch, keepTaskWork, letGoHelpers, markApplied, markHolds, markUnsaved, notApplied, openBatch, openCheckTree, openTaskWorktree, patchRecorded, pruneTaskWorktrees, rebaseMarks, rebaseTaskWork, releaseTaskWorktree, reposOf, resetLane, reviveTaskWorktree, taskRefs, taskWorktreePath, unholdMarkedWork, untilCopyFree, widenFor } from "../../adapters/git/worktree.js";
+import { CHOICES, DEPENDENCY_DIRS, MARK_KEPT_MS, appliedCommit, applyTaskWork, compareApply, copyFacts, copyHeldBy, copyHoldsPath, fetchLfsFile, foundWhole, previewApply, writtenIn, captureTaskWork, changedFiles, diffTaskWork, dropMarkHold, dropTaskRefs, endBatch, folderSnapshot, holdMarkedWork, dropCopyCommit, joinBatch, keepTaskWork, letGoHelpers, markApplied, markHolds, markUnsaved, notApplied, openBatch, openCheckTree, openTaskWorktree, patchRecorded, pruneTaskWorktrees, rebaseMarks, rebaseTaskWork, releaseTaskWorktree, reposOf, resetLane, reviveTaskWorktree, taskRefs, taskWorktreePath, unholdMarkedWork, untilCopyFree, widenFor } from "../../adapters/git/worktree.js";
 import { sparseWords, widenedWords } from "../../adapters/git/sparse.js";
 import { patchHolds } from "../../adapters/tools/patch-hands.js";
 import { cliCommand } from "./environment.js";
@@ -91,11 +91,10 @@ import { copyKind, launchPaths, workspaceKind, workspaceSetting, WORKSPACES } fr
 import { hooksFor } from "./hooks.js";
 import { repoOf, repoPlaceOf, snapshotExists } from "../../adapters/git/snapshot.js";
 import { verificationCopy } from "../../adapters/git/verification-copy.js";
-import { FILAMENT, whoseStop } from "../../core/relay-words.js";
+import { whoseStop } from "../../core/relay-words.js";
 import { applyPrefix } from "./profile.js";
 import { SIDE_BY_SIDE, WRITING_HANDS } from "./loop.js";
 import { FOREGROUND_SHELLS, handsIn, launchKinds, madeChange, permissionMode, workerFor } from "./tools.js";
-import { PERMISSION_MODES } from "./prompt.js";
 import { RETRY_TRIES, withRetries } from "../../core/retry.js";
 import { OUT_HOLD_MS, causeWords, holdWords, saysBalanceGone } from "../../core/provider-cause.js";
 import { CHECK_MAX, checkCommandsProblem, checkedRefusal, grantsHit, grantsNote, grantsOf, grantsRefusal, launchWords, refusalWords, runRefusal, withCardRuns } from "./grants.js";
@@ -106,9 +105,9 @@ import { namesOutside } from "../agent-permits.js";
 import { onEndShown, runOwnCommand, runningShells, safeEnv, stopShell, tellLater } from "../../adapters/tools/hands.js";
 import { pastedFor } from "../../adapters/tools/passed-env.js";
 import { SUBJECT_CHARS, envelopeLine, isLetter, openedText, subjectOf } from "./envelopes.js";
-import { ANSWERED_THERE, SEND_COPY, UNREACHABLE_AFTER_MS, UNREACHABLE_AGAIN_MS, createRemoteAgents, fencedThere, sendsKept, unreachableWords, wordsThere } from "./remote-agents.js";
+import { fencedThere, wordsThere } from "./remote-agents.js";
 import { addressWords, pathWords, unnoticed } from "../../core/notices.js";
-import { cardWaitMs, unansweredText, unansweredWhy } from "../../core/card-wait.js";
+import { cardWaitMs, unansweredText } from "../../core/card-wait.js";
 import { answeredAs } from "../../core/answering-model.js";
 import { countedAs } from "../../services/token-calib.js";
 import { convoChars, registryCensus } from "../../services/memory-log.js";
@@ -116,7 +115,6 @@ import { atRestOf, restConvo } from "./resting-convo.js";
 import { createWorkerChoices } from "./worker-choice.js";
 import { ONE_AT_A_TIME_WORDS, createHolds, heldWords } from "./held-launch.js";
 import { WORD_ABOUTS } from "../sessions/wake.js";
-import { listOf } from "../../core/lists.js";
 import { declinedOf, declinedSaid, SummaryRefusal } from "../../core/failure.js";
 
 /** A message's exchange, kept when it names one. @param {{ exchange?: number }} d */
@@ -184,46 +182,12 @@ const reportOf = (o, none) => `${otherModelLine(o)}${reportWords(o, none)}`;
  * @param {{ remote?: { machine: { name: string } } | null }} sa @param {Outcome} o @param {string} none
  */
 const reportIn = (sa, o, none) => (sa.remote && o.report ? `${otherModelLine(o)}${fencedThere(sa.remote.machine.name, reportWords(o, none))}` : reportOf(o, none));
-/**
- * A tool call's card as another machine's run sends it, as this machine's card draws it: its kind, title and subject, in
- * words that open no notice of Filament's (core/notices.js; the xf-words hunt's). @param {any} c
- */
-const cardThere = (c) => ({ kind: thereWord(c?.kind, NAME_THERE), title: thereWord(c?.title), subject: thereWord(c?.subject), ...(c?.said ? { said: thereWord(c.said) } : {}) });
-/** How long a call's name, id or card kind from another machine is drawn here. */
-const NAME_THERE = 100;
-/**
- * Another machine's word on a card here: no notice of Filament's in it, CARD_CHARS at most, or `n` (the swarm's review of
- * 11-10: a call's words there ran as long as that machine sent them). Made one line first, the notice looked for in what
- * the card draws. @param {unknown} s @param {number} [n]
- */
-function thereWord(s, n = CARD_CHARS) {
-  return unnoticed(clip(s, n));
-}
-/** The flags of a tool call's end a card draws (labels.js `endTool`). */
-const END_FLAGS = Object.freeze(["refused", "declined", "vetoed", "stopped", "notRun"]);
-/**
- * A tool call's end as another machine's run sends it, with the fields this machine's card draws alone — each a word, a
- * number or a flag —: none names a request, a picture, a file or a shell of this machine's. @param {any} e
- */
-const toolEndThere = (e) => {
-  /** @type {Record<string, unknown>} */
-  const out = { id: thereWord(e.id, NAME_THERE), name: thereWord(e.name, NAME_THERE) };
-  if (typeof e.ok === "boolean") out.ok = e.ok;
-  for (const k of ["ms", "chars", "exitCode"]) if (typeof e[k] === "number" && Number.isFinite(e[k])) out[k] = e[k];
-  for (const k of ["preview", "reason"]) if (typeof e[k] === "string" && e[k]) out[k] = thereWord(e[k]);
-  if (isCommandNote(e.commandNote)) out.commandNote = e.commandNote;
-  for (const k of END_FLAGS) if (e[k] === true) out[k] = true;
-  if (e.card) out.card = cardThere(e.card);
-  return out;
-};
 /** How often the registry looks again for room while a worker waits for a slot (team_v2_plan §5.7), ms. */
 const SLOT_LOOK_MS = 15_000;
 /** How seldom a session's waiting work is read against its folder outside a turn's end (`settleWaiting`), ms. */
 const SETTLE_EVERY_MS = 30_000;
-/** How long after a session's kept threads could not be read they are read again (`recall`), ms; and how many reads a
- *  start makes of a chat that owes a turn on another machine its stop (`recallCut`). */
+/** How long after a session's kept threads could not be read they are read again (`recall`), ms. */
 const RECALL_AGAIN_MS = 30_000;
-const RECALL_TRIES = 5;
 /** Sub-agents the registry holds, conversations included, for follow-ups and the viewer; the oldest ended go first. */
 const MAX_KEPT = 100;
 /**
@@ -412,11 +376,10 @@ const sinceBlock = (v, r, w) =>
  *   the session's completed turns composed in a form (a fold, or whole) and rendered as text, locally (no model call); beside
  *   them, where asked, the turn running now, and for a later look only what came since (app/sessions/service.js
  *   `contextView`); a change it hands is read apart (`changes`)
- * @property {(chainId: string, source: string, o: { folder: string | null, snapshot?: import("../sessions/changes-view.js").Snapshot | null }) => Promise<import("../sessions/changes-view.js").ChangesView>} [changes]
+ * @property {(chainId: string, source: string, o: { folder: string | null }) => Promise<import("../sessions/changes-view.js").ChangesView>} [changes]
  *   the change a launch or a follow-up hands its sub-agent, as a patch — whether or not the session's record can be
  *   read: what is uncommitted and a range need git alone, in the session's folder or else `folder`, the one it was
- *   launched from; a copy's, as `snapshot`, the copy sent to another machine, holds it (app/sessions/service.js
- *   `handedChanges`)
+ *   launched from (app/sessions/service.js `handedChanges`)
  * @property {(chainId: string, o: { messages: any[] | null, model: string | null }) => Promise<WindowView | null>} [windowView]
  *   the main agent's context window as it stands (the view `window`): from the loop's request where one is live
  *   (`messages`), else rebuilt from the archive and the run's log, fit to half the reader's window
@@ -502,10 +465,9 @@ const sinceBlock = (v, r, w) =>
  * @property {(chainId: string) => boolean} [notOwn]  whether those are another person's, not of a machine of the person's own
  * @property {(chainId: string) => { toolsOff: readonly string[], servers: readonly string[] | null } | null} [heldTo]
  *   the card of another machine's sub-agent whose chat it is (core/meta-words.js `heldToOf`): its own are held to it too
- *   (`meta.agentDevice`), or one up its line — the chat it was made from, forked from, or runs a team beside: it sends
- *   nothing to a machine of this Filament's (`AGENTS_CHAT_MACHINES`)
- * @property {(chainId: string) => boolean} [visitorsChat]  whether the chat is a website visitor's (services/embed.js): it
- *   sends nothing to a machine of this Filament's, and its visitor's words name no saved agent its card does not
+ *   (`meta.agentDevice`), or one up its line — the chat it was made from, forked from, or runs a team beside: it starts
+ *   nothing on a machine of this Filament's
+ * @property {(chainId: string) => boolean} [visitorsChat]  whether the chat is a website visitor's (services/embed.js): its visitor's words name no saved agent its card does not
  * @property {(chainId: string) => boolean} [agentsAsk]  whether the chat is such a chat whose agents' device may not run
  *   without asking here (its grant `unasked` off, read as it stands): Filament runs no command of theirs on its own — no
  *   command task, no check (`AGENTS_ASK`)
@@ -736,13 +698,6 @@ const lastAppliedOf = (w) => {
 export const MARK_UNDO_MS = 24 * 3600_000;
 /** How long an exchange's end waits before it tries again to capture work its first try could not (`closeWork`). */
 export const CAPTURE_AGAIN_MS = 1000;
-/** How long what a sub-agent changed in its copy on another machine may take to come back: a large change, slowly. */
-const BRING_BACK_MS = 60 * 60_000;
-/**
- * How long a bring back cut short waits before each next try (`bringBack`): about half an hour in all, the while its copy
- * there is kept for its chat after a turn (services/copies.js `GRACE_MS`). Past them, its next exchange's end tries.
- */
-export const BACK_AGAIN_MS = Object.freeze([60_000, 2 * 60_000, 4 * 60_000, 8 * 60_000, 15 * 60_000]);
 /**
  * How long a deleted chat's helper whose work could not be captured waits before its capture is tried again, the first
  * time (`saveLater`); each try after waits twice as long as the one before, `SAVE_AGAIN_MAX_MS` at most.
@@ -1008,8 +963,7 @@ const actedBy = (sa, e) => {
  * @property {Hunted} [hunted]  that task as the graph held it at the launch (11-02): its report names it after a
  *   restart, and a task its finding names hangs off it
  * @property {Looks} [looks]  one that only reads: the graph task whose check it may run (x20, run_check)
- * @property {import("./remote-agents.js").RemoteChat} [remote]  one launched on another machine (the remote-agents plan's
- *   s-launch): its chat there, which a follow-up goes on in after a restart too
+ * @property {KeptThere} [remote]  one an earlier Filament launched on another machine
  */
 /**
  * @typedef {object} Hunted  the graph task a Hunter was fired from, as the graph held it at the launch (11-02)
@@ -1364,8 +1318,7 @@ const heldKept = (v) => (Number(v?.tokens) > 0 ? { held: { tokens: Number(v.toke
  *   exchange's, so a follow-up's task shows (HarnessV3-Launch RD-D5)
  * @property {SubagentOrigin} by  who started it (a follow-up may come from someone other than the launcher)
  * @property {string | null} runId  the host request's id (its run in the run log)
- * @property {string} [mirror]  one on another machine: the run here that shows its turn there (`mirrorRun`) — never
- *   `runId`, which a stop or a message steers into
+ * @property {string} [mirror]  one an earlier Filament ran on another machine: the run here that shows its turn there
  * @property {string} status
  * @property {number} startedAt
  * @property {number | null} endedAt
@@ -1480,11 +1433,11 @@ const heldKept = (v) => (Number(v?.tokens) > 0 ? { held: { tokens: Number(v.toke
  * @property {string | null} [chose]  its launch's words on its choice of model, said in the launch's answer; null where
  *   the launch named none. Never kept
  * @property {string} description
- * @property {string} cwd  the folder it works in — on its machine, for one launched on another (`remote`)
+ * @property {string} cwd  the folder it works in
  * @property {string} [worktreeSet]  the set it reads or starts its own copy from
  * @property {true} [sharedSet]  this editing worker was explicitly given the chat or flow folder
- * @property {import("./remote-agents.js").RemoteChat} [remote]  one launched on another machine (the remote-agents plan's
- *   s-launch): the machine, the folder there and its chat there, which each of its exchanges is a turn of
+ * @property {KeptThere} [remote]  one an earlier Filament launched on another machine: where it worked. It is kept to
+ *   read, and its change that came back to apply; it is asked nothing more
  * @property {import("../../core/signs.js").WorkerFiles | null} files  what its task says of its files, when it says
  * @property {import("./grants.js").Grants | null} grants  what its brief and its card let it run without anyone's answer
  *   — only where it works in a worktree of its own (`hostOf`), and kept with its thread (HarnessV3-TaskGraph-v2 TG2-D44,
@@ -1558,16 +1511,14 @@ const heldKept = (v) => (Number(v?.tokens) > 0 ? { held: { tokens: Number(v.toke
  *   one for that. An apply that stands ends it
  * @property {number} folderBacks  how often the folder's check sent its change back to it since its last apply stood:
  *   twice at most
- * @property {{ parent: LaunchParent | null, finished: HostFinish | null, wrote: boolean, acted?: boolean, toolCalls: number, abort: AbortController, messages: any[] | null, detached: "report" | "aside" | null, unhook: (() => void) | null, onDetach: ((how: "report" | "aside" | "away") => void) | null, progress: Progress, window: { window: number | null, usable: number | null } | null, held: { text: string, from: string }[], asking: { settle: (answer: import("./loop.js").AskAnswer | null) => void, n: number, remote?: string, kind?: "permission" | "question", options?: string[], words?: false } | null, stoppedBy: string | null, stopAsked?: string | null, overtaken?: boolean, shells: Map<string, string>, ran: { command: string, exit: number | null }[], progressAt: number, progressDue: boolean, watch: import("../../core/watch.js").WatchState | null, convo?: any[] | null } | null} run
+ * @property {{ parent: LaunchParent | null, finished: HostFinish | null, wrote: boolean, acted?: boolean, toolCalls: number, abort: AbortController, messages: any[] | null, detached: "report" | "aside" | null, unhook: (() => void) | null, onDetach: ((how: "report" | "aside") => void) | null, progress: Progress, window: { window: number | null, usable: number | null } | null, held: { text: string, from: string }[], asking: { settle: (answer: import("./loop.js").AskAnswer | null) => void, n: number, remote?: string, kind?: "permission" | "question", options?: string[], words?: false } | null, stoppedBy: string | null, stopAsked?: string | null, overtaken?: boolean, shells: Map<string, string>, ran: { command: string, exit: number | null }[], progressAt: number, progressDue: boolean, watch: import("../../core/watch.js").WatchState | null, convo?: any[] | null } | null} run
  *   `detached`: the developer freed the launching call from it (BUG-12 Detach); `unhook` lets go of the launching turn's
- *   stop and hang-up; `onDetach` answers a foreground launch's waiting call — sent to the background by the developer,
- *   or `away`: its machine does not answer, and nobody knows when it will (`remoteTurn`)
+ *   stop and hang-up; `onDetach` answers a foreground launch's waiting call, sent to the background by the developer
  *   `convo`: its loop's conversation as it goes, from turn.js (`runConvo`): its edit cards read their changes there
  *   `messages`: what the exchange composed — a fork's host runs on exactly these
  *   `progress`: how its run goes, from its events; `window`: its run's context window, as its loop measured it;
  *   `held`: messages sent before its run existed, steered into the run once it does; `asking`: the developer's answer
- *   its call waits for — the person's press alone, for what its chat on another machine asks there (`remote`, that
- *   machine's name; s-asks); `stoppedBy`: whose stop cut its request, when no run of it could take the stop; `stopAsked`: whose stop was asked, whatever ended the run, and `overtaken` once Filament's own stop ended it first (x55);
+ *   its call waits for; `stoppedBy`: whose stop cut its request, when no run of it could take the stop; `stopAsked`: whose stop was asked, whatever ended the run, and `overtaken` once Filament's own stop ended it first (x55);
  *   `shells`: its commands still running, by call; `ran`: the commands it ran to their end, with their exits — a graph
  *   task's record, read from its run's events, never from its words; `progressAt`: when its progress last reached the
  *   events feed, and `progressDue`: a later send of it is set; `watch`: what its run wrote and ran, as a turn's
@@ -1913,7 +1864,7 @@ const askedStop = (o) => o?.stoppedBy === "lead" || o?.stoppedBy === "agent";
  * What a stop of the agent tool's cannot carry (ag-stop): every field of a launch, a follow-up, an apply or a list, in
  * the order the tool gives them. Its call's own line (`description`) and `run_in_background` say nothing to refuse.
  */
-const STOP_ALONE = Object.freeze(["prompt", "subagent_type", "saved_agent", ...MODEL_FIELDS, "apply_changes", "overlap", "reason", "mark_applied", "sync", "task", "context", "changes", "check", "list_models", "machine", "cwd", "list_machines"]);
+const STOP_ALONE = Object.freeze(["prompt", "subagent_type", "saved_agent", ...MODEL_FIELDS, "apply_changes", "overlap", "reason", "mark_applied", "sync", "task", "context", "changes", "check", "list_models"]);
 /**
  * How a run's compaction was made, in the words of the lead's watch: the loop's recovery from a provider's refusal, the
  * developer's Compact, or the compaction line — with the model that wrote the summary when the event names one.
@@ -2376,140 +2327,21 @@ function withUserText(convo, text) {
   return out;
 }
 
+/** What a call that names another machine hears: sub-agents run on this one, and threads on any. */
+export const NO_MACHINE =
+  "sub-agents run on this machine alone: for work on another, start a thread there with the thread tool's machine (its action machines says which answer and what each can run)";
 /**
- * The blocks of a sub-agent's user messages, in order: what its chat on another machine reads, and counts (`held`).
- * @param {any[]} messages
+ * What is kept of a sub-agent an earlier Filament launched on another machine (until 0.9.99): the machine, its folder
+ * and its chat there, the run of that chat's newest turn, and the copy of the project made there for it.
+ * @typedef {{ machine: { id: string, name: string }, cwd: string, chat: string | null, run: string | null, fixed?: string,
+ *   copy?: { id: string, project: string, commit: string, set?: any, keeps?: number } }} KeptThere
  */
-const userBlocks = (messages) => messages.flatMap((m) => (m?.role !== "user" ? [] : Array.isArray(m.content) ? m.content : [{ type: "text", text: String(m.content ?? "") }]));
-
-/**
- * What of a sub-agent's messages its chat on another machine has not read: the blocks of its user messages past the
- * `held` it read — all of them, its brief and task with them, until a turn of it began there; a follow-up's words, with
- * those of a turn refused before it began. Where it read them all — a retry of the question its turn failed on —, its
- * last user message again, whole. Words, and pictures or documents carried whole, the blocks that machine takes from
- * another's agents (http/admin/remote.js `plainBlock`).
- * @param {any[]} messages  this exchange's @param {number} held
- */
-function remoteContent(messages, held) {
-  const all = userBlocks(messages);
-  const last = messages.findLast((m) => m?.role === "user");
-  const unread = all.length > held ? all.slice(held) : userBlocks(last ? [last] : []);
-  return unread.filter((b) => b?.type === "text" || ((b?.type === "image" || b?.type === "document") && b.source?.type === "base64"));
-}
-
-/**
- * Why a chat another machine's agents started — or one up its line — sends no sub-agent to a machine of this Filament's
- * and lists none: those agents would work there as this Filament's own.
- */
-export const AGENTS_CHAT_MACHINES =
-  "this chat was started by another machine's agents: a sub-agent goes to a machine of this Filament's, and its machines are listed, only from a chat of this machine's person — leave machine and list_machines out";
-/** Why a chat of a website's visitor (services/embed.js) sends no sub-agent to a machine of this Filament's and lists none. */
-export const VISITORS_CHAT_MACHINES = "this chat is a website visitor's: its sub-agents run here, on this machine — leave machine and list_machines out";
 /**
  * Why Filament runs no command of a chat another machine's agents started on its own (`agentsAsk`), as a planner's
  * refusal begins: their commands ask first here, and a command task or a check has nobody to ask.
  */
 export const AGENTS_ASK =
   "another machine's agents started this chat, and their commands here ask first (\"Act without asking\" is off for their machine in this machine's Settings › Machines)";
-
-/**
- * Why the agent's call may not send its sub-agent to another machine, in words; "" where it may: a follow-up goes on
- * where its launch ran, and what stays on this machine stays — a saved agent, a graph task's helper, a provider of this
- * machine's, a view of this chat or a fork of its request. @param {any} input @param {string} followed
- */
-const remoteRefusal = (input, followed) => {
-  const view = String(input?.context ?? "").trim();
-  if (followed) return "a follow-up goes on where its launch ran — leave machine out";
-  if (String(input?.saved_agent ?? "").trim()) return "a saved agent runs on this machine — leave saved_agent out, or machine";
-  if (String(input?.task ?? "").trim()) return "a graph task's helper works on this machine — leave task out, or machine";
-  if (String(input?.provider ?? "").trim()) return "provider names one of this machine's providers — name the model as that machine lists it (list_models with machine), and leave provider out";
-  if (input?.check != null) return "check runs in a local worktree on this machine — leave check out, or machine";
-  if (view && view !== "none") return `a sub-agent on another machine starts from its brief alone: ${view === "fork" ? "a fork copies this chat's request" : "a view of this chat"} stays on this machine — leave context out`;
-  return "";
-};
-
-/** How much of a command asked to run on another machine its ask here shows, whole for any command a person reads. */
-const ASKED_COMMAND_THERE = 20_000;
-/**
- * The events of a turn on another machine that its run here carries (`mirrorRun`): what its rounds are drawn from —
- * its words, its calls and their output, its plan, its state, its compactions, its hooks, a budget's stop, an output
- * cut, its coding agent's notices and Filament's notes.
- */
-const MIRRORED = new Set(["round-start", "round-thinking", "round-text", "tool-start", "tool-output", "tool-end", "tool-errors", "plan", "turn-state", "compacting", "compaction", "notice", "agent-notice", "budget", "output-cut", "hook", "hooks", "window", "held"]);
-/**
- * How the events of a turn on another machine read in its run here (`mirrorRun`), one after another: those it carries
- * (`MIRRORED`), else null. Its blocks of words go on from those an earlier run there of the same exchange left (an
- * answer's resumed turn, the turn a follow-up's settled pause resumed): as a new run there begins, the block open here
- * ends (`endBlock`), and each of its rounds says where its own begin (`blocksBefore`) counted from the blocks held here
- * then (`held`). A run whose rounds start again from 1 is numbered on from the last round shown, so two runs there never
- * share one round here (the review of s2e); a resumed turn's, which go on from its paused round, keep theirs.
- * @param {{ endBlock: () => void, held: () => number }} words
- * @returns {(e: any) => any}
- */
-export function mirrorEvents({ endBlock, held }) {
-  /** The run there its events come from now, the blocks held here before its own, and what its rounds move by here. */
-  let there = /** @type {string | null} */ (null);
-  let base = 0;
-  let rounds = 0;
-  /** Whether that run's first round is still to come; the last round shown here. */
-  let fresh = false;
-  let last = 0;
-  return (e) => {
-    if (!e || typeof e !== "object") return null;
-    const from = e.runId ? String(e.runId) : null;
-    if (from && from !== there) {
-      if (there) endBlock();
-      there = from;
-      base = held();
-      fresh = true;
-    }
-    if (!MIRRORED.has(e.type)) return null;
-    if (fresh && Number.isInteger(e.round)) {
-      fresh = false;
-      rounds = e.round > last ? 0 : last;
-    }
-    const round = Number.isInteger(e.round) ? e.round + rounds : null;
-    if (round != null) last = Math.max(last, round);
-    return {
-      ...e,
-      ...(round != null ? { round } : {}),
-      ...(e.type === "round-start" && Number.isInteger(e.blocksBefore) ? { blocksBefore: e.blocksBefore + base } : {}),
-    };
-  };
-}
-/**
- * What a sub-agent's chat on another machine asks the person there, as its ask here (`ask`, the remote-agents plan's
- * s-asks): its words name the machine and who asks there — its chat, its coding agent, a sub-agent of it —, a command
- * whole and redacted, line by line as it would run, a question's choices by their words.
- * @param {string} machine @param {import("./remote-agents.js").RemoteAsk} a
- */
-export const remoteAsked = (machine, a) => {
-  // Each of its words that machine's, opening no notice of Filament's on the card (core/notices.js; the xf-words hunt's).
-  // Each within bounds too, as long as no card here draws (the swarm's review of 11-10).
-  const who = a.from === "chat" ? "it" : a.from === "coding-agent" ? "its coding agent" : `its sub-agent ${thereWord(a.from, NAME_THERE)}`;
-  const tool = thereWord(a.tool || "a tool", NAME_THERE);
-  const question = thereWord(redactSecrets(String(a.question || "").trim()));
-  // The command keeps its line breaks: the person allows what they read, and a second command on a line of its own
-  // must not read as the end of the first (the security re-read of 11-11). Its short line on the card is one line.
-  const command = a.command ? unnoticed(cut(redactSecrets(String(a.command)), ASKED_COMMAND_THERE)) : "";
-  const permission = a.kind === "permission";
-  const options = permission ? [] : (Array.isArray(a.options) ? a.options : []).map((o) => thereWord(o?.label));
-  return {
-    tool,
-    args: clip(command, 160),
-    question: permission ? `On ${machine}, ${who} asks to run ${tool}${question ? `: ${question}` : ""}` : `On ${machine}, ${who} asks: ${question}`,
-    ...(command ? { command } : {}),
-    machine,
-    kind: /** @type {"permission" | "question"} */ (permission ? "permission" : "question"),
-    ...(options.length ? { options } : {}),
-    // A question there that takes its choices alone (its `words` false): no words of the person's are offered for it.
-    ...(!permission && a.words === false ? { words: false } : {}),
-    // It waits there, by its chat's own wait there (core/card-wait.js): Filament there says no for the person once nobody
-    // answered it, and its card here ends with it — never a no of this machine's, which would reach that machine as
-    // the person's own words.
-    waitsThere: true,
-  };
-};
 
 /** What a retry of an exchange that had begun its work says ahead of the question (the owner's word of 10-24). */
 export const RETRY_HEAD = "[Filament: your last answer failed before it ended, and the person asks you again. Go on from what you did.]";
@@ -2615,41 +2447,28 @@ const attachedTo = (compose, attached) => (!attached ? compose : /** @type {C} *
  *   context?: SubagentContext | null, call?: ReturnType<typeof createInternalCall> | null, now?: () => number,
  *   later?: (fn: () => void, ms: number) => void,
  *   runCheck?: (command: string, o: { root: string, signal: AbortSignal, pasted?: boolean, gitLogins?: boolean, chat?: string }) => Promise<{ exit: number | null, output: string, stopped: boolean }>,
- *   selfBase?: () => string, machines?: import("../../services/machines/index.js").Machines | null, cli?: string, sendsFile?: string | null,
- *   remoteWait?: (ms: number, signal: AbortSignal) => Promise<void>, keptChars?: number, dataDir?: string | null,
+ *   selfBase?: () => string, cli?: string, keptChars?: number, dataDir?: string | null,
  *   wakeClock?: import("../../core/ports.js").WakeClock }} deps
  *   `call` replaces the front door (tests); `context` is late-bound (`setContext`) because the sessions it reads are
  *   built after the loop that launches from them. `later` runs a function once that many ms have passed (tests hold
  *   it). `runCheck` runs one command of a worker's check in its worktree (TG2-D45): in bash, with no clock of its own.
- *   `selfBase`: where Filament reaches itself now, the front door's address (AppDeps). `machines`: the machines this
- *   Filament is paired with (services/machines), where a launch's `machine` sends its sub-agent (remote-agents.js).
+ *   `selfBase`: where Filament reaches itself now, the front door's address (AppDeps).
  *   `cli`: Filament's command line as an agent's shell runs it (environment.js `cliCommand`), which a sparse copy's
- *   helper widens it with. `sendsFile`: where the projects each machine was sent a copy of with the person's yes are
- *   kept (remote-agents.js `sendsKept`), so a project's first copy to a machine alone is asked. `remoteWait`: the
- *   pause between two reads of a sub-agent's turn on another machine (remote-agents.js `wait`; tests shorten it).
+ *   helper widens it with.
  *   `keptChars`: the ended conversations' budget (`KEPT_CHARS`; tests hold it to their own). `dataDir`: Filament's data
  *   folder, which a call's `attach` never reads from (attach.js). `liveWords`: where a running turn's words are held
- *   (services/live-words.js), a turn on another machine's among them (`mirrorRun`). `wakeClock`: the timers of the
+ *   (services/live-words.js). `wakeClock`: the timers of the
  *   compactions at rest (tests hold them).
  */
-export function createSubagentRegistry({ config, log, events, runs, liveWords = null, context = null, call = null, now = Date.now, later = (fn, ms) => void setTimeout(fn, ms).unref?.(), runCheck = (command, { root, signal, pasted, gitLogins, chat }) => runOwnCommand(command, { root, pasted, gitLogins, signal, chat, redact: redactSecrets }), selfBase = undefined, machines = null, cli = cliCommand(), sendsFile = null, remoteWait = undefined, keptChars = KEPT_CHARS, dataDir = null, wakeClock = undefined }) {
+export function createSubagentRegistry({ config, log, events, runs, liveWords = null, context = null, call = null, now = Date.now, later = (fn, ms) => void setTimeout(fn, ms).unref?.(), runCheck = (command, { root, signal, pasted, gitLogins, chat }) => runOwnCommand(command, { root, pasted, gitLogins, signal, chat, redact: redactSecrets }), selfBase = undefined, cli = cliCommand(), keptChars = KEPT_CHARS, dataDir = null, wakeClock = undefined }) {
   const post = call || createInternalCall({ config, log, ...(selfBase ? { selfBase } : {}) });
-  // The other machines' side of a sub-agent launched there (the remote-agents plan's s-launch).
-  const remote = createRemoteAgents({ machines, ...(remoteWait ? { wait: remoteWait } : {}),
-    sourceSet: async (root, id) => ctx?.worktreeSets?.().remoteSource(root, id) ?? null,
-  });
-  /** The projects each machine was sent a copy of with the person's yes (cp-place). */
-  const sent = sendsKept(sendsFile);
   /**
-   * The first message of each sub-agent that has not begun, by its id: one that waits for its turn, or one on another
-   * machine whose copy there is not made yet (cp-place). Stopped or refused before it began, its follow-up makes that
-   * message, copy and all, then says it ahead of its own words. It holds what the launch attached, and goes with its
+   * The first message of each sub-agent that has not begun, by its id: one that waits for its turn.
+   * Stopped or refused before it began, its follow-up makes that message, copy and all, then says it ahead of its own words. It holds what the launch attached, and goes with its
    * record (`prune`, `forget`).
    * @type {Map<string, (signal: AbortSignal) => Promise<any[]>>}
    */
   const unplaced = new Map();
-  /** The registry as it is handed out, once made: a run on another machine relays its events through it (`remoteTurn`). @type {any} */
-  let registryApi = null;
   /** @type {SubagentContext | null} */
   let ctx = context;
   /** Whether another person's machine's agents started the chat. @param {string} chainId */
@@ -3079,9 +2898,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       folderUndone: t.folderUndone?.command ? { command: String(t.folderUndone.command), exit: typeof t.folderUndone.exit === "number" ? t.folderUndone.exit : null } : null,
       folderBacks: 0,
       run: null,
-      // One on another machine goes on in its chat there — from what of its conversation here that chat read, where
-      // that is kept (`held`), and from its next message alone where it is not.
-      ...(t.remote?.machine?.id && typeof t.remote.cwd === "string" ? { remote: { machine: { id: String(t.remote.machine.id), name: String(t.remote.machine.name || t.remote.machine.id) }, cwd: t.remote.cwd, ...(t.remote.from ? { from: String(t.remote.from) } : {}), worker: t.remote.worker === true, chat: t.remote.chat ? String(t.remote.chat) : null, model: t.remote.model ? String(t.remote.model) : null, effort: t.remote.effort ? String(t.remote.effort) : null, ...(PERMISSION_MODES.includes(/** @type {any} */ (t.remote.fixed)) ? { fixed: t.remote.fixed } : {}), ...(PERMISSION_MODES.includes(/** @type {any} */ (t.remote.mode)) ? { mode: t.remote.mode } : {}), ...(t.remote.modeless === true ? { modeless: true } : {}), ...(t.remote.stopOwed === true ? { stopOwed: true } : {}), ...(t.remote.prefer ? { prefer: String(t.remote.prefer) } : {}), ...(t.remote.unnamed === true ? { unnamed: true } : {}), ...(t.remote.pick ? { pick: String(t.remote.pick) } : {}), ...(t.remote.copy?.id ? { copy: { id: String(t.remote.copy.id), project: String(t.remote.copy.project || ""), commit: String(t.remote.copy.commit || ""), ...(t.remote.copy.set ? { set: t.remote.copy.set } : {}), ...(Number(t.remote.copy.keeps) > 0 ? { keeps: Number(t.remote.copy.keeps) } : {}) } } : {}), run: t.remote.run ? String(t.remote.run) : null, held: !convo ? 0 : Number.isInteger(t.remote.held) ? Number(t.remote.held) : t.remote.chat ? userBlocks(convo).length : 0 } } : {}),
+      // One an earlier Filament ran on another machine: where it worked, to read.
+      ...(t.remote?.machine?.id && typeof t.remote.cwd === "string" ? { remote: { machine: { id: String(t.remote.machine.id), name: String(t.remote.machine.name || t.remote.machine.id) }, cwd: t.remote.cwd, chat: t.remote.chat ? String(t.remote.chat) : null, run: t.remote.run ? String(t.remote.run) : null, ...(t.remote.fixed ? { fixed: String(t.remote.fixed) } : {}), ...(t.remote.copy?.id ? { copy: { id: String(t.remote.copy.id), project: String(t.remote.copy.project || ""), commit: String(t.remote.copy.commit || ""), ...(t.remote.copy.set ? { set: t.remote.copy.set } : {}), ...(Number(t.remote.copy.keeps) > 0 ? { keeps: Number(t.remote.copy.keeps) } : {}) } } : {}) } } : {}),
     };
     if (read) restConvo(sa, read);
     return sa;
@@ -3091,8 +2909,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   /**
    * The session's kept threads join the registry, once: each sub-agent it holds no more — after a restart, or let go
    * past its newest — is there again for the surfaces, a Send, an Apply and a next message (BW-10). Threads that could
-   * not be read are read again at a call RECALL_AGAIN_MS after, the failure said once: the stop a turn on another
-   * machine is owed goes then (the xf-words2 hunt's). → false where they could not be read, now or a moment ago.
+   * not be read are read again at a call RECALL_AGAIN_MS after, the failure said once. → false where they could not be read, now or a moment ago.
    * @param {string} chainId
    */
   const recall = (chainId) => {
@@ -3119,18 +2936,12 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       const sa = thawed(id, t, letGo.has(t.id) ? "let-go" : "restart");
       subs.set(t.id, sa);
       letGo.delete(t.id);
-      // One on another machine a restart here cut goes on there: its turn there is stopped, and what it changed in its
-      // copy there by then is brought here (cp-back), as its exchange's end would have.
+      // One whose turn ran on another machine as Filament moved to a version that runs none there: its end says where it
+      // may go on.
       if (sa.remote && (Array.isArray(t.exchanges) ? t.exchanges : []).some((x) => !x.outcome)) {
-        stopCut(sa);
-        // Its run here, left open by the stop that cut it, ends as its exchange did (`mirrorRun`).
-        const shown = sa.exchanges.at(-1)?.mirror;
-        if (shown) void runs?.closeOnDisk?.(shown, { status: "aborted" });
-        if (sa.work?.there) void (cutStops.get(sa.id) || Promise.resolve()).then(() => bringBack(sa)).then(() => changed(sa));
+        const { outcome } = /** @type {Exchange} */ (sa.exchanges.at(-1));
+        if (outcome) outcome.error = `${CUT_BY_RESTART}, and Filament runs sub-agents on this machine alone now: its turn on ${sa.remote.machine.name} may go on to its end there, in its chat`;
       }
-      // A stop its turn there was owed before this start, kept with its thread, goes now: its turn may have run on there
-      // all the while. What its copy holds is brought once the stop reached (`bringOnce`).
-      else if (sa.remote?.stopOwed) void (sa.work?.there ? bringBack(sa).then(() => changed(sa)) : sendOwed(sa));
       // What a restart cut in its copy is read onto its refs, and its work from them (HarnessV4_Worktrees_Plan W3).
       if (sa.work) void reconcileWork(sa);
       working ||= !!sa.work;
@@ -3545,107 +3356,6 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       }
     }
   };
-  /** The bring backs a cut set to try again (`bringBack`), by sub-agent: each one's timer. @type {Map<string, ReturnType<typeof setTimeout>>} */
-  const backsAgain = new Map();
-  /** Each sub-agent's newest bring back, counted (`bringBack`). @type {Map<string, number>} */
-  const backSeq = new Map();
-  /** Each sub-agent's bring back under way, the next waiting on it (`bringBack`). @type {Map<string, Promise<void>>} */
-  const backing = new Map();
-  /**
-   * What a sub-agent on another machine changed in its copy there, brought here as its work (cp-back): captured there on
-   * the copy sent and taken into its repository (remote-agents.js `takeBack`) without what this repository holds of it
-   * (its newest capture), under a clock of its own, not its exchange's stop, so a stopped one's change comes back too.
-   * One at a time a sub-agent: two would each let the other's capture go there. Its work then waits from where it
-   * stands (an apply meanwhile moves `base` on, and its files are read from there), kept on its refs; refused there, it
-   * waits as it did, the trouble said (`error`, `gone` where its copy there went with it). Cut short (that machine away,
-   * its store busy a moment), it is tried again after each of `BACK_AGAIN_MS` while it does not run, whose end brings it
-   * anyway. A thread let go meanwhile keeps nothing of it.
-   * @param {Subagent} sa @param {number} [again]  the tries after a cut so far
-   */
-  const bringBack = (sa, again = 0) => {
-    const next = (backing.get(sa.id) || Promise.resolve()).then(() => bringOnce(sa, again));
-    backing.set(sa.id, next);
-    void next.finally(() => backing.get(sa.id) === next && backing.delete(sa.id));
-    return next;
-  };
-  /** @param {Subagent} sa @param {number} again */
-  const bringOnce = async (sa, again) => {
-    const w = sa.work;
-    const r = sa.remote;
-    if (!w?.there || !r?.copy || !r.chat || subs.get(sa.id) !== sa) return;
-    clearTimeout(backsAgain.get(sa.id));
-    backsAgain.delete(sa.id);
-    const seq = (backSeq.get(sa.id) || 0) + 1;
-    backSeq.set(sa.id, seq);
-    const newest = () => backSeq.get(sa.id) === seq && sa.work === w && subs.get(sa.id) === sa;
-    try {
-      // A stop its turn there is owed goes first (`sendOwed`): until it reaches that machine the turn may still run in
-      // the copy, and what is read from it then is half its work, said as all of it (the review of 11-11).
-      const owed = await sendOwed(sa);
-      if (owed) throw Object.assign(new Error(`nothing is brought here from its copy on ${r.machine.name} yet: its turn there may still run, as the stop it is owed did not reach ${r.machine.name} (${owed}) — its copy is read once that stop has`), { kind: "cut" });
-      if (!newest()) return;
-      if (r.copy.set) {
-        const before = w.set;
-        const result = await remote.takeSet(r.machine.id, { copy: r.copy.id, chat: r.chat, set: r.copy.set, owner: sa.id, previous: before, signal: AbortSignal.timeout(BRING_BACK_MS) });
-        if (!newest()) return;
-        await setsForWork().targets(result.set, sa.id, sa.worktreeSet || "", sa.cwd);
-        const files = await workerFiles(result.set);
-        await inRepo(w.repo, async () => {
-          if (!newest()) return;
-          if (before !== w.set) throw Object.assign(new Error("The applied workspace changed. Read the results again."), { kind: "cut" });
-          for (const m of result.set.members) {
-            if (!await keepTaskWork(m.repo, sa.id, m)) throw new Error("Could not keep the changes to " + m.prefix);
-          }
-          if (!newest()) return;
-          Object.assign(w, { set: result.set, head: result.commit, files, left: result.left, leftMore: result.leftMore, error: null });
-          delete w.gone;
-          unsettle(sa);
-        });
-        return;
-      }
-      const got = await remote.takeBack(r.machine.id, { copy: r.copy.id, chat: r.chat, repo: w.repo, base: r.copy.commit, haves: w.head ? [w.head] : [], signal: AbortSignal.timeout(BRING_BACK_MS) });
-      /** @type {import("../../adapters/git/worktree.js").ChangedFile[]} */
-      let files = [];
-      let from = "";
-      while (from !== w.base) {
-        if (!newest()) return;
-        from = w.base;
-        files = await changedFiles(w.repo, from, got.commit);
-      }
-      if (!newest()) return;
-      w.head = got.commit;
-      w.files = files;
-      w.error = null;
-      delete w.gone;
-      // What stayed in its copy is its work's too, said with it: "changed nothing" is false where a file it made there
-      // was left there (the review of 11-11).
-      if (got.left.length) w.left = got.left.map((l) => ({ path: String(l.path), why: String(l.why) }));
-      else delete w.left;
-      w.leftMore = got.leftMore;
-      await holdCopyCommit(w.repo, sa.id, r.copy.commit, w.base).catch(() => false);
-      if (files.length) await keepTaskWork(w.repo, sa.id, { base: w.base, head: got.commit });
-      else await dropTaskRefs(w.repo, sa.id).catch(() => false);
-      unsettle(sa);
-    } catch (/** @type {any} */ e) {
-      if (!newest()) return;
-      w.error = String(e?.message || e);
-      if (e?.kind === "gone") w.gone = true;
-      else delete w.gone;
-      log("warn", `sub-agent ${sa.id}: what it changed on ${r.machine.name} did not come back (${w.error})`);
-      if (e?.kind !== "cut" || again >= BACK_AGAIN_MS.length) return;
-      const timer = setTimeout(() => {
-        backsAgain.delete(sa.id);
-        if (subs.get(sa.id) !== sa || sa.status === "running" || sa.work !== w) return;
-        void bringBack(sa, again + 1).then(() => changed(sa));
-      }, BACK_AGAIN_MS[again]);
-      timer.unref?.();
-      backsAgain.set(sa.id, timer);
-    } finally {
-      // Its chat was deleted meanwhile: what it brought back goes now, as the delete let go of the rest — work that
-      // waits stays on its refs.
-      if (deletedChats.has(sa.chainId)) void letGoChatWork(sa.chainId, [sa]);
-    }
-  };
   /**
    * An exchange ended: its work is captured and its copy parked (HarnessV4_Worktrees_Plan W3) — kept as it stands for
    * its next question, which resets it in place, unless a later agent or check took it or the cap let it go meanwhile;
@@ -3659,10 +3369,6 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     // A move to a worktree under way ends first: its work is in one place or the other, never half.
     await sa.workspace?.moving;
     const w = sa.work;
-    if (w?.there) {
-      await bringBack(sa);
-      return null;
-    }
     if (w?.temporary) {
       await stopCommandsIn(sa, w.temporary.root);
       await w.temporary.close().catch((/** @type {any} */ e) => log("warn", `sub-agent ${sa.id}: its temporary copy stays at ${w.temporary?.root} (${e.message})`));
@@ -3817,26 +3523,12 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       const sets = setsForWork();
       await reconcileWork(sa);
       await sets.ready(sa.worktreeSet, sa.cwd);
-      if (sa.remote?.copy?.set) {
-        if (sa.work?.set) await sets.targets(sa.work.set, sa.id, sa.worktreeSet, sa.cwd);
-        return null;
-      }
       if (sa.work?.set) {
         await sets.workerReady(sa.work.set, sa.id, sa.worktreeSet);
         treeIds.add(sa.id);
         return null;
       }
       if (sa.may === "edit" && !sa.sharedSet) throw new Error(sa.noCopy || "The worker's own worktree set is missing. Start a new builder.");
-    }
-    // One on another machine works there, in its copy or the folder named: never in a copy here. Its commits are held
-    // again while it works, what waits on its refs.
-    if (sa.remote) {
-      const w = sa.work;
-      if (w?.there && sa.remote.copy) {
-        await holdCopyCommit(w.repo, sa.id, sa.remote.copy.commit, w.base).catch(() => false);
-        if (w.files.length && w.head) await keepTaskWork(w.repo, sa.id, { base: w.base, head: w.head }).catch(() => false);
-      }
-      return null;
     }
     if (sa.may === "copy" && !sa.work) {
       await openWork(sa, signal);
@@ -3905,9 +3597,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * @param {Subagent} sa
    */
   const workText = (sa) => {
-    // One on another machine changed that machine's folder alone (the remote-agents plan's s-launch): a folder that
-    // machine may have named, said whole (`addressWords`); in a copy made for it, what it changed comes back here
-    // as its work (cp-back), applied as a local one's is but for a rebase, which does not reach that copy.
+    // One an earlier Filament ran on another machine changed that machine's folder alone, said whole (`addressWords`); what
+    // it changed in a copy made for it came back here as its work, applied as a local one's is but for a rebase.
     if (sa.remote && !sa.remote.cwd) return `\n\nIts copy on ${sa.remote.machine.name} was not made: nothing of it is there.`;
     const tw = sa.work;
     if (sa.remote?.copy && tw?.there) {
@@ -3915,17 +3606,14 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       if (tw.error && tw.set && tw.head && tw.files.length)
         return `\n\n${at}. The latest changes did not come back (${wordsThere(tw.error, 300)}). You can still review and apply the last complete return with ${filesLine(tw.files)}.`;
       if (tw.error && tw.gone) return `\n\n${at}, and what it changed did not come back here (${wordsThere(tw.error, 300)}): its copy there is gone, and what it changed with it.`;
-      // How long that machine keeps it, as it said when the copy was made: in the copy, then as what it keeps of the
-      // copy once a newer launch takes it. One that said none keeps it only while the copy is this sub-agent's.
-      const keeps = sa.remote.copy.keeps ? `it stays on ${sa.remote.machine.name}, kept there ${keptWords(sa.remote.copy.keeps)} from its last turn or the last try to bring it` : "it stays in that copy";
-      if (tw.error) return `\n\n${at}, and what it changed did not come back here (${wordsThere(tw.error, 300)}): ${keeps}, ${backsAgain.has(sa.id) ? "and is tried again in a while, and as its next exchange ends" : "and its next exchange's end tries again"}.`;
+      if (tw.error) return `\n\n${at}, and what it changed did not come back here (${wordsThere(tw.error, 300)}): it stays in that copy${sa.remote.copy.keeps ? `, kept there ${keptWords(sa.remote.copy.keeps)} from its last turn` : ""}.`;
       // What the bring back left there, by why, count and name: never "changed nothing" over a file it made there.
       const stays = tw.left?.length ? `What it made or changed there that stays in that copy, not brought here: ${leftLine(tw.left, tw.leftMore)}.` : "";
       if (!tw.files.length) return tw.applied.length ? (stays ? `\n\n${stays}` : "") : stays ? `\n\n${at}, and nothing it changed came back here. ${stays}` : `\n\n${at}, and changed nothing.`;
       return `\n\n${at}, and what it changed came back here, not into your folder yet: ${filesLine(tw.files)}. To apply it, call agent with agent_id "${sa.id}" and apply_changes: true — a file you changed meanwhile is merged with yours; where changes overlap, overlap says what happens ("markers" or "mine"), and left out nothing is applied. The developer can apply it too.${stays ? ` ${stays}` : ""}`;
     }
     if (sa.remote?.copy) return `\n\nIt worked on ${sa.remote.machine.name}, in its own copy of ${wordsThere(sa.remote.copy.project, 120)} there (${addressWords(sa.remote.cwd)}): what it changed stays in that copy, not in your folder.`;
-    if (sa.remote) return `\n\nIt worked on ${sa.remote.machine.name}, in ${addressWords(sa.remote.cwd)}: what it changed is there, not in your folder — have it commit its own change alone, on a branch of its own, and push that branch, then fetch it here.`;
+    if (sa.remote) return `\n\nIt worked on ${sa.remote.machine.name}, in ${addressWords(sa.remote.cwd)}: what it changed is there, not in your folder.`;
     const w = sa.work;
     if (!w) return sa.may === "copy" && !sa.shares && !sa.noCopy ? "\n\nIt ran in its own copy of the project, given back now: nothing it changed there is in your folder, or kept." : "";
     if (w.error) return `\n\nIt worked in its own git worktree, and its work could not be captured (${w.error}); the folder is kept at ${w.set?.root || w.wt?.workdir || "(gone)"}.`;
@@ -4224,9 +3912,9 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       review: !!sa.task?.review,
       // A Hunter's graph task (UX9): its box on the Plan page counts the Hunters fired from it.
       ...(sa.hunts ? { hunts: sa.hunts } : {}),
-      // One launched on another machine (the remote-agents plan's s-launch): the machine it works on, its folder and its
-      // chat there — its card says "on <machine>".
-      ...(sa.remote ? { machine: { ...sa.remote.machine }, remote: { cwd: sa.remote.cwd, chat: sa.remote.chat, run: sa.remote.run ?? null, ...(sa.remote.copy ? { copy: { ...sa.remote.copy } } : {}) } } : {}),
+      // One an earlier Filament launched on another machine: the machine it worked on, its folder and its chat there — its
+      // card says "on <machine>".
+      ...(sa.remote ? { machine: { ...sa.remote.machine }, remote: { cwd: sa.remote.cwd, chat: sa.remote.chat, run: sa.remote.run, ...(sa.remote.copy ? { copy: { ...sa.remote.copy } } : {}) } } : {}),
       model: sa.model,
       // The provider its model runs on, by the name the Providers page gives it: its header says it (the owner's words
       // of 10-26: "which provider this agent is from").
@@ -4320,7 +4008,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
         description: x.description,
         by: x.by,
         runId: x.runId,
-        // One on another machine: its run here, which its conversation follows (`mirrorRun`).
+        // One an earlier Filament ran on another machine: its run here, which its conversation is read from.
         ...(x.mirror ? { mirror: x.mirror } : {}),
         status: x.status,
         startedAt: x.startedAt,
@@ -4392,14 +4080,12 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       if (room()) break;
       chars -= charsOf(sa);
       if (!whole || subs.size <= MAX_KEPT) {
-        // Its record stays, its conversation goes: its next message starts fresh from what was said. One on another
-        // machine goes on in its chat there, which holds it: its next message is sent there whole.
+        // Its record stays, its conversation goes: its next message starts fresh from what was said.
         if (!charsOf(sa)) continue;
         sa.convo = [];
         sa.promptAccepted = false;
         sa.lastPrompt = null;
-        if (sa.remote) sa.remote.held = 0;
-        else sa.restored = "let-go";
+        sa.restored = "let-go";
         continue;
       }
       subs.delete(id);
@@ -5013,7 +4699,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * @param {Subagent} sa @param {"dispatch" | "arrival"} event @param {Partial<Mark>} fields
    */
   const mark = (sa, event, fields) => {
-    // One on another machine names it, so its row says where once the registry has forgotten it (a transcript opened again).
+    // One that ran on another machine names it, so its row says where once the registry has forgotten it (a transcript opened again).
     const base = { agentId: sa.id, exchange: sa.exchanges.length - 1, description: sa.description, card: { tag: sa.card.tag, name: sa.card.name }, ...(sa.remote ? { machine: { id: sa.remote.machine.id, name: sa.remote.machine.name } } : {}), ...fields };
     const turn = sa.asked ? null : liveTurnOf(sa.chainId);
     if (turn?.emit) return void turn.emit({ type: `subagent-${event}`, ...base });
@@ -5042,12 +4728,10 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * What a sub-agent's first message opens with: the session's conversation under the chosen view, then memory's brief
    * for its task and the hands it may use (HarnessV3-Memory M7-1), marked as background, so the task below stays the
    * instruction, and the change its launch hands it (`changeOf`), read whether or not the session's view answers.
-   * `snapshot`: a copy on another machine's, the snapshot that went: that change is read as it holds it, of every
-   * source (changes-view.js `Snapshot`), not from the folder as it stands.
    * @param {Subagent} sa @param {string} prompt
-   * @param {{ view?: string, changes?: string | null, snapshot?: import("../sessions/changes-view.js").Snapshot | null }} [o]
+   * @param {{ view?: string, changes?: string | null }} [o]
    */
-  const openingOf = async (sa, prompt, { view = sa.view, changes = sa.changes, snapshot = null } = {}) => {
+  const openingOf = async (sa, prompt, { view = sa.view, changes = sa.changes } = {}) => {
     /** @type {Opening[]} */
     const parts = [];
     const strategy = SUBAGENT_VIEWS[/** @type {keyof typeof SUBAGENT_VIEWS} */ (view)] || null;
@@ -5078,7 +4762,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
         log("warn", `sub-agent ${sa.id}: no conversation view (${e.message})`);
       }
     }
-    const handedView = changes ? await changeOf(sa, changes, { snapshot }) : null;
+    const handedView = changes ? await changeOf(sa, changes) : null;
     if (handedView) parts.push({ kind: "changes", count: handedView.files, text: changesBlock(handedView) });
     // Another machine's agents' chat runs with memory off while it runs fenced (no Full control, as it stands), and so
     // does each sub-agent of it, restored after a restart too.
@@ -5506,232 +5190,6 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   };
 
   /**
-   * A sub-agent's turn on another machine as a run here (s2e): its conversation here follows it as it follows one of
-   * this machine's — its rounds' events and its words as they stream, its thinking with them —, and its exchange names it
-   * (`mirror`), never as `runId`, which a stop and a message steer into. Its run carries what draws its rounds alone
-   * (`MIRRORED`): its asks are its card's (`ask`), and its messages, pictures and own agents are that machine's; two
-   * runs there of one exchange read on from each other (`mirrorEvents`). No chat of this machine's is named in it, so
-   * no chat here reads as working for it. Null where this Filament keeps no runs (tests).
-   * @param {Subagent} sa
-   */
-  const mirrorRun = (sa) => {
-    const ex = sa.exchanges.at(-1);
-    const rem = sa.remote;
-    if (!ex || !rem || !runs?.startRun || !runs.endRun) return null;
-    const id = `rsa-${randomBytes(6).toString("hex")}`;
-    runs.startRun({ id, kind: "remote-subagent", title: `${sa.card.name} ${sa.id} on ${rem.machine.name}`, parentId: sa.run?.parent?.live.runId || null, meta: { subagent: sa.id, card: sa.card.tag, machine: rem.machine.name } });
-    liveWords?.start(id);
-    ex.mirror = id;
-    changed(sa);
-    const mirror = mirrorEvents({ endBlock: () => liveWords?.endBlock(id), held: () => liveWords?.blocks(id).length ?? 0 });
-    let ended = false;
-    return {
-      /** @param {any} e  an event of its run there → as its run here reads it (`mirrorEvents`), else null */
-      event(e) {
-        if (ended) return null;
-        const shown = mirror(e);
-        if (shown) events.publish(`run:${id}`, shown);
-        return shown;
-      },
-      words: liveWords
-        ? {
-            piece: (/** @type {"text" | "thinking"} */ type, /** @type {string} */ text) => void (!ended && liveWords.piece(id, type, text)),
-            endBlock: () => void (!ended && liveWords.endBlock(id)),
-          }
-        : null,
-      /** Its turn there ended, as its exchange says. @param {string} status */
-      end(status) {
-        if (ended) return;
-        ended = true;
-        runs.endRun?.(id, { status });
-        liveWords?.end(id);
-      },
-    };
-  };
-
-  /**
-   * A sub-agent's exchange on another machine (the remote-agents plan's s-launch): what of its messages its chat there
-   * has not read goes to it as a turn (`remoteContent`), whose events reach its card here as a host's do (`relay`), and
-   * whose end is its host's finish — its conversation here its messages and the report's words, which a follow-up goes
-   * on from. Once its run began there, the chat there read all it was sent (`held`), and its chat and run are kept at
-   * once: a restart here stops that turn there (`stopCut`), whose stop is through before the next turn goes. What it
-   * wrote is on that machine, never in this chat's folder. What its chat there asks the person is its ask here, as a
-   * local one's (`ask`, the remote-agents plan's s-asks), in words that name the machine (`remoteAsked`); the person's
-   * press answers it there — Allow or Deny, or a question's choice or their words to it.
-   * @param {Subagent} sa @param {any[]} messages @param {AbortSignal} signal @returns {Promise<HostFinish>}
-   */
-  const remoteTurn = async (sa, messages, signal) => {
-    const rem = /** @type {import("./remote-agents.js").RemoteChat} */ (sa.remote);
-    const had = rem.chat;
-    await cutStops.get(sa.id);
-    const sent = userBlocks(messages).length;
-    let began = false;
-    const shown = mirrorRun(sa);
-    /** @param {any} e */
-    const onEvent = (e) => {
-      if (!began && rem.run) {
-        began = true;
-        rem.held = sent;
-        changed(sa);
-      }
-      // Its card here says the round its thread does: the event as its run here numbers it (the review of s2e).
-      registryApi?.relay(sa.id, shown?.event(e) ?? e);
-    };
-    /** @param {import("./remote-agents.js").RemoteAsk} ask @param {AbortSignal} asked @returns {Promise<import("./remote-agents.js").RemoteAnswer | null>} */
-    const onAsk = async (ask, asked) => {
-      const a = registryApi ? await registryApi.ask(sa.id, remoteAsked(rem.machine.name, ask), { signal: asked }) : null;
-      if (!a) return null;
-      if (ask.kind === "permission") return { allow: a.allow === true, words: a.text };
-      // A choice goes there as that machine's own id for it, in the order its card showed them.
-      const there = a.choice ? ask.options?.[Number(a.choice) - 1]?.id : null;
-      return there ? { choice: String(there) } : { words: a.text };
-    };
-    /**
-     * Its machine has not answered for a while (remote-agents.js `UNREACHABLE_AFTER_MS`), or answers again: its turn
-     * there is not ended by that, nor stopped, and nothing is brought from its copy while it lasts (the review of
-     * 11-11). Its state says so in the owner's words; the agent that launched it is told, with what happens next — a
-     * call that waits on it is answered now, and its turn waits on it no more, since nobody knows when that machine
-     * answers; its report reaches it as a message whenever it comes.
-     * @param {{ ms: number, why: string } | null} away
-     */
-    const onAway = (away) => {
-      const run = sa.run;
-      if (!run) return;
-      const said = unreachableWords(rem.machine.name);
-      /** @param {string} text @returns {Delivery} */
-      const notice = (text) => ({ text, from: sa.id, description: sa.description, kind: "notice", exchange: Math.max(0, sa.exchanges.length - 1), spends: [], wrote: false });
-      if (away) {
-        run.progress.wait = said;
-        /** @type {{ ms: number, why: string, notice: Delivery | null }} */
-        const state = { ...away, notice: null };
-        awayNow.set(sa.id, state);
-        const waiter = run.onDetach ? runsOn(sa, run, true) : null;
-        run.parent?.live.own.delete(sa.id);
-        if (waiter) waiter("away");
-        else if (sa.deliver) enqueue(sa.chainId, (state.notice = notice(awayText(sa, away))));
-      } else {
-        const was = awayNow.get(sa.id)?.notice ?? null;
-        awayNow.delete(sa.id);
-        if (run.progress.wait === said) run.progress.wait = null;
-        // Its notice not read yet says what holds no more: it goes, and nothing is said of a gap its launcher never
-        // heard of. One that was read is followed by this word.
-        const c = chainState(sa.chainId);
-        const turn = liveTurnOf(sa.chainId);
-        const unread = !!was && (c.queue.includes(was) || !!turn?.inbox.includes(was));
-        if (unread) {
-          c.queue = c.queue.filter((d) => d !== was);
-          if (turn) turn.inbox = turn.inbox.filter((d) => d !== was);
-          persist(sa.chainId);
-        } else if (sa.deliver) enqueue(sa.chainId, notice(`[Filament: ${rem.machine.name} answers again. Sub-agent ${sa.id} ("${sa.description}") was not stopped: its turn there is followed again from where it stood, or said as it ended there. Its report still comes as a message.]`));
-      }
-      // Its card says the same (`progress.wait`, the line a model call's wait is said on).
-      progressed(sa);
-      changed(sa);
-    };
-    try {
-      // Its chat there is kept the moment it is made: a restart here before its run began finds it, and stops it there.
-      // The sending chat's mode as this message goes, where its launch fixed none (the owner's of 11-10).
-      const { doc } = settingsOf(sa.chainId);
-      const mode = rem.fixed || permissionMode(doc?.loop?.permissions);
-      const confirmHistory = async (/** @type {string} */ machine) => {
-        const q = { tool: "worker_history", kind: "permission", verb: "wants to send", args: `a message to ${machine} that may appear in personal Codex Recents`, machine,
-          question: `This chat on ${machine} may appear in personal Codex Recents. Send this message anyway? For worker history controls, start a new worker on an updated machine.` };
-        return (await registryApi?.ask(sa.id, q, { signal }))?.allow === true;
-      };
-      const fin = await remote.turn(rem, { card: sa.card.toolsOff?.length || sa.card.servers || sa.card.cache ? { name: sa.card.name, toolsOff: sa.card.toolsOff || [], servers: cardServers(sa.card), ...cacheKept(sa.card) } : null, content: remoteContent(messages, rem.held ?? 0), signal, title: sa.exchanges.at(-1)?.description, mode, codexSpeed: sa.codexSpeed, inheritedSpeed: inheritedSpeedFor(sa, doc), confirmHistory, onEvent, onAsk, onChat: () => changed(sa), onAway, words: shown?.words ?? null });
-      if (sa.run) sa.run.wrote = false;
-      if (rem.model) sa.model = rem.model;
-      shown?.end(fin.status);
-      return { ...fin, convo: fin.status === "done" ? [...messages, { role: "assistant", content: [{ type: "text", text: fin.report || "(no words)" }] }] : messages };
-    } finally {
-      // One that threw ended too, in its exchange's words: aborted, where its stop ended it.
-      shown?.end(signal.aborted ? "aborted" : "failed");
-      awayNow.delete(sa.id);
-      if (rem.run) rem.held = sent;
-      if (!had && rem.chat) changed(sa);
-    }
-  };
-  /**
-   * The sub-agents on other machines whose machine does not answer now (`remoteTurn`'s `onAway`), by id: for how long it
-   * had not when that was said, what the last read said, and the notice that said it to their launcher, where one went.
-   * @type {Map<string, { ms: number, why: string, notice: Delivery | null }>}
-   */
-  const awayNow = new Map();
-  /**
-   * What the agent that launched a sub-agent on another machine reads once that machine has not answered for a while
-   * (`onAway`): its state in the owner's words, that nothing was stopped or brought back, and what happens next.
-   * @param {Subagent} sa @param {{ ms: number, why: string }} away
-   */
-  const awayText = (sa, away) => {
-    const name = sa.remote?.machine.name || "its machine";
-    return `[Filament: sub-agent ${sa.id} ("${sa.description}") is ${unreachableWords(name)}. ${name} has not answered Filament for ${durationWords(away.ms)}${away.why ? ` (${wordsThere(away.why, 200)})` : ""}. Filament has not stopped it there and has brought nothing back from it: what it does there meanwhile is not known here. Filament asks ${name} again every ${durationWords(UNREACHABLE_AGAIN_MS)}; once ${name} answers, its turn is followed again from where it stood, or said as it ended there, and its report reaches you as a message from Filament then. This turn does not wait for it: carry on, or end your turn. Don't launch its task again on ${name} meanwhile. The developer can stop it here: a stop that cannot reach ${name} is sent again before anything else is asked of its chat there.]`;
-  };
-  /**
-   * The stop a sub-agent's turn on another machine is owed — one that could not be known to land there (`stopOwed`) —
-   * sent again: owed no more once it reaches that machine. Its next message waits for it to be through, as for a
-   * restart's stop (`cutStops`): a stop still on its way would else land on the turn that message starts.
-   * → why it did not reach, or null. @param {Subagent} sa @returns {Promise<string | null>}
-   */
-  const sendOwed = (sa) => {
-    const rem = sa.remote;
-    if (!rem?.stopOwed || !rem.chat) return Promise.resolve(null);
-    const sent = remote.stop(rem).then((why) => {
-      if (!why && rem.stopOwed) {
-        delete rem.stopOwed;
-        changed(sa);
-      }
-      return why;
-    });
-    const through = sent.then(() => {});
-    cutStops.set(sa.id, through);
-    void through.finally(() => cutStops.get(sa.id) === through && cutStops.delete(sa.id));
-    return sent;
-  };
-  /** The stops sent to the turns there of sub-agents on other machines a restart here cut, by id (`stopCut`). @type {Map<string, Promise<void>>} */
-  const cutStops = new Map();
-  /**
-   * A sub-agent on another machine whose turn a restart here cut: its turn there goes on else, and refuses its next
-   * message as busy. It is sent a stop there, as best it can be, and its exchange's end says so — or that it could
-   * not be, and may still run there: that stop is owed then (`stopOwed`, kept with its thread, so another restart
-   * owes it still), and goes before its next message and before anything is brought from its copy (the review of
-   * 11-11). @param {Subagent} sa
-   */
-  const stopCut = (sa) => {
-    const rem = /** @type {import("./remote-agents.js").RemoteChat} */ (sa.remote);
-    const out = sa.exchanges.at(-1)?.outcome;
-    if (!out || !rem.chat) return;
-    out.error = `${CUT_BY_RESTART}: its turn on ${rem.machine.name} was sent a stop there`;
-    // Kept either way: its exchange's end, saved, is what the next start reads — a stop that reached is not sent again.
-    const sent = remote.stop(rem).then((why) => {
-      if (why) {
-        out.error = `${CUT_BY_RESTART}, and its turn on ${rem.machine.name} could not be stopped (${why}): it may still run there, and is sent a stop again before anything else is asked of its chat`;
-        rem.stopOwed = true;
-      }
-      changed(sa);
-    });
-    cutStops.set(sa.id, sent);
-    void sent.finally(() => cutStops.delete(sa.id));
-  };
-  /**
-   * Whether a project's first copy may go to another machine (cp-place): asked on the sub-agent's card in the chat that
-   * launched it, as what its chat there asks is (`ask`): the machine, the project, how many files and bytes go, which of
-   * them are in no commit of the project — the first six named —, and what stays here and why. The
-   * person's press of Allow alone sends it; their words, a stop or no answer send nothing.
-   * @param {Subagent} sa @param {import("./remote-agents.js").SendAsk} o @param {AbortSignal} signal @returns {Promise<boolean>}
-   */
-  const askSend = async (sa, o, signal) => {
-    const held = o.left.length ? ` What stays here: ${o.left.slice(0, 6).map((l) => `${l.path} (${l.why})`).join("; ")}${o.left.length > 6 ? `; and ${o.left.length - 6} more` : ""}.` : "";
-    const loose = o.untracked.length ? ` ${o.untracked.length} of them ${o.untracked.length === 1 ? "is" : "are"} in no commit here: ${o.untracked.slice(0, 6).join(", ")}${o.untracked.length > 6 ? `, and ${o.untracked.length - 6} more` : ""}.` : "";
-    const size = o.bytes >= 1024 ** 2 ? `${(o.bytes / 1024 ** 2).toFixed(1)} MB` : `${Math.max(1, Math.round(o.bytes / 1024))} KB`;
-    // Its line names what stays here too, which its question says why of.
-    const kept = o.left.length ? `; kept here: ${o.left.slice(0, 3).map((l) => l.path).join(", ")}${o.left.length > 3 ? ` and ${o.left.length - 3} more` : ""}` : "";
-    const q = { tool: SEND_COPY, verb: "wants to send", args: `a copy of ${o.project} to ${o.machine}: ${o.files} files, ${size}${kept}`, question: `Send a copy of ${o.project} to ${o.machine} for this sub-agent to work in? ${o.files} files, ${size} as a bundle.${loose}${held} ${o.selection ? "Only the listed repositories go. Filament asks again for new untracked files or exclusions." : "Asked once for this project and machine: later launches send what changed."}`, machine: o.machine, kind: /** @type {const} */ ("permission") };
-    const a = registryApi ? await registryApi.ask(sa.id, q, { signal }) : null;
-    // Nobody answered its card in the chat's wait (core/card-wait.js): Filament's no, said as Filament's.
-    if (a?.lapsed) throw Object.assign(new Error(`no copy of ${o.project} went to ${o.machine}: ${unansweredWhy(a.lapsed)}, so Filament said no for you`), { said: true });
-    return a?.allow === true;
-  };
-  /**
    * One exchange: the host request, and everything that follows its end. Resolves (never rejects) with the outcome.
    * The exchange exists from the call — a stop, a pause and the launcher's wait see it while `compose` still builds
    * its messages (a launch's view and brief take a moment); a stop meanwhile means the request is never sent.
@@ -5741,7 +5199,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * it watches — no mark in the chat, and its answer is read for a verdict (`LaunchSpec`). `bounce`: Filament sends the
    * worker back with it, its check having failed on that command, the first time or the second (TG2-D45).
    * @param {Subagent} sa @param {(signal: AbortSignal) => Promise<any[]>} compose  given the exchange's stop
-   * @param {{ prompt: string, description: string, by: SubagentOrigin, parent: LaunchParent | null, pictures?: string[], files?: string[], handed?: string | null, fresh?: "restart" | "let-go" | null, why?: string | null, bounce?: { command: string, n: number } | null, onDetach?: ((how: "report" | "aside" | "away") => void) | null, detached?: "report" | "aside" | null }} o
+   * @param {{ prompt: string, description: string, by: SubagentOrigin, parent: LaunchParent | null, pictures?: string[], files?: string[], handed?: string | null, fresh?: "restart" | "let-go" | null, why?: string | null, bounce?: { command: string, n: number } | null, onDetach?: ((how: "report" | "aside") => void) | null, detached?: "report" | "aside" | null }} o
    */
   const exchange = (sa, compose, { prompt, description, by, parent, pictures = [], files = [], handed = null, fresh = null, why = null, bounce = null, onDetach = null, detached = null }) => {
     const sentIn = sentInBy(parent);
@@ -5810,46 +5268,34 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
           "x-filament-subagent": sa.id,
           "x-filament-subagent-card": sa.card.tag,
         };
-        // A sub-agent on another machine runs there (remote-agents.js): its message goes to its chat there as a turn,
-        // which ends as a host's run does here (`remoteTurn`). Every other one is a request of Filament's own,
-        // streamed so the host's heartbeats keep the connection alive through a long run; the words themselves are
-        // on the host's run, where the viewer reads them. A coding agent's is the agent's own turn, under its own name.
-        // Its name carries its effort where its launch set one (HarnessV4_Tasks E23-D5). A run its provider failed goes
+        // A request of Filament's own, streamed so the host's heartbeats keep the connection alive through a long run; the
+        // words themselves are on the host's run, where the viewer reads them. A coding agent's is the agent's own turn,
+        // under its own name. Its name carries its effort where its launch set one (HarnessV4_Tasks E23-D5). A run its provider failed goes
         // on to its card's next model, the same message sent there anew (`movesOn`) — its brief left out where Memory
         // settings exclude that model (`forModel`).
-        if (sa.remote) {
-          if (!abort.signal.aborted) run.finished = await remoteTurn(sa, messages, abort.signal);
-        } else {
-          // A failed promotion can leave a patch for a later exchange, including after a restart.
-          let refresh = (sa.engine === "acp" && sa.work?.kind === "patch") || (!!sa.refreshNotes && !!sa.work);
-          delete sa.refreshNotes;
-          for (;;) {
-            if (refresh) messages = run.messages = await switchedWorkspace(sa, messages);
-            const sent = forModel(sa, messages);
-            const body = sa.engine === "acp" ? { model: sentModel(sa), messages: sent } : { model: sentModel(sa), messages: sent, ...(sa.thinking ? { thinking: sa.thinking } : {}) };
-            if (!abort.signal.aborted) {
-              const { reservation } = sa;
-              if (reservation?.pin.account && sa.exchanges.length > 1) await ctx?.workerProfile?.(sa.model)?.check();
-              reservation?.verify();
-              r = await post({ body, headers, ...(reservation && sa.engine === "acp" ? { reservedUpstream: reservation.upstream } : {}), signal: abort.signal, onDelta: () => {}, onAsked: (of) => callsGo(sa, of) });
-            }
-            // Its earlier exchanges gave way in the try its provider failed (`HostFinish.start`): the next model goes on from
-            // the seed they left, its session let go of, and makes no summary again.
-            const from = run.finished?.start || null;
-            const engine = sa.engine;
-            if (!movesOn(sa, run, abort.signal)) break;
-            if (from) messages = run.messages = from;
-            refresh = !!sa.work && engine !== sa.engine;
+        // A failed promotion can leave a patch for a later exchange, including after a restart.
+        let refresh = (sa.engine === "acp" && sa.work?.kind === "patch") || (!!sa.refreshNotes && !!sa.work);
+        delete sa.refreshNotes;
+        for (;;) {
+          if (refresh) messages = run.messages = await switchedWorkspace(sa, messages);
+          const sent = forModel(sa, messages);
+          const body = sa.engine === "acp" ? { model: sentModel(sa), messages: sent } : { model: sentModel(sa), messages: sent, ...(sa.thinking ? { thinking: sa.thinking } : {}) };
+          if (!abort.signal.aborted) {
+            const { reservation } = sa;
+            if (reservation?.pin.account && sa.exchanges.length > 1) await ctx?.workerProfile?.(sa.model)?.check();
+            reservation?.verify();
+            r = await post({ body, headers, ...(reservation && sa.engine === "acp" ? { reservedUpstream: reservation.upstream } : {}), signal: abort.signal, onDelta: () => {}, onAsked: (of) => callsGo(sa, of) });
           }
+          // Its earlier exchanges gave way in the try its provider failed (`HostFinish.start`): the next model goes on from
+          // the seed they left, its session let go of, and makes no summary again.
+          const from = run.finished?.start || null;
+          const engine = sa.engine;
+          if (!movesOn(sa, run, abort.signal)) break;
+          if (from) messages = run.messages = from;
+          refresh = !!sa.work && engine !== sa.engine;
         }
       } catch (e) {
         thrown = e;
-        // The remote chat keeps what it already read. Discard the local replay buffer on refusal,
-        // including attachments and any earlier unsent blocks bundled into the denied message.
-        if (sa.remote && thrown?.historyDenied) {
-          messages = [];
-          sa.remote.held = 0;
-        }
       }
       const fin = run.finished;
       // Filament runs the check a worker's brief gave once it reported done (HarnessV3-TaskGraph-v2 TG2-D45), in its
@@ -6099,7 +5545,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * was looking.
    * @param {Subagent} s @param {string} chainId
    */
-  const seated = (s, chainId) => s.chainId === chainId && s.status === "running" && s.origin !== "self" && !s.waiting && !s.remote;
+  const seated = (s, chainId) => s.chainId === chainId && s.status === "running" && s.origin !== "self" && !s.waiting;
   /** What two names of one model share: the name less Filament's `agent/` and its effort suffix. @param {string} m */
   const seatKey = (m) => parseModelSuffix(poolName(m), config()?.rules).base.toLowerCase();
   /**
@@ -6183,8 +5629,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   const heldToReading = (chainId) => ctx?.readsOnly?.(chainId) === true;
   /**
    * Whether a sub-agent changes no file, whatever it is asked: its level reads (`may`), which every exchange of it here
-   * runs read-only under (`fixed` in its run), and its chat there too (`remote.fixed`); or the mode its runs are fixed to,
-   * here or there, reads. A follow-up of one under a chat held to reading goes by it (the review of 12-07: one launched
+   * runs read-only under (`fixed` in its run); or the mode its runs are fixed to, or were on another machine, reads. A follow-up of one under a chat held to reading goes by it (the review of 12-07: one launched
    * there read only but was taken for a writer).
    * @param {Subagent} sa
    */
@@ -6460,7 +5905,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   const asChatNow = (sa, main) => {
     const { doc } = settingsOf(sa.chainId);
     const live = ctx?.session(sa.chainId)?.model;
-    if (!sa.follows || sa.remote || onOrder(doc, live)) return;
+    if (!sa.follows || onOrder(doc, live)) return;
     const chat = poolName(withoutEffort(main?.model || doc?.model?.name || live || "", config()));
     const held = sa.follows === "provider" ? workerListFor(sa.chainId, cardOf(sa.card.tag), chat) : null;
     // A list set in the chat above since is its next agents': one at work here keeps to what it began on.
@@ -6563,7 +6008,6 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const w = sa.waiting;
     if (!w) return true;
     if (stillAhead(sa)) return false;
-    if (sa.remote) return true;
     if (!slotFree(slotNow(sa.model))) return false;
     const c = ceilingOf(sa.chainId, null, sa.list, null, sa.model);
     return c.running < c.max && takeSeat(c.seats, { want: sa.model, key: seatKey }).ok;
@@ -6578,7 +6022,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     if (ahead) return page ? `“${ahead.description}” to finish: one edits files at a time` : aheadWords(ahead);
     const s = slotNow(sa.model);
     // Its turn has come, and its model is what it waits for now: said as it stands, never as it stood at its launch.
-    const why = (sa.waiting?.writer && !sa.remote ? ceilingProblem(sa.chainId, false, null, sa.list, null, sa.model) || seatProblem(sa) : null) || sa.waiting?.why;
+    const why = (sa.waiting?.writer ? ceilingProblem(sa.chainId, false, null, sa.list, null, sa.model) || seatProblem(sa) : null) || sa.waiting?.why;
     return s && !slotFree(s) ? `${sa.model}, ${slotWords(s, now())}` : String(why || "").replace(/\s*Wait for one to (?:finish|report)\.?\s*$/, "").replace(/\.$/, "");
   };
   /** Start each waiting worker that has its room now, in the order they came; look again while any waits. */
@@ -6589,7 +6033,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       else {
         // Revoking worker history can remove the last seat while a box waits, and so can switching its provider off. No
         // slot can clear that refusal.
-        const refusal = sa.remote ? null : ctx?.modelGone?.(sa.wire || sa.model) || ctx?.workerProblem?.(sa.wire || sa.model);
+        const refusal = ctx?.modelGone?.(sa.wire || sa.model) || ctx?.workerProblem?.(sa.wire || sa.model);
         if (refusal || hasRoom(sa)) go(refusal);
       }
     }
@@ -7586,163 +7030,6 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   }
 
   /**
-   * The agent's launch on another machine (the remote-agents plan's s-launch): its sub-agent works in a chat there, as
-   * that machine's own agent — its models, its tools —, in the folder `place` found (remote-agents.js). It is
-   * kept with the local ones — listed, waited on, followed up, stopped —, takes no seat or slot of this machine's and no
-   * worktree here, and is told nothing of this chat but where it runs (`whereWords`), the patch its launch asks for
-   * (`changes`), its task and what the main agent attached (`attached`). This machine's memory stays here. Its chat there runs in this chat's mode as each message
-   * goes — the launching turn's own where it fixed one (`mode`), read-only for a kind that reads —, as far as that
-   * machine's grants let it, and on this chat's model (`prefer`) where neither the launch nor that machine names one and
-   * it answers there (the owner's of 11-10). `folder`: the folder here it is launched from.
-   * @param {{ chainId: string, prompt: string, description?: string, worker: string, place: import("./remote-agents.js").RemotePlace, folder?: string | null,
-   *   model?: string | null, effort?: string | null, mode?: string | null, prefer?: string | null, changes?: string | null, background: boolean, parent: LaunchParent | null,
-   *   attached?: import("./attach.js").Attached | null }} spec
-   * @returns {{ ok: true, id: string, done: Promise<Outcome>, tree: Promise<boolean> } | { ok: false, error: string }}
-   *   `tree`: whether it works in a worktree of its own here, as a launch's says — never
-   */
-  function launchRemote(spec) {
-    const chainId = String(spec.chainId || "");
-    const kept = keptWhy(chainId);
-    if (kept) return { ok: false, error: kept };
-    const parent = spec.parent || null;
-    const prompt = String(spec.prompt || "").trim();
-    if (!prompt) return { ok: false, error: "a sub-agent needs a task — the whole of it, since it sees nothing of your conversation" };
-    const card = cardOf(spec.worker);
-    if (!card) return { ok: false, error: `there is no worker \`${spec.worker}\` — ${AGENTS_PAGE} lists them` };
-    // The list as it stands now: its copy's card may have waited on the person since the call was read.
-    const strange = offList(chainId, card.tag);
-    if (strange) return { ok: false, error: strange };
-    // It reads only where its kind reads, its turn was held to reading, or its chat is as it starts (`heldToReading`, as
-    // `launch` clamps one here).
-    const may = card.may === "read" || spec.mode === "read-only" || heldToReading(chainId) ? "read" : card.may;
-    const handed = changeSource(spec.changes);
-    if (!handed.ok) return { ok: false, error: handed.error };
-    const effort = spec.effort ? String(spec.effort).trim().toLowerCase() : null;
-    if (effort && !SUBAGENT_EFFORTS.includes(effort)) return { ok: false, error: `effort must be one of ${SUBAGENT_EFFORTS.join(", ")}` };
-    const model = spec.model ? String(spec.model).trim() : null;
-    const codexSpeed = model ? boundListOf(chainId, card, spec.prefer || null)?.rows.find((r) => r.model === poolName(model))?.codexSpeed : undefined;
-    const p = spec.place;
-    const ahead = may === "edit" ? writerAhead(chainId) : null;
-    /** @type {Subagent} */
-    const sa = {
-      id: newId(),
-      chainId,
-      origin: "agent",
-      may,
-      asked: false,
-      engine: "loop",
-      team: null,
-      card: { tag: card.tag, name: card.name, thinks: card.thinks, may: card.may, ...heldTools(card), ...cacheKept(card) },
-      task: null,
-      // The model its chat there runs on: the one named, else that chat's own — that machine's default, else one that
-      // answers there —, said once it starts. The machine is said beside it wherever this is, so these words name none.
-      model: model || "its machine's default",
-      seat: null,
-      models: null,
-      effort: effort ? { level: effort, wanted: effort, levels: null, spelled: false } : null,
-      ...(codexSpeed ? { codexSpeed } : {}),
-      wire: null,
-      list: "side",
-      slot: null,
-      waiting: ahead ? waitFor(aheadWords(ahead), true, true) : null,
-      chose: null,
-      description: lineOf(spec.description, prompt),
-      cwd: p.cwd,
-      files: null,
-      grants: null,
-      mode: null,
-      readsAs: null,
-      view: "none",
-      running: false,
-      changes: handed.source,
-      start: null,
-      seen: null,
-      memory: false,
-      background: spec.background,
-      deliver: spec.background,
-      aside: false,
-      restored: null,
-      pausing: null,
-      thinking: null,
-      requestId: null,
-      status: "running",
-      startedAt: now(),
-      // Kept as every sub-agent's is; its chat there compacts at that machine's own line.
-      lineMost: sideLineMostNow(config()),
-      cacheDefault: workerCacheNow(config()),
-      exchanges: [],
-      opening: [],
-      convo: [],
-      promptAccepted: false,
-      work: null,
-      shares: null,
-      fork: null,
-      settled: null,
-      questions: 0,
-      checked: null,
-      folderRed: null,
-      folderUndone: null,
-      folderBacks: 0,
-      run: null,
-      // One that reads runs read-only there as here; else the launching turn's own mode, where it fixed one.
-      remote: { machine: { ...p.machine }, cwd: p.cwd, ...(spec.folder ? { from: spec.folder } : {}), chat: null, model, effort, fixed: may === "read" ? "read-only" : spec.mode || null, prefer: spec.prefer ?? null },
-    };
-    subs.set(sa.id, sa);
-    /** Where it runs: its copy's place once made, kept for a first message composed again (the swarm's review of 11-10). */
-    let at = p;
-    /** @param {AbortSignal} signal */
-    const compose = async (signal) => {
-      if (sa.waiting) await turnFor(sa);
-      // A copy of its own there (cp-place): sent and checked out as its first message goes, under its own stop; a
-      // project's first copy to that machine on the person's press on its card (`askSend`).
-      const placed = at.pending ? await remote.copyPlace(at, { ask: (o) => askSend(sa, o, signal), sent, signal }) : at;
-      if (placed !== at) {
-        at = placed;
-        const r = /** @type {import("./remote-agents.js").RemoteChat} */ (sa.remote);
-        // A set is reviewed against its original root. The chat on the other machine runs at r.cwd.
-        sa.cwd = placed.copy?.set?.root ?? placed.cwd;
-        r.cwd = placed.cwd;
-        if (placed.copy) r.copy = { id: placed.copy.id, project: placed.copy.project, commit: placed.copy.commit, ...(placed.copy.set ? { set: placed.copy.set } : {}), ...(placed.copy.keeps ? { keeps: placed.copy.keeps } : {}) };
-        // What one that edits changes there comes back as a local sub-agent's work does (cp-back), measured from the copy
-        // sent, whose commit is held here: none where that machine sends nothing back (a Filament there from before),
-        // or git would not hold it.
-        if (placed.copy?.back && sa.may === "edit" && placed.copy.repo) {
-          const { set, repo, commit } = placed.copy;
-          if (set) {
-            sa.worktreeSet = set.id;
-            for (const m of set.members) {
-              if (!await holdCopyCommit(m.repo, sa.id, m.base)) throw new Error("Cannot keep the sent snapshot of " + m.prefix);
-            }
-          }
-          if (set || await holdCopyCommit(repo, sa.id, commit).catch(() => false)) {
-            sa.work = { repo, base: commit, head: null, wt: null, dest: null, files: [], applied: [], error: null, there: true };
-            if (set) sa.work.set = {
-              id: set.id, root: set.root, remote: { owner: sa.id, rootId: set.rootId },
-              members: set.members.map((m) => ({ ...m, dest: m.repo, head: m.base })),
-            };
-          }
-        }
-        changed(sa);
-      }
-      // The patch its launch asks for, read here as a local sub-agent's is: this chat's view of it (`openingOf`). In a
-      // copy of its own, each source is what its snapshot held: what the folder became after — while the person's yes on
-      // its card was awaited, or its parts went — is in no copy, and in no patch.
-      const k = placed.copy;
-      const snapshot = k?.set ? { set: k.set, left: k.left } : k ? { repo: k.repo, head: k.head, commit: k.commit, left: k.left } : null;
-      sa.opening = handed.source ? await openingOf(sa, prompt, { snapshot }) : [];
-      const where = remote.whereWords(placed, { changes: sa.opening.some((b) => b.kind === "changes" && b.count > 0), back: !!sa.work?.there });
-      unplaced.delete(sa.id);
-      return [{ role: "user", content: [{ type: "text", text: where }, ...sa.opening.map((b) => ({ type: "text", text: b.text })), { type: "text", text: prompt }] }];
-    };
-    // What the main agent attached goes with its first message, made again by a follow-up where its copy there was not.
-    const attached = spec.attached || null;
-    const first = attachedTo(compose, attached);
-    if (p.pending || sa.waiting) unplaced.set(sa.id, first);
-    const done = exchange(sa, first, { prompt, description: sa.description, by: "agent", parent, handed: handed.source, pictures: attached?.images.map((i) => i.name) || [], files: attached?.files.map((f) => f.name) || [] });
-    return { ok: true, id: sa.id, done, tree: Promise.resolve(false) };
-  }
-
-  /**
    * What a sub-agent's session did since it last looked, as a block for its next message, or null: it was shown
    * nothing of the session, or nothing happened. Its mark moves, and its running exchange says what it carried, so
    * nothing is said twice.
@@ -7771,23 +7058,13 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   /**
    * The change a launch or a follow-up hands a sub-agent, as a patch (`ctx.changes`), with its running exchange told
    * how many files that was: read whether or not the session's view answers — what is uncommitted and a range need git
-   * alone, in the session's folder, else the folder here it was launched from —, a turn's saying so where the session's
-   * record cannot be read. `snapshot`: a copy on another machine's, the snapshot that went. A range from a point git
-   * does not know is thrown (`NoSuchRange`); null where it could not be read.
-   * @param {Subagent} sa @param {string} source @param {{ snapshot?: import("../sessions/changes-view.js").Snapshot | null }} [o]
+   * alone, in the session's folder —, a turn's saying so where the session's record cannot be read. A range from a point
+   * git does not know is thrown (`NoSuchRange`); null where it could not be read.
+   * @param {Subagent} sa @param {string} source
    */
-  const changeOf = async (sa, source, { snapshot = null } = {}) => {
+  const changeOf = async (sa, source) => {
     try {
-      const folder = (sa.remote ? sa.remote.from : sa.cwd) || null;
-      const sent = sa.remote?.copy?.set;
-      if (!snapshot && sent) {
-        const live = await setsForWork().remoteSource(sent.root, sent.id);
-        if (!live || live.rootId !== sent.rootId || live.members.length !== sent.members.length ||
-            live.members.some((m, i) => m.id !== sent.members[i].id || m.repo !== sent.members[i].repo || m.prefix !== sent.members[i].prefix))
-          throw new NoSuchRange("The selected repositories changed. No patch was sent.");
-        snapshot = { live };
-      }
-      const c = ctx?.changes ? await ctx.changes(sa.chainId, source, { folder, ...(snapshot ? { snapshot } : {}) }) : null;
+      const c = ctx?.changes ? await ctx.changes(sa.chainId, source, { folder: sa.cwd || null }) : null;
       if (c?.refused) throw new NoSuchRange(String(c.note));
       const ex = sa.exchanges.at(-1);
       if (ex?.handed) Object.assign(ex.handed, { files: c?.files ?? 0 }, c?.note ? { note: String(c.note) } : {});
@@ -7899,17 +7176,16 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     // (`moved`) goes on from it, else it would reopen the work from where it stood before.
     if (rebasing.has(slot) && !moved) return { ok: false, error: `sub-agent ${sa.id}'s work is being moved onto your folder now: ask it again once that is done` };
     if (sa.status === "running") return { ok: false, error: `sub-agent ${sa.id} is still working; its report comes first` };
+    // One an earlier Filament ran on another machine is kept to read: nothing of this machine's goes on in its chat there.
+    if (sa.remote) return { ok: false, error: `sub-agent ${sa.id} ran on ${sa.remote.machine.name}, and ${NO_MACHINE}, or launch a new one here` };
     if (retry && !failedLast) return { ok: false, error: `sub-agent ${sa.id} did not fail, so there is nothing to retry: follow it up instead` };
     if (!text) return { ok: false, error: "a follow-up needs a message" };
-    // Its copy there never made, and what would make it gone with a restart: no folder there to go on in.
-    if (sa.remote && !sa.remote.cwd && !unplaced.has(sa.id)) return { ok: false, error: `sub-agent ${sa.id}'s copy on ${sa.remote.machine.name} was never made, and Filament has restarted since: launch it again` };
     const handed = changeSource(changes);
     if (!handed.ok) return { ok: false, error: handed.error };
     if (by !== "self") asChatNow(sa, main);
     // One whose model cannot run now — its provider cannot serve this account, above all (HarnessV3-TaskGraph-v2
     // TG2-D54) — is refused at once, with why and what to do instead: its first round would fail there.
-    // One on another machine runs on that machine's models, and takes no seat here.
-    const cannot = by === "self" || sa.remote ? null : existingProblem(sa);
+    const cannot = by === "self" ? null : existingProblem(sa);
     if (cannot) {
       const again = againWords(sa);
       return { ok: false, error: `sub-agent ${sa.id} runs on ${sa.model}, and ${cannot}. ${again.charAt(0).toUpperCase()}${again.slice(1)}, or follow it up once it can run.` };
@@ -7919,7 +7195,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     if (strange) return { ok: false, error: strange };
     // Where it waits its turn to edit, it waits for its room too.
     const ahead = parent && sa.may === "edit" ? writerAhead(sa.chainId, sa) : null;
-    const full = by === "self" || sa.remote || ahead ? null : ceilingProblem(sa.chainId, !!parent, null, sa.list, null, sa.model) || seatProblem(sa);
+    const full = by === "self" || ahead ? null : ceilingProblem(sa.chainId, !!parent, null, sa.list, null, sa.model) || seatProblem(sa);
     if (full) return { ok: false, error: full };
     // Only asked whether it would go (`dry`): a sync asks before it moves anything (`syncWork`).
     if (dry) return { ok: true, id: sa.id, done: /** @type {any} */ (null) };
@@ -7930,9 +7206,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     sa.deliver = deliverIt ?? (parent ? bg : !sa.aside);
     sa.pausing = null;
     const convo = sa.convo;
-    // Its session's record gave it back: a fresh agent takes the thread up, from what was said (BW-10). One on another
-    // machine never does: its chat there holds its conversation.
-    const why = sa.remote ? null : sa.restored;
+    // Its session's record gave it back: a fresh agent takes the thread up, from what was said (BW-10).
+    const why = sa.restored;
     // Filament's own mark under way: its read stops, and the mark — which reads the sub-agent at work now and marks
     // nothing — is over before the work is reopened from where it left it; the other reads ahead of it in its
     // repository's turn stop too, so that comes at once (`aheadOfMark`).
@@ -7978,12 +7253,11 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   /**
    * Why a graph task's worker has no conversation to go on in, or null where it has one: one it let go (`prune`), or
    * one a restart took. Sent back, a worker goes on in the conversation it had — a fresh one would read the task's
-   * next step alone, as though it were the whole of it (Fable 5.2's review of 11-17). One on another machine has its
-   * chat there.
+   * next step alone, as though it were the whole of it (Fable 5.2's review of 11-17).
    * @param {Subagent} sa
    */
   const convoGone = (sa) =>
-    sa.remote || !sa.restored ? null : sa.restored === "let-go" ? "Filament let its conversation go to keep its memory bounded" : "Filament restarted since it ran, and its conversation went with it";
+    !sa.restored ? null : sa.restored === "let-go" ? "Filament let its conversation go to keep its memory bounded" : "Filament restarted since it ran, and its conversation went with it";
 
   /**
    * Why a graph task's sub-agent can't go on with its task, sent back (HarnessV3-FailurePoints §6 item 4), or null when
@@ -8303,13 +7577,6 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const entry = { at: now(), files, by, ...(reason ? { reason } : {}), ...(came ? { came: cameCount(came) } : {}), ...(hand ? { hand } : {}) };
     sa.work.base = head;
     sa.work.files = [];
-    // Its copy on another machine: what comes back next is measured from here, held while nothing else holds it.
-    if (sa.work.there && sa.remote?.copy) {
-      const sent = sa.remote.copy.set;
-      if (sent && sa.work.set) {
-        for (const [i, m] of sa.work.set.members.entries()) void holdCopyCommit(m.repo, sa.id, sent.members[i].base, m.head).catch(() => false);
-      } else if (!sent) void holdCopyCommit(sa.work.repo, sa.id, sa.remote.copy.commit, head).catch(() => false);
-    }
     unsettle(sa);
     sa.work.applied.push(entry);
     changed(sa);
@@ -8968,7 +8235,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       const { sa, repo, base, head } = got.w;
       if (!sa?.work) return { ok: false, error: `Filament restarted since sub-agent ${key} ran, and its conversation went with it: apply its work with your choices, or ask an agent to redo it` };
       if (sa.work.wt) return { ok: false, error: `sub-agent ${key}'s copy is still open${sa.work.error ? ` (its work could not be captured: ${sa.work.error})` : ""}` };
-      if (sa.work.there) return { ok: false, error: `sub-agent ${key} works on ${sa.remote?.machine.name || "another machine"}, in its own copy there, which a rebase here does not reach: apply its change with markers, or keep your version (mine), or ask it in a follow-up to redo what overlaps` };
+      if (sa.work.there) return { ok: false, error: `sub-agent ${key} worked on ${sa.remote?.machine.name || "another machine"}, in its own copy there, which a rebase here does not reach: apply its change with markers, or keep your version (mine)` };
       const rebaseTask = ctx?.rebaseTask;
       if (sa.task && !rebaseTask) return { ok: false, error: `sub-agent ${key} does task ${sa.task.id} of the task graph, and the graph cannot send it back here` };
       const work = sa.work;
@@ -9052,10 +8319,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     if (!sa || sa.chainId !== chain) return { ok: false, error: noSuchSubagent(key) };
     if (sa.task) return { ok: false, error: `sub-agent ${key} does task ${sa.task.id} of the task graph: send it back with tasks instead, leaving sync out` };
     if (sa.status === "running") return { ok: false, error: `sub-agent ${key} is still working; its report comes first` };
-    // One on another machine works in its clone there, or a copy made for it, with no worktree here to bring this folder
-    // into.
-    if (sa.remote?.copy) return { ok: false, error: `sub-agent ${key} works on ${sa.remote.machine.name}, in its own copy there: sync brings this folder into a worktree here, and it has none. Leave sync out, and hand it your changes with changes` };
-    if (sa.remote) return { ok: false, error: `sub-agent ${key} works on ${sa.remote.machine.name}, in its clone there: sync brings this folder into a worktree here, and it has none. Leave sync out and tell it in your prompt to pull there, or hand it your changes with changes` };
+    if (sa.remote) return { ok: false, error: `sub-agent ${key} ran on ${sa.remote.machine.name}: it has no worktree here to bring this folder into` };
     if (sa.may === "copy" || !sa.work) return go(null);
     if (applying.get(slot) || cycles.has(slot) || asked.has(slot)) return { ok: false, error: `sub-agent ${key}'s work is being applied now` };
     const settle = settling.has(slot) ? marking.get(slot) : null;
@@ -9732,7 +8996,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   });
   /** Its task ended well, on a cache that lives an hour: kept for a compaction at rest. @param {Subagent} sa @param {NonNullable<HostFinish["rest"]>} rest */
   const rests = (sa, { snap, window }) => {
-    if (sa.engine === "acp" || sa.remote || sa.fork || snap?.cached !== true || snap.ttlMs < AGENT_CACHE_MS || snap.tokens < IDLE_COMPACT_MIN_TOKENS) return;
+    if (sa.engine === "acp" || sa.fork || snap?.cached !== true || snap.ttlMs < AGENT_CACHE_MS || snap.tokens < IDLE_COMPACT_MIN_TOKENS) return;
     atRest.set(sa.id, { snap, window, convo: sa.convo, cut: new AbortController() });
     idleWorkers.ended(sa.id, snap.sentAt + snap.ttlMs - now());
   };
@@ -9839,8 +9103,6 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * @param {Subagent} sa
    */
   const modelWords = (sa) => {
-    // One on another machine says where, and the model it runs on there where its launch named one.
-    if (sa.remote) return ` on ${sa.remote.machine.name}${sa.remote.model ? ` (${sa.model}${sa.effort?.level ? ` at ${sa.effort.level}` : ""})` : ""}`;
     const e = sa.effort;
     const named = sa.chose != null;
     if (!named && !e?.level) return "";
@@ -9866,7 +9128,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * @param {Subagent} sa
    */
   const answeredBefore = (sa) => {
-    const at = sa.remote ? null : ctx?.modelFacts?.(sa.model)?.at;
+    const at = ctx?.modelFacts?.(sa.model)?.at;
     const was = at ? countedAs(at.upstream, at.model) : null;
     return at && was && answeredAs(at.model, was) === "different" ? ` Its last turns there were answered by ${was}, not ${at.model}: expect ${was}'s work.` : "";
   };
@@ -9897,7 +9159,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * what waited on it in its launching call is let go. `report`: its report reaches its launcher as a message, which
    * the launching turn waits for as for any background launch of its own; else it is kept for the developer.
    * @param {Subagent} sa @param {NonNullable<Subagent["run"]>} run @param {boolean} report
-   * @returns {((how: "report" | "aside" | "away") => void) | null}  the launching call's waiter
+   * @returns {((how: "report" | "aside") => void) | null}  the launching call's waiter
    */
   const runsOn = (sa, run, report) => {
     run.unhook?.();
@@ -10026,8 +9288,6 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     if (!sa || sa.chainId !== String(chainId || "")) return { ok: false, error: noSuchSubagent(id) };
     const run = sa.run;
     if (!run) return { ok: false, error: `sub-agent ${sa.id} is not running` };
-    // One on another machine runs its turn there, which no note of this machine's reaches.
-    if (sa.remote) return { ok: false, error: `sub-agent ${sa.id} runs on ${sa.remote.machine.name}; it takes words when its turn ends: send them as a follow-up, with agent_id "${sa.id}"` };
     // Its run reported, and Filament runs its check (TG2-D45): no run of it reads a message now.
     if (run.progress.check) {
       const who = `sub-agent ${sa.id}`;
@@ -10053,13 +9313,11 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   const toldText = (sa, words) =>
     `[Filament: the developer wrote to your sub-agent ${sa.id}${sa.description ? ` ("${sa.description}")` : ""} directly, past you:\n${words}\n\nIt reads that at its next step as their own message, so you need not pass it on: weigh it in what you tell ${sa.id} from now on.]`;
 
-  return (registryApi = {
+  return {
     /** @param {SubagentContext} c */
     setContext(c) {
       ctx = c;
     },
-    /** The projects each machine was sent a copy of with the person's yes, one record for whoever sends one (a thread's, app/remote-threads.js). */
-    sends: sent,
     launch,
     /** @param {LaunchSpec} spec */
     async requestWorker(spec) {
@@ -10268,39 +9526,22 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
           async run({ id, input, emit, signal, stopSignal = null, withinMs = 0, coder = false, batch = null }) {
             // What the call attaches (`attach`, attach.js: the owner's of 11-17) goes with a launch or a follow-up alone.
             const attaching = input?.attach != null && !(Array.isArray(input.attach) && !input.attach.length);
-            const withoutAttach = /** @type {const} */ (["stop", "apply_changes", "mark_applied", "list_models", "list_machines"]).filter((k) => input?.[k] === true);
+            const withoutAttach = /** @type {const} */ (["stop", "apply_changes", "mark_applied", "list_models"]).filter((k) => input?.[k] === true);
             if (attaching && withoutAttach.length) throw new Error(`attach goes with a launch or a follow-up: leave it out of a call with ${withoutAttach.join(", ")}`);
             // The agent stops a sub-agent itself, instead of a launch or a follow-up (the owner's of 11-11): a stop into
             // its run, and nothing else with it — read first, so that no field beside it is taken for another call's.
             if (input?.stop === true) return agentStop(chainId, input);
-            // The models a sub-agent can run on (HarnessV4_Tasks E23-D4): a call's answer, never the tool's text — with
-            // `machine`, the ones that answer on that machine (the remote-agents plan's s-launch).
-            const on = String(input?.machine ?? "").trim();
-            // A chat another machine's agents started, or one up its line, sends nothing to a machine of this Filament's,
-            // whatever its tool offers: refused before anything is asked there.
-            if ((on || input?.list_machines === true) && ctx?.agentsChat?.(chainId)) throw new Error(AGENTS_CHAT_MACHINES);
-            if ((on || input?.list_machines === true) && ctx?.visitorsChat?.(chainId)) throw new Error(VISITORS_CHAT_MACHINES);
+            // What an older tool list still offers of other machines is refused, never run here in its place.
+            if (input?.list_machines === true || ["machine", "cwd"].some((k) => String(input?.[k] ?? "").trim())) throw new Error(NO_MACHINE);
+            // The models a sub-agent can run on (HarnessV4_Tasks E23-D4): a call's answer, never the tool's text.
             if (input?.list_models === true) {
-              const narrow = { model: input?.model ?? null, provider: input?.provider ?? null };
-              let bound = null;
-              if (!on) {
-                const named = asksOf(chainId, { meta: false });
-                const saved = savedNamed(chainId, input?.saved_agent);
-                const kind = saved?.tag || String(input?.subagent_type ?? "").trim().replace(/^@/, "").toLowerCase();
-                const tag = workerFor(named, kind, onlyIn(chainId)) ?? (named.some((a) => a.tag === kind) || saved ? kind : null);
-                if (tag) bound = boundListOf(chainId, cardOf(tag), onNow().model || null);
-              }
-              const text = on ? await remote.modelsText(on, narrow) : await modelsText(chainId, narrow, bound);
-              // Both lists asked in one call: the machines after the models.
-              const machinesToo = input?.list_machines === true ? await remote.machinesText({ folder: cwd }) : null;
-              const note = on ? `agent: listed the models that answer on ${on}` : "agent: listed the models a sub-agent can run on";
-              return { ok: true, text: machinesToo ? `${text}\n\n${machinesToo}` : text, spentUsd: 0, toolCalls: 0, roundIds: [], wrote: false, note: machinesToo ? `${note}, and the machines` : note };
-            }
-            // The machines a sub-agent can run on, the same way: each kept for this Filament's agents, whether it answers,
-            // what it has to work with and its clones of this chat's project.
-            if (input?.list_machines === true) {
-              const text = await remote.machinesText({ folder: cwd });
-              return { ok: true, text, spentUsd: 0, toolCalls: 0, roundIds: [], wrote: false, note: "agent: listed the machines a sub-agent can run on" };
+              const named = asksOf(chainId, { meta: false });
+              const saved = savedNamed(chainId, input?.saved_agent);
+              const kind = saved?.tag || String(input?.subagent_type ?? "").trim().replace(/^@/, "").toLowerCase();
+              const tag = workerFor(named, kind, onlyIn(chainId)) ?? (named.some((a) => a.tag === kind) || saved ? kind : null);
+              const bound = tag ? boundListOf(chainId, cardOf(tag), onNow().model || null) : null;
+              const text = await modelsText(chainId, { model: input?.model ?? null, provider: input?.provider ?? null }, bound);
+              return { ok: true, text, spentUsd: 0, toolCalls: 0, roundIds: [], wrote: false, note: "agent: listed the models a sub-agent can run on" };
             }
             // The agent accepts a sub-agent's work: its worktree's changes into this folder, instead of a follow-up — or
             // says they are in it already, brought in by hand (10-29).
@@ -10322,13 +9563,13 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
               const applies = input?.apply_changes === true;
               if (applies && input?.mark_applied === true) throw new Error("apply_changes or mark_applied, not both: an apply writes its changes into your folder, a mark says they are in it already");
               if (!target) throw new Error(applies ? "apply_changes needs agent_id: the sub-agent whose changes to apply" : "mark_applied needs agent_id: the sub-agent whose changes are in your folder already");
-              // One on another machine changed that machine's folder: nothing of it is here to apply or mark — but what one
-              // changed in its own copy there, which came back here (cp-back).
+              // One that ran on another machine changed that machine's folder: nothing of it is here to apply or mark — but what
+              // one changed in its own copy there, which came back here.
               recall(chainId);
               const there = subs.get(target);
               if (there?.remote && there.chainId === chainId && !there.work?.there)
-                throw new Error(there.remote.copy ? `sub-agent ${target}'s changes are in its own copy on ${there.remote.machine.name}, and nothing of them came here` : `sub-agent ${target}'s changes are on ${there.remote.machine.name}: have it commit its own change alone, on a branch of its own, and push that branch, then fetch it here`);
-              if (there?.work?.there && there.chainId === chainId && overlap === "send_back") throw new Error(`sub-agent ${target} works on ${there.remote?.machine.name || "another machine"}, in its own copy there, which send_back does not reach: overlap is "markers" or "mine" for it`);
+                throw new Error(there.remote.copy ? `sub-agent ${target}'s changes are in its own copy on ${there.remote.machine.name}, and nothing of them came here` : `sub-agent ${target}'s changes are on ${there.remote.machine.name}: nothing of them came here`);
+              if (there?.work?.there && there.chainId === chainId && overlap === "send_back") throw new Error(`sub-agent ${target} worked on ${there.remote?.machine.name || "another machine"}, in its own copy there, which send_back does not reach: overlap is "markers" or "mine" for it`);
               if (!applies) return markedResult(target, await markTaken(target, chainId, "agent"));
               const ownSa = there && there.chainId === chainId ? there : null;
               const graphTask = !!(ownSa?.task || ownSa?.taskWas);
@@ -10368,16 +9609,12 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
             /** @type {LaunchParent} */
             const parent = { live, toolUseId: id, emit, signal: background ? null : signal, stopSignal: background ? null : stopSignal };
             const followed = String(input?.agent_id || "").trim();
-            // A launch on another machine (the remote-agents plan's s-launch) is refused in words before anything starts
-            // where it asks for what stays here (`remoteRefusal`); its machine and folder are found at its launch.
-            const refused = on ? remoteRefusal(input, followed) : "";
-            if (refused) throw new Error(refused);
             // The kind: Builder with none named, or Reviewer — the main agent's own two, whose call's context applies — or
             // the tag of a saved agent the session names (AG-6), which runs as its card says, so the call's own context
             // does not apply (AG-51). An unknown word is refused at the launch, in words.
             // A saved agent the developer's newest message names (`saved_agent`, the owner's 10-19 list): by its name or
             // tag, in the kind's place — Builder's or Reviewer's place where it holds one, else asked by its tag.
-            const savedCard = followed || on ? null : savedNamed(chainId, input?.saved_agent);
+            const savedCard = followed ? null : savedNamed(chainId, input?.saved_agent);
             const said = savedCard ? savedCard.tag : String(input?.subagent_type ?? "").trim().replace(/^@/, "");
             const kind = said.toLowerCase();
             const named = asksOf(chainId, { meta: false });
@@ -10385,7 +9622,6 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
             const own = workerFor(named, kind, only) != null;
             // A word that is neither of its own two nor a tag the session names is refused in the agent's own word (AG-50).
             if (!followed && !savedCard && !own && !named.some((a) => a.tag === kind)) throw new Error(notAskable(said, named, only));
-            if (on && !own) throw new Error(`a sub-agent on another machine runs as one of your own kinds, never \`${said}\`: leave subagent_type out, or name one of them`);
             // A turn with no request of Filament's has nothing to fork: a fork asked for is refused in words.
             if (!live.fork && !followed && own && input?.context === "fork") throw new Error(NO_FORK);
             const view = input?.context;
@@ -10419,7 +9655,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
             await ctx?.modelsRead?.();
             // What the turn runs on as its agent calls: a launch the card holds starts on it at the Accept, as the card says.
             const parentOn = onNow();
-            const chosen = followed || on ? null : await agentChoice(chainId, input, { card: cardOf(own ? String(workerFor(named, kind)) : kind), model: parentOn.model || null });
+            const chosen = followed ? null : await agentChoice(chainId, input, { card: cardOf(own ? String(workerFor(named, kind)) : kind), model: parentOn.model || null });
             if (chosen && !chosen.ok) throw new Error(chosen.error);
             // The graph task a coding agent's launch is for (10-28), or its follow-up's (11-09): refused in words before
             // anything starts.
@@ -10465,8 +9701,6 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
                 const other = holds[0].slice(chainId.length + 1);
                 throw new Error(`sub-agent ${busy.id} works on ${other} now: a message to it while it works stays with ${other} — name ${other} or leave task out, and launch another helper for ${taskId}`);
               }
-              // One on another machine reads no message of this one's: its follow-up waits for its report.
-              if (busy.remote) throw new Error(`sub-agent ${busy.id} is still working on ${busy.remote.machine.name}, which no message of this machine's reaches: its report comes first, then follow up with agent_id "${busy.id}"`);
               const held = [...(input?.sync === true ? ["sync"] : []), ...(handed ? ["changes"] : []), ...(attaching ? ["attach"] : [])];
               if (held.length) throw new Error(`sub-agent ${busy.id} is still working, so your follow-up goes as a message read at its next step: leave ${listed(held)} out, or send ${held.length === 1 ? "it" : "them"} once it reported`);
               const m = message(busy.id, { chainId, text: String(input?.prompt ?? ""), from: "agent" });
@@ -10497,7 +9731,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
             }
             // The batch of the loop's calls it is one of, for a launch: one the card holds joins it at the person's Accept
             // where it is open still, else that pass's (`batchFor`).
-            const inBatch = batch != null && !followed && !on ? batchOf(batch) : null;
+            const inBatch = batch != null && !followed ? batchOf(batch) : null;
             /**
              * The launch made: at the call, or at the person's Accept of the card that held it, then in the background,
              * its report a message. Its task's box says who works on it.
@@ -10509,15 +9743,13 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
             const startNow = async (bg, par) => {
               if (helpKey) helping.set(helpKey, null);
               // Declared, so a follow-up's answer, which carries no `tree`, is not folded into a launch's.
-              const r = await (/** @returns {Promise<ReturnType<typeof followUp> | Awaited<ReturnType<typeof launch>> | Awaited<ReturnType<typeof launchRemote>>>} */ async () => {
+              const r = await (/** @returns {Promise<ReturnType<typeof followUp> | Awaited<ReturnType<typeof launch>>>} */ async () => {
                 try {
                   return followed
                     ? input?.sync === true
                       ? await syncWork(followed, chainId, (note) => follow({ synced: note, moved: true }))
                       : follow()
-                    : on
-                      ? launchRemote({ chainId, prompt: input?.prompt, description: input?.description, worker: String(workerFor(named, kind)), place: await remote.place(on, { cwd: String(input?.cwd ?? input?.folder ?? "").trim() || null, folder: cwd, copy: true }), folder: cwd, model: input?.model ?? null, effort: input?.effort ?? null, mode, prefer: model || null, changes: handed || null, background: bg, parent: par, attached })
-                      : await launch(asked(bg, par), blocked);
+                    : await launch(asked(bg, par), blocked);
                 } catch (e) {
                   if (helpKey) helping.delete(helpKey);
                   throw e;
@@ -10559,7 +9791,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
             const letGo = () => {
               if (helpKey && helping.get(helpKey) === null) helping.delete(helpKey);
             };
-            if (workerChoices && !followed && !on) {
+            if (workerChoices && !followed) {
               if (helpKey) helping.set(helpKey, null);
               let pending;
               try {
@@ -10588,8 +9820,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
               if (live.closed || live.stopped || signal?.aborted) throw new Error("Not started: the turn ended");
             }
             if (holdWriter) {
-              const would = on ? null : launch({ ...asked(true, null), dry: true }, blocked);
-              if (would && !would.ok) throw new Error(would.error);
+              const would = launch({ ...asked(true, null), dry: true }, blocked);
+              if (!would.ok) throw new Error(would.error);
               // Its task is taken from here, before the folder's read lets another call in: a second launch for it, at once
               // or while the card holds this one, is refused as one launching. Let go where it is not held after all.
               if (helpKey) helping.set(helpKey, null);
@@ -10602,14 +9834,13 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
                 throw new Error("Not started: the turn ended");
               }
               const runsOn = String((would?.ok && would.dry?.model) || (chosen?.ok && chosen.fields?.model) || input?.model || parentOn.model || "");
-              const where = on ? "machine" : copy ? "copy" : "folder";
-              // Another machine picks its own model where none is named.
-              const declines = !on && !runsOn ? "no model is named for it" : "";
+              const where = copy ? "copy" : "folder";
+              const declines = !runsOn ? "no model is named for it" : "";
               const description = clip(String(input?.description || input?.prompt || "a sub-agent").trim(), 120);
               const h = holds.hold(chainId, {
                 runId: turnKey(live),
                 turn: ctx?.newestTurn?.(chainId) ?? null,
-                view: { description, kind: own ? String(workerFor(named, kind)) : kind, model: runsOn, where, ...(on ? { machine: on } : {}), ...(attached ? { attached: { files: attached.files.map((f) => f.name), pictures: attached.images.map((p) => p.name) } } : {}), declines },
+                view: { description, kind: own ? String(workerFor(named, kind)) : kind, model: runsOn, where, ...(attached ? { attached: { files: attached.files.map((f) => f.name), pictures: attached.images.map((p) => p.name) } } : {}), declines },
                 // Under its turn as it runs now: one paused and gone on since it was held is one turn (`turnKey`) in a new
                 // live self, which stays open for its report and draws its events.
                 start: async () => [(await startNow(true, acceptedParent())).sa.id],
@@ -10625,7 +9856,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
               runsOn(sa, sa.run, true);
               changed(sa);
             }
-            const noted = `agent: ${followed ? "a follow-up to" : sa.asked ? "asked" : "launched"} ${sa.asked ? `${sa.card.name}, a saved agent (${sa.id}, ${sa.model}` : `sub-agent ${sa.id} (${sa.card.name}, ${sa.model}`}${sa.view !== "none" ? `, ${sa.view} view` : ""})${sa.remote ? ` on ${sa.remote.machine.name}` : ""}${behind ? " in the background" : ""}`;
+            const noted = `agent: ${followed ? "a follow-up to" : sa.asked ? "asked" : "launched"} ${sa.asked ? `${sa.card.name}, a saved agent (${sa.id}, ${sa.model}` : `sub-agent ${sa.id} (${sa.card.name}, ${sa.model}`}${sa.view !== "none" ? `, ${sa.view} view` : ""})${behind ? " in the background" : ""}`;
             if (behind) {
               const granted =
                 !followed && launchGrants && "tree" in r
@@ -10637,7 +9868,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
             }
             // The developer may free the main agent from this run (Detach, BUG-12): the call answers now and the
             // sub-agent runs on — its report as a message later, or kept for the developer.
-            /** @type {Promise<"report" | "aside" | "away">} */
+            /** @type {Promise<"report" | "aside">} */
             const detached = new Promise((resolve) => {
               if (sa.run) sa.run.onDetach = resolve;
             });
@@ -10651,7 +9882,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
                     timer.unref?.();
                   })
                 : null;
-            /** @type {() => Promise<{ o: Outcome | null, how: "report" | "aside" | "away" | "late" | null }>} */
+            /** @type {() => Promise<{ o: Outcome | null, how: "report" | "aside" | "late" | null }>} */
             const settled = () => Promise.race([r.done.then((o) => ({ o, how: null })), detached.then((how) => ({ o: null, how }))]);
             let first = await (late ? Promise.race([settled(), late.then((how) => ({ o: null, how }))]) : settled());
             clearTimeout(timer);
@@ -10666,8 +9897,6 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
               }
               first = await settled();
             }
-            // Its machine does not answer (`remoteTurn`): the call waits no longer on a machine nobody knows the return of.
-            if (first.how === "away") return { ok: true, text: saidWith(awayText(sa, awayNow.get(sa.id) || { ms: UNREACHABLE_AFTER_MS, why: "" })), spentUsd: 0, toolCalls: 0, roundIds: [], wrote: false, note: `${noted} — ${unreachableWords(sa.remote?.machine.name || "its machine")}: its call waits no longer, and its report comes as a message` };
             if (first.how === "report" || first.how === "aside") return { ok: true, text: saidWith(detachedText(sa, first.how, live)), spentUsd: 0, toolCalls: 0, roundIds: [], wrote: false, note: `${noted} — detached by the developer (${first.how === "report" ? "its report comes as a message" : "its report stays the developer's"})` };
             const o = /** @type {Outcome} */ (first.o);
             const writes = o.wrote ? writesOf(sa, [o]) : undefined;
@@ -11635,21 +10864,6 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       return n;
     },
     /**
-     * The chats that keep a thread of a sub-agent on another machine whose exchange an earlier process left open (a
-     * crash, a stop that never ran): each joins the registry now, as it does once opened, so each such turn there is sent
-     * its stop as Filament starts (`recall`, `stopCut`) — none runs on there until someone opens its chat here. One whose
-     * threads could not be read is read again RECALL_AGAIN_MS after, RECALL_TRIES times in all, its chat opened or not.
-     * @param {Iterable<string>} chainIds
-     */
-    recallCut(chainIds) {
-      /** @param {string[]} ids @param {number} left */
-      const read = (ids, left) => {
-        const failed = ids.filter((id) => !recall(id));
-        if (failed.length && left > 1) later(() => read(failed, left - 1), RECALL_AGAIN_MS);
-      };
-      read([...chainIds].map((id) => String(id || "")).filter(Boolean), RECALL_TRIES);
-    },
-    /**
      * A sub-agent run an earlier process left open — it died with that process, unannounced (BUG-26's crash case; a
      * graceful stop cuts and reports them itself). Its session hears it once, in a restart's words: the main agent
      * with its next turn, unless the developer kept its reports for themselves; the developer's own launch gets its
@@ -11827,8 +11041,6 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       }
       if (work && !work.set) await dropTaskRefs(work.repo, sa.id).catch(() => false);
       if (work?.there && !sa.remote?.copy?.set) await dropCopyCommit(work.repo, sa.id).catch(() => false);
-      clearTimeout(backsAgain.get(sa.id));
-      backsAgain.delete(sa.id);
       events.publish("subagents", { type: "subagent", chainId, id: sa.id, status: "deleted", runId: null });
       log("info", `sub-agent ${sa.id} of ${chainId} deleted${files ? `, with ${files} changed files not applied` : ""}`);
       return { ok: true, files };
@@ -11859,12 +11071,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
      * rides its progress — with the always-allow waiting for the call's shape, and its number among the sub-agent's
      * questions (TG2-D42) — and the timeline of the turn that launched it; `answer` settles it, and the signal — its stop, its
      * run's hang-up — lets it go: null, no answer.
-     * What a sub-agent on another machine's chat there asks the person is asked here the same way (the remote-agents
-     * plan's s-asks, `remoteTurn`): `machine` names that machine, `kind` and `options` a question's choices; the person's
-     * press alone answers it (`answer`), and a signal let go as answered there (remote-agents.js `ANSWERED_THERE`) says so.
-     * `verb`: what its card says it wants, where its tool is no call's (a project's copy sent there: "wants to send").
-     * `waitsThere`: an ask of its chat on another machine, which waits there by that chat's wait.
-     * @param {string} id @param {import("./loop.js").AskedCall & { machine?: string, kind?: "permission" | "question", options?: string[], words?: boolean, verb?: string, waitsThere?: boolean }} q
+     * @param {string} id @param {import("./loop.js").AskedCall} q
      * @param {{ signal?: AbortSignal | null }} [o]
      * @returns {Promise<import("./loop.js").AskAnswer | null>}
      */
@@ -11883,26 +11090,23 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
           run.asking = null;
           run.progress.asking = null;
           askSaid(sa, n, false);
-          const there = answer == null && signal?.reason === ANSWERED_THERE ? { there: q.machine } : {};
-          toParent(sa, { type: "subagent-ask-end", agentId: sa.id, answered: answer != null, ...(answer?.by ? { by: answer.by, allowed: answer.allow === true, words: answer.text } : {}), ...(answer?.lapsed ? { lapsed: answer.lapsed } : {}), ...there });
+          toParent(sa, { type: "subagent-ask-end", agentId: sa.id, answered: answer != null, ...(answer?.by ? { by: answer.by, allowed: answer.allow === true, words: answer.text } : {}), ...(answer?.lapsed ? { lapsed: answer.lapsed } : {}) });
           changed(sa);
           progressed(sa);
           resolve(answer);
         };
         sa.questions += 1;
         const n = sa.questions;
-        run.asking = { settle, n, ...(q.machine ? { remote: q.machine, kind: q.kind || "permission", options: q.options || [], ...(q.words === false ? { words: false } : {}) } : {}) };
+        run.asking = { settle, n };
         run.progress.asking = { ...q, n };
         askSaid(sa, n, true);
         signal?.addEventListener("abort", onAbort, { once: true });
-        const where = q.machine ? { machine: q.machine, kind: q.kind || "permission", ...(q.options?.length ? { options: q.options } : {}) } : {};
-        toParent(sa, { type: "subagent-ask", agentId: sa.id, tool: q.tool, args: q.args, question: q.question, ask: n, ...where });
+        toParent(sa, { type: "subagent-ask", agentId: sa.id, tool: q.tool, args: q.args, question: q.question, ask: n });
         changed(sa);
         progressed(sa);
         // A permission waits its chat's `loop.cardWait` (core/card-wait.js, the owner's of 11-30): nobody answered by then,
-        // Filament says no for the person, in its own words. A question waits until they answer, and an ask that waits on
-        // another machine by that machine's wait (`waitsThere`).
-        const wait = (q.kind || "permission") === "permission" && !q.waitsThere ? cardWaitMs(settingsOf(sa.chainId).doc) : null;
+        // Filament says no for the person, in its own words.
+        const wait = cardWaitMs(settingsOf(sa.chainId).doc);
         if (wait) {
           lapse = setTimeout(() => settle({ text: unansweredText(wait), by: "filament", lapsed: wait }), wait);
           lapse.unref?.();
@@ -11915,37 +11119,21 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
      * Their permission switch answers it too (`modeSwitch`, HarnessV3-AtHome AH-F1): the call is judged again under the
      * mode now in force, as the session's own waiting call is.
      * `n`: the number of the question it answers (TG2-D42) — settled, or never asked, the answer settles nothing and
-     * says which waits now, so a yes meant for one call never runs the next. Without it, it answers what waits. A question its chat on another machine asks there
-     * (s-asks) is answered by one of its choices (`choice`, its number from 1, the choice's own words its answer) or the
-     * person's words, never a press of Allow (the s-asks hunt's).
-     * @param {string} id @param {string} chainId @param {string} text @param {{ allow?: boolean, modeSwitch?: boolean, n?: number | null, choice?: string | null }} [o]
+     * says which waits now, so a yes meant for one call never runs the next. Without it, it answers what waits.
+     * @param {string} id @param {string} chainId @param {string} text @param {{ allow?: boolean, modeSwitch?: boolean, n?: number | null }} [o]
      * @returns {{ ok: true, tool: string } | { ok: false, error: string }}
      */
-    answer(id, chainId, text, { allow = false, modeSwitch = false, n = null, choice = null } = {}) {
+    answer(id, chainId, text, { allow = false, modeSwitch = false, n = null } = {}) {
       const sa = subs.get(String(id || ""));
       if (!sa || sa.chainId !== String(chainId || "")) return { ok: false, error: `no sub-agent ${id} in this session` };
       const asking = sa.run?.asking;
       const who = `sub-agent ${sa.id}`;
       if (!asking) return { ok: false, error: `${who} is not waiting for an answer${n != null && n >= 1 && n <= sa.questions ? `: ask ${n} is settled` : ""}` };
       if (n != null && n !== asking.n) return { ok: false, error: n < asking.n ? `${who}'s ask ${n} is settled: it waits on ask ${asking.n} now` : `${who} has asked no ask ${n}: it waits on ask ${asking.n}` };
-      // What its chat on another machine asks there goes there on the person's press alone (s-asks): this machine is the
-      // boundary, as its agents' device may press Allow there. No switch of this chat's mode answers it — that machine's
-      // own mode asked it.
-      // The press names the ask its card showed: one there lapses and the next shows in a moment, and a press with no
-      // number would settle whichever waits now.
-      if (asking.remote && n == null && !modeSwitch) return { ok: false, error: `${who} asks on ${asking.remote} (ask ${asking.n}): a press answers the ask its card showed, by its number, and this one named none — answer ask ${asking.n} on its card` };
-      if (asking.remote && modeSwitch) return { ok: false, error: `${who} asks on ${asking.remote} (ask ${asking.n}), whose own mode asked it: a switch of this chat's mode answers none — the person's press of Allow or Deny does` };
-      const question = asking.remote && asking.kind === "question";
-      const choices = question ? asking.options || [] : [];
-      if (question && allow) return { ok: false, error: `${who} asks a question on ${asking.remote} (ask ${asking.n}): ${choices.length ? "one of its choices answers it, or the person's words" : "the person's words answer it"} — Allow answers no question` };
-      // A choice of any other ask is its words alone, as its answer said them.
-      const picked = choice == null || !question ? null : choices[Number(choice) - 1] ?? null;
-      if (question && choice == null && asking.words === false) return { ok: false, error: `${who}'s question (ask ${asking.n}) takes one of its choices alone, 1 to ${choices.length}: words answer it not` };
-      if (choice != null && question && (picked == null || String(Number(choice)) !== String(choice))) return { ok: false, error: `${who}'s question (ask ${asking.n}) has ${choices.length ? `choices 1 to ${choices.length}` : "no choices: the person's words answer it"} — no choice ${choice}` };
-      const words = picked ?? String(text ?? "").trim();
-      if (!words) return { ok: false, error: question ? "an answer needs one of its choices or the person's words" : "an answer needs words: what to do instead, or the press of Allow with any words" };
+      const words = String(text ?? "").trim();
+      if (!words) return { ok: false, error: "an answer needs words: what to do instead, or the press of Allow with any words" };
       const tool = String(sa.run?.progress.asking?.tool || "");
-      asking.settle({ text: words, modeSwitch, ...(allow ? { allow: true } : {}), ...(picked != null ? { choice: String(choice) } : {}) });
+      asking.settle({ text: words, modeSwitch, ...(allow ? { allow: true } : {}) });
       return { ok: true, tool };
     },
     /**
@@ -12166,12 +11354,10 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       if (e?.type === "tool-start") {
         run.toolCalls++;
         // Its target, which its lead's watch says, opens no notice of Filament's, as its words do (below).
-        p.tool = sa.remote ? { name: thereWord(e.name, NAME_THERE), args: thereWord(e.args) } : { name: String(e.name || ""), args: unnoticed(e.args || "") };
+        p.tool = { name: String(e.name || ""), args: unnoticed(e.args || "") };
         moved = true;
-        if (FOREGROUND_SHELLS.has(e.name)) run.shells.set(String(e.id), sa.remote ? thereWord(e.args) : String(e.args ?? ""));
-        // One on another machine's: in words, and never movable — its call is no run of this machine's to send aside.
-        if (sa.remote) toParent(sa, { type: "subagent-tool-start", id: thereWord(e.id, NAME_THERE), name: thereWord(e.name, NAME_THERE), args: thereWord(e.args), ...(e.card ? { card: cardThere(e.card) } : {}) });
-        else toParent(sa, { type: "subagent-tool-start", id: e.id, name: e.name, args: e.args, ...(e.card ? { card: e.card } : {}), ...(e.movable ? { movable: true } : {}) });
+        if (FOREGROUND_SHELLS.has(e.name)) run.shells.set(String(e.id), String(e.args ?? ""));
+        toParent(sa, { type: "subagent-tool-start", id: e.id, name: e.name, args: e.args, ...(e.card ? { card: e.card } : {}), ...(e.movable ? { movable: true } : {}) });
       } else if (e?.type === "tool-end") {
         // A write of its loop's hands, or one a coding agent's call says it made (agent-run.js `writes`): Claude's Edit,
         // a write through an MCP server's tool.
@@ -12185,14 +11371,13 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
           // timeout).
           if (!e.refused && !e.declined && !e.vetoed && !e.notRun) run.ran.push({ command, exit: typeof e.exitCode === "number" ? e.exitCode : null });
         }
-        toParent(sa, { ...(sa.remote ? toolEndThere(e) : e), type: "subagent-tool-end" });
+        toParent(sa, { ...e, type: "subagent-tool-end" });
       } else if (e?.type === "tool-errors") {
-        if (!sa.remote) toParent(sa, { ...e, type: "subagent-tool-errors" });
+        toParent(sa, { ...e, type: "subagent-tool-errors" });
       } else if (e?.type === "visual") {
         // A picture it drew (HarnessV4_Visuals_Plan VS-D50): the exchange lists it, in the order drawn, for the card
-        // that launched or asked it — and keeps it when the session keeps the thread (`changed` keeps it). One drawn on
-        // another machine is kept there: its id names nothing of this machine's.
-        const d = sa.remote ? null : drewOne(e);
+        // that launched or asked it — and keeps it when the session keeps the thread (`changed` keeps it).
+        const d = drewOne(e);
         const ex = sa.exchanges.at(-1);
         if (d && ex) {
           ex.drew = [...(ex.drew || []).filter((x) => x.id !== d.id), d];
@@ -12200,9 +11385,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
         }
       } else if (e?.type === "artifact") {
         // An artifact it published (HarnessV4_Artifacts_Plan AFC-100): the exchange lists each once, at its newest
-        // version, for the card that launched or asked it and its report — kept when the session keeps the thread. One
-        // published on another machine is that machine's: its name opens nothing of this machine's.
-        const m = sa.remote ? null : madeOne(e);
+        // version, for the card that launched or asked it and its report — kept when the session keeps the thread.
+        const m = madeOne(e);
         const ex = sa.exchanges.at(-1);
         if (m && ex) {
           const had = (ex.made || []).findIndex((x) => x.name === m.name);
@@ -12324,7 +11508,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       const sa = subs.get(String(id || ""));
       if (sa?.run) sa.run.finished = fin;
     },
-  });
+  };
 }
 
 /** @typedef {ReturnType<typeof createSubagentRegistry>} SubagentRegistry */

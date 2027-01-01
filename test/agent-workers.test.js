@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { createSubagentRegistry, SUBAGENT_NOTES } from "../src/app/agent/subagents.js";
 import { TOOL_TEXT } from "../src/app/agent/prompt.js";
-import { AGENT_TOOL, agentToolFor, coderAgentToolFor, launchKinds, launchesNow, workerFor } from "../src/app/agent/tools.js";
+import { AGENT_TOOL, launchKinds, launchesNow, workerFor } from "../src/app/agent/tools.js";
 import { launchesWords } from "../src/app/agent-launch.js";
 import * as agentCards from "../src/services/agent-cards.js";
 import { CARD_MAY, OWN_WORKERS, SHIPPED_CARDS, askablesOf, createAgentCardStore, mayLower } from "../src/services/agent-cards.js";
@@ -141,7 +141,6 @@ describe("what a session's agent launches by a word of its tool", () => {
       launchesNow({ asks }, "your tools"),
       `Who Filament's agent tool launches now (subagent_type): builder (the default): your tools under this session's permission mode. reviewer-fast: read-only; it searches and reads, never changes anything.\nSaved agents you may ask, by tag: \`translator\` (Translator): Puts strings into German (edits in its own copy). \`product\` (Product): ${SHIPPED_CARDS.product.goodFor.replace(/[.\s]+$/, "")} (edits in its own copy).`,
     );
-    assert.equal(agentToolFor(), AGENT_TOOL, "the tool itself, whoever is named");
     assert.equal(AGENT_TOOL.input_schema.properties.subagent_type.description, TOOL_TEXT.agentKind);
     assert.ok(!("enum" in AGENT_TOOL.input_schema.properties.subagent_type), "any tag is taken, and checked at the call");
     // (fails before: yes — the field said a copy "may run anything": the session's permission mode holds there too, as
@@ -152,7 +151,7 @@ describe("what a session's agent launches by a word of its tool", () => {
 
   // (fails before: yes — HarnessV4_ShippedAgents_Plan SA1: with a shipped agent's level set in place, the tool said
   // Helper edits while its launch only read)
-  test("Builder made read-only in place: the list says so — the loop's and a coding agent's — and names nobody more; the tool holds its bytes", () => {
+  test("Builder made read-only in place: the list says so — the loop's and a coding agent's — and names nobody more", () => {
     const store = createAgentCardStore({ dataDir: null });
     store.update("builder", { may: "read" });
     const registry = createSubagentRegistry({ config: () => ({ agentLoop: {} }), log: () => {}, events: { publish: () => {} }, runs: null, context: /** @type {any} */ ({ card: (/** @type {string} */ tag) => store.find(tag), cards: () => store.list(), settings: () => ({ subagents: { ask: [] } }) }) });
@@ -164,7 +163,6 @@ describe("what a session's agent launches by a word of its tool", () => {
     const offer = registry.offer("c1");
     assert.deepEqual(offer.places?.map((p) => p.tag), ["builder"]);
     assert.match(launchesWords(offer), /\(subagent_type\): builder \(the default\): read-only/);
-    assert.equal(coderAgentToolFor(offer), coderAgentToolFor({ asks: [] }), "a coding agent's tool holds too");
     store.update("builder", { may: null });
     assert.deepEqual([registry.places("c1"), "places" in registry.offer("c1")], [[], false], "put back");
     assert.match(launchesNow({ places: registry.places("c1") }, "your tools"), /builder \(the default\): your tools under this session's permission mode/);

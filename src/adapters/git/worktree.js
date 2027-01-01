@@ -1709,17 +1709,7 @@ export async function keepTaskWork(repo, id, { base, head }) {
   return true;
 }
 
-/**
- * The commit a sub-agent's copy on another machine was sent at, held under a ref of its own (cp-back): every capture
- * that comes back is built on it, whatever was applied or dropped since — and the work an apply moved its base to
- * (`applied`), which what comes back next is measured from. False when git would not write them.
- * @param {string} repo @param {string} id @param {string} commit @param {string | null} [applied]
- */
-export function holdCopyCommit(repo, id, commit, applied = null) {
-  return refTransaction(repo, [`update ${TASK_REF_PREFIX}${id}/copy ${commit}`, applied && applied !== commit ? `update ${TASK_REF_PREFIX}${id}/applied ${applied}` : `delete ${TASK_REF_PREFIX}${id}/applied`]);
-}
-
-/** A sub-agent's hold on its copy's commits goes (`holdCopyCommit`): its chat or its thread did. @param {string} repo @param {string} id */
+/** The hold on its copy's commits of a sub-agent an earlier Filament ran on another machine goes: its chat or its thread did. @param {string} repo @param {string} id */
 export function dropCopyCommit(repo, id) {
   return refTransaction(repo, [`delete ${TASK_REF_PREFIX}${id}/copy`, `delete ${TASK_REF_PREFIX}${id}/applied`]);
 }

@@ -7,7 +7,7 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { buildAgentTools, createAgentTools } from "../src/app/agent-tools.js";
-import { coderAgentToolFor } from "../src/app/agent/tools.js";
+import { CODER_AGENT_TOOL } from "../src/app/agent/tools.js";
 import { launchesWords } from "../src/app/agent-launch.js";
 import { descriptionCapOf } from "../src/core/tool-limits.js";
 import { PROBED_TOOL_LIMITS } from "../src/core/tool-limits-probed.js";
@@ -30,7 +30,7 @@ const textsOf = (def) => {
 };
 
 /** Every definition a coding agent's session may be offered: the build's and a launch's agent tool. */
-const everyDef = () => [...buildAgentTools(), coderAgentToolFor({ asks: [] }), coderAgentToolFor({ asks: ASKS }), coderAgentToolFor({ asks: ASKS, machines: true })];
+const everyDef = () => [...buildAgentTools(), CODER_AGENT_TOOL];
 
 /** What a session's tools from Filament are made with, every switch the list reads on. */
 const TOOLS_DEPS = {
@@ -76,12 +76,10 @@ describe("a coding agent's tool texts (the owner's tool plan of 11-08)", () => {
 
   // (a18b, the lead's ruling 3 of 12-18: the saved agents are said beside the tool, never in it)
   test("the agent tool is the same whoever the session names: the saved agents are said in the list beside it", () => {
-    const none = coderAgentToolFor({ asks: [] });
-    assert.equal(coderAgentToolFor({ asks: ASKS }), none);
     assert.match(launchesWords({ asks: ASKS }), /`product` \(Product\): Weighs a plan against the product \(reads only\)\./);
-    assert.doesNotMatch(JSON.stringify(none), /`product`/);
+    assert.doesNotMatch(JSON.stringify(CODER_AGENT_TOOL), /`product`/);
     // A task whose needs are not done is refused (core/task-graph.js `helperRefusal`): its field says which it takes.
-    assert.match(none.input_schema.properties.task.description, /ready graph task id for launch or follow-up/);
+    assert.match(CODER_AGENT_TOOL.input_schema.properties.task.description, /ready graph task id for launch or follow-up/);
   });
 });
 

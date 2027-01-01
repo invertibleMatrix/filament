@@ -5,7 +5,7 @@
 // fork. One live turn per session; a second sender gets 409 and the steer mailbox.
 import { createHash, randomBytes } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { billingForModel, isWorkerSpeed, workerSpeed, agentRowOf, maxInputForModel, maxOutputForModel, outputCeiling, findRoute, findUpstream, renderUpstreamModel, priceCardFor, upstreamSupports, oneMToAdd, thinkingOnWire, withoutEffort } from "../../core/routing.js";
+import { billingForModel, workerSpeed, agentRowOf, maxInputForModel, maxOutputForModel, outputCeiling, findRoute, findUpstream, renderUpstreamModel, priceCardFor, upstreamSupports, oneMToAdd, thinkingOnWire, withoutEffort } from "../../core/routing.js";
 import { agentFollowsInTurn, agentFollowsNoneWhy, agentHoldsLineInTurn, agentKey, agentTitle, agentToolsAnew } from "../../core/catalogues.js";
 import { isAgentUpstream, isMachineUpstream } from "../../core/schema.js";
 import { orderFor, orderOf } from "../../core/account-priority.js";
@@ -4473,7 +4473,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * traffic addressed to this chain, then stamp the turn with the settings hash and the composition. The reply goes
    * to `res` in the Anthropic wire shape (SSE when `stream`), exactly as a `/v1/messages` client would get it.
    * @param {string} id
-   * @param {{ content: any, stream?: boolean, permissions?: string | null, allow?: boolean, card?: string, modeSwitch?: boolean, settingsPatch?: any, workerSpeed?: unknown, load?: string | null, runEvents?: boolean, workerChoices?: boolean, sendAsIs?: boolean, unattended?: boolean, overrules?: unknown, use?: unknown, flow?: boolean, parallel?: boolean, plan?: boolean, carry?: string, resume?: boolean, wake?: boolean, goal?: boolean, sync?: boolean, beside?: boolean, byFilament?: boolean, thread?: boolean, watch?: boolean, works?: boolean, by?: unknown, sendId?: unknown, continues?: unknown }} input
+   * @param {{ content: any, stream?: boolean, permissions?: string | null, allow?: boolean, card?: string, modeSwitch?: boolean, settingsPatch?: any, load?: string | null, runEvents?: boolean, workerChoices?: boolean, sendAsIs?: boolean, unattended?: boolean, overrules?: unknown, use?: unknown, flow?: boolean, parallel?: boolean, plan?: boolean, carry?: string, resume?: boolean, wake?: boolean, goal?: boolean, sync?: boolean, beside?: boolean, byFilament?: boolean, thread?: boolean, watch?: boolean, works?: boolean, by?: unknown, sendId?: unknown, continues?: unknown }} input
    *   `by`: who begins the turn (core/turn-by.js `turnBy`), the person's message where it names none; each boolean below
    *   names its kind as an older caller did, read as that kind — two kinds at once, or a `by` no kind is, refused 400.
    *   `routine`, `ask` and `team`: a routine's run, a Space ask's run, a team's opening, each its chat's first message,
@@ -6949,7 +6949,6 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
           : {}),
         // Filament's own loop: the earlier turns give way while the turn runs, where they are the bigger part (C33).
         ...(!agentUp ? { earlier } : {}),
-        ...(!commands && isWorkerSpeed(input?.workerSpeed) ? { workerSpeed: input.workerSpeed } : {}),
         // A change of the chat's model or effort made while the turn runs, which it follows at its next step where the
         // person said so (`switchHook`, the owner's of 12-05).
         ...(live.switching ? { switching: switchHook(chain, live, owedMove) } : {}),
@@ -11914,16 +11913,16 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
 
   /**
    * A change as a patch (changes-view.js `changesView`): read from git in the session's folder (`cwdOf`), else in
-   * `folder`, the one a launch was made from — for a copy sent to another machine, from its `snapshot`. A turn's source
+   * `folder`, the one a launch was made from. A turn's source
    * reads the session's record beside it: the turn — the newest finished one (`newest`) for `turn`, the one running now
    * for `running`; 0 with none —, what its rounds recorded (HarnessV4_Git_Plan step 1; null: none could be read), and
    * the places only this session works in, where what its commands changed is its own (GW-D57). Where that cannot be
    * read (`unread`: no session to read it of; or its read fails) it says so; the other sources need git alone.
    * @param {any | null} chain @param {string} source
-   * @param {{ newest: (chain: any) => number, folder?: string | null, snapshot?: import("./changes-view.js").Snapshot | null, unread?: string | null }} o
+   * @param {{ newest: (chain: any) => number, folder?: string | null, unread?: string | null }} o
    * @returns {Promise<import("./changes-view.js").ChangesView>}
    */
-  async function patchOf(chain, source, { newest, folder = null, snapshot = null, unread = null }) {
+  async function patchOf(chain, source, { newest, folder = null, unread = null }) {
     /** @type {{ turn: number, rounds: any[] | null, alone: Set<string> | null }} */
     let record = { turn: 0, rounds: null, alone: null };
     let why = unread;
@@ -11943,18 +11942,18 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       } catch (/** @type {any} */ e) {
         why = String(e?.message || e);
       }
-    return changesView({ source, folder: (chain && cwdOf(chain)) || folder || null, ...record, snapshot, unread: why });
+    return changesView({ source, folder: (chain && cwdOf(chain)) || folder || null, ...record, unread: why });
   }
 
   /**
    * The change a sub-agent's launch or follow-up hands it (app/agent/subagents.js), read as `contextView`'s `changes`
    * — and where the session cannot be read (no archive, or none that holds it), all the same: what is uncommitted and a
    * range need git alone, read in `folder`, the folder the launch was made from; a turn's says in words that it is not
-   * known (`patchOf`). `snapshot`: a copy of the folder sent to another machine, whose patch is what it holds.
+   * known (`patchOf`).
    * @param {string} id @param {string} source
-   * @param {{ folder?: string | null, snapshot?: import("./changes-view.js").Snapshot | null }} [o]
+   * @param {{ folder?: string | null }} [o]
    */
-  async function handedChanges(id, source, { folder = null, snapshot = null } = {}) {
+  async function handedChanges(id, source, { folder = null } = {}) {
     let chain = null;
     let unread = null;
     try {
@@ -11962,7 +11961,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     } catch (/** @type {any} */ e) {
       unread = String(e?.message || e);
     }
-    return patchOf(chain, source, { newest: (c) => Number(modelTurns(c.id).at(-1)?.n) || 0, folder, snapshot, unread });
+    return patchOf(chain, source, { newest: (c) => Number(modelTurns(c.id).at(-1)?.n) || 0, folder, unread });
   }
 
   /**

@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSkillStore } from "../src/app/skill-store.js";
 import { parseSkillFile } from "../src/app/agent/skills.js";
-import { AGENT_TOOL, COMMAND_MACHINE_FIELDS, loopToolArgs } from "../src/app/agent/tools.js";
+import { COMMAND_MACHINE_FIELDS, loopToolArgs } from "../src/app/agent/tools.js";
 import { BACKGROUND_COMMAND_MACHINE_TOOL } from "../src/app/agent/commands.js";
 import { RUN_EVERYWHERE_LINE } from "../src/app/agent/remote-agents.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";
@@ -40,23 +40,19 @@ test("run-everywhere is shipped: listed among Filament's own skills, its head re
 test("every tool field the skill tells the agent to use is a field of the tool it names, as offered to a chat that may send work to a machine", () => {
   const body = parseSkillFile(readFileSync(FILE, "utf8")).body;
   const tools = loopToolArgs({ machines: true });
-  const agent = /** @type {any} */ (tools.find((t) => t.name === "agent"));
+  const thread = /** @type {any} */ (tools.find((t) => t.name === "thread"));
   const bg = /** @type {any} */ (tools.find((t) => t.name === "bash_background"));
-  assert.ok(agent && bg, "the agent tool and bash_background, offered with machine");
-  for (const field of ["list_machines", "machine", "run_in_background", "subagent_type", "changes"]) {
+  assert.ok(thread && bg, "the thread tool and bash_background, offered with machine");
+  for (const field of ["action", "machine", "folder", "notify"]) {
     assert.match(body, new RegExp(`\`${field}`), `the skill names ${field}`);
-    assert.ok(field in agent.input_schema.properties, `the agent tool takes ${field}`);
+    assert.ok(field in thread.input_schema.properties, `the thread tool takes ${field}`);
   }
-  for (const kind of ["reviewer", "builder"]) {
-    assert.match(body, new RegExp(`"${kind}"`));
-    assert.match(AGENT_TOOL.input_schema.properties.subagent_type.description, new RegExp(`(^|\\W)${kind}\\W`), `subagent_type ${kind}`);
-  }
+  assert.match(body, /`action: "machines"`/);
+  assert.ok(thread.input_schema.properties.action.enum.includes("machines"), "the thread tool's action machines");
   for (const field of Object.keys(COMMAND_MACHINE_FIELDS)) assert.ok(field in bg.input_schema.properties, `bash_background takes ${field}`);
   assert.match(body, /`bash_background`/);
   assert.match(body, /`bash_output`/);
   assert.match(body, /`background_command`/);
-  assert.match(body, /"uncommitted"/);
-  assert.ok(/** @type {any} */ (AGENT_TOOL.input_schema.properties.changes).description.includes("uncommitted"), "changes takes uncommitted");
   for (const field of Object.keys(COMMAND_MACHINE_FIELDS)) assert.ok(field in BACKGROUND_COMMAND_MACHINE_TOOL.input_schema.properties, `a coding agent's background_command takes ${field}`);
 });
 
@@ -71,7 +67,7 @@ test("each run reaches this machine's commit and prints it; a commit not pushed 
     assert.ok(at >= 0, from);
     return body.slice(at, body.indexOf(to, at));
   };
-  const command = part("**A command**", "**A sub-agent**");
+  const command = part("**A command**", "**A thread**");
   // (fails before: yes — the swarm's review of 11-10: a pull reached the branch's tip, not this commit, and moved the
   // person's checkout; the folder went unquoted; the worktree was never taken away; the mode was said as that machine's)
   assert.match(command, /`git fetch && git worktree add --detach "<folder>" <commit> && cd "<folder>" && git rev-parse --short HEAD`/, "the command reaches the commit in a worktree of its own and prints it before its check");
@@ -81,10 +77,10 @@ test("each run reaches this machine's commit and prints it; a commit not pushed 
   assert.match(command, /Each runs in this chat's permission mode there, as far as that machine lets this machine's agents/);
   assert.doesNotMatch(body, /git pull|own permission mode|<folder> <commit>/, "no pull, no unquoted folder, no mode of that machine's own");
   assert.match(command, /`background_command`/, "a coding agent's own command, where the recipe is");
-  assert.match(part("**A sub-agent**", "## 4."), /this machine's run beside them as a command/);
+  assert.match(part("**A thread**", "## 4."), /this machine's run beside them as a command/);
   const same = part("## 2.", "## 3.");
   assert.match(same, /A commit reaches another machine only by a push/);
-  assert.match(same, /`changes: "uncommitted"` hands a sub-agent this folder's uncommitted files as a patch, never its commits/);
+  assert.match(same, /A thread started with no `folder` works in its own copy of this folder there, sent as it stands: this commit and\s+its uncommitted files/);
   // (fails before: yes — the re-read of 11-11, its words: a copy was said to go less what .gitignore leaves out alone)
   assert.match(same, /Held back here as well: a secret's file git does not track \(by\s+its name, or a private key by its first lines\), a file over 100 MB, and a link that leads out of the folder\./);
   assert.match(RUN_EVERYWHERE_LINE, new RegExp(`load the skill ${meta.name} with the skill tool`));

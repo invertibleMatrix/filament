@@ -308,13 +308,8 @@ export function wireDiscoveredNames(fn) {
   discoveredNamesFor = typeof fn === "function" ? fn : () => null;
 }
 /** @typedef {{ supported: boolean, fast: boolean, default: "standard" | "fast" | null }} CodexSpeedOffer */
-/** @typedef {{ choice: string, inherited: boolean }} WorkerSpeed */
-/** @param {any} v @returns {v is WorkerSpeed} */
-export function isWorkerSpeed(v) {
-  return !!v && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length === 2 && CODEX_SPEEDS.includes(v.choice) && typeof v.inherited === "boolean";
-}
 /** @typedef {{ choice: string, inherited?: string, thread: "standard" | "fast" | null, served: null }} CodexSpeedReceipt */
-/** A worker's speed as kept or received from a peer. A thread default never confirms a turn's speed.
+/** A worker's speed as kept. A thread default never confirms a turn's speed.
  * @param {any} v @returns {{ codexSpeed?: CodexSpeedReceipt }} */
 export function workerSpeed(v) {
   const speed = v?.codexSpeed;

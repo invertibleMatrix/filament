@@ -11,7 +11,7 @@
 import { join } from "node:path";
 import { budgetFillOf, modelToolsOf } from "../../src/core/parity/harness.js";
 import { CORE_TOOLS } from "../../src/app/agent-tools.js";
-import { AGENT_MACHINE_FIELDS, COMMAND_MACHINE_FIELDS } from "../../src/app/agent/tools.js";
+import { COMMAND_MACHINE_FIELDS } from "../../src/app/agent/tools.js";
 import { THREAD_TOOL, THREAD_TOOL_THERE } from "../../src/app/agent/thread-tool.js";
 import { trait } from "../../src/core/parity/traits.js";
 import { MCP_DOOR } from "../../src/core/mcp-door.js";
@@ -62,10 +62,10 @@ export const FILAMENT_OWN = Object.freeze({
 
 /**
  * The fields of Filament's tools that say where their work runs, which they take wherever the chat may send work to a
- * machine of this Filament's (a18b): the agent tool's, a background command's and the thread tool's.
+ * machine of this Filament's (a18b): a background command's and the thread tool's.
  */
 export const THERE_FIELDS = Object.freeze([
-  ...new Set([...Object.keys(AGENT_MACHINE_FIELDS), ...Object.keys(COMMAND_MACHINE_FIELDS), ...Object.keys(THREAD_TOOL_THERE.input_schema.properties).filter((k) => !(k in THREAD_TOOL.input_schema.properties))]),
+  ...new Set([...Object.keys(COMMAND_MACHINE_FIELDS), ...Object.keys(THREAD_TOOL_THERE.input_schema.properties).filter((k) => !(k in THREAD_TOOL.input_schema.properties))]),
 ]);
 
 /** The planted server's name in the bulk step's chat. */

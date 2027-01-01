@@ -38,6 +38,8 @@ import { planStop } from "./agent-limits.js";
  *   then those that cannot now; `off`, a name that names none of its rows
  */
 
+/** Where a name that matches nothing sends a launcher: the agent tool's own list. */
+export const LIST_HINT = " To see them all, call with list_models.";
 /** How long a list may be before it is said by provider: one screen. */
 const LIST_MAX = 60;
 /** The most models one provider lists in a list that is said by provider. */
@@ -421,7 +423,7 @@ export function chooseModel(name, provider, book, { prefer = null, within = null
     const has = named && !close.length && pool.length ? ` It has ${namesWords(cfg, pool, 8)}.` : "";
     const nearWords = close.length ? ` The nearest: ${namesWords(cfg, close)}.` : "";
     const notIn = agents.length ? ` Coding agents whose models aren't in it: ${agents.map((a) => agentStateWords(a)).join("; ")}.` : "";
-    return { ok: false, error: `no model like "${raw}"${where} in your list of models.${has}${nearWords}${notIn} To see them all, call with list_models.` };
+    return { ok: false, error: `no model like "${raw}"${where} in your list of models.${has}${nearWords}${notIn}${LIST_HINT}` };
   }
   if (!kept.length) return { ok: false, error: `"${raw}" isn't at ${said}: ${namesWords(cfg, all.map((h) => ({ id: h.member, upstream: h.e.upstream })))} ${all.length === 1 ? "serves" : "serve"} it` };
   if (new Set(kept.map((h) => h.same)).size > 1)

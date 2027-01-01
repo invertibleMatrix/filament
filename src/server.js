@@ -127,7 +127,7 @@ import { forksOf, forkHeldBack, heldBack, leftBehind, ownWorktree, readWorktree,
 import { bringUncommitted } from "./adapters/git/carry.js";
 import { taskFolders } from "./adapters/git/changes.js";
 import { createSubagentRegistry } from "./app/agent/subagents.js";
-import { createRemoteAgents, repoKeyOf } from "./app/agent/remote-agents.js";
+import { createRemoteAgents, repoKeyOf, sendsKept } from "./app/agent/remote-agents.js";
 import { createRemoteWork } from "./app/remote-work.js";
 import { copiesOf, mergeFile, setCopiesHome, sweepTaskWorktrees, unsavedCopies } from "./adapters/git/worktree.js";
 import { sweepVerificationCopies } from "./adapters/git/verification-copy.js";
@@ -1208,6 +1208,10 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     },
     asks: (chainId, input) => threads?.asks(chainId, input) ?? null,
     refusal: async (chainId, input) => (threads ? threads.refusal(chainId, input) : null),
+    machines: (chainId, input) => {
+      if (!threads) throw Object.assign(new Error("threads need Filament's archive"), { status: 503 });
+      return threads.machines(chainId, input);
+    },
     move: (chainId, input) => moveOffers.offer(chainId, input),
     on: (chainId) => {
       try {
@@ -2126,7 +2130,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // Sub-agents (HarnessV3 §15 item 86): one registry for the process — agent turns launch from it, the harness and
   // /subagent launch into it, and a sub-agent's own request is served against it. It reads the sessions it serves
   // through a context bound below, once the sessions service exists.
-  const subagents = createSubagentRegistry({ config: config.get, log, events, runs, liveWords, selfBase, machines, cli: cliLine, sendsFile: join(dataDir, "remote-sends.json"), dataDir, wakeClock: /** @type {any} */ (overrides.wakeClock) });
+  const subagents = createSubagentRegistry({ config: config.get, log, events, runs, liveWords, selfBase, cli: cliLine, dataDir, wakeClock: /** @type {any} */ (overrides.wakeClock) });
   /** Bound once `sessions` is created below so periodic memory censuses report session cache counts too. @type {any} */
   let sessionsForCensus = null;
   // Its memory's census each minute to the desktop app, which keeps it in its memory log (services/memory-log.js); none
@@ -4089,7 +4093,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // project's first copy to a machine is asked once, whoever sends it: the sub-agents' record of those yeses is its own.
   remoteThreads = createRemoteThreads({
     remote: createRemoteAgents({ machines, sourceSet: (root, id) => memory.archive ? worktreeSets().remoteSource(root, id) : Promise.resolve(null) }),
-    sent: subagents.sends,
+    sent: sendsKept(join(dataDir, "remote-sends.json")),
     sessions,
     archive: () => {
       if (!memory.archive) throw new Error(`no archive: threads need it. ${memory.archiveWhy()}`);
@@ -4761,18 +4765,12 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       } catch (/** @type {any} */ e) {
         log("warn", `sub-agents: the run ${o.id} the last stop left open could not be settled (${e.message})`);
       }
-    // A sub-agent on another machine's run here only shows its turn there (subagents.js `mirrorRun`): one that process
-    // left open is ended, so no list says it still runs. Its exchange is found in the threads its chat keeps, and its turn
-    // there is sent its stop (`recallCut`) — none runs on there unwatched until someone opens its chat here.
+    // The run here of a sub-agent an earlier Filament ran on another machine, left open as it stopped, is ended: none
+    // follows it any more.
     try {
       for (const o of await runs.openOnDisk("remote-subagent")) await runs.closeOnDisk(o.id, { status: "aborted", summary: { error: LEFT_OPEN } });
     } catch (/** @type {any} */ e) {
       log("warn", `sub-agents: the runs on other machines the last stop left open could not be ended (${e.message})`);
-    }
-    try {
-      subagents.recallCut(memory?.archive?.chainsCutThere() ?? []);
-    } catch (/** @type {any} */ e) {
-      log("warn", `sub-agents: the turns on other machines the last stop left open could not be found (${e.message})`);
     }
     // A turn that process cut off left its work in its run log alone: its turn gets it, and its run's end is written
     // (HarnessV4_Tasks A2), so the session's next message reads the turn with its work. None is kept once a stop has
@@ -4989,6 +4987,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     machine,
     devices,
     ownAgents: ownDevice,
+    // Who serves each model, told to another of the person's own machines, and to one that acts here as they do.
+    tellsProviders: (device) => ownDevice(device?.id) || fullControl(devices, device?.id),
+    modelChoices: async () => choiceBook(await modelBook.fresh()),
     gitLogins,
     shared,
     memorySync,

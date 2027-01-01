@@ -30,7 +30,7 @@ export const SEARCH_ROWS = Object.freeze([
   { label: "A computer with Filament", words: "add a machine link pair code another computer workstation laptop connect", start: "add" },
   { label: "A phone or a browser", words: "pair with a code new code device phone tablet iphone android browser qr link view-only command line terminal filament connect", start: "add" },
   { label: "A server without Filament", words: "set up a machine over ssh cloud vm linux install service systemd setup headless remote user@host", start: "add" },
-  { label: "Run its chats here", words: "agents grant let in what another machine may do here sub-agents commands run on", start: "machine" },
+  { label: "Run its chats here", words: "agents grant let in what another machine may do here threads commands run on", start: "machine" },
   { label: "Run chats I send from it", words: "run on copy of a project copies grant another machine", start: "machine" },
   { label: "Use my models and keys", words: "models grant another machine may use picker", start: "machine" },
   { label: "Use my coding agents", words: "claude code codex cursor grant another machine", start: "machine" },
@@ -245,7 +245,7 @@ export const GRANT_ROWS = Object.freeze([
   { grant: "copies", label: "Run chats I send from it", sub: "by Run on there, in a copy of the project", says: (/** @type {string} */ n) => `${n} may send a copy of a project here for a chat of yours to run in, and bring its changes back (Run on). No agent of ${n}'s works here by it.` },
   { grant: "codingAgents", label: "Use my coding agents", says: (/** @type {string} */ n) => `${n}'s chats may run on the coding agents here (Claude Code, Codex, Cursor), on their sign-ins here, without your own MCP servers; Cursor still loads its own.` },
   { grant: "models", label: "Use my models and keys", sub: "what it runs counts in my usage", says: (/** @type {string} */ n) => `${n}'s chats may use the models set up here, on this machine's keys, sign-ins or its own GPU; never its coding agents. Usage counts what they spend.` },
-  { grant: "unasked", label: "Act without asking", says: (/** @type {string} */ n) => `${n}'s sub-agents, and the single commands ${n} sends, run here without asking when the chat on ${n} that sent them is in Full access. Off, Full access runs as Edit for them: their commands ask, and their command tasks and checks don't run.` },
+  { grant: "unasked", label: "Act without asking", says: (/** @type {string} */ n) => `${n}'s threads here, and the single commands ${n} sends, run without asking when the chat on ${n} that sent them is in Full access. Off, Full access runs as Edit for them: their commands ask, and their command tasks and checks don't run.` },
   { grant: "full", label: "Full control", sub: "acts here as you, in any folder", says: (/** @type {string} */ n) => `On top of Run its chats here: ${n}'s agents act here as you, in any folder but Filament's own, with your settings, tools and memory, without asking. A command they run can read and change whatever your account can. Asks first.` },
 ]);
 /** The grants Full control holds while it is on (services/devices.js `heldGrant`): their switches show on, and still. */

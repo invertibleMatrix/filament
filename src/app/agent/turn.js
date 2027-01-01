@@ -1249,17 +1249,16 @@ export function createAgentLoopTurn(deps) {
     // (REPORT_NOT_YOURS): a task of its graph may start as its fork, whose tools are its own byte for byte (the owner's
     // words of 10-26).
     const carriesReport = graphOn && !host;
-    // The session's own agent tool takes machine wherever it may send work to a machine of this Filament's at all (the
-    // remote-agents plan's s-tools): a fact of the session, never of what is paired now, so a pairing moves no tool
-    // (a18b) — a call with none paired is refused in words. bash_background takes machine there too (c-tools), on its
-    // own switch, and so does thread (rt2a). Another machine's agents' chat takes none, nor a website's visitor's: what
-    // this Filament keeps there is for the person's agents.
-    const keepsMachine = !wordsOnly && !host && !agentsChat && !visitors && (!off.includes("agent") || !off.includes("bash_background") || !off.includes(THREAD));
+    // The session's own bash_background (c-tools) and thread (rt2a) take machine wherever it may send work to a machine of
+    // this Filament's at all: a fact of the session, never of what is paired now, so a pairing moves no tool (a18b) — a
+    // call with none paired is refused in words. Another machine's agents' chat takes none, nor a website's visitor's:
+    // what this Filament keeps there is for the person's agents.
+    const keepsMachine = !wordsOnly && !host && !agentsChat && !visitors && (!off.includes("bash_background") || !off.includes(THREAD));
     const commandsThere = keepsMachine && !off.includes("bash_background") ? createRemoteCommands({ machines: deps.machines ?? null }) : null;
     const own = offered.tools({ report: !!host?.task, browser: browserOn, craft: !!craftHere, runCheck: runCheckOffered, machines: keepsMachine });
     // Who the agent tool launches now, a section of the main agent's prompt (a18b): the saved agents, Builder's and
     // Reviewer's levels, and the machines paired for its agents where it may send work to one — read once for the turn.
-    const launches = launchesNow({ asks, places, only, machines: keepsMachine && !off.includes("agent") ? agentsMachines(deps.machines) : null }, "your tools");
+    const launches = launchesNow({ asks, places, only, machines: keepsMachine ? agentsMachines(deps.machines) : null }, "your tools");
     // A fork (subagents.js, view `fork`) runs on the main agent's request furniture as it was sent — its system
     // prompt, tools, thinking and output ceiling — and on the messages the registry composed: every round then sends
     // the prefix the provider already caches. SUBAGENT_OFF's tools stay in its set (the bytes must not move) and are
