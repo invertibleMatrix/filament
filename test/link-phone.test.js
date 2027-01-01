@@ -3,13 +3,14 @@
 // this machine's own https inside; the phone's end is written anew (helpers/phone-line.js).
 import { after, describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import net, { createServer } from "node:net";
 import tls from "node:tls";
 import { createDevices } from "../src/services/devices.js";
 import { createGroup } from "../src/services/group/index.js";
 import { createLanListener } from "../src/services/lan-tls.js";
 import { createDoor } from "../src/services/link/door.js";
+import { DOOR_LIMITS } from "../src/services/link/door-rules.js";
 import { createLink } from "../src/services/link/index.js";
 import { dialPhone, secretOf } from "./helpers/phone-line.js";
 import { scratchDir } from "./helpers/scratch.js";
@@ -62,9 +63,9 @@ async function home() {
   await link.start();
   await until(() => link.state().listening, "the door");
   stops.push(() => link.stop(), () => lan.close());
-  /** @param {{ scope?: string, kind?: string }} [o] */
-  const pair = ({ scope = "full", kind = "cli" } = {}) => {
-    const got = devices.claim(devices.startPairing({ scope }).code, { name: "iPhone", kind, from: "192.168.1.9" });
+  /** @param {{ scope?: string, kind?: string, machine?: string }} [o] */
+  const pair = ({ scope = "full", kind = "cli", machine } = {}) => {
+    const got = devices.claim(devices.startPairing({ scope }).code, { name: "iPhone", kind, machine, from: "192.168.1.9" });
     assert.ok(got.ok);
     link.look();
     return got;
@@ -107,11 +108,12 @@ describe("a phone from anywhere", () => {
     assert.deepEqual(h.art, [51234]);
   });
 
-  test("anyone else is hung up on and told nothing: a device that only reads, a browser's, one never paired, one let in no more", async () => {
+  test("anyone else is hung up on and told nothing: a device that only reads, a browser's, another machine's, one never paired, one let in no more", async () => {
     const h = await home();
-    const [view, browser, gone] = [h.pair({ scope: "view" }), h.pair({ kind: "browser" }), h.pair()];
+    const [view, browser, machine, gone] = [h.pair({ scope: "view" }), h.pair({ kind: "browser" }), h.pair({ machine: randomUUID() }), h.pair()];
+    assert.ok(machine.device.machine);
     h.devices.revoke(gone.device.id);
-    for (const token of [view.token, browser.token, gone.token, `fdt_${"a".repeat(43)}`]) await assert.rejects(dialPhone(h.port(), token), /hung up/);
+    for (const token of [view.token, browser.token, machine.token, gone.token, `fdt_${"a".repeat(43)}`]) await assert.rejects(dialPhone(h.port(), token), /hung up/);
     assert.deepEqual(h.reached, []);
   });
 
@@ -125,6 +127,30 @@ describe("a phone from anywhere", () => {
     await until(() => h.reached.length, "its connection");
     h.devices.revoke(device.id);
     await until(() => over, "the line's end");
+  });
+
+  test("its knocks said again once the door was started anew take no place of its own connections", async () => {
+    const h = await home();
+    const { token } = h.pair();
+    /** @type {Buffer[][]} */
+    const wires = Array.from({ length: DOOR_LIMITS.phone + 4 }, () => []);
+    for (const wire of wires) (await dialPhone(h.port(), token, { wire })).destroy();
+    const was = h.link.state().pid;
+    process.kill(was);
+    await until(() => h.port() && h.link.state().pid !== was, "the door, anew");
+    const had = h.reached.length;
+    const line = await dialPhone(h.port(), token);
+    await until(() => h.reached.length > had, "its connection");
+    const again = wires.map(([knock]) => {
+      const s = net.connect(h.port(), "127.0.0.1");
+      s.on("error", () => {}).write(knock);
+      return s;
+    });
+    const answered = await Promise.all(again.map((s) => new Promise((resolve) => s.once("data", () => resolve(true)).once("close", () => resolve(false)))));
+    assert.ok(answered.filter(Boolean).length >= DOOR_LIMITS.phone, "the door anew takes them for knocks it has not heard");
+    const c = tls.connect({ socket: line, rejectUnauthorized: false });
+    await new Promise((resolve, reject) => c.once("secureConnect", resolve).once("error", reject).once("close", () => reject(new Error("what it has open was cut"))));
+    for (const s of [c, ...again]) s.destroy();
   });
 
   test("what it said once is nothing said again, and a byte changed on the way ends the line before Filament hears of it", async () => {

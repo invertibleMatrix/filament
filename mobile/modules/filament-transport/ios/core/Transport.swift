@@ -92,7 +92,10 @@ final class Transport {
   private func reached(_ machine: Machine, _ at: String, _ token: String) throws -> URL {
     guard let home = try lineTo(at) else { return try origin(of: at) }
     let name = "\(machine.device) \(at)"
-    if let gate = gates[name], gate.stands { return gate.origin }
+    if let gate = gates[name] {
+      if gate.stands { return gate.origin }
+      gate.close()
+    }
     let gate = try Gate(to: home, token: token)
     gates[name] = gate
     return gate.origin

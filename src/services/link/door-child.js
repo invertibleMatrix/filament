@@ -28,6 +28,8 @@ const held = new Map();
 const strangers = new Map();
 /** Those that have, and shake hands, by where each calls from. @type {Map<string, Socket>} */
 const shaking = new Map();
+/** Connections that knocked as a phone does and have sealed nothing yet, by the phone: a knock alone may be one said before. @type {Map<Socket, string>} */
+const knocked = new Map();
 /** The calls answered. @type {Set<string>} */
 const heard = new Set();
 /** @param {{ remoteAddress?: string, remotePort?: number }} c */
@@ -41,23 +43,30 @@ const say = (m) => void process.send?.(m);
 let listening = false;
 
 /**
- * A connection let in, and no more of them by one `key` than `most`. @param {Socket} c @param {string} key @param {number} most
+ * A connection in its list, and no more there by one `key` than `most`.
+ * @param {Map<Socket, string>} list @param {Socket} c @param {string} key @param {number} most
  */
+const putIn = (list, c, key, most) => {
+  placeIn([...list].filter(([, k]) => k === key), most, ([first]) => void (list.delete(first), first.destroy()));
+  list.set(c, key);
+  c.once("close", () => list.delete(c));
+};
+/** One let in. @param {Socket} c @param {string} key @param {number} most */
 const hold = (c, key, most) => {
-  placeIn([...held].filter(([, k]) => k === key), most, ([first]) => void (held.delete(first), first.destroy()));
-  held.set(c, key);
-  c.once("close", () => held.delete(c));
+  putIn(held, c, key, most);
   c.setNoDelay(true);
   c.setKeepAlive(true, 30_000);
 };
 
-/** A phone's connection, handed on once it has said what it is for. @param {Socket} c @param {{ id: string, keys: import("./phone.js").LineKeys }} phone */
+/** A phone's connection, let in and handed on once it has said what it is for. @param {Socket} c @param {{ id: string, keys: import("./phone.js").LineKeys }} phone */
 function phoneIn(c, { id, keys: its }) {
-  hold(c, id, L.phone);
+  putIn(knocked, c, id, L.phone);
   const late = setTimeout(() => c.destroy(), L.handshakeMs);
   c.once("close", () => clearTimeout(late));
   const line = phoneLine(c, its, ({ art, near }) => {
     clearTimeout(late);
+    knocked.delete(c);
+    hold(c, id, L.phone);
     join(line, inner.open({ phone: id, address: c.remoteAddress ?? "", port: c.remotePort ?? 0, ...(art === 1 ? { art } : {}), ...(Number.isInteger(near) ? { near: Number(near) } : {}) }));
   });
 }
@@ -134,7 +143,7 @@ process.on("message", (/** @type {any} */ m) => {
     keys = new Set(m.keys);
     phones = m.phones;
     // One that is the person's no more is hung up on.
-    for (const [c, k] of held) if (!keys.has(k) && !phones.some(({ id }) => id === k)) c.destroy();
+    for (const [c, k] of [...held, ...knocked]) if (!keys.has(k) && !phones.some(({ id }) => id === k)) c.destroy();
   }
   if (m?.listen && !listening) {
     listening = true;

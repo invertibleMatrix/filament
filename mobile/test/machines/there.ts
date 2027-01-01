@@ -18,7 +18,7 @@ export function pairable() {
       "/api/remote/me": { desk: ["feed", "marks-unread"] },
       "/api/remote/lan?firewall=0": { listening: { port: 4888 }, addresses: [LAN], fingerprint: PRINT, hostOnly: null },
       "/api/remote/tailscale": { address: TAILNET },
-      "/api/remote/link?firewall=0": { line: null },
+      "/api/remote/link?firewall=0": { on: false, line: null },
     } as Record<string, unknown>,
   };
   there.play.answer = ({ path }: Ask) => (path in book.says ? reply(book.says[path]) : reply({}, 404));

@@ -52,25 +52,27 @@ it("learns where a machine's home lets it in from anywhere, by its address and i
   there.book.all = [{ ...PC, origins: [TAILNET] }];
   there.book.says["/api/remote/lan?firewall=0"] = { listening: null, addresses: [], fingerprint: null, hostOnly: null };
   const home = { address: "81.2.69.1", name: "home.example.net", port: 24518, print: PRINT };
-  there.book.says["/api/remote/link?firewall=0"] = { line: home };
+  const both = [TAILNET, HOME, "line://home.example.net:24518"];
+  there.book.says["/api/remote/link?firewall=0"] = { on: true, line: home };
   await machines.load();
   await pass();
-  expect(ways()).toEqual([[TAILNET, HOME, "line://home.example.net:24518"]]);
+  expect(ways()).toEqual([both]);
   // Its certificate proves it there, as on a network.
   expect(there.transport.keep).toHaveBeenLastCalledWith("pc", ways()[0], PRINT);
 
   const again = async (said: unknown) => {
     if (said) there.book.says["/api/remote/link?firewall=0"] = said;
     else delete there.book.says["/api/remote/link?firewall=0"];
-    there.play.cut();
-    await pass(11 * 60_000);
+    await pass(61_000);
     there.play.cut();
     await pass(5_000);
     return ways()[0];
   };
-  expect(await again(undefined)).toEqual([TAILNET, HOME, "line://home.example.net:24518"]);
-  expect(await again({ line: { ...home, name: "", port: 30000 } })).toEqual([TAILNET, "line://81.2.69.1:30000"]);
-  expect(await again({ line: null })).toEqual([TAILNET]);
+  expect(await again(undefined)).toEqual(both);
+  // Just started, its router has not answered yet.
+  expect(await again({ on: true, line: null })).toEqual(both);
+  expect(await again({ on: true, line: { ...home, name: "", port: 30000 } })).toEqual([TAILNET, "line://81.2.69.1:30000"]);
+  expect(await again({ on: false, line: null })).toEqual([TAILNET]);
 });
 
 it("keeps the way in from anywhere it came by, and none where its connection knows no such way", async () => {
@@ -103,7 +105,7 @@ it.each([
   expect(there.transport.keep).toHaveBeenLastCalledWith("pc", [TAILNET], null);
 });
 
-it("asks where a machine answers once in ten minutes at most, and again where it could not be read", async () => {
+it("asks where a machine answers once a minute at most as its line comes up, now and then while it stays, and again where it could not be read", async () => {
   there.book.all = [PC];
   const asked = () => there.play.asked.filter(({ path }) => path === "/api/remote/tailscale").length;
   await machines.load();
@@ -113,6 +115,8 @@ it("asks where a machine answers once in ten minutes at most, and again where it
   await pass(5_000);
   expect([wire.at("pc")!.standing.get().state, asked()]).toEqual(["live", 1]);
   await pass(10 * 60_000);
+  expect(asked()).toBe(2);
+  await pass(60_000);
   there.play.answer = () => Promise.reject(fault("cut"));
   there.play.cut();
   await pass(5_000);

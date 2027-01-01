@@ -6,6 +6,8 @@ import Network
 private let pieceMost = 16 * 1024
 private let tag = 16
 private let answerLimit = 10
+/// The most connections one port here has at once. The door holds 32 of a phone's, and lets its oldest go for more.
+private let passagesMost = 24
 
 /// Where a home lets this phone in from anywhere, as the app writes it: "line://host:port". Nil for any other address.
 func lineTo(_ text: String) throws -> NWEndpoint? {
@@ -35,7 +37,7 @@ private struct Words {
   func keys(_ answer: Data) -> (phone: SymmetricKey, door: SymmetricKey)? {
     let once = mine + answer.prefix(16)
     guard HMAC<SHA256>.isValidAuthenticationCode(answer.dropFirst(16), authenticating: Words.says("door", once), using: secret) else { return nil }
-    let key = { HKDF<SHA256>.deriveKey(inputKeyMaterial: secret, salt: once, info: Data("\(Words.name) \($0)".utf8), outputByteCount: 32) }
+    let key = { (who: String) in HKDF<SHA256>.deriveKey(inputKeyMaterial: secret, salt: once, info: Data("\(Words.name) \(who)".utf8), outputByteCount: 32) }
     return (key("phone"), key("door"))
   }
 }
@@ -66,6 +68,8 @@ private struct Pieces {
 final class Gate {
   private let listener: NWListener
   private let work = DispatchQueue(label: "filament.gate", qos: .userInitiated)
+  /// How many go through now. Counted on `work`.
+  private final class Count { var now = 0 }
   let origin: URL
   /// Whether it takes connections still: the system may have taken its port back.
   var stands: Bool { if case .ready = listener.state { true } else { false } }
@@ -81,8 +85,11 @@ final class Gate {
       default: break
       }
     }
+    let count = Count()
     listener.newConnectionHandler = { [work, weak listener] near in
-      Passage(near, home, Words(token: token), port: listener?.port?.rawValue ?? 0, on: work).begin()
+      guard count.now < passagesMost else { return near.cancel() }
+      count.now += 1
+      Passage(near, home, Words(token: token), port: listener?.port?.rawValue ?? 0, on: work) { count.now -= 1 }.begin()
     }
     listener.start(queue: work)
     guard stands.wait(timeout: .now() + 2) == .success, let port = listener.port, port != .any, let origin = URL(string: "https://127.0.0.1:\(port.rawValue)") else {
@@ -104,20 +111,28 @@ private final class Passage {
   private let words: Words
   private let port: UInt16
   private let work: DispatchQueue
+  private var over: (() -> Void)?
   private var ended = 0
 
-  init(_ near: NWConnection, _ home: NWEndpoint, _ words: Words, port: UInt16, on work: DispatchQueue) {
+  init(_ near: NWConnection, _ home: NWEndpoint, _ words: Words, port: UInt16, on work: DispatchQueue, over: @escaping () -> Void) {
     let tcp = NWProtocolTCP.Options()
     tcp.connectionTimeout = answerLimit
     tcp.noDelay = true
     tcp.enableKeepalive = true
     tcp.keepaliveIdle = 30
-    (self.near, far, self.words, self.port, self.work) = (near, NWConnection(to: home, using: NWParameters(tls: nil, tcp: tcp)), words, port, work)
+    (self.near, far, self.words, self.port, self.work, self.over) = (near, NWConnection(to: home, using: NWParameters(tls: nil, tcp: tcp)), words, port, work, over)
   }
 
   private func stop() {
     near.forceCancel()
     far.forceCancel()
+    finish()
+  }
+  /// Nothing holds it from here on but what is still on its way.
+  private func finish() {
+    (near.stateUpdateHandler, far.stateUpdateHandler) = (nil, nil)
+    over?()
+    over = nil
   }
 
   func begin() {
@@ -185,6 +200,7 @@ private final class Passage {
       guard ended == 2 else { return }
       near.cancel()
       far.cancel()
+      finish()
     })
   }
 }

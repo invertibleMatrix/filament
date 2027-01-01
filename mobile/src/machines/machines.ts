@@ -11,8 +11,9 @@ import { refused, Trouble, unmet, unpaired } from "./words";
 const PROTOCOL = 1;
 /** What a Filament must do for this app, as it says of itself (src/http/admin/remote.js DESK). */
 const NEEDS = ["feed", "marks-unread"];
-/** Where a machine answers is asked anew once a line comes up, at most this often. */
-const LEARN_MS = 10 * 60_000;
+/** Where a machine answers is asked anew once a line comes up, at most this often, and now and then while it stays up. */
+const LEARN_MS = 60_000;
+const AGAIN_MS = 10 * 60_000;
 const CONFIRM_MS = 5_000;
 const SIGN_OUT_MS = 5_000;
 const NAME_MOST = 64;
@@ -65,7 +66,9 @@ export function createMachines({ transport, wire }: { transport: Transport; wire
         void learn(line).catch(() => { mine.learnedAt = 0; });
       };
       heard.set(line, mine);
-      mine.stop = line.standing.subscribe(look);
+      const again = setInterval(look, AGAIN_MS);
+      const quiet = line.standing.subscribe(look);
+      mine.stop = () => (clearInterval(again), quiet());
       look();
     }
   }
@@ -104,7 +107,8 @@ export function createMachines({ transport, wire }: { transport: Transport; wire
     // A name on the tailnet is kept where Tailscale is off there for now: from afar it is the one way back.
     const far = tail?.address ? [tail.address] : origins.filter(onTailnet);
     const { address, name, port, print } = home?.line ?? {};
-    const away: string[] = home ? [address, name].filter(Boolean).map((host) => `line://${host}:${port}`) : origins.filter(fromAnywhere);
+    // While its router has not answered yet, as just after a restart, what was known of it stands.
+    const away: string[] = port ? [address, name].filter(Boolean).map((host) => `line://${host}:${port}`) : home && !home.on ? [] : origins.filter(fromAnywhere);
     const way = line.standing.get().way;
     const all = [...new Set([...near, ...far, ...(way ? [way] : []), ...away])];
     if (all.length && !same(all, origins)) {

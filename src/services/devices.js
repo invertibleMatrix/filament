@@ -488,10 +488,10 @@ export function createDevices({ dataDir = null, now = () => Date.now(), log = ()
     },
     /**
      * The phones, which come in from anywhere each by a secret made from its token (services/link/phone.js): every full
-     * device that is no browser's, and that no machine of the group's came in by. @returns {import("./link/phone.js").Phone[]}
+     * device taken now that is no browser's and no other machine's. @returns {import("./link/phone.js").Phone[]}
      */
     phones: () =>
-      devices.filter((x) => x.scope === "full" && x.revokedAt == null && x.kind !== "browser" && !x.here && !x.of && !x.member).map((x) => ({ id: x.id, secret: tokenProof(x.hash, PHONE_LINE) })),
+      devices.filter((x) => x.scope === "full" && x.revokedAt == null && x.kind !== "browser" && !x.machine && !x.here && !x.of && !x.member && !lapsedNow(x)).map((x) => ({ id: x.id, secret: tokenProof(x.hash, PHONE_LINE) })),
     /** The id of the Filament a device is another machine's of: its own, or, an agents' device's, its full device's. "" for none. @param {string} id */
     machineOf(id) {
       const d = devices.find((x) => x.id === id);
