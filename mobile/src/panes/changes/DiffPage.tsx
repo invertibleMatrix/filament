@@ -4,6 +4,7 @@ import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { binaryWords, cutWords, dirLeaf, gitWords } from "../../../../src/ui/harness/panes/changes-data.js";
 import { useLists } from "../../chats/desk";
+import { soft } from "../../look/colors";
 import { useColors } from "../../look/Look";
 import { Arc } from "../../look/Mark";
 import { digits, Words } from "../../look/Words";
@@ -62,7 +63,7 @@ export function DiffPage({ file, read, moves, whole, onAsk }: { file: Changed; r
           ]} /> })}
         />
       </View>
-      {note && rows.length ? <View style={[styles.band, { backgroundColor: c.fill }]}><Words size={13} color="#1c1200">{`The diff is ${note}`}</Words></View> : null}
+      {note && rows.length ? <View style={[styles.band, { backgroundColor: soft(c.fill, 0.16) }]}><Words size={13} tone="needs">{`The diff is ${note}`}</Words></View> : null}
       {rows.length ? <CodeList rows={rows} signs bottom={bottom + 24} /> : (
         <View style={styles.none} accessibilityLiveRegion="polite">
           {wrong ? <><Words tone="l2" line={22} style={styles.middle}>{wrong}</Words><Button small onPress={look}>Try again</Button></>

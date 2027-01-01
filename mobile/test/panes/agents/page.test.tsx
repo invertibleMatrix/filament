@@ -149,7 +149,7 @@ describe("changes in its copy", () => {
   const off = () => screen.getByRole("button", { name: "Apply 2 files" }).props.accessibilityState?.disabled;
 
   it("brings nothing in while a file overlaps that the person did not choose for, and then as they chose", async () => {
-    const { took } = await show(row([asked(1)], { work }), { says: { "GET apply-preview": trial } });
+    const { chats, took } = await show(row([asked(1)], { work }), { says: { "GET apply-preview": trial } });
     expect(screen.getByText("Can't apply as it stands — 1 of 2 files overlaps your edits. Nothing would be written.")).toBeTruthy();
     expect(off()).toBe(true);
     expect(within(screen.getByTestId("changes")).getAllByLabelText(/^(Keep yours|Take its|Both, with)/).every((one) => !one.props.accessibilityState.checked)).toBe(true);
@@ -157,8 +157,11 @@ describe("changes in its copy", () => {
     expect(off()).toBeFalsy();
     expect(screen.getByText(/fire\.ts taken as its, your edits replaced/)).toBeTruthy();
     took();
+    const look = jest.spyOn(chats.at("m:pc/chat:c")!.beside, "look");
     await press("Apply 2 files");
     expect(took()[0]).toEqual(["POST apply", { choices: { "src/fire.ts": "its" }, yours: { "src/fire.ts": "v1" } }]);
+    // Its chat's Changes says no more that it waits.
+    expect(look).toHaveBeenCalledWith("agents", "place");
   });
 
   it("says why an Apply was refused, and has the person choose anew for what moved", async () => {

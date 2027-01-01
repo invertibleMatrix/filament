@@ -45,7 +45,7 @@ export function ChangesPage({ place }: { place: Place }) {
   const [chat] = useState(() => chats.at(key));
   const row = useDesk((desk) => desk.chats[key]);
   const viewOnly = wire.at(place.machine)?.machine().scope !== "full";
-  const [places] = useState(() => createPlaces({ place, folder: () => chat?.folder() ?? "", send }));
+  const [places] = useState(() => createPlaces({ place, folder: () => chat?.folder() ?? "", send, agents: () => chat?.beside.look("agents") }));
   const now = useStore(places.now, (now) => now);
   const subs: readonly any[] = useStore(chat?.beside.now ?? besideNone, ({ agents }) => agents?.subagents) ?? NONE;
   const git = useStore(chat?.beside.now ?? besideNone, (now) => now.place);

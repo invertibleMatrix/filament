@@ -1,6 +1,6 @@
 // Rows on a card, as sheets and settings have them, and the small things that stand between them.
 import { Children, Fragment, type ReactNode, type Ref } from "react";
-import { StyleSheet, TextInput, View } from "react-native";
+import { StyleSheet, TextInput, View, type StyleProp, type ViewStyle } from "react-native";
 import { Icon } from "../look/Icon";
 import { useColors, useLook } from "../look/Look";
 import type { IconName } from "../look/shapes";
@@ -89,12 +89,12 @@ export function Segments<T extends string | number>({ options, value, onPick, la
 }
 
 /** A line to search or to write in. */
-export function Field({ icon = "search", value, onChange, placeholder, autoFocus, onDone }: {
-  icon?: IconName; value: string; onChange: (words: string) => void; placeholder: string; autoFocus?: boolean; onDone?: () => void;
+export function Field({ icon = "search", value, onChange, placeholder, autoFocus, onDone, style }: {
+  icon?: IconName; value: string; onChange: (words: string) => void; placeholder: string; autoFocus?: boolean; onDone?: () => void; style?: StyleProp<ViewStyle>;
 }) {
   const { c, dark } = useLook();
   return (
-    <View style={[styles.field, { backgroundColor: c.ctl }]}>
+    <View style={[styles.field, { backgroundColor: c.ctl }, style]}>
       <Icon name={icon} size={18} color={c.l3} />
       <TextInput
         value={value}

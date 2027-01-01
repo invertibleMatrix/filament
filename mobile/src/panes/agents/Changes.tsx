@@ -5,6 +5,7 @@ import { StyleSheet, View } from "react-native";
 import { applyFailure } from "../../../../src/ui/harness/lib/agent-facts.js";
 import { choiceEffect, choiceLabel, choicesFor, effectLine, kindWords, leaf, leftNote, nothingWords, PREVIEW_MS, REBASE_DUE_NOTE, resultLine, WHY_WAITS, type Choice, type Conflict } from "../../../../src/ui/harness/lib/apply-words.js";
 import { messageTimeLabel } from "../../../../src/ui/harness/lib/labels.js";
+import { chatKey } from "../../../../src/ui/rules/family.js";
 import type { Choices, Trial } from "../../acts/agents";
 import type { Refused } from "../../acts/send";
 import { More, Option, Options } from "../../asks/parts";
@@ -19,6 +20,15 @@ import { useMine } from "../../machines/mine";
 import { Button } from "../../parts/Button";
 import { useStore } from "../../store/store";
 import { FileRow } from "../changes/FileRow";
+
+/** Reads it again, and what its chat says waits for an Apply and stands uncommitted. */
+function useAgain({ again, place: { machine, chain } }: OpenAgent) {
+  const { chats } = useMine();
+  return () => {
+    again();
+    chats.at(chatKey(machine, chain))?.beside.look("agents", "place");
+  };
+}
 
 export function Changes({ chat }: { chat: OpenAgent }) {
   const row = useStore(chat.its, ({ row }) => row);
@@ -51,6 +61,7 @@ const stayed = ({ work: w, machine }: any) => (w.left?.length ? <Note>{leftNote(
 function Settled({ chat, row }: { chat: OpenAgent; row: any }) {
   const { viewOnly } = useHere();
   const { acts } = useMine();
+  const again = useAgain(chat);
   const [busy, setBusy] = useState(false);
   const [wrong, setWrong] = useState("");
   const { work: w } = row;
@@ -60,7 +71,7 @@ function Settled({ chat, row }: { chat: OpenAgent; row: any }) {
     setWrong("");
     void acts.markAgent(chat.place, chat.agent, false).catch((why: Error) => setWrong(`Its mark couldn't be undone: ${why.message}`)).finally(() => {
       setBusy(false);
-      chat.again();
+      again();
     });
   };
   return (
@@ -81,6 +92,7 @@ function Waits({ chat, row }: { chat: OpenAgent; row: any }) {
   const c = useColors();
   const { acts } = useMine();
   const { work: w } = row;
+  const again = useAgain(chat);
   const [choices, choose] = useState<Choices>({});
   const [trial, setTrial] = useState<(Trial & { /** What was chosen as it was read. */ of: Choices }) | null>(null);
   const [wrong, setWrong] = useState("");
@@ -130,7 +142,7 @@ function Waits({ chat, row }: { chat: OpenAgent; row: any }) {
       else void read(choices);
     } finally {
       setBusy("");
-      chat.again();
+      again();
     }
   };
   const stands = trial?.of === choices ? trial : null;

@@ -42,6 +42,7 @@ const PATCH = "diff --git a/src/f0.js b/src/f0.js\n@@ -1,2 +1,2 @@\n-let old = 1
 let there: ReturnType<typeof machinesOf>;
 let acts: ReturnType<typeof useLists>["acts"];
 let changes: any;
+let look: jest.Mock;
 let diff: unknown;
 const box = { draft: jest.fn(() => ""), write: jest.fn() };
 const Reach = () => {
@@ -58,7 +59,8 @@ async function open({ all = MACHINES, running = false, folder = "C:/work" }: { a
     "pc GET /git/changes": () => changes, "pc GET /git/place/facts": FACTS, "pc GET /git/branch": () => diff, "pc GET /sessions/touch/subagents/sa_1/changes": { diff: PATCH },
   }, { all, rows: { pc: [row(), ...(running ? [works] : [])] as any } });
   const { made: has, send, wire } = there;
-  const beside = { now: createStore<any>({ agents: { subagents: [WORKER] }, browser: null, place: PLACE }), look: jest.fn() };
+  look = jest.fn();
+  const beside = { now: createStore<any>({ agents: { subagents: [WORKER] }, browser: null, place: PLACE }), look };
   const mine = {
     box, chats: { at: () => ({ folder: () => folder, beside, place: { machine: "pc", chain: "touch" } }) },
     acts: createActs({ send, changes: has.changes, box: {}, desk: has, machines: has.machines, library: has.library, lists: { again: jest.fn() } } as unknown as Parameters<typeof createActs>[0]),
@@ -139,6 +141,16 @@ it("reads what waits in a copy as its agent made it, and leads to its Apply", as
   await press(copy, "src/stick.js, 3 added, 1 removed");
   await pass(1200);
   expect(asks("/sessions/touch/subagents/sa_1/changes")).toEqual(["GET /sessions/touch/subagents/sa_1/changes?path=src%2Fstick.js"]);
+});
+
+it("reads again what waits in its agents' copies each time it reads the folder", async () => {
+  await open();
+  look.mockClear();
+  await press(screen, "Read again");
+  expect(look).toHaveBeenCalledWith("agents");
+  look.mockClear();
+  await pass(30_000);
+  expect(look).toHaveBeenCalledWith("agents");
 });
 
 it("writes Commit and Push into the chat's box, under what stands there", async () => {

@@ -63,7 +63,7 @@ export function FilesPage({ place }: { place: Place }) {
       </View>
       <View style={styles.tools}>
         <Segments label="Which files" value={shows} onPick={show} options={[{ id: "folder", label: placeName(folder) || "Folder", disabled: !folder }, { id: "outputs", label: "Outside git" }]} />
-        {shows === "folder" && !viewOnly ? <Field value={words} onChange={setWords} placeholder="Search all its files" /> : null}
+        {shows === "folder" && !viewOnly ? <Field value={words} onChange={setWords} placeholder="Search all its files" style={styles.search} /> : null}
       </View>
       {shows === "outputs" ? <Outputs place={place} key={`${running} ${times}`} /> : words.trim() ? <Found tree={tree} place={place} folder={folder} words={words.trim()} /> : <Branches tree={tree} place={place} folder={folder} />}
     </View>
@@ -209,6 +209,7 @@ const styles = StyleSheet.create({
   fill: { flex: 1, minWidth: 0 },
   head: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14 },
   reads: { width: 42, height: 42, alignItems: "center", justifyContent: "center" },
+  search: { marginHorizontal: 0, marginBottom: 0 },
   tools: { paddingHorizontal: 14, paddingTop: 10, paddingBottom: 8, gap: 8 },
   row: { flexDirection: "row", alignItems: "center", gap: 9, minHeight: 42, paddingRight: 10, borderRadius: 10 },
   turn: { width: 14 },

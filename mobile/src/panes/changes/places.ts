@@ -19,7 +19,8 @@ export type Places = ReturnType<typeof createPlaces>;
 const EVERY_MS = 30_000;
 const q = encodeURIComponent;
 
-export function createPlaces({ place: { machine, chain }, folder, send }: { place: Place; folder: () => string; send: Send }) {
+/** `agents`: reads again what the chat's agents hold for an Apply, which stands in no folder's answer. */
+export function createPlaces({ place: { machine, chain }, folder, send, agents }: { place: Place; folder: () => string; send: Send; agents: () => void }) {
   const now = createStore<Now>({ answer: null, at: 0, reading: false, why: "", facts: null });
   let round = 0;
   let each: ReturnType<typeof setInterval> | undefined;
@@ -31,6 +32,7 @@ export function createPlaces({ place: { machine, chain }, folder, send }: { plac
     if (!cwd) return;
     const mine = ++round;
     now.set({ reading: true });
+    agents();
     void ask(`/git/place/facts?cwd=${q(cwd)}`).then((facts) => now.set(({ facts: was }) => ({ facts: steady(was, facts) })), () => {});
     try {
       const said = await ask(`/git/changes?cwd=${q(cwd)}&chain=${q(chain)}${fresh ? "&fresh=1" : ""}`);
