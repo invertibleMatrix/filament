@@ -8,6 +8,7 @@ import net from "node:net";
 import { fingerprintOf, selfSigned } from "../../../src/core/x509.js";
 import { proofByToken } from "../../../src/services/devices.js";
 import { createDoor } from "../../../src/services/link/door.js";
+import { createPush } from "../../../src/services/push/index.js";
 import { linkIdentity } from "../../../src/services/link/door-rules.js";
 import { makeSecret } from "../../../src/services/link/knock.js";
 import { makeKey, publicOf } from "../../../src/services/group/keys.js";
@@ -138,7 +139,23 @@ function letIn() {
 await door.open({ port: 0, secret: makeSecret(), ...linkIdentity({ public: publicOf(own), private: own }) });
 while (!door.state().port) await new Promise((r) => setTimeout(r, 20));
 
+/** A note as a computer hands it to Apple for this phone, which opens it with `key`. */
+async function noted() {
+  const carried = [];
+  const pem = newKey().privateKey.export({ type: "pkcs8", format: "pem" });
+  const push = createPush({ dataDir: null, apns: { send: async (_, note) => (carried.push(JSON.parse(note.payload)), { ok: true, why: "" }), check: async () => "", stop() {} } });
+  const key = { id: "0123456789abcdef", bytes: randomBytes(32).toString("base64") };
+  push.take("d1", { token: "a1".repeat(32), env: "sandbox", topic: "com.example.app", team: "ABCDE12345", key, wants: { needs: true, finished: true } });
+  await push.setKey({ text: pem, id: "ABC123DEFG" });
+  const act = { path: "/say?status=200", allow: { choice: "allow" }, deny: { choice: "deny" } };
+  await push.takeBack("d1", "ask:r0");
+  await push.note("d1", { id: "ask:r1", kind: "needs", machine: "TEST-Machine", chat: "c1", title: "Fix the login", sub: "shop on Sample host", body: "Run a command?\nnpm test → “é”", act });
+  await push.note("d1", { id: "end:c1:2", kind: "finished", machine: "TEST-Machine", chat: "c1", title: "Fix the login", sub: "", body: "Done." });
+  return { key: key.bytes, name: key.id, carried };
+}
+
 const TELL = {
+  "/note": noted,
   "/counts": () => counts,
   "/fresh": async () => (await cutAll(), (counts = {})),
   "/cut": cutAll,

@@ -51,7 +51,8 @@ public final class FilamentTransportModule: Module {
 
   public func definition() -> ModuleDefinition {
     Name("FilamentTransport")
-    Events("socket")
+    Events("socket", "note")
+    OnCreate { DispatchQueue.main.async { Notes.shared.heard = { [weak self] in self?.sendEvent("note", [:]) } } }
     OnDestroy { self.transport.close() }
 
     Constant("lines") { true }
@@ -91,5 +92,19 @@ public final class FilamentTransportModule: Module {
     }
     AsyncFunction("cancel") { (id: String) in self.transport.cancel(id) }
     AsyncFunction("refresh") { self.transport.refresh() }
+
+    Constant("notes") { true }
+    AsyncFunction("mayTell") { (promise: Promise) in Notes.shared.may { promise.resolve($0) } }.runOnQueue(.main)
+    AsyncFunction("askToTell") { (promise: Promise) in Notes.shared.ask { promise.resolve($0) } }.runOnQueue(.main)
+    AsyncFunction("tellMe") { (id: String, machine: String, origin: String, wants: [String: Bool]?, promise: Promise) in
+      let tell = { (phone: PushPhone?) in self.transport.tell(id, machine, origin: origin, phone, wants: wants ?? [:], promise.settle { $0.said }) }
+      if wants == nil { return tell(nil) }
+      Notes.shared.phone { phone in
+        if let phone { tell(phone) } else { promise.reject("unreachable", "Apple did not say where it finds this phone") }
+      }
+    }.runOnQueue(.main)
+    AsyncFunction("notesStand") { (machine: String, ids: [String]) in Notes.shared.stand(machine, Set(ids)) }.runOnQueue(.main)
+    AsyncFunction("chatShown") { (chat: String) in Notes.shared.showing = chat }.runOnQueue(.main)
+    AsyncFunction("noteOpened") { Notes.shared.take() }.runOnQueue(.main)
   }
 }

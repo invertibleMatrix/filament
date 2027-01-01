@@ -14,6 +14,8 @@ DELETE /api/mcp-servers/*/*
 DELETE /api/mcp-servers/sign-in/*
 DELETE /api/plugins/installed/*
 DELETE /api/plugins/marketplaces/*
+DELETE /api/push/key
+DELETE /api/push/phone
 DELETE /api/remote-work/*
 DELETE /api/remote/devices/*
 DELETE /api/remote/pair
@@ -143,6 +145,7 @@ GET /api/plugins/installed/*/where
 GET /api/plugins/sources
 GET /api/projects/*/settings
 GET /api/providers
+GET /api/push
 GET /api/qoder/*/status
 GET /api/remote-work
 GET /api/remote-work/places
@@ -402,6 +405,8 @@ POST /api/plugins/preview
 POST /api/projects/*/rules/forget
 POST /api/projects/*/settings
 POST /api/providers/probe
+POST /api/push/key
+POST /api/push/phone
 POST /api/qoder
 POST /api/qoder/*/login/poll
 POST /api/qoder/*/login/start

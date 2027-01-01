@@ -42,6 +42,8 @@ export function createReads({ call, app, now, every, said, draw, body }) {
      * the home's address, when one of the person's machines last came in by it, the firewall; as above. @type {any}
      */
     link: null,
+    /** The phones told of this machine's chats, and the push key that takes (GET /push), as above. @type {any} */
+    push: null,
     /**
      * The app's other machines as it last read them (desktop/lib/machine-agents.js `AgentsRow`): whether this Filament's
      * agents may work on each, as that machine says; null before the first read, or where no app is here. @type {any[] | null}
@@ -67,7 +69,7 @@ export function createReads({ call, app, now, every, said, draw, body }) {
 
     /** The person's machines. @returns {any[]} */
     yours: () => live.group?.machines || [],
-    readDevices, keptGrants, readGroup, readLan, readTail, readLink, tailOf, lanOf, linkOf, differsNow, retakeTail, readUps, tookThere, upOf, readApp, check, watchLoads,
+    readDevices, keptGrants, readGroup, readLan, readTail, readLink, tailOf, lanOf, linkOf, readPush, pushNow, differsNow, retakeTail, readUps, tookThere, upOf, readApp, check, watchLoads,
   };
 
   /** Reads of the list asked for, and the newest whose answer landed: an older one landing after it stands for nothing. */
@@ -179,6 +181,18 @@ export function createReads({ call, app, now, every, said, draw, body }) {
       void readLink().then(draw);
     }
     return live.link;
+  }
+
+  let pushReads = 0;
+  async function readPush() {
+    const mine = ++pushReads;
+    const got = await call("/push").catch((/** @type {any} */ e) => ({ unread: said(e) }));
+    if (mine === pushReads) live.push = got;
+  }
+  /** What tells the person's phones, read as the page first asks; null until then. */
+  function pushNow() {
+    if (!pushReads) void readPush().then(draw);
+    return live.push;
   }
 
   let differsReads = 0;

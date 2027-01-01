@@ -58,6 +58,7 @@ ${HARNESS_SHEETS}
       if (route === "/remote/link") return { on: false, listening: 0, outside: 0, address: "", open: false, behind: "", words: "", reachedAt: 0 };
       if (route === "/remote/tailscale") return { installed: true, running: true, name: "workstation.tail1234.ts.net", address: "https://workstation.tail1234.ts.net", https: true };
       if (route === "/group") return { machines: [{ mark: "s", id: "studio", name, kind: "desktop", role: "own", by: [{ here: true }], brought: [], memories: { at: 1, words: "" }, settings: { at: 1, words: "" } }] };
+      if (route === "/push") return { key: null, phones: [{ device: "b0", name, team: "ABCDE12345", wants: { needs: true, finished: true }, at: 1 }] };
       if (route === "/remote/devices/two") return { device: Object.assign(agents, { grants: { ...agents.grants, ...init.body.grants } }) };
       if (route === "/remote/devices") return { devices: [studio, agents, ...browsers] };
       return { config: {} };

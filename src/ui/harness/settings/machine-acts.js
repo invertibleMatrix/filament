@@ -450,8 +450,36 @@ export function createActs({ m, live, call, app, ask, toast, said, draw, go, her
     }
   };
 
+  let keys = false;
+  /** The push key's file, chosen by the person: read here and given to this Filament, which asks Apple whether it takes it. @param {{ name: string, text: () => Promise<string> }} file */
+  const pushKey = async (file) => {
+    if (keys) return;
+    keys = true;
+    draw();
+    try {
+      const got = await call("/push/key", { method: "POST", body: { name: file.name, text: await file.text() } });
+      live.push = got;
+      toast(got?.unasked ? `The key is kept. ${got.unasked}, so the first note tells whether it takes it` : "Your phones hear of your chats now");
+    } catch (/** @type {any} */ e) {
+      toast(`Not added: ${said(e)}`, "err");
+    }
+    keys = false;
+    draw();
+  };
+  const pushKeyGone = async () => {
+    if (!(await ask({ title: "Remove the push key?", description: "It goes from all your machines, and none of them tells your phones of a chat any more. Apple gives a key's file once: keep yours, or make another there.", confirmLabel: "Remove", destructive: true }))) return;
+    try {
+      live.push = await call("/push/key", { method: "DELETE" });
+    } catch (/** @type {any} */ e) {
+      toast(`Not removed: ${said(e)}`, "err");
+    }
+    draw();
+  };
+
   return {
-    revoke, clearCopies, forget, setGrant, signOut,
+    revoke, clearCopies, forget, setGrant, signOut, pushKey, pushKeyGone,
+    /** Whether the push key is being given. */
+    keying: () => keys,
     letThere, useModels, fullThere, useBrowser, leftBar, copyKeysThere, forgetThere,
     removeYours, blockYours, leaveYours, wakeYours, chooseYours, stands, standsAll,
     /** Whether a pick of whose stands has no answer yet. */

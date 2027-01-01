@@ -86,6 +86,7 @@ import { appMachinesOf } from "./services/machines/app-machines.js";
 import { machineMap } from "./services/machines/map.js";
 import { createLanListener, lanNames } from "./services/lan-tls.js";
 import { createLink } from "./services/link/index.js";
+import { createPush } from "./services/push/index.js";
 import { createTailnetShare, fileMemo } from "./services/tailscale.js";
 import { createAgentLogins } from "./app/agent-logins.js";
 import { createChatNamer } from "./app/chat-namer.js";
@@ -201,6 +202,8 @@ import { FEED_EVERY, createFeedReads } from "./app/feed-reads.js";
 import { createFinishedMarks, endedWell } from "./app/chats-finished.js";
 import { createPlaceMarks } from "./app/place-marks.js";
 import { createChatFeed } from "./services/chat-feed.js";
+import { createPhoneNotes } from "./app/phone-notes.js";
+import { notesOf } from "./ui/harness/lib/phone-notes.js";
 import { FEED_RULES } from "./ui/harness/lib/feed-rows.js";
 import { machineLoadOf } from "./http/admin/system.js";
 import { CHANGES_TTL_MS } from "./http/admin/git.js";
@@ -533,6 +536,20 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     ...(overrides.link ?? {}),
   });
   devices.onRevoke(() => link.look());
+  // The person's phones, told of a chat while their app is out of sight (services/push), by the push key their machines share.
+  const push = createPush({
+    dataDir,
+    encrypt: () => config.get().server?.encryptSecrets !== false,
+    log,
+    ask: (mark) => groupKeeper.asks(mark, "push", {}),
+    tell: () => groupKeeper.soon({ own: true }),
+    onMoved: () => {
+      events.publish("config", { type: "push" });
+      phoneNotes.moved();
+    },
+    ...(overrides.push ?? {}),
+  });
+  devices.onRevoke((id) => push.drop(id));
   const groupKeeper = createGroupKeeper({
     link,
     group,
@@ -552,6 +569,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       git: { said: (mark) => gitLogins.saidTo(mark), heard: (mark, list) => gitLending.heard(mark, list) },
       memory: { said: (mark) => memorySync.said(mark), heard: (mark, said) => memorySync.heard(mark, said) },
       same: { said: (mark) => sameSync.said(mark), heard: (mark, said) => sameSync.heard(mark, said) },
+      push: { said: () => (group.rentedHere() ? undefined : push.said()), heard: (mark, said) => void push.heard(mark, said) },
     },
     ...(overrides.groupMs ? { everyMs: overrides.groupMs } : {}),
     onMoved: () => {
@@ -624,7 +642,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   });
   /** What another of the person's own machines asks of this one, by the name of what is shared (services/group/keeper.js `asks`). @param {string} mark @param {string} what @param {any} q */
   const shared = async (mark, what, q) => {
-    const says = what === "memory" ? await memorySync.answer(q, mark) : what === "same" ? await sameSync.answer(q, mark) : { why: "its Filament is older and does not share that yet: update it" };
+    const says = what === "memory" ? await memorySync.answer(q, mark) : what === "same" ? await sameSync.answer(q, mark) : what === "push" ? push.answer() : { why: "its Filament is older and does not share that yet: update it" };
     // One removed or shut out while it was read is told nothing.
     return ownMachine(mark) ? says : { off: true, why: "it is none of your machines now" };
   };
@@ -4966,6 +4984,10 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     load: () => machineLoad.read(),
   });
   const chatFeed = createChatFeed({ events, ...feedReads, every: FEED_EVERY, log });
+  const phoneNotes = createPhoneNotes({
+    feed: chatFeed, push, notes: notesOf, machine: () => machine.get(), seenNow: (chain) => sessionWriters.seenNow(chain),
+    views: (id) => devices.list().find((d) => d.id === id)?.scope !== "full", log,
+  });
   // A chat whose work ends with no window of the person's showing it takes its unread mark here, whatever is open.
   const finishedMarks = createFinishedMarks({
     events, log, leaving: () => draining,
@@ -5041,6 +5063,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     groupEntry,
     groupKeeper,
     link,
+    push,
     personHere,
     owner,
     remoteCopies,
@@ -5709,6 +5732,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       opened = true;
       openedNow(wentOver);
     }
+    if (!draining) phoneNotes.moved();
     const memoryAt = performance.now();
     if (!draining) keepKnownModels();
     if (!draining && !copiesSweep) {
@@ -6168,6 +6192,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           unhearPerson();
           await groupKeeper.stop();
           await link.stop();
+          push.stop();
           await Promise.race([Promise.all([memorySync.stop(), sameSync.stop()]), new Promise((r) => setTimeout(r, 3000).unref())]);
           await gitLogins.close();
           clearInterval(spaceFilesSweep);
@@ -6220,6 +6245,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           embedDoor.close();
           siteMessages.close();
           workNow.stop();
+          phoneNotes.stop();
           chatFeed.stop();
           awake.stop();
           await Promise.race([Promise.all([outsideFeed.close(), lan.close(), artLan.close(), tailnet.close(), embed.close()]), new Promise((r) => setTimeout(r, 2000).unref())]);

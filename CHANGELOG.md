@@ -20,6 +20,10 @@ you use Filament on: a thread can name its provider only where both are up to da
   them in the chat that started it. Where that machine doesn't have the model or its provider, the agent runs as that
   machine sets it, and says so.
 
+- **Your iPhone tells you** when a chat needs you or has finished, with the Filament app closed. Allow or Deny a command on
+  the notification itself, once the phone is unlocked. Your computers tell Apple directly, sealed so Apple can't read it:
+  give one of them your push key in Settings › Machines.
+
 ### Better
 
 - **Another machine's Browser pane takes your clicks and keys at once.** **Take over** is there only while an agent drives

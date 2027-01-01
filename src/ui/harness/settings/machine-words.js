@@ -19,6 +19,7 @@ export const SEARCH_ROWS = Object.freeze([
   { path: "server.link.outsidePort", label: "Port outside", words: "router upnp port forward internet", start: "here:link" },
   { path: "server.link.name", label: "Name outside", words: "dynamic dns ddns duckdns hostname domain home address changes internet", start: "here:link" },
   { path: "server.link.port", label: "Port here", words: "link door listen port forward to", start: "here:link" },
+  { label: "Notifications", words: "phone iphone push key apple p8 authkey apns alert told finished needs you", start: "here" },
   { path: "server.same.memories", label: "Memories", words: "same on your machines sync synchronize share memory learned rules decisions all my computers", start: "here" },
   { path: "server.same.settings", label: "Settings, skills and agents", words: "same on your machines sync synchronize share settings skills saved agents differ pick keep all my computers", start: "here" },
   { label: "Programs on this computer", words: "server.loopbackTrust loopback trust owner key token legacy local programs scripts other accounts security calls without the owner key curl command line api", start: "here" },

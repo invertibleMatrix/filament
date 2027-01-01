@@ -23,6 +23,7 @@ import { sessionRoutes } from "./sessions.js";
 import { slotRoutes } from "./slots.js";
 import { agentCardRoutes } from "./agents.js";
 import { feedRoutes } from "./feed.js";
+import { pushRoutes } from "./push.js";
 import { fileRoutes } from "./files.js";
 import { gitRoutes } from "./git.js";
 import { terminalRoutes } from "./terminal.js";
@@ -82,6 +83,7 @@ export function createAdminHandler(a) {
     ...slotRoutes(a),
     ...agentCardRoutes(a),
     ...feedRoutes(a),
+    ...pushRoutes(a),
     ...fileRoutes(a),
     ...gitRoutes(a),
     ...terminalRoutes(a),

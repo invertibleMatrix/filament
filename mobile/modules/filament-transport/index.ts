@@ -82,8 +82,28 @@ export type Transport = {
   addListener(name: "socket", listener: (event: SocketEvent) => void): { remove(): void };
 };
 
-const native = requireOptionalNativeModule<Transport & { folder: string | null }>("FilamentTransport");
+/** The phone told of a chat while the app is out of sight. */
+export type Notes = {
+  /** Whether the person lets the app tell them: `ask`, they were not asked yet. */
+  mayTell(): Promise<"yes" | "no" | "ask">;
+  /** Asks them, which the phone does once. → whether it may */
+  askToTell(): Promise<boolean>;
+  /** Says to a machine where Apple finds this phone, and what it wants to hear of; null, nothing any more. */
+  tellMe(id: string, machine: string, origin: string, wants: { needs: boolean; finished: boolean } | null): Promise<Reply>;
+  /** Of what a machine told, those alone stand: the others shown are taken down. */
+  notesStand(machine: string, ids: readonly string[]): Promise<void>;
+  /** The chat on screen, `<machine>/<chat>`, whose notes are not shown over the app. "" for none. */
+  chatShown(chat: string): Promise<void>;
+  /** The chat of the note that was pressed last, said once. */
+  noteOpened(): Promise<{ machine: string; chat: string } | null>;
+  /** One was pressed. */
+  addListener(name: "note", listener: () => void): { remove(): void };
+};
+
+const native = requireOptionalNativeModule<Transport & Notes & { folder: string | null; notes?: boolean }>("FilamentTransport");
 /** Null in a browser, which has no such connection. */
 export const transport: Transport | null = native;
+/** Null where the phone cannot be told so. */
+export const notes: Notes | null = native?.notes ? native : null;
 /** Where the app may keep what no backup of the phone takes along. Null where there is no such place. */
 export const folder = native?.folder ?? null;

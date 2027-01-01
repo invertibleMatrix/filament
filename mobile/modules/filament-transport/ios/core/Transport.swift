@@ -5,6 +5,9 @@ private let textMost = 32 * 1024 * 1024
 /// The most a machine may say of itself, which anyone at an address is asked.
 private let whoMost = 64 * 1024
 private let pairLimit = 20_000
+/// How long one of a machine's ways may take with an answer given on a note, and the start each is given on the next.
+private let answerLimit = 20_000
+private let nextWay = 1.5
 
 /// Where a machine is met for the first time: `print` is its certificate's, which an address on the tailnet does without.
 struct Target {
@@ -33,6 +36,14 @@ struct Reply {
   var file: URL?
 }
 
+/// This phone as Apple knows it: what reaches it, where, for which app, and the team that app is signed by.
+struct PushPhone {
+  let token: String
+  let env: String
+  let topic: String
+  let team: String
+}
+
 /// A pairing's end: the machine, or the refusal in the machine's own words.
 enum Paired {
   case machine(Machine)
@@ -52,6 +63,7 @@ final class Transport {
   /// The connections, by the certificate each machine was paired with; under "" those to tailnet names.
   private var lines: [String: Line] = [:]
   private var going: [String: Going] = [:]
+  private let keys = NoteKeys()
   /// The ports here that lead to machines from anywhere, by the pairing and the address each is for.
   private var gates: [String: Gate] = [:]
   private var closed = false
@@ -203,6 +215,7 @@ final class Transport {
     let now = try book.seal(machine, token)
     try book.put(now)
     if let oldToken { signOut(now, oldToken) }
+    if let old { keys.drop(NoteKeys.name(old.device)) }
     return now
   }
 
@@ -272,6 +285,7 @@ final class Transport {
     asked(done) { [self] in
       let machine = try book.get(id)
       try book.drop(id)
+      keys.drop(NoteKeys.name(machine.device))
       going.values.filter { $0.machine == id }.forEach { $0.stop(Fault("cancelled", "Stopped")) }
       if let pin = machine.pin { lines.removeValue(forKey: pin.cert)?.close() }
       shutGates { $0.hasPrefix("\(machine.device) ") }
@@ -292,6 +306,63 @@ final class Transport {
       let body: Said.Body? = ask.method == "GET" ? nil : ask.carries.isEmpty ? .words(Data(words.utf8)) : try written(words, ask.carries)
       let file = ask.file ? folder(machine).appendingPathComponent(sha256(Data(ask.path.utf8))) : nil
       try go(id, machine, line, request, body: body, limit: ask.limit, to: file, head: ask.head, done)
+    }
+  }
+
+  /// Tells a machine what to tell this phone of while the app is out of sight, with the key to seal it by; or that it is
+  /// to tell it nothing any more.
+  func tell(_ id: String, _ machine: String, origin: String, _ phone: PushPhone?, wants: [String: Bool], _ done: @escaping (Result<Reply, Fault>) -> Void) {
+    asked(done) { [self] in
+      let its = try book.get(machine)
+      var (line, request) = try signed(its, origin, "/api/push/phone", [:])
+      request.httpMethod = phone == nil ? "DELETE" : "POST"
+      var said = Data()
+      if let phone {
+        let name = NoteKeys.name(its.device)
+        guard let key = keys.made(name) else { throw Fault("locked", "The phone could not keep a key for its notes") }
+        said = try JSONSerialization.data(withJSONObject: [
+          "token": phone.token, "env": phone.env, "topic": phone.topic, "team": phone.team, "key": ["id": name, "bytes": key.base64EncodedString()], "wants": wants,
+        ] as [String: Any])
+      }
+      try go(id, machine, line, request, body: .words(said), limit: pairLimit, most: whoMost, done)
+    }
+  }
+
+  /// An answer given on a note, with no app at hand to say where its machine is now: each of its ways is tried, the next
+  /// one beside one that is slow. Said twice, the machine takes the first: where any took it, it was taken.
+  func answer(_ machine: String, path: String, _ words: Data, _ done: @escaping (Result<Reply, Fault>) -> Void) {
+    asked(done) { [self] in
+      let its = try book.get(machine)
+      var left = its.origins[...]
+      var out: Set<String> = []
+      var over = false
+      var end: Result<Reply, Fault> = .failure(Fault("unreachable", "Nobody answered there"))
+      func heard(_ id: String, _ result: Result<Reply, Fault>) {
+        out.remove(id)
+        if over { return }
+        if case .success(let reply) = result {
+          end = result
+          if reply.status < 300 { left = [] }
+        } else if case .failure = end { end = result }
+        next()
+        guard left.isEmpty, out.isEmpty || (try? end.get()).map({ $0.status < 300 }) == true else { return }
+        over = true
+        out.forEach { going[$0]?.stop(Fault("cancelled", "Stopped")) }
+        done(end)
+      }
+      func next() {
+        guard !over, !closed, let way = left.popFirst() else { return }
+        let id = UUID().uuidString
+        out.insert(id)
+        do {
+          var (line, request) = try signed(its, way, path, [:])
+          request.httpMethod = "POST"
+          // Its turn goes on with it, and is not waited for.
+          try go(id, machine, line, request, body: .words(words), limit: answerLimit, head: true) { heard(id, $0) }
+        } catch { return heard(id, .failure(error as? Fault ?? Fault("invalid", "That cannot be asked"))) }
+        work.asyncAfter(deadline: .now() + nextWay) { next() }
+      }
+      next()
     }
   }
 

@@ -269,7 +269,7 @@ export function createFeedReads({ memory, runs, sessions, subagents, listed, atW
     for (const id of ends.keys()) if (!here.has(id)) ends.delete(id);
     for (const s of unread) {
       const id = String(s.id);
-      const of = `${s.lastAt}\n${s.turns}`;
+      const of = `${s.lastAt}\n${s.turns}\n${!!s.unreadStays}`;
       if (!again.has(id) && ends.get(id)?.of === of) continue;
       const { busy, asking, last } = alone(() => sessions.besideFacts(id), { busy: false, asking: false, last: null });
       ends.set(id, {
@@ -277,6 +277,8 @@ export function createFeedReads({ memory, runs, sessions, subagents, listed, atW
         row: !last || busy || asking ? null : {
           id: `end:${id}`, chain: id, turn: last.n, text: cut(last.text.slice(0, END_CHARS * 4).trim(), END_CHARS), at: last.endedAt,
           ...(last.failed ? { failed: true, why: cut(last.why, END_CHARS) } : {}), ...(last.stopped ? { stopped: true } : {}),
+          // Marked unread by the person's own hand: nothing finished just now.
+          ...(s.unreadStays ? { stays: true } : {}),
         },
       });
       await breathe();

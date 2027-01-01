@@ -24,6 +24,7 @@ import { PERMISSION_MODES } from "../../app/agent/prompt.js";
 import { GRANTS, heldGrant, machineIdOf } from "../../services/devices.js";
 import { CARD_WAYS_MOST } from "../../services/group/statements.js";
 import { THREAD_LIMITS } from "../../core/threads.js";
+import { PHONE_ROW } from "./push.js";
 import { copiesRootOf } from "../../services/copies.js";
 import { CREDENTIAL_FOLDERS, credentialFolderOf } from "../../core/secret-files.js";
 import { keptFromAgents, keptRefusal } from "../../adapters/tools/fs-fence.js";
@@ -76,10 +77,10 @@ export const SIGN_OUT_PATH = "/remote/sign-out";
 const ARTIFACT_PASS_PATH = "/artifacts/:name/pass";
 /**
  * Whether a view-only device may make this request: a GET whose row (its pattern, as the router matched it) it reads,
- * its own sign-out, an artifact's address or a request to read a thread. No row matched:
- * nothing. @param {string} method @param {string | null | undefined} pattern  the matched row's, under /api
+ * its own sign-out, an artifact's address, a request to read a thread, or, for a phone, what it is told of while its
+ * app is out of sight (push.js). No row matched: nothing. @param {string} method @param {string | null | undefined} pattern  the matched row's, under /api
  */
-export const viewReads = (method, pattern) => !!pattern && ((method === "GET" && viewRows.has(pattern)) || (method === "POST" && (pattern === SIGN_OUT_PATH || pattern === ARTIFACT_PASS_PATH || pattern === "/sessions/:id/thread-view")));
+export const viewReads = (method, pattern) => !!pattern && ((method === "GET" && viewRows.has(pattern)) || (method === "POST" && (pattern === SIGN_OUT_PATH || pattern === ARTIFACT_PASS_PATH || pattern === "/sessions/:id/thread-view")) || pattern === PHONE_ROW);
 
 /**
  * What another machine's agents reach here while their grant `agents` is on (the remote-agents plan's f-grant): a chat
@@ -640,9 +641,10 @@ export const PAGES = Object.freeze(["new", "new-folder"]);
  * machines by its keys, added once for all of them (group.js). `group-phone`: so is a phone, which opens each of them and
  * whose agents work on none, as it has none (a Filament from before let them). `feed`: it keeps its chats, its Now and
  * its asks as rows, told whole once and then as they move (feed.js, and the run socket's `feed`). `marks-unread`: it marks its own chats
- * unread as their work ends (app/chats-finished.js), which an app marked for a Filament from before.
+ * unread as their work ends (app/chats-finished.js), which an app marked for a Filament from before. `push`: it tells a phone
+ * of its chats while the phone's app is out of sight (push.js).
  */
-export const DESK = Object.freeze(["remote-key", "ask-events", "events-only", "chat-only", "person-copy", "tunnel-device", "move", "load", "chat-acts", "group", "group-phone", "feed", "marks-unread"]);
+export const DESK = Object.freeze(["remote-key", "ask-events", "events-only", "chat-only", "person-copy", "tunnel-device", "move", "load", "chat-acts", "group", "group-phone", "feed", "marks-unread", "push"]);
 
 /** The claim's path, answered before any caller is known (index.js). */
 export const CLAIM_PATH = "/remote/claim";

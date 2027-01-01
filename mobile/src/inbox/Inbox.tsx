@@ -12,6 +12,7 @@ import { useMine } from "../machines/mine";
 import { usePages } from "../move/Pages";
 import { SPRING, SURE } from "../move/settle";
 import { DOCK_ROOM } from "../parts/Dock";
+import { NotesOffer } from "../notes/parts";
 import { useMenuOpen } from "../parts/Menu";
 import { Press } from "../parts/Press";
 import { Scroll } from "../parts/Scroll";
@@ -103,6 +104,7 @@ export function Inbox({ onOpen }: { onOpen: (chat: string) => void }) {
             ) : null}
             {unheard.map((id) => <Unheard key={id} id={id} />)}
             {cards.map((card) => <Animated.View key={card.id} layout={GLIDE} entering={COMES} exiting={GOES}><CardOf card={card} hand={hand} /></Animated.View>)}
+            <Animated.View key="notes" layout={GLIDE}><NotesOffer /></Animated.View>
             {names.length ? (
               <Animated.View key="elsewhere" layout={GLIDE} entering={COMES} exiting={GOES}>
                 <Press testID="elsewhere" onPress={() => view.set({ machine: "" })} style={styles.line}><Words size={14.5} weight={500} tone="needs">{elsewhereWords(now, names)}</Words></Press>

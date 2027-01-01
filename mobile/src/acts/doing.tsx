@@ -16,6 +16,7 @@ import { useDeep } from "../move/Deep";
 import { usePages } from "../move/Pages";
 import { AgentPage } from "../panes/agents/AgentPage";
 import { useSheet } from "../parts/Sheet";
+import { useStore } from "../store/store";
 import { useToast } from "../parts/Toast";
 import { Asks, Reviews, type Done, type MoveTo, type ProjectAt } from "./acts";
 import type { Place } from "./changes";
@@ -29,16 +30,28 @@ import { WorktreeSheet } from "./worktree";
 type Screen = { open: (sheet: ReactNode) => void; deep: (page: ReactNode) => void; show: () => void };
 const Below = createContext<RefObject<Screen | null> | null>(null);
 
-/** Stands where sheets open and pages turn, for the acts, which stand above both. */
+const NO_NOTE = { get: () => ({ key: "" }), subscribe: () => () => {} };
+const keyOf = ({ key }: { key: string }) => key;
+
+/** Stands where sheets open and pages turn, for the acts, which stand above both, and for a pressed note, which goes to its chat from wherever the app is. */
 export function Asking() {
   const at = use(Below)!;
-  const { open } = useSheet();
+  const { open, close } = useSheet();
   const { open: deep, clear } = useDeep();
   const { go } = usePages();
+  const { notes, view } = useMine();
   useEffect(() => {
     at.current = { open, deep, show() { clear(); go(2); } };
     return () => { at.current = null; };
   }, [at, clear, deep, go, open]);
+  const pressed = useStore(notes?.pressed ?? NO_NOTE, keyOf);
+  useEffect(() => {
+    if (!pressed) return;
+    notes!.taken();
+    close();
+    view.set({ chat: pressed });
+    at.current?.show();
+  }, [at, close, notes, pressed, view]);
   return null;
 }
 

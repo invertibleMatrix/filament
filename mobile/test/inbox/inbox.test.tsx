@@ -8,15 +8,18 @@ import { Refused, type Send } from "../../src/acts/send";
 import { Inbox } from "../../src/inbox/Inbox";
 import { createOutcomes } from "../../src/inbox/outcomes";
 import { LookProvider } from "../../src/look/Look";
+import { keptPrefs } from "../../src/look/prefs";
 import { MineProvider, type Mine } from "../../src/machines/mine";
 import { DeepPages } from "../../src/move/Deep";
 import { PagesProvider, usePages } from "../../src/move/Pages";
+import { createNotes } from "../../src/notes/notes";
 import { MenuProvider } from "../../src/parts/Menu";
 import { SheetProvider } from "../../src/parts/Sheet";
 import { ToastProvider } from "../../src/parts/Toast";
 import type { Row } from "../../src/store/disk";
 import { createStore } from "../../src/store/store";
 import { given } from "../chats/given";
+import { nativeOf } from "../notes/native";
 
 const metrics = { frame: { x: 0, y: 0, width: 412, height: 892 }, insets: { top: 40, left: 0, right: 0, bottom: 24 } };
 const NOW = 1_800_000_000_000;
@@ -35,7 +38,7 @@ const settle = (ms = 1500) => act(async () => {
   await jest.advanceTimersByTimeAsync(ms / 2);
 });
 
-const show = async (o: Parameters<typeof given>[0] = {}) => {
+const show = async (o: Parameters<typeof given>[0] = {}, native: ReturnType<typeof nativeOf> | null = null) => {
   made = given(o);
   const send: Send = async (machine, path, { method = "GET", body } = {}) => {
     const ask = `${method} ${path}`;
@@ -46,7 +49,10 @@ const show = async (o: Parameters<typeof given>[0] = {}) => {
     return { at: machine, said: await said };
   };
   const acts = createActs({ send, changes: made.changes, box: { post: jest.fn(), hold: jest.fn() }, desk: made, machines: made.machines, library: made.library, lists: { again: jest.fn() } });
+  const prefs = keptPrefs({ settings: {}, set: async () => {} });
+  const lines = { all: [{ id: "pc", standing: createStore({ ...standing, state: "live" }) }] as any[] };
   const mine = {
+    prefs, notes: native && createNotes({ native, prefs, wire: { lines: createStore(lines) }, feeds: made.changes.now, phone: { sight: (heard) => { heard(true); return () => {}; } } }),
     acts, desk: made.desk, view: made.view, inbox: made.inbox, outcomes: createOutcomes(acts.outcome),
     machines: { now: createStore({ ...made.machines.get(), about: {}, gone: null }) },
     wire: { at: (id: string) => ({ standing: createStore(standing), machine: () => made.machines.get().all!.find((one) => one.id === id) }) },
@@ -299,4 +305,26 @@ it("says of one that was stopped that it was", async () => {
 it("asks for a computer where it has none", async () => {
   await show({ all: [], rows: {} });
   expect(screen.getByText("Pair this phone with a computer")).toBeTruthy();
+});
+
+describe("notifications", () => {
+  const turns = (name: string) => within(screen.getByTestId("notes-offer")).getByRole("button", { name });
+  it("are offered once, and asked for with a press", async () => {
+    const native = nativeOf({ mayTell: jest.fn(async () => "ask" as const).mockResolvedValueOnce("ask").mockResolvedValue("yes" as never) });
+    await show({}, native);
+    expect(native.askToTell).not.toHaveBeenCalled();
+    await press(turns("Turn on"));
+    expect(native.askToTell).toHaveBeenCalledTimes(1);
+    expect(native.tellMe.mock.calls.map(([, machine, , wants]) => [machine, wants])).toEqual([["pc", { needs: true, finished: true }]]);
+    toast("Notifications are on");
+    expect(screen.queryByTestId("notes-offer")).toBeNull();
+  });
+
+  it("are left where the person wants none", async () => {
+    const native = nativeOf({ mayTell: async () => "ask" });
+    await show({}, native);
+    await press(turns("Not now"));
+    expect(screen.queryByTestId("notes-offer")).toBeNull();
+    expect([native.askToTell, native.tellMe].map((asked) => asked.mock.calls.length)).toEqual([0, 0]);
+  });
 });

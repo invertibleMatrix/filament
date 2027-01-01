@@ -165,7 +165,7 @@ export function offerWords(offer) {
 /** How many characters of kept commands a choice names in its own words; past it, it says "this command". */
 const KEEPS_NAMED = 80;
 /** Names as a sentence lists them: "a, b and c". @param {readonly string[]} names */
-const andList = (names) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names.join(""));
+export const andList = (names) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names.join(""));
 
 /**
  * What Always allow in this chat keeps (d-allow), for its choice's words: the commands themselves, in backticks its

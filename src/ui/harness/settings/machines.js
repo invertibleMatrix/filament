@@ -312,8 +312,9 @@ export function renderMachines(body, cb = {}, io = {}) {
 
   // One added, removed or shut out, here or on another of them: drawn as it stands. A page left stops hearing it.
   const unheardGroup = (io.bus || onBus)((/** @type {any} */ msg) => {
-    if (msg?.type !== "group") return;
+    if (msg?.type !== "group" && msg?.type !== "push") return;
     if (body.isConnected === false) return void unheardGroup();
+    if (msg.type === "push") return void (live.push && live.readPush().then(draw));
     // Its own way in moves with them: a port opened, one of theirs that came in by it.
     void Promise.all([live.readGroup(), live.readDevices(), live.link && live.readLink()]).then(draw);
   });

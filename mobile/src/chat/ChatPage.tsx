@@ -55,7 +55,7 @@ function None() {
 }
 
 function Open({ chat: key }: { chat: string }) {
-  const { box, chats, wire } = useMine();
+  const { box, chats, notes, wire } = useMine();
   const { acts } = useLists();
   const shown = usePages().here >= CHAT_PAGE;
   const on = useDesk((desk) => desk.machines?.find((machine) => machine.id === desk.chats[key]?.machine)?.name) ?? "its computer";
@@ -86,9 +86,13 @@ function Open({ chat: key }: { chat: string }) {
     };
   }, [acts, box, chats, key, on, wire]);
   useEffect(() => {
-    chats.show(shown ? key : "");
-    return () => chats.show("");
-  }, [chats, key, shown]);
+    const show = (chat: string) => {
+      chats.show(chat);
+      notes?.show(chat);
+    };
+    show(shown ? key : "");
+    return () => show("");
+  }, [chats, key, notes, shown]);
   if (!here) return <None />;
   return (
     <HereProvider value={here}>

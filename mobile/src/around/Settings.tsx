@@ -16,6 +16,7 @@ import { Item, Label, Note, Segments, Well } from "../parts/Group";
 import { MenuItems, rectOf, useMenu } from "../parts/Menu";
 import { Press } from "../parts/Press";
 import { useSheet } from "../parts/Sheet";
+import { NotesPart } from "../notes/parts";
 import { useStore } from "../store/store";
 import { MACHINE_PAGES, MachinePage } from "./MachinePage";
 import { Page } from "./parts";
@@ -34,6 +35,7 @@ export function Settings() {
     <Page title="Settings">
       <Label>This phone</Label>
       <OfPhone />
+      <NotesPart />
       <Label>Machines</Label>
       <Well>
         {machines.map((one) => <Paired key={one.id} machine={one} />)}

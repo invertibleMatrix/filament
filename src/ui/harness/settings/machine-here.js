@@ -5,6 +5,7 @@
 import { keptField } from "../lib/fields.js";
 import { pill, segments, toggle } from "../lib/parts.js";
 import { banner, card, copyable, fold, foot, go, head, kv, note, press, row, sec } from "./machine-parts.js";
+import { phonesPart } from "./machine-phones.js";
 import { sameRows } from "./machine-same.js";
 import { AWAKE_CHOICES, TAILSCALE_DOWNLOAD, TAILSCALE_HTTPS, TRUST_CHOICES, awakeWords, ownerlessWords } from "./machine-words.js";
 
@@ -35,6 +36,7 @@ export function hereDetail(p, kit) {
     live.group?.unread && !view ? banner(m, `The list of your machines on ${it} could not be read, so it knows none of them now. Add one of them here again: the rest come with it.`) : null,
     s.device ? [sec(m, "This device"), card(m, row(m, { label: "This device", sub: `You reach ${name} as ${s.device.name}. ${s.device.scope === "view" ? "It only looks." : "It does everything you can."}`, end: press(m, "Sign out…", () => void acts.signOut(), { red: true }) }))] : null,
     lan || tail || far ? [sec(m, "How your other devices reach it"), card(m, lan?.rows ?? null, tail?.rows ?? null, far?.rows ?? null)] : null,
+    view ? null : phonesPart(p, it),
     same.length ? [sec(m, "The same on your machines"), card(m, same)] : null,
     s.ownerless || (!s.device && !elsewhere) ? [sec(m, "Safety"), card(m,
       s.ownerless ? row(m, { label: "Programs on this computer", title: `${chosen.title} ${ownerlessWords(s.ownerless)}`,

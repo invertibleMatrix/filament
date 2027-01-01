@@ -27,6 +27,7 @@
     "web": { "bundler": "metro", "output": "single" },
     "plugins": [
       "./plugins/withFontScale",
+      "./plugins/withNotes",
       [
         "expo-dev-client",
         {

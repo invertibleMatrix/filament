@@ -343,6 +343,34 @@ final class TransportTests: XCTestCase {
     XCTAssertEqual(why { _ = try phone.get(machine, "/api/echo") }, "unknown")
   }
 
+  func testANoteIsOpenedWithItsPairingsKeyAlone() throws {
+    let said = try JSONSerialization.jsonObject(with: Data(tell("/note").utf8)) as! [String: Any]
+    let key = Data(base64Encoded: said["key"] as! String)!
+    let carried = said["carried"] as! [[String: Any]]
+    let all = carried.map { opened($0) { $0 == said["name"] as? String ? key : nil } }
+    XCTAssertEqual(all[0], Told(note: nil, gone: ["ask:r0"]))
+    let note = all[1]!.note!
+    XCTAssertEqual([note.id, note.machine, note.chat, note.title, note.sub, note.body, note.place], ["ask:r1", "test-machine", "c1", "Fix the login", "shop on Sample host", "Run a command?\nnpm test → “é”", "test-machine/c1"])
+    XCTAssertEqual(all[1]!.gone, ["ask:r0"])
+    XCTAssertEqual(note.act?.path, "/say?status=200")
+    XCTAssertEqual(String(decoding: note.act!.allow, as: UTF8.self), "{\"choice\":\"allow\"}")
+    XCTAssertEqual(all[2]!.note!.act, nil)
+    XCTAssertNil(opened(carried[1]) { _ in Data(count: 32) }, "Another's key")
+    XCTAssertNil(opened(carried[1]) { _ in nil })
+    XCTAssertNil(opened(["aps": [:]]) { _ in key })
+    XCTAssertEqual(NoteKeys.name("device-1").count, 16)
+  }
+
+  func testANotesAnswerGoesByTheWayThatIsOpen() throws {
+    func answer(_ path: String) throws -> Reply { try phone.wait { phone.transport.answer(machine.id, path: path, Data("{\"choice\":\"allow\"}".utf8), $1) } }
+    _ = try phone.keep(machine, ["https://127.0.0.1:1", "https://192.0.2.1:4141", at], nil)
+    XCTAssertEqual(try answer("/api/begins").status, 200, "Its head is enough")
+    XCTAssertEqual(count("/api/begins"), 1)
+    XCTAssertEqual(try answer("/api/say?status=409&body=over").status, 409)
+    _ = try phone.keep(machine, ["https://127.0.0.1:1"], nil)
+    XCTAssertEqual(why { _ = try answer("/api/echo") }, "unreachable")
+  }
+
   func testATokenMovedToAnotherMachinesRowOpensNothing() throws {
     phone.kept = Data(String(decoding: phone.kept!, as: UTF8.self).replacingOccurrences(of: "test-machine", with: "other-machine").utf8)
     phone.restart()

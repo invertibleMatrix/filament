@@ -1,6 +1,7 @@
 // The pages round the chats as the person meets them: opened by the presses that lead there, on phones that may change
 // what they show and on phones that only look.
 import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
+import { Linking } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import type { Machine } from "../../modules/filament-transport";
@@ -15,6 +16,7 @@ import { MachinesSheet } from "../../src/machines/MachineSheet";
 import { MineProvider, type Mine } from "../../src/machines/mine";
 import { DeepPages } from "../../src/move/Deep";
 import { PagesProvider } from "../../src/move/Pages";
+import { createNotes } from "../../src/notes/notes";
 import { MenuProvider } from "../../src/parts/Menu";
 import { SheetProvider, useSheet } from "../../src/parts/Sheet";
 import { ToastProvider } from "../../src/parts/Toast";
@@ -22,6 +24,7 @@ import { knobsOf } from "../../src/around/knobs";
 import { sampleAround, sampleLoad } from "../../src/sample/around";
 import { MACHINES, sampleRows } from "../../src/sample/desk";
 import { createStore } from "../../src/store/store";
+import { nativeOf, type Over } from "../notes/native";
 import { AWAY, machinesOf, refused, scoped, session, type Answers } from "./there";
 
 jest.mock("expo-camera", () => ({ CameraView: () => null, useCameraPermissions: jest.fn(() => [null, jest.fn()]) }));
@@ -48,7 +51,7 @@ const settle = async () => {
   await pass(900);
 };
 
-const show = async ({ all = MACHINES, view = {}, answers = {} }: { all?: readonly Machine[]; view?: Partial<View>; answers?: Answers } = {}) => {
+const show = async ({ all = MACHINES, view = {}, answers = {}, native }: { all?: readonly Machine[]; view?: Partial<View>; answers?: Answers; native?: Over } = {}) => {
   const said: Answers = {};
   const rows = sampleRows(Date.now(), 0);
   for (const { id, scope } of all) {
@@ -64,9 +67,11 @@ const show = async ({ all = MACHINES, view = {}, answers = {} }: { all?: readonl
   there = machinesOf({ ...said, ...answers }, { all, view, rows });
   const { made, send, wire } = there;
   const acts = createActs({ send, changes: made.changes, box: { post: jest.fn(), hold: jest.fn() }, desk: made, machines: made.machines, library: made.library, lists: { again: jest.fn() } });
+  const prefs = keptPrefs({ settings: {}, set: kept } as any);
   mine = {
+    notes: native ? createNotes({ native: nativeOf(native), prefs, wire: { lines: createStore({ all: Object.values(there.lines) as any[] }) }, feeds: made.changes.now, phone: { sight: (heard) => { heard(true); return () => {}; } } }) : null,
     acts, desk: made.desk, view: made.view, inbox: made.inbox, wire, send, said: there.said, knobs: knobsOf(docsOf(there)), opened: { open: opened },
-    kept: { feeds: made.changes.now }, prefs: keptPrefs({ settings: {}, set: kept } as any),
+    kept: { feeds: made.changes.now }, prefs,
     machines: { now: createStore({ ...made.machines.get(), about: { pc: { platform: "win32" } }, gone: null }) },
   } as unknown as Mine;
   await render(
@@ -189,6 +194,28 @@ describe("Settings", () => {
     await press(button("Light"));
     expect(mine.prefs.get()).toMatchObject({ haptics: false, theme: "light" });
     expect(kept).toHaveBeenCalledTimes(2);
+  });
+
+  it("turns notifications on, and says which computer cannot send them yet", async () => {
+    const ask = jest.fn(async () => true);
+    await show({ native: { askToTell: ask, tellMe: async (_, machine) => ({ status: machine === "srv" ? 404 : 200, headers: {}, body: JSON.stringify({ ready: machine === "pc" }), file: null }) } });
+    await goes("settings");
+    const needs = screen.getByRole("switch", { name: /^Needs you/ });
+    expect(needs.props.accessibilityState).toMatchObject({ checked: false });
+    await press(needs);
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(mine.prefs.get()).toMatchObject({ notes: { needs: true, finished: false }, notesOffered: true });
+    says("MacBook Pro can’t notify this iPhone yet. Add your Apple push key on the computer, in Settings › Machines. build-1 server needs a newer Filament for notifications.");
+  });
+
+  it("leads to the phone's own settings where notifications are refused there", async () => {
+    const opens = jest.spyOn(Linking, "openSettings").mockResolvedValue();
+    await show({ native: { mayTell: async () => "no", askToTell: async () => false } });
+    await goes("settings");
+    expect(screen.queryByRole("button", { name: /^Turned off for Filament/ })).toBeNull();
+    await press(screen.getByRole("switch", { name: /^Finished/ }));
+    await press(button(/^Turned off for Filament in iOS/));
+    expect(opens).toHaveBeenCalledTimes(1);
   });
 
   it("changes what new chats on a machine start with", async () => {
