@@ -121,7 +121,7 @@ import { createStretches, goesOn } from "./stretch.js";
 import { heldRuns, stopRuns } from "./turn-stop.js";
 import { isSyncMessage } from "../../core/space.js";
 import { isRecordBlock, isTeamResult, recordBlock } from "../../core/chat-records.js";
-import { THREAD_LINK, briefBlock, briefFrom, briefWords, isThreadBrief, leadKeyOf } from "../../core/threads.js";
+import { THREAD_LINK, briefBlock, briefFrom, briefWords, isThreadBrief, leadKeyOf, threadFamily, threadHeight } from "../../core/threads.js";
 import { WAKE_HEAD, guidanceParts, isGuidance, isWatchWake } from "../../core/watchers.js";
 import { flowAskLine, isFlowDrive, isFlowEnd, isFlowNews, isFlowSaid, isFlowStart, isHandoffBlock } from "../../core/flow.js";
 import { planAskLine, planReadyOf, wholeGraphText } from "../../core/task-graph.js";
@@ -3391,9 +3391,13 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
 
   /** What a chat's own settings say of its agents. @param {string} id */
   const ownAgentsOf = (id) => resolveChainSettings(archive(), config.get(), id)?.layers.session?.subagents ?? null;
-  /** What a chat's lead on another machine sent of its agents (app/lead-agents.js), as it came, with their device; null for any other chat. @param {string} id */
+  /** What a chat's lead on another machine sent of its agents (app/lead-agents.js), as it came, with their device; null for any other chat, and one whose meta cannot be read: its agents run as this machine has them. @param {string} id */
   const agentsSentTo = (id) => {
-    const m = archive().metaOf(id, ["agentDevice", "agentLead", "leadAgents"]);
+    /** @type {any} */
+    let m = null;
+    try {
+      m = archive().metaOf(id, ["agentDevice", "agentLead", "leadAgents"]);
+    } catch {}
     return typeof m?.agentDevice === "string" && typeof m.agentLead?.chat === "string" && m.leadAgents ? { device: m.agentDevice, chat: m.agentLead.chat, agents: m.leadAgents } : null;
   };
   /** The lists a thread's agents take from the chats above it (lead-lists.js), as those chats' own settings hold them now. @param {string} id */
@@ -10393,8 +10397,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * /sessions/:id/letters; the remote threads plan's D7): whether a turn of it runs (`busy`), a question of it waits for
    * the person (`asking`), its work stretch goes on between its turns — a command of its runs, a sub-agent of its works
    * (`goesOn`, stretch.js) —, it is archived, and whether a turn of it ran or runs (`began`: its brief was taken); and
-   * when it last moved (`last`). `key` says the first four in a word, which a read that waits gives back as `seen` and
-   * is answered at once where it moved. A session that is not there is refused as the transcript refuses it.
+   * when it last moved (`last`); and the threads under it here (`under`), where it has any. `key` says the first four in
+   * a word, which a read that waits gives back as `seen` and is answered at once where it moved. A session that is not there is refused as the transcript refuses it.
    * @param {string} id
    */
   function threadState(id) {
@@ -10409,7 +10413,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const last = Number(head.last_at);
     const failed = busy || asking || archived || notDone(chain.id) ? null : failedNow(chain);
     const key = `${busy ? "b" : ""}${asking ? "a" : ""}${going ? "g" : ""}${archived ? "x" : ""}${failed ? "f" : ""}` || "-";
-    return { busy, asking, goesOn: going, archived, failed, began: busy || Number(a.newestTurnN(chain.id)) > 0, last: Number.isFinite(last) && last > 0 ? last : null, key };
+    const startedOf = (/** @type {string} */ x) => a.threadsOf?.(x)?.started ?? [];
+    const levels = threadHeight(startedOf, chain.id);
+    const under = levels ? { threads: threadFamily(startedOf, chain.id).slice(1).filter((t) => !a.metaOf(t, ["archived"])?.archived).length, levels } : null;
+    return { busy, asking, goesOn: going, archived, failed, began: busy || Number(a.newestTurnN(chain.id)) > 0, last: Number.isFinite(last) && last > 0 ? last : null, key, ...(under ? { under } : {}) };
   }
 
   /**

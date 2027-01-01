@@ -50,7 +50,7 @@ export const LAUNCHES_GONE = "Filament's list of who its agent tool launches no 
  * @returns {string}
  */
 export function launchesWords({ asks, places = [], only = false, machines = false, paired = [] }, led = false) {
-  const lines = [launchesNow({ asks, places, only, machines: machines ? paired : null }, "Filament's file and shell tools"), asks.length && !led ? PROMPT.askFirst : "", !asks.length ? "" : led ? forPersona(PROMPT.agentAsk) : PROMPT.agentAsk];
+  const lines = [launchesNow({ asks, places, only, machines: machines ? paired : null, threadsOnly: machines === "threads" }, "Filament's file and shell tools"), asks.length && !led ? PROMPT.askFirst : "", !asks.length ? "" : led ? forPersona(PROMPT.agentAsk) : PROMPT.agentAsk];
   return `<filament-context kind="${LAUNCHES_BLOCK}">\n${lines.filter(Boolean).join("\n")}\n</filament-context>`;
 }
 

@@ -37,7 +37,7 @@ import { createNow } from "./now-list.js";
 import { awayLine, chipTone, factThere, machineNamed, machineUnder, noneThereWords, runsOn, standsWords } from "./lib/bar-rows.js";
 import { LIBRARY, LIBRARY_COUNTS } from "./lib/library-rows.js";
 import { projectMenuItems } from "./lib/bar-menus.js";
-import { NO_KIN, NONE_MOVED, isTheirs, kinOf, ledByRow, movedChats, rowFor, thereKey } from "../rules/family.js";
+import { NO_KIN, NONE_MOVED, isTheirs, kinOf, ledByRow, movedChats, recordAmong, rowFor, thereKey } from "../rules/family.js";
 import { deskProjects, isSettled, joinLists, ownKeysOf, recordStands, stateOf, workedAt } from "../rules/lists.js";
 import { STACK_MARKS, foldedMarkOf, markOf, stackOf } from "../rules/marks.js";
 import { deskGroups, deskMarks } from "../rules/now.js";
@@ -2445,7 +2445,7 @@ export function createSidebar(host, cb, rail = null) {
     const place = [`on ${c.machine.name}`, c.runsOn ? `runs on ${c.runsOn.machine.name}` : c.away ? `now ${awayRowWords(c.away)}` : "", c.where?.text].filter(Boolean).join(" · ");
     return chatCard(h, chatCardFacts({
       name: c.title, project: c.project, at: c.when || null, turns: more?.turns || 0, on: c.ranOn, runner: "", account: null,
-      where: { text: cap(place), title: "" }, apart: c.apart, from: c.from ? `From ${possessive(c.from)} agents` : byline(c),
+      where: { text: cap(place), title: "" }, apart: c.apart, from: c.from && !c.threadOf ? `From ${possessive(c.from)} agents` : byline(c),
       state: away
         ? { words: away, tone: "" }
         : comes
@@ -2864,22 +2864,42 @@ export function createSidebar(host, cb, rail = null) {
    * The acts of a chat's menu, done on the machine that has it. @param {import("./lib/desk.js").DeskChat} c  one of its list
    * @param {string} [lead]  the row here its threads stand under
    */
-  const farActs = (c, lead = c.id) => farChat.acts(c, {
+  const actsThere = (c, lead = c.id) => farChat.acts(c, {
     flags: asKept(c.machine).flags,
     chats: desk?.machines.find((m) => m.id === c.machine.id)?.recent || [],
     opens: () => { if (!leadsOpen.has(lead)) foldLead(lead); },
   });
   /**
+   * The record of a thread there that its lead's machine, a third, keeps of it beside the lead (rules/family.js
+   * `kinOf`), while that machine answers; null for any other chat. Of an archived one, the archived record alone.
+   * @param {import("./lib/desk.js").DeskChat} c
+   */
+  function recordThere(c) {
+    const id = c.archived ? undefined : [...kin.rows].find(([record, row]) => row === c.key && isTheirs(record))?.[0];
+    const record = c.archived
+      ? recordAmong(c, (deskShown()?.machines || []).flatMap((m) => m.recent).filter((r) => r.archived))
+      : id ? deskChatsNamed().get(id) : undefined;
+    return record && answers(record.machine) ? record : null;
+  }
+  /** …such a thread's archive, its detaching and its delete being that record's: its machine sees to the chat where it runs. @param {import("./lib/desk.js").DeskChat} c @param {string} [lead] */
+  function farActs(c, lead) {
+    const acts = actsThere(c, lead);
+    const record = recordThere(c);
+    if (!record) return acts;
+    const { archive, unarchive, detach, remove } = actsThere({ ...record, title: c.title }, lead);
+    return { ...acts, archive, unarchive, detach, remove };
+  }
+  /**
    * …for one this computer's list keeps a copy of: what is its own there, while that machine answers — null else —, and
    * why what it cannot do there stands off. Its archive and the copy's leaving are this list's, and a moved one's pin; a
-   * thread's name, pin and mark are its chat's there, off while that machine does not answer (`silent`). @param {any} s
+   * thread's name, pin, mark and child threads are its chat's there, off while that machine does not answer (`silent`). @param {any} s
    * @returns {{ far: Partial<import("./lib/chat-menu.js").MenuActs> | null, lacks: string, pinned?: boolean, silent?: string }}
    */
   function farOf(s) {
     const twin = kin.twins.get(String(s.id));
     if (twin) {
-      const { pin, rename, markUnread } = farActs(twin, String(s.id));
-      return { lacks: "", pinned: twin.pinned, ...(answers(twin.machine) ? { far: { pin, rename, markUnread } } : { far: null, silent: offWords(twin.machine) }) };
+      const { pin, rename, markUnread, child } = farActs(twin, String(s.id));
+      return { lacks: "", pinned: twin.pinned, ...(answers(twin.machine) ? { far: { pin, rename, markUnread, child } } : { far: null, silent: offWords(twin.machine) }) };
     }
     const c = s.away?.standing === "given" ? moved.live.get(String(s.id)) : null;
     if (!c || c.away || !answers(c.machine)) return { far: null, lacks: "" };
@@ -2902,7 +2922,7 @@ export function createSidebar(host, cb, rail = null) {
     const move = coming.of(machine.id, chain);
     menu(thereMenuItems(
       {
-        machine: machine.name, pinned: c.pinned, archived: c.archived, live: deskMarked.get(c.key) === "works", away: c.away?.to.name || "", thread: !!c.threadOf,
+        machine: machine.name, pinned: c.pinned, archived: c.archived, live: deskMarked.get(c.key) === "works", away: c.away?.to.name || "", thread: !!c.threadOf || !!recordThere(c),
         silent: offWords(machine), lacks: farChat.lacks(machine), card: move?.card ?? null, pressed: !!move?.pressed,
       },
       { take: () => coming.take(machine.id, chain), act: (act) => coming.act(machine.id, chain, act), acts: farActs(c) },
@@ -3700,7 +3720,7 @@ export function createSidebar(host, cb, rail = null) {
     const as = deskState(c);
     const comes = cb.coming?.of(c.machine.id, c.there.chain)?.words || "";
     // Whose agents started it, but where it stands under the chat that did.
-    const from = c.from && !(at && !at.deep) && !kin.leads.has(c.key) ? `From ${possessive(c.from)} agents` : "";
+    const from = c.from && !c.threadOf && !(at && !at.deep) && !kin.leads.has(c.key) ? `From ${possessive(c.from)} agents` : "";
     const below = underTitle({ from, threadOf, comes, where: c.where, apart: c.apart, two: twoLine(c, null, null), paused: as === "needs" });
     const on = machineOf(c);
     const writes = !cb.viewOnly?.() && answers(c.machine);

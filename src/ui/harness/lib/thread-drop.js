@@ -10,7 +10,7 @@ export const THREAD_DEPTH = 2;
 /**
  * A row of the list, as the sessions list gives it.
  * @typedef {{ id: string, project?: string | null, kind?: string, native?: boolean, threadOf?: string | null, threads?: number, archived?: boolean,
- *   fromAgents?: unknown, remoteThread?: unknown, there?: unknown, beside?: unknown }} Row
+ *   fromAgents?: { depth?: number } | null, remoteThread?: unknown, there?: unknown, beside?: unknown }} Row
  */
 
 /** What ties a row to other work, in words; null for none. @param {Row} s */
@@ -55,13 +55,16 @@ const heightOf = (rows, s, passed = new Set([s.id])) => {
 };
 
 /**
- * Why a row makes no thread of its own here (New child thread…), in words; null where it does.
+ * Why a row makes no thread of its own here (New child thread…), in words; null where it does. One the agents of another
+ * of the person's own machines started makes them as any other, and its list says how deep it stands over them all
+ * (`fromAgents.depth`, app/chats-listed.js).
  * @param {Row[]} rows @param {Row} s
  */
 export function childProblem(rows, s) {
-  const tied = tiedOf(s);
+  const theirs = s.fromAgents?.depth;
+  const tied = tiedOf(theirs === undefined ? s : { ...s, fromAgents: null });
   if (tied) return `not for ${tied}`;
-  if (depthOf(new Map(rows.map((r) => [r.id, r])), s.id) >= THREAD_DEPTH) return `threads go ${THREAD_DEPTH} levels deep, and this is a thread at the deepest`;
+  if ((theirs ?? depthOf(new Map(rows.map((r) => [r.id, r])), s.id)) >= THREAD_DEPTH) return `threads go ${THREAD_DEPTH} levels deep, and this is a thread at the deepest`;
   return null;
 }
 

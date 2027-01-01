@@ -38,8 +38,8 @@ import { Refused, type Send } from "./send";
 /** What was done, for the person to read, and how it is taken back where it can be. */
 export type Done = { words: string; undo?: () => Promise<Done>; /** What that is called, where it is not Undo. */ back?: string; /** Nothing waited for it any more. */ over?: boolean };
 export type Plan = NonNullable<Parameters<typeof archiveAsk>[1]>;
-/** What archiving a chat asks first, where it has threads. */
-export type ArchiveAsk = NonNullable<ReturnType<typeof archiveAsk>> & { plan: Plan };
+/** What archiving a chat asks first, where it has threads. `of`: whose plan it is. */
+export type ArchiveAsk = NonNullable<ReturnType<typeof archiveAsk>> & { plan: Plan; of: Place };
 
 /** Archiving it waits for the person: whether its threads go with it. */
 export class Asks extends Error {
@@ -79,6 +79,8 @@ export type About = {
   viewOnly: boolean;
   /** Threads of it are listed. */
   threads: boolean;
+  /** It is a thread of a chat on another machine. */
+  led: boolean;
   /** Its row as its own machine's list has it, for the rules of a move, and the projects it may go to. */
   row: Record<string, any>;
   targets: ReturnType<typeof moveTargets>;
@@ -105,9 +107,9 @@ export function createActs({ send, changes, desk, machines, library, lists, box 
   machines: Reads<{ all: readonly Machine[] | null }>; library: Reads<{ by: Readonly<Record<string, Known>> }>;
 }) {
   const feeds: Reads<{ by: Readonly<Record<string, Feed>> }> = changes.now;
-  const rowsOf = (machine: string, kind: "chat" | "project") => Object.values(feeds.get().by[machine]?.rows ?? {}).filter((row) => row.id.startsWith(`${kind}:`));
+  const rowsOf = (machine: string, kind: "chat" | "project" | "shelf") => Object.values(feeds.get().by[machine]?.rows ?? {}).filter((row) => row.id.startsWith(`${kind}:`));
   /** A chat's row as the computer's own list has it. */
-  const listed = (c: Row): Row & { native: boolean; project: any } => ({ ...c, id: String(c.chain), native: true, project: c.projectId, fromAgents: c.from || null, there: c.runsOn });
+  const listed = (c: Row): Row & { native: boolean; project: any } => ({ ...c, id: String(c.chain), native: true, project: c.projectId, fromAgents: c.from ? { depth: c.fromDepth } : null, there: c.runsOn });
   const rowOf = ({ machine, chain }: Place): Row | undefined => rowIn(feeds.get().by[machine]?.rows ?? {}, chain);
   const wentTo = (chat: Place) => {
     const away = rowOf(chat)?.away;
@@ -127,12 +129,12 @@ export function createActs({ send, changes, desk, machines, library, lists, box 
     mine.then(over, over);
     return mine;
   }
-  async function press<T>(chat: Place, chains: readonly string[], change: (chain: string) => Change, run: () => Promise<T>): Promise<T> {
-    const laid = changes.lay(chains.map((chain) => ({ machine: chat.machine, chain })), change);
+  async function press<T>(chat: Place, shown: readonly Place[], change: (chain: string) => Change, run: () => Promise<T>): Promise<T> {
+    const laid = changes.lay(shown, change);
     try {
       const answer = await inTurn(chat, run);
       laid.done();
-      lists.again(chat.machine);
+      for (const machine of new Set([chat, ...shown].map((one) => one.machine))) lists.again(machine);
       return answer;
     } catch (why) {
       laid.undone();
@@ -140,18 +142,46 @@ export function createActs({ send, changes, desk, machines, library, lists, box 
     }
   }
   const show = (chat: Place, display: Record<string, unknown>) => send(chat.machine, `/sessions/${at(chat.chain)}/settings`, { method: "PATCH", body: { patch: { display } }, again: {} });
-  const set = (chat: Place, row: Record<string, unknown>, display = row) => press(chat, [chat.chain], () => ({ row }), () => show(chat, display));
+  const set = (chat: Place, row: Record<string, unknown>, display = row) => press(chat, [chat], () => ({ row }), () => show(chat, display));
 
-  async function unarchive(chat: Place, title: string, rows: ReadonlyMap<string, Row>): Promise<Done> {
-    const { said: back } = await press(chat, [...rows.keys()], (chain) => ({ back: rows.get(chain)! }), () => show(chat, { archived: false }));
+  /**
+   * The record that the machine of a thread's lead keeps of it, where it runs on another: its archive, its detaching and
+   * its delete are asked there, and that machine sees to the chat where it runs. Null for any other chat, and where the
+   * one of the two is archived and the other is not.
+   */
+  function recordOf(chat: Place): Place | null {
+    const its = rowOf(chat);
+    const lead = its?.leadThere;
+    for (const machine of lead ? Object.keys(feeds.get().by) : []) {
+      const row = machine === chat.machine ? undefined
+        : rowsOf(machine, its!.archived ? "shelf" : "chat").find((r) => r.runsOn?.chat === chat.chain && r.runsOn.machine.id === chat.machine && (lead.machine === machine || lead.chat === r.threadOf));
+      if (row) return { machine, chain: String(row.chain) };
+    }
+    return null;
+  }
+  /** …and where they are asked: of the chat itself while that machine does not answer, or the phone may only look there. */
+  const askedAt = (chat: Place): Place => {
+    const record = recordOf(chat);
+    return record && feeds.get().by[record.machine]?.current && !viewOnly(record.machine) ? record : chat;
+  };
+  /** A chat's rows: a thread's on another machine has one on each. */
+  const rowsFor = (chat: Place): Place[] => {
+    const on = rowOf(chat)?.runsOn;
+    return on ? [chat, { machine: String(on.machine.id), chain: String(on.chat) }] : [chat];
+  };
+
+  /** `rows`: what each of its rows said, and those of the threads that come with it. */
+  async function unarchive(chat: Place, title: string, rows: readonly (readonly [Place, Row])[]): Promise<Done> {
+    const was = new Map(rows.map(([{ chain }, row]) => [chain, row]));
+    const { said: back } = await press(chat, rows.map(([place]) => place), (chain) => ({ back: was.get(chain)! }), () => show(chat, { archived: false }));
     return { words: threadsBackWords(title, back?.threadsBack?.length ?? 0, back?.foldersNotMade ?? []) ?? `${title} is back` };
   }
 
   /** What archiving it would take along: null where there is nothing to ask. */
-  async function archiveAsked(chat: Place): Promise<ArchiveAsk | null> {
+  async function askArchive(chat: Place, title: string): Promise<ArchiveAsk | null> {
     const plan: Plan = (await send(chat.machine, `/sessions/${at(chat.chain)}/archive`, { again: {} })).said;
-    const ask = archiveAsk(titleOf(chat), plan);
-    return ask && { ...ask, plan };
+    const ask = archiveAsk(title, plan);
+    return ask && { ...ask, plan, of: chat };
   }
 
   const movePath = (chat: Place) => `/memory/sessions/${at(chat.chain)}/move`;
@@ -269,7 +299,7 @@ export function createActs({ send, changes, desk, machines, library, lists, box 
       box.hold(chat, text, why, { continues: turn, ...sent });
       return true;
     };
-    const asks = await press(chat, [chat.chain], () => ({ seen: true }), () =>
+    const asks = await press(chat, [chat], () => ({ seen: true }), () =>
       wake
         ? send(chat.machine, `/space/${encodeURIComponent(wake.project)}/routines/${encodeURIComponent(wake.id)}/run`, { method: "POST", body: { again: wake.turn } })
         : send(chat.machine, `/sessions/${at(chat.chain)}/turns`, {
@@ -333,6 +363,7 @@ export function createActs({ send, changes, desk, machines, library, lists, box 
         noChild: childProblem(all, mine),
         viewOnly: viewOnly(chat.machine),
         threads: all.some((c) => c.threadOf === chat.chain),
+        led: !!recordOf(chat),
         row: mine,
         targets: moveTargets(mine, { projects, outside: projects.find((p) => p.outside), spaces: new Set(library.get().by[chat.machine]?.spaces.map((s) => s.project)) }),
       };
@@ -342,44 +373,51 @@ export function createActs({ send, changes, desk, machines, library, lists, box 
     rename: (chat: Place, title: string) => set(chat, { title }),
     async detach(chat: Place): Promise<Done> {
       const words = `${titleOf(chat)} is a chat of its own now`;
-      await press(chat, [chat.chain], () => ({ row: { threadOf: null, threadUnder: null } }), () =>
-        send(chat.machine, `/sessions/${at(chat.chain)}/detach`, { method: "POST", body: {}, again: { been: ({ body }) => (body?.noThread ? body : undefined) } }));
+      // Its chat on another machine is archived there.
+      const asked = recordOf(chat) ?? chat;
+      await press(asked, rowsFor(asked), (chain) => (chain === asked.chain ? { row: { threadOf: null, threadUnder: null } } : { gone: true }), () =>
+        send(asked.machine, `/sessions/${at(asked.chain)}/detach`, { method: "POST", body: {}, again: { been: ({ body }) => (body?.noThread ? body : undefined) } }));
       return { words };
     },
 
-    archiveAsked,
+    archiveAsked: (chat: Place) => askArchive(askedAt(chat), titleOf(chat)),
     /** One the archive has, back in the lists. */
     unarchive(chat: Place): Promise<Done> {
-      const { archived, ...row } = rowOf(chat)!;
-      return unarchive(chat, titleOf(chat), new Map([[chat.chain, { ...row, id: `chat:${chat.chain}` }]]));
-    },
-    /** `plan`: the one the person was asked with, `threads` their answer: they go with it. With none it fails with `Asks` where it must be asked first. */
-    async archive(chat: Place, plan: Plan | null = null, threads = false): Promise<Done> {
-      const title = titleOf(chat);
-      const chains = [chat.chain, ...(threads ? plan!.threads.map((t) => t.id) : [])];
-      const rows = new Map(chains.flatMap((chain) => {
-        const row = rowOf({ machine: chat.machine, chain });
-        return row ? [[chain, row] as const] : [];
+      const asked = askedAt(chat);
+      return unarchive(asked, titleOf(chat), rowsFor(asked).flatMap((place) => {
+        const { archived, ...row } = rowOf(place) ?? { id: "" };
+        return row.id ? [[place, { ...row, id: `chat:${place.chain}` }] as const] : [];
       }));
-      const { said: done } = await press(chat, chains, () => ({ gone: true }), async () => {
-        const ask = plan ? null : await archiveAsked(chat);
+    },
+    /** `ask`: what the person was asked, `threads` their answer: they go with it. With none it fails with `Asks` where it must be asked first. */
+    async archive(chat: Place, { plan, of: asked }: { plan: Plan | null; of: Place } = { plan: null, of: askedAt(chat) }, threads = false): Promise<Done> {
+      const title = titleOf(chat);
+      const shown = [asked, ...(threads ? plan!.threads.map((t) => ({ machine: asked.machine, chain: t.id })) : [])].flatMap(rowsFor);
+      const rows = shown.flatMap((place) => {
+        const row = rowOf(place);
+        return row ? [[place, row] as const] : [];
+      });
+      const { said: done } = await press(asked, shown, () => ({ gone: true }), async () => {
+        const ask = plan ? null : await askArchive(asked, title);
         if (ask) throw new Asks(ask);
-        return send(chat.machine, `/sessions/${at(chat.chain)}/archive`, { method: "POST", body: { threads }, again: {} });
+        return send(asked.machine, `/sessions/${at(asked.chain)}/archive`, { method: "POST", body: { threads }, again: {} });
       });
       // It stood in the lists here: that it was archived a moment before is no news.
-      return { words: archivedWords({ ...done, already: false }, plan), undo: () => unarchive(chat, title, rows) };
+      return { words: archivedWords({ ...done, already: false }, plan), undo: () => unarchive(asked, title, rows) };
     },
-    /** What goes with it, in words. */
-    async deletes(chat: Place): Promise<string> {
+    askedAt,
+    /** What goes with it, in words. `asked`: where its delete is asked (`askedAt`), settled as the person is asked. */
+    async deletes(chat: Place, asked = askedAt(chat)): Promise<string> {
       const away = wentTo(chat);
       if (away) return `The chat goes on on ${away}, and stays there with all it holds. The copy kept on ${nameOf(chat.machine)} to read leaves; this cannot be undone.`;
-      const taught = taughtElsewhere(await read(chat, "/group").catch(() => null));
-      return [`It is on ${nameOf(chat.machine)}. The session and its archive leave with it; this cannot be undone.`, taught].filter(Boolean).join(" ");
+      const taught = taughtElsewhere(await read(asked, "/group").catch(() => null));
+      const there = asked === chat ? "" : `Its chat on ${nameOf(chat.machine)} is archived there, and stays.`;
+      return [`It is on ${nameOf(asked.machine)}. The session and its archive leave with it; this cannot be undone.`, there, taught].filter(Boolean).join(" ");
     },
-    async remove(chat: Place): Promise<Done> {
+    async remove(chat: Place, asked = askedAt(chat)): Promise<Done> {
       const away = wentTo(chat);
-      await press(chat, [chat.chain], () => ({ gone: true }), () =>
-        send(chat.machine, `/memory/sessions/${at(chat.chain)}/delete`, { method: "POST", body: {}, again: { been: ({ status }) => (status === 404 ? {} : undefined) } }));
+      await press(asked, rowsFor(asked), () => ({ gone: true }), () =>
+        send(asked.machine, `/memory/sessions/${at(asked.chain)}/delete`, { method: "POST", body: {}, again: { been: ({ status }) => (status === 404 ? {} : undefined) } }));
       return { words: away ? `The copy is deleted: the chat is on ${away}` : "Chat deleted" };
     },
 
@@ -467,7 +505,7 @@ export function createActs({ send, changes, desk, machines, library, lists, box 
     },
     /** A failed agent of a chat's, seen: it asks for nothing more. */
     async seeAgent(chat: Place, agent: string) {
-      await press(chat, [chat.chain], () => ({ agent }), () => send(chat.machine, `/sessions/${at(chat.chain)}/subagents/${at(agent)}/seen`, { method: "POST", body: {}, again: { been: gone } }));
+      await press(chat, [chat], () => ({ agent }), () => send(chat.machine, `/sessions/${at(chat.chain)}/subagents/${at(agent)}/seen`, { method: "POST", body: {}, again: { been: gone } }));
     },
 
     /** The person's answer to an ask. `lifts`: its chat may change files from here on, asking first. */

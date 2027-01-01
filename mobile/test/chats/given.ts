@@ -20,7 +20,7 @@ export const fakeActs = () => ({
   seen: jest.fn(), agent: jest.fn(), answer: jest.fn(), always: jest.fn(), keep: jest.fn(async () => {}), offer: jest.fn(), left: jest.fn(async () => null), worker: jest.fn(async () => { throw new Error("No."); }), again: jest.fn(async () => {}), goOn: jest.fn(async () => {}), reset: jest.fn(async () => true), forkAt: jest.fn(), copy: jest.fn(),
 }) satisfies Acts;
 /** What the acts say of a chat that nothing stands in the way of. */
-export const ABOUT = { folder: "C:/work", away: "", noChild: null as string | null, viewOnly: false, threads: false, row: { native: true, project: "p", cwd: "C:/work" } as Record<string, any>, targets: [] as ReturnType<typeof moveTargets> };
+export const ABOUT = { folder: "C:/work", away: "", noChild: null as string | null, viewOnly: false, threads: false, led: false, row: { native: true, project: "p", cwd: "C:/work" } as Record<string, any>, targets: [] as ReturnType<typeof moveTargets> };
 export const feedOf = (rows: readonly Row[], more: Partial<Feed> = {}): Feed => ({ rows: Object.fromEntries(rows.map((row) => [row.id, row])), version: "a.1", current: true, at: 0, ...more });
 export const SPACES: Known = { spaces: [{ project: "launch-week", name: "Launch week" }], counts: { agents: 6, skills: 19, memory: 214, plugins: 3, artifacts: 47 }, countedAt: 1 };
 

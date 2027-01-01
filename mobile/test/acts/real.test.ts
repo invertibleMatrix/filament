@@ -113,8 +113,8 @@ it("makes an empty thread of a chat, and archives and brings back both", async (
   expect([phone.row(thread.chain), phone.acts.about(lead).threads]).toMatchObject([{ title: "Its thread", thread: true }, true]);
   await expect(phone.acts.archive(lead)).rejects.toMatchObject({ ask: { all: "Archive all 2" } });
   expect(phone.row(lead.chain)).toBeDefined();
-  const { plan } = (await phone.acts.archiveAsked(lead))!;
-  const { words, undo } = await phone.acts.archive(lead, plan, true);
+  const ask = (await phone.acts.archiveAsked(lead))!;
+  const { words, undo } = await phone.acts.archive(lead, ask, true);
   expect(words).toBe("2 chats archived. The archive keeps them");
   await until("both gone there", () => !phone.fed(lead.chain) && !phone.fed(thread.chain));
   expect((await undo!()).words).toMatch(/and its thread are back$/);

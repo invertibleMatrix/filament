@@ -269,7 +269,7 @@ function atHome({ desk, listed: lists, open, projects, rowOf, hidden, inNow, mar
     const chat: Chat = was?.state === as ? was.chat : {
       key: c.key, machine: c.machine.id, chain: c.there.chain, agent: null, title: c.title, project: c.project, on: c.ranOn ?? NOTHING, at: c.when,
       running: as === "works", badge: BADGE[as], where: c.where?.text ?? "", apart: c.apart,
-      from: c.from ? `From ${possessive(c.from)} agents` : "", runs: many || hidden.has(c.machine.id) ? wears(runsOn(c, desk, names)) : null, standsFor: c.runsOn ? chatKey(c.runsOn.machine.id, c.runsOn.chat) : "", thread: !!c.threadOf, pinned: c.pinned,
+      from: c.from && !c.threadOf ? `From ${possessive(c.from)} agents` : "", runs: many || hidden.has(c.machine.id) ? wears(runsOn(c, desk, names)) : null, standsFor: c.runsOn ? chatKey(c.runsOn.machine.id, c.runsOn.chat) : "", thread: !!c.threadOf, pinned: c.pinned,
       archived: !!rowOf(c)?.archived, inside: rowOf(c)?.inside ?? "",
     };
     if (chat !== was?.chat) dressed.by.set(c, { state: as, chat });

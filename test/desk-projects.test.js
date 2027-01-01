@@ -245,6 +245,36 @@ test("Show archived lists every machine's archived chats, those of an archived p
   assert.doesNotMatch(host.textContent, /not all listed/);
 });
 
+// (fails before: yes — the review of 2027-01-01: the thread's own record alone came back, and its lead's machine kept it archived)
+test("in the Archived view, a thread that runs on another machine than its lead comes back through its lead's machine, this one or a third", async () => {
+  const on = { project: "engine", projectId: "engine", cwd: "/w/engine", when: T - 90 * MIN, archived: true, kind: "interactive" };
+  const mine = here();
+  mine.sessions.push(chat("s-mine", "As briefed here", 100, { ...inIt("app"), archived: true, there: { machine: { id: "mac", name: "MacBook" }, chat: "z1", state: "archived" } }));
+  const chats = /** @type {Record<string, any[]>} */ ({
+    mac: [{ ...on, chain: "z1", title: "Led from here", from: "PC", leadThere: { machine: "pc", chat: "h1" } }, { ...on, chain: "z2", title: "Led from the server", from: "Server", leadThere: { machine: "srv", chat: "v1" } }],
+    srv: [{ ...on, chain: "s-srv", title: "As briefed there", threadOf: "v1", runsOn: { machine: { id: "mac", name: "MacBook" }, chat: "z2", state: "archived" } }],
+  });
+  const { host } = await bar(mine, await deskOf(PC, [[MAC, there()], [SRV, there()]]), { more: { coming: { key: () => "", of: () => null, take() {}, act() {} } } });
+  const asked = asks({ archived: (/** @type {any} */ p) => ({ ok: true, json: { chats: p.project ? [] : chats[p.machine], more: false } }), unarchive: { ok: true, json: {} } });
+  every(host).find((x) => x.getAttribute?.("aria-label") === "Filter and sort").click();
+  every(document.body).find((x) => x.getAttribute?.("role") === "menuitemcheckbox" && /Show archived/.test(x.textContent)).click();
+  closeOverlays();
+  const row = (/** @type {string} */ title) => all(host, "sess-row").find((r) => wordsOf(r, "sess-title") === title);
+  await until(() => row("Led from here") && row("As briefed there"), "the archived chats of both");
+  /** @type {string[]} */
+  const patched = [];
+  const before = g.fetch;
+  g.fetch = async (/** @type {string} */ url, /** @type {any} */ o) => (o?.method === "PATCH" && patched.push(String(url)), before(url, o));
+  for (const title of ["Led from here", "Led from the server"]) {
+    row(title).dispatch("contextmenu", {});
+    menuNow().press(/^Unarchive/);
+    closeOverlays();
+  }
+  await settle();
+  assert.deepEqual(asked.filter((p) => p.op === "unarchive"), [{ op: "unarchive", machine: "srv", chat: "s-srv" }]);
+  assert.deepEqual(patched, ["/api/sessions/s-mine/settings"]);
+});
+
 // (fails before: yes — the row kept its old name and pin, and a machine whose read failed was never asked again)
 test("in the Archived view, a press on a chat there reads its machine's again, once a time; a read that failed keeps what it had and is asked again", async () => {
   const old = { chain: "z1", title: "Put away there", project: "engine", projectId: "engine", cwd: "/w/engine", when: T - 90 * MIN, archived: true, kind: "interactive" };

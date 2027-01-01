@@ -33,7 +33,7 @@ export function createFarChat({ call, openAt, toast, deleted }) {
 
   /** @param {DeskChat} c */
   async function remove(c) {
-    const yes = await confirmDialog({ title: "Delete this chat?", description: `It is on ${c.machine.name}. The session and its archive leave with it; this cannot be undone.`, confirmLabel: "Delete", destructive: true });
+    const yes = await confirmDialog({ title: "Delete this chat?", description: [`It is on ${c.machine.name}. The session and its archive leave with it; this cannot be undone.`, c.runsOn ? `Its chat on ${c.runsOn.machine.name} is archived there, and stays.` : ""].filter(Boolean).join(" "), confirmLabel: "Delete", destructive: true });
     if (!yes) return;
     await ask(c, "delete");
     deleted(c);
@@ -52,7 +52,7 @@ export function createFarChat({ call, openAt, toast, deleted }) {
       const there = (act) => (flags.includes(TAKES[act]) ? () => openAt(c.machine, routeFor("task", { id: c.there.chain, act })) : undefined);
       const toProject = there("project");
       const watch = there("watch");
-      const rows = chats.map((x) => ({ id: x.key, native: true, project: x.projectId, threadOf: x.threadOf, kind: x.aside ? "team" : "interactive", fromAgents: x.from || null }));
+      const rows = chats.map((x) => ({ id: x.key, native: true, project: x.projectId, threadOf: x.threadOf, kind: x.aside ? "team" : "interactive", fromAgents: x.from ? { depth: x.fromDepth ?? undefined } : null }));
       return {
         pin: (/** @type {boolean} */ on) => said(ask(c, "pin", { on })),
         rename: () => renameDialog(c.title, (title) => ask(c, "rename", { title }), (words) => toast(words, "err")),

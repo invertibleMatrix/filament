@@ -723,7 +723,7 @@ export function createAgentLoopTurn(deps) {
     const artifacts = deps.artifacts && chain && artifactsMakeHere({ composed, host });
     const spaceProject = deps.space && chain && !host?.self ? spaceProjectOf(deps.space, chain) : null;
     const flowHere = !host && composed ? flowAtOf(deps.flow, chain) : null;
-    const threadHere = !host && !remoteAccess && composed ? threadAtOf(deps.thread, chain) : null;
+    const threadHere = !host && composed ? threadAtOf(deps.thread, chain) : null;
     const comeBackOffered = !host && composed && !!chain;
     const toolsSaid = host?.fork ? null : modelCapsFor(cfg, model)?.tools || null;
     const wordsOnly = !!toolsSaid && !toolsSaid.available;
@@ -997,7 +997,7 @@ export function createAgentLoopTurn(deps) {
     for (const l of added.left) (rec.changes ||= []).push(`agent: an added folder is left out — ${l}`);
     // Under Full control (the owner's of 11-09, devices.js `fullControl`, read once for the turn) such a chat runs as
     // the person's own here: `fenced` is false, and what follows gives it the person's tools, MCP servers, skills and
-    // instruction files. What it may never do stays on `agentsChat`: send work on to a machine of this Filament's, or
+    // instruction files. What it may never do stays on `agentsChat`: run a command on a machine of this Filament's, or
     // have a third machine's models answer it.
     const fenced = agentsChat && !fullControl(deps.devices ?? null, agentDevice);
     /** The chat is a website's visitor's (services/embed.js). */
@@ -1251,14 +1251,15 @@ export function createAgentLoopTurn(deps) {
     const carriesReport = graphOn && !host;
     // The session's own bash_background (c-tools) and thread (rt2a) take machine wherever it may send work to a machine of
     // this Filament's at all: a fact of the session, never of what is paired now, so a pairing moves no tool (a18b) — a
-    // call with none paired is refused in words. Another machine's agents' chat takes none, nor a website's visitor's:
-    // what this Filament keeps there is for the person's agents.
-    const keepsMachine = !wordsOnly && !host && !agentsChat && !visitors && (!off.includes("bash_background") || !off.includes(THREAD));
-    const commandsThere = keepsMachine && !off.includes("bash_background") ? createRemoteCommands({ machines: deps.machines ?? null }) : null;
+    // call with none paired is refused in words. A website's visitor's chat takes none: what this Filament keeps there is
+    // for the person's agents. Nor does another machine's agents' chat but for its threads, where it starts any: that
+    // machine is then one of the person's own (app/threads.js `offered`).
+    const keepsMachine = wordsOnly || host || visitors ? false : agentsChat ? (off.includes(THREAD) ? false : "threads") : !off.includes("bash_background") || !off.includes(THREAD);
+    const commandsThere = keepsMachine === true && !off.includes("bash_background") ? createRemoteCommands({ machines: deps.machines ?? null }) : null;
     const own = offered.tools({ report: !!host?.task, browser: browserOn, craft: !!craftHere, runCheck: runCheckOffered, machines: keepsMachine });
     // Who the agent tool launches now, a section of the main agent's prompt (a18b): the saved agents, Builder's and
     // Reviewer's levels, and the machines paired for its agents where it may send work to one — read once for the turn.
-    const launches = launchesNow({ asks, places, only, machines: keepsMachine ? agentsMachines(deps.machines) : null }, "your tools");
+    const launches = launchesNow({ asks, places, only, machines: keepsMachine ? agentsMachines(deps.machines) : null, threadsOnly: keepsMachine === "threads" }, "your tools");
     // A fork (subagents.js, view `fork`) runs on the main agent's request furniture as it was sent — its system
     // prompt, tools, thinking and output ceiling — and on the messages the registry composed: every round then sends
     // the prefix the provider already caches. SUBAGENT_OFF's tools stay in its set (the bytes must not move) and are
@@ -1341,7 +1342,7 @@ export function createAgentLoopTurn(deps) {
     if (wordsOnly)
       (rec.changes ||= []).push(`agent: ${model} takes no tools (${toolsSaid?.source === "operator" ? "its row in Settings › Providers says so" : "its provider's model list says so"}): the turn runs in words only — no tools offered, and its prompt says why`);
     else if (sessionOff.length) (rec.changes ||= []).push(`agent: ${sessionOff.length} tool${sessionOff.length === 1 ? "" : "s"} switched off by the session (loop.tools): ${sessionOff.join(", ")}`);
-    if (agentsChat && !fenced && !wordsOnly) (rec.changes ||= []).push("agent: another machine's agents' chat under Full control — it runs as the person's own here, and sends no work on to another machine");
+    if (agentsChat && !fenced && !wordsOnly) (rec.changes ||= []).push("agent: another machine's agents' chat under Full control — it runs as the person's own here, and runs no command on another machine");
     if (fenced && !wordsOnly) (rec.changes ||= []).push(`agent: another machine's agents' chat — Filament's tools that reach past its folder are left out (${AGENTS_CHAT_OFF.join(", ")}), and so are the chat's MCP servers and skills`);
     if (forked) (rec.changes ||= []).push(`agent: sub-agent ${host?.id} (${host?.card.name}) is a fork — the main agent's system prompt, tools and thinking as they were sent, so the provider reads the shared prefix from its cache; ${SUBAGENT_OFF.join(", ")} are refused in words, and a call that would ask too`);
     else if (host) (rec.changes ||= []).push(`agent: sub-agent ${host.id} (${host.card.name}) — the session's tools without ${SUBAGENT_OFF.join(", ")}; a call that would ask ${host.asks ? "waits for the developer's answer" : "is refused in words"}`);

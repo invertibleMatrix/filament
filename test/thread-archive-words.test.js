@@ -46,6 +46,13 @@ test("with no branch ahead of its base it ends at “Their branches are kept.”
 // (fails before: yes — as above)
 test("a chat with no threads asks nothing; a folder that stays is said beside its branch, the lead's own too", () => {
   assert.equal(archiveAsk("X", { lead, threads: [] }), null);
+  // Those a thread started on the machine it runs on go with it, and count.
+  const on = (/** @type {string} */ id, /** @type {string} */ machine, /** @type {number} */ threads) => row(id, { there: { machine, threads } });
+  const far = { lead, threads: [on("a", "Mac", 2), on("b", "Laptop", 1), row("c")] };
+  assert.deepEqual([archiveAsk("X", far)?.text, archiveAsk("X", far)?.all], ["Its 3 threads are archived with it, and 3 started by them on Mac and Laptop.", "Archive all 7"]);
+  assert.equal(archiveAsk("X", { lead, threads: [on("a", "Mac", 1)] })?.text, "Its thread is archived with it, and one started by it on Mac.");
+  assert.equal(archivedWords({ archived: ["lead", "a", "b", "c"], folders: [] }, far), "7 chats archived. The archive keeps them");
+  assert.equal(archivedWords({ archived: ["lead"], folders: [] }, { lead: on("lead", "Mac", 2), threads: [] }), "3 chats archived. The archive keeps them");
   const plan = {
     lead: row("lead", { branch: "thread/lead", folder: { away: false, why: "1 file uncommitted", uncommitted: true } }),
     threads: [

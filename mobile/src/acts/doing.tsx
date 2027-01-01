@@ -63,7 +63,7 @@ export function Lists({ children }: { children: ReactNode }) {
     const copy = (text: string, what: string) => silent(Clipboard.setStringAsync(text).then(() => say(`Copied ${what}`), () => { throw new Error(`Could not copy ${what}`); }));
 
     function archive(chat: Chat) {
-      const ask = (asked?: Asks["ask"]) => open(<ArchiveSheet chat={chat} asked={asked} read={() => doing.archiveAsked(chat)} onPick={(plan, threads) => run(doing.archive(chat, plan, threads))} />);
+      const ask = (asked?: Asks["ask"]) => open(<ArchiveSheet chat={chat} asked={asked} read={() => doing.archiveAsked(chat)} onPick={(ask, threads) => run(doing.archive(chat, ask ?? undefined, threads))} />);
       if (doing.about(chat).threads) ask();
       else run(doing.archive(chat).catch((why) => {
         if (!(why instanceof Asks)) throw why;
@@ -107,7 +107,8 @@ export function Lists({ children }: { children: ReactNode }) {
       rename: (chat) => open(<RenameSheet chat={chat} onName={(title) => silent(doing.rename(chat, title))} />),
       delete: (chat) => {
         const copy = !!doing.about(chat).away;
-        open(<SureSheet title={copy ? "Delete the copy?" : "Delete this chat?"} sub={chat.title} read={() => doing.deletes(chat)} yes={copy ? "Delete the copy" : "Delete"} onYes={() => run(doing.remove(chat))} />);
+        const asked = doing.askedAt(chat);
+        open(<SureSheet title={copy ? "Delete the copy?" : "Delete this chat?"} sub={chat.title} read={() => doing.deletes(chat, asked)} yes={copy ? "Delete the copy" : "Delete"} onYes={() => run(doing.remove(chat, asked))} />);
       },
       detach: (chat) => run(doing.detach(chat)),
       child: (chat) => open(<ChildSheet chat={chat} make={(title, tell) => doing.child(chat, title, tell)} onMade={show} />),

@@ -11,7 +11,7 @@ import { networkShare } from "./agent/turn.js";
 export const REMOTES_WAIT_MS = 1500;
 
 /**
- * @param {{ memory: any, devices?: any, chatOwners?: any, remoteThreads?: any, everything?: any, remoteKeys?: ReturnType<typeof remoteKeys> }} a
+ * @param {{ memory: any, devices?: any, chatOwners?: any, remoteThreads?: any, threadTool?: { theirDepth?: (chat: string) => number | null }, everything?: any, remoteKeys?: ReturnType<typeof remoteKeys> }} a
  */
 export function createChatsListed(a) {
   const { memory } = a;
@@ -62,12 +62,21 @@ export function createChatsListed(a) {
     const id = a.everything?.projectId?.();
     return id ? rows.map((p) => p?.id === id ? { ...p, outside: true } : p) : rows;
   };
+  /**
+   * …and each that the agents of another of the person's own machines started with how deep it stands among the threads
+   * (`fromAgents.depth`), by which a page offers a new child thread of it. @param {any[]} rows
+   */
+  const withDepth = (rows) =>
+    rows.map((row) => {
+      const depth = row?.fromAgents ? a.threadTool?.theirDepth?.(String(row.id)) ?? null : null;
+      return depth === null ? row : { ...row, fromAgents: { ...row.fromAgents, depth } };
+    });
   return {
     /**
      * The chats memory's list answers (`memory.sessions`), one another machine's agents started saying whose
      * (`fromAgents`), by name alone. @param {string} words @param {Record<string, any>} o @returns {any[]}
      */
-    sessions: (words, o) => standInsThere(memory.sessions(words, { ...o, agentsOf: agentsName })),
+    sessions: (words, o) => withDepth(standInsThere(memory.sessions(words, { ...o, agentsOf: agentsName }))),
     /** Those chats with their repository's remote's key. @param {any[]} rows @param {number} [waitMs] */
     withRemotes: (rows, waitMs = REMOTES_WAIT_MS) => {
       const folders = new Map((memory.projects() || []).map((/** @type {any} */ p) => [String(p.id), String(p.cwd || "")]));

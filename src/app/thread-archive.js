@@ -53,8 +53,9 @@ const refused = (status, message, extra) => Object.assign(new Error(message), { 
 /**
  * One chat as the archive's dialog reads it (`plan`): its name; the branch it works on where that is its own, not the
  * folder of the chat it is a thread of, with how far that branch is ahead of its base as the header reads it
- * (inspect.js `placeInfo`, whole); and what archiving it does to its folder — null where Filament made none for it.
- * @typedef {{ id: string, title: string, branch: string | null, base: string | null, ahead: number | null, folder: FolderFate | null }} PlanRow
+ * (inspect.js `placeInfo`, whole); what archiving it does to its folder — null where Filament made none for it; and,
+ * of a thread on another machine, how many it started there, which go with it (`there`).
+ * @typedef {{ id: string, title: string, branch: string | null, base: string | null, ahead: number | null, folder: FolderFate | null, there?: { machine: string, threads: number } }} PlanRow
  */
 /**
  * What archiving did to one chat's folder: put away, or kept and why.
@@ -406,7 +407,9 @@ export function createThreadArchive(deps) {
     const own = !!p?.ok && !!p.place && !!p.branch && !(l?.ok && l.place && normalizeCwd(l.place) === normalizeCwd(p.place));
     const tree = treeOf(id);
     const folder = tree && !tree.away && existsSync(tree.folder) ? await fateOf(id, tree, lists) : null;
-    return { id, title: titleOf(id), branch: own ? p?.branch ?? null : null, base: own ? p?.base ?? null : null, ahead: own ? p?.ahead ?? null : null, folder };
+    const rt = deps.archive().metaOf(id, ["remoteThread"])?.remoteThread;
+    const there = rt?.under?.threads > 0 ? { there: { machine: String(rt.machine?.name || "another machine"), threads: rt.under.threads } } : {};
+    return { id, title: titleOf(id), branch: own ? p?.branch ?? null : null, base: own ? p?.base ?? null : null, ahead: own ? p?.ahead ?? null : null, folder, ...there };
   };
 
   return {
@@ -535,11 +538,15 @@ export function createThreadArchive(deps) {
       void back(chainId);
       void inTurn(chainId, () => bringThreads(chainId), /** @type {string[]} */ ([]));
     },
+    /** The threads under a chat, threads of threads too, not archived: what its Archive all takes. @param {string} id */
+    standing: (id) => threadsUnder(String(id || "")).filter((t) => !archivedOf(t)),
     /**
      * The threads under a chat its Archive all archived with it, archived still: those that come back with it.
      * @param {string} id @returns {string[]}
      */
     archivedWith: (id) => archivedWith(String(id || "")),
+    /** The threads archived with a chat stay so as it comes back: what they worked in is gone. @param {string} id */
+    keepArchived: (id) => archivedWith(String(id || "")).forEach(ownAgain),
     /**
      * A chat's folder that archiving put away and that is not there again: where, on which branch, and why git did not
      * make it (`FolderNotMade`) — for a chat brought back, once its steps have settled. Null where its folder is there,

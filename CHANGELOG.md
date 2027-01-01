@@ -13,6 +13,9 @@ you use Filament on: a thread can name its provider only where both are up to da
 - **Threads on any machine.** Ask a chat for a thread on your laptop or server, by its model, provider and effort. The
   agent asks first which of your machines answer, how busy each is, and whether it can run that.
 
+- **A thread on another machine starts threads too,** there or on a third machine of yours. Archive the first one and its
+  own go with it, on every machine.
+
 - **A thread's agents follow its lead to another machine.** Its reviewer and the rest run on the models and efforts you gave
   them in the chat that started it. Where that machine doesn't have the model or its provider, the agent runs as that
   machine sets it, and says so.

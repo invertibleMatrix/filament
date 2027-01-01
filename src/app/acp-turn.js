@@ -755,9 +755,11 @@ export function createAcpTurn(deps) {
     // say as it opens the session: the agent declares the adapter that holds it as it starts, which may be after now.
     // Its threads and its background commands take machine wherever the chat may send work to a machine of this
     // Filament's: a fact of the chat, never of what is paired now, so a pairing moves no tool (a18b) — the machines
-    // paired, read once for the turn, are named beside the agent tool (`paired`). Another machine's agents' chat takes none: what
-    // this Filament keeps there is for the person's agents.
-    const launchOffer = offer ? (!theirs && visitorOf(memory?.archive, memChain) === null ? { ...offer, machines: true, paired: agentsMachines(deps.machines) } : offer) : null;
+    // paired, read once for the turn, are named beside the agent tool (`paired`). Another machine's agents' chat takes none but for
+    // its threads, where it starts any (app/threads.js `offered`): what this Filament keeps there is for the person's agents.
+    const sendsTo = !offer || visitorOf(memory?.archive, memChain) !== null ? false : !theirs ? true : deps.thread?.starts(String(memChain)) ? "threads" : false;
+    /** @type {import("./agent/tools.js").LaunchOffer | null} */
+    const launchOffer = offer && sendsTo ? { ...offer, machines: sendsTo, paired: agentsMachines(deps.machines) } : offer;
     // A turn the session holds to reading: a /plan's and an answer it waits on, a watcher's wake that reads, a turn of
     // Filament's own while a plan waits, an orchestrator's that changes no file.
     const heldToReading = sessionMode({ config, archive: null, chain: null, sit: null, header: modeAsked }).fixed === "read-only";
@@ -1211,8 +1213,9 @@ export function createAcpTurn(deps) {
     // sub-agent — in a chat that draws them, while the chat's switch (loop.tools.flow) is on.
     const flow = harnessChat && !fenced && !host && !!memChain && !!deps.flow?.fires(memChain) && mem?.sit?.settings?.loop?.tools?.flow !== false;
     // A thread of the chat (app/threads.js): started by the same agent, in the same chats, while the chat's switch
-    // (loop.tools.thread) is on — never in a chat of another machine's agents, Full control or not.
-    const thread = harnessChat && !theirs && !host && !!memChain && !!deps.thread?.starts(memChain) && mem?.sit?.settings?.loop?.tools?.thread !== false;
+    // (loop.tools.thread) is on — in a chat of another machine's agents, only where that machine is one of the person's
+    // own (app/threads.js `offered`), Full control or not.
+    const thread = harnessChat && !host && !!memChain && !!deps.thread?.starts(memChain) && mem?.sit?.settings?.loop?.tools?.thread !== false;
     // The chat's browser (HarnessV4_AgentTools_Plan AT-D7): a harness chat's agent drives it through Filament's MCP
     // server, as the loop's does — its sub-agents too, each in tabs of its own (AT-D2) — while the chat's switch
     // (`plugins.browser`, `loop.tools.browser`) is on.

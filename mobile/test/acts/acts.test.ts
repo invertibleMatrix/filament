@@ -177,7 +177,7 @@ it("archives a chat with its threads, says what it said on the computer, and tak
   await asked[0]!.answer({ lead: one("launch"), threads: [one("press", { branch: "thread/press", base: "main", ahead: 2 }), one("price")] });
   const ask = (await reading)!;
   expect(ask).toMatchObject({ title: "Archive Mobile launch plan?", all: "Archive all 3", only: "Only this chat", text: expect.stringContaining("thread/press has 2 commits not on main") });
-  const over = acts.archive(pc("launch"), ask.plan, true);
+  const over = acts.archive(pc("launch"), ask, true);
   expect([row("launch"), row("press"), row("price")]).toEqual([undefined, undefined, undefined]);
   await tick();
   expect(asked[1]!.body).toEqual({ threads: true });

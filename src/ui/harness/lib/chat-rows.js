@@ -16,10 +16,10 @@ const RECENT_MOST = 500;
 /**
  * @typedef {{ standing: "held" | "given", to: { id: string, name: string }, at: number }} DeskAway  where a chat of the
  *   machine's is now, that it holds a copy of (services/chat-owner.js): on its way there, or that machine's since `at`
- * @typedef {{ away?: DeskAway, chain: string, title: string, project: string, projectId: string, cwd: string, when: number, created?: number, unread: boolean, pinned: boolean, fresh?: true, threadOf: string | null, from: string, remoteKey: string | null, ranOn: object | null, kind: "interactive" | "fork" | "team", threadUnder?: string, threadOfName?: string, shelved?: true, last?: { fact: string, failed: boolean, at: number }, runsOn?: import("./desk.js").RunsOn, leadThere?: import("./desk.js").LeadThere, where?: import("./desk.js").Said, apart?: import("./desk.js").Said, branch?: string }} DeskChat
+ * @typedef {{ away?: DeskAway, chain: string, title: string, project: string, projectId: string, cwd: string, when: number, created?: number, unread: boolean, pinned: boolean, fresh?: true, threadOf: string | null, from: string, fromDepth?: number, remoteKey: string | null, ranOn: object | null, kind: "interactive" | "fork" | "team", threadUnder?: string, threadOfName?: string, shelved?: true, last?: { fact: string, failed: boolean, at: number }, runsOn?: import("./desk.js").RunsOn, leadThere?: import("./desk.js").LeadThere, where?: import("./desk.js").Said, apart?: import("./desk.js").Said, branch?: string }} DeskChat
  *   a chat of the machine's as the desk lists it (the remote desk of 11-22): its title, its project's name and id, its
  *   folder, its newest moment and when it began (ms), its marks, the chat a thread of it is under, whose agents started it (another
- *   machine's, by name), its repository's remote's key (null: none, or not known yet), what its newest turn ran on as
+ *   machine's, by name) and, that machine one of the person's own, how deep it stands among the threads (`fromDepth`), its repository's remote's key (null: none, or not known yet), what its newest turn ran on as
  *   its list says it (the page reads each part, src/ui/harness/lib/desk.js), and its kind (`team`: a team's
  *   on a chat's side). Where it has them: where it works, what that place holds not on main yet and its folder's branch,
  *   in its own bar's words (`where`, `apart`, `branch`); of a thread that runs on another machine, which and what chat
@@ -98,6 +98,7 @@ export const deskChats = (sessions, shelved = new Set(), { archived = false } = 
       ...(typeof s.threadOfName === "string" && s.threadOfName ? { threadOfName: s.threadOfName } : {}),
       ...(shelved.has(String(s.project || "")) ? { shelved: /** @type {const} */ (true) } : {}),
       from: typeof s.fromAgents?.name === "string" ? s.fromAgents.name : "",
+      ...(Number.isInteger(s.fromAgents?.depth) ? { fromDepth: s.fromAgents.depth } : {}),
       ...(leadSaid(s) ? { leadThere: /** @type {import("./desk.js").LeadThere} */ (leadSaid(s)) } : {}),
       ...(runsOnSaid(s) ? { runsOn: /** @type {import("./desk.js").RunsOn} */ (runsOnSaid(s)) } : {}),
       remoteKey: typeof s.remoteKey === "string" && s.remoteKey ? s.remoteKey : null,

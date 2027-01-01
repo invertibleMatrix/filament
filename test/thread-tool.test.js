@@ -34,6 +34,8 @@ after(() => removeDirs(root));
 
 /** A thread of a thread's refusal, its lead `from`. @param {string} from */
 const TOO_DEEP = (from) => `a thread of a thread starts none of its own, as threads go 2 levels deep: say in your reply which thread you would start and why, or ask your lead for it in a letter (Filament's envelope tool, to: "${from}")`;
+/** What a start from a chat of the agents of a machine that is not the person's own is told. */
+const NOT_YOURS = `only the agents of the person's own machines start threads here, and this chat's are another's: say in your reply which thread you would start and why, or ask your lead for it in a letter (Filament's envelope tool, to: "lead")`;
 
 /**
  * Memory's archive as the runner and letters read it, kept in the test: chats, their meta, the threads among their
@@ -91,7 +93,8 @@ function archiveOn(starter) {
  *   meta?: any, threadOf?: string, effective?: any, archive?: ReturnType<typeof archiveOn>, slow?: boolean, modeOf?: (model: string) => string | null,
  *   cwd?: string, places?: any, hold?: boolean, remote?: { start: (o: any) => Promise<any>, machines?: (o: any) => Promise<string> }, mainEffort?: { level: string, asked: boolean },
  *   upstreamOf?: (model: string) => string | null, projects?: boolean, agentCards?: { find: (w: unknown) => any, list: () => any[] } | null,
- *   worktreeSet?: string, worktreeSets?: any }} [o]
+ *   worktreeSet?: string, worktreeSets?: any, own?: string }} [o]
+ *   `own`: the agents' device of another of the person's own machines.
  *   `mainEffort`: the starter's effort, as the registry reads it (subagents.js `mainEffort`); `upstreamOf`: who serves a model.
  *   `projects`: a chat made in a folder makes its project, as Filament's sessions do (each folder's own, `p:<folder>`),
  *   and a project dropped (`dropProject`) is noted in `dropped`.
@@ -153,6 +156,7 @@ function rig(o = {}) {
     }),
     chatEffortOf: (model, wanted, asked) => (calls.efforts.push([model, wanted, asked]), { name: model, effort: wanted }),
     ...(o.upstreamOf ? { upstreamOf: o.upstreamOf } : {}),
+    ...(o.own ? { ownAgents: (/** @type {string} */ device) => device === o.own } : {}),
     ...(o.agentCards ? { agentCards: () => o.agentCards ?? null } : {}),
     postTurn: (id, body) => (posted.push({ id, body }), o.turn ? o.turn() : new Promise(() => {})),
     letters: {
@@ -332,7 +336,7 @@ describe("the thread tool", () => {
     assert.equal((await plain.threads.start("s1", { brief: "x", model: "opus" })).model, "claude-code/opus", "a name whose route sets none starts as before");
     assert.equal((await refusal({ brief: "x", effort: "huge" }))?.[0], 400);
     assert.deepEqual(await refusal({ brief: "x" }, { starter: { id: "s1", kind: "team", title: "Team" } }), [400, "a team's chat starts no thread: its main chat's agent does"]);
-    assert.deepEqual(await refusal({ brief: "x" }, { starter: { id: "s1", kind: "interactive", title: "Theirs", device: "d1" } }), [403, "a chat of another machine's agents starts no thread on this machine"]);
+    assert.deepEqual(await refusal({ brief: "x" }, { starter: { id: "s1", kind: "interactive", title: "Theirs", device: "d1" } }), [403, NOT_YOURS]);
     assert.deepEqual(await refusal({ brief: "x" }, { meta: { visitor: "ana" } }), [403, "a chat of a website's visitor starts no thread"]);
     assert.match(String((await refusal({ brief: "x", folder: "site" }))?.[1]), /folder is a whole path/);
   });
@@ -834,7 +838,7 @@ describe("the thread tool", () => {
     const [o] = got;
     assert.deepEqual(
       { ...o, ctx: null, effective: null },
-      { starter: { id: "s1", title: "Worker" }, brief: "Say hello.", title: "Hello", machine: "Box", model: null, models: ["claude-code/sonnet", "sonnet"], provider: null, effort: "high", effortAsked: true, folder: "/w", cwd: here, notify: false, mode: "edit", effective: null, ctx: null },
+      { starter: { id: "s1", title: "Worker" }, brief: "Say hello.", title: "Hello", machine: "Box", model: null, models: ["claude-code/sonnet", "sonnet"], provider: null, effort: "high", effortAsked: true, folder: "/w", cwd: here, notify: false, depth: 1, mode: "edit", effective: null, ctx: null },
     );
     assert.equal(o.ctx, ctx, "what the turn gives a start: its card and its stop");
     assert.deepEqual(o.effective.privacy, { bashDeny: ["rm -rf"] }, "the chat's settings, which its runner narrows the thread by");
@@ -848,8 +852,28 @@ describe("the thread tool", () => {
     await assert.rejects(rig().threads.start("s1", { brief: "x", machine: "Box" }), /this Filament starts no thread on another machine/);
     await assert.rejects(r.threads.start("s1", { brief: "x", machine: "Box", provider: "m" }), /provider names who serves the thread's model: name the model too/);
     const theirs = rig({ starter: { id: "s1", kind: "interactive", title: "Worker", device: "d1" }, remote: { start: async () => started } });
-    await assert.rejects(theirs.threads.start("s1", { brief: "x", machine: "Box" }), /a chat of another machine's agents starts no thread on this machine/);
-    assert.equal(await theirs.threads.refusal("s1", { brief: "x", machine: "Box" }), "a chat of another machine's agents starts no thread on this machine");
+    await assert.rejects(theirs.threads.start("s1", { brief: "x", machine: "Box" }), { status: 403, message: NOT_YOURS });
+    assert.equal(await theirs.threads.refusal("s1", { brief: "x", machine: "Box" }), NOT_YOURS);
+  });
+
+  // (fails before: yes — a thread the person's other machine started here started none of its own)
+  test("a chat of the person's own machines' agents starts threads, its depth counted from where its lead stands there", async () => {
+    /** @type {any[]} */
+    const got = [];
+    const at = (/** @type {any} */ agentLead, o = {}) => rig({
+      starter: { id: "s1", kind: "interactive", title: "Worker", device: "d1" }, own: "d1", meta: agentLead ? { agentLead } : {},
+      remote: { start: async (/** @type {any} */ x) => (got.push(x.depth), {}) }, ...o,
+    });
+    const lead = (/** @type {number} */ depth) => ({ chat: "c1", title: "Lead", ...(depth ? { depth } : {}) });
+    const stands = (/** @type {ReturnType<typeof rig>} */ r) => [r.threads.offered("s1"), r.threads.theirDepth("s1")];
+    assert.deepEqual([stands(at(lead(1))), stands(at(lead(2))), stands(at(null)), stands(at(lead(1), { own: "d2" }))], [[true, 1], [false, 2], [false, 2], [false, null]], "one that no chat leads, as a machine from before starts it: at the deepest");
+    assert.deepEqual(stands(rig()), [true, null], "the person's own chat");
+    await at(lead(1)).threads.start("s1", { brief: "x", machine: "Box" });
+    assert.deepEqual(got, [2]);
+    const why = async (/** @type {any} */ agentLead) => at(agentLead).threads.refusal("s1", { brief: "x" });
+    assert.match(String(await why(lead(2))), /as threads go 2 levels deep: .+to: "lead"/);
+    assert.match(String(await why(lead(0))), /its lead's machine is an older one, which does not say how deep this thread stands/);
+    assert.equal(await why(lead(1)), null);
   });
 
   // (fails before: yes — no tool a thread starts by asked which machines it may run on)
@@ -863,7 +887,7 @@ describe("the thread tool", () => {
     assert.deepEqual(await call({ machine: " Box ", model: "Kimi K3", provider: "Moonshot", effort: "High" }), { ok: true, text: "Machines" });
     assert.deepEqual(asked, [{ folder: here, machine: "", model: "", provider: "", effort: "" }, { folder: here, machine: "Box", model: "Kimi K3", provider: "Moonshot", effort: "high" }]);
     assert.deepEqual(await call({ effort: "turbo" }), { ok: false, error: "effort is one of model, low, medium, high, xhigh, max." });
-    assert.deepEqual(await call({}, rig({ starter: { id: "s1", kind: "interactive", title: "Theirs", device: "d1" }, remote })), { ok: false, error: "a chat of another machine's agents starts no thread on this machine." });
+    assert.deepEqual(await call({}, rig({ starter: { id: "s1", kind: "interactive", title: "Theirs", device: "d1" }, remote })), { ok: false, error: `${NOT_YOURS}.` });
     assert.deepEqual(await call({}, rig()), { ok: false, error: "this Filament starts no thread on another machine." });
     // The loop asks the person for no folder, nor refuses the question, before it runs.
     const at = threadAtOf(/** @type {any} */ ({ starts: () => true, on: () => true, start: async () => null, asks: () => ({ folder: "/x", fresh: true }), refusal: async () => "no brief" }), "s1");
@@ -969,7 +993,7 @@ describe("a thread the person starts", () => {
       return [e.status, e.message];
     };
     assert.deepEqual(await refused({ starter: { id: "s1", kind: "team", title: "Team" } }), [400, "a team's chat starts no thread: its main chat does"]);
-    assert.deepEqual(await refused({ starter: { id: "s1", kind: "interactive", title: "Theirs", device: "d1" } }), [403, "a chat of another machine's agents starts no thread on this machine"]);
+    assert.deepEqual(await refused({ starter: { id: "s1", kind: "interactive", title: "Theirs", device: "d1" } }), [403, "a chat of the agents of a machine that is not yours starts no thread here"]);
     assert.deepEqual(await refused({ meta: { visitor: "ana" } }), [403, "a chat of a website's visitor starts no thread"]);
     assert.deepEqual(await refused({ meta: { remoteThread: { machine: { name: "Box" } } } }), [403, "this thread runs on Box: start its threads there"]);
     assert.deepEqual(await refused({ meta: { archived: true } }), [409, "this chat is archived: bring it back first"]);

@@ -34,7 +34,8 @@ one is refused in words that say how to pair one.
   one: on the model named, or this chat's where it answers there; in a copy of this folder (the person is asked before
   a project's first copy to a machine) or in `folder`, a path there. It runs no turn here. The two write letters, held
   here while that machine does not answer, and its work in a copy comes back as a branch here. `filament threads start
-  <chat> --on-machine <name>` from a terminal. Skill **filament-threads**.
+  <chat> --on-machine <name>` from a terminal. A thread there can start one on a third machine the same way, where
+  all three are the person's own. Skill **filament-threads**.
 - A machine whose Filament is older than this one cannot say what serves a model, so a `provider` is refused there:
   name the model alone, or have the person update it.
 - A Codex thread there is a chat of that machine's: it can show in the Codex app's own list there.

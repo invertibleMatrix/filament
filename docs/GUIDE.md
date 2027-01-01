@@ -8863,8 +8863,8 @@ another machine of yours to run it on. You make threads too (see *Threads you ma
   Threads go two levels deep: a thread may start threads of its own, as it starts sub-agents, and a thread of a
   thread starts none — its Threads switch starts off, and a start from it is refused even where you turn the switch
   on, told to say which thread it would start or ask its lead by letter. A routine's run starts none: it is told to
-  say which thread it would start instead. A brief of 20,000 characters, a title of 120. Never started by a sub-agent
-  or by another machine's agents; a model
+  say which thread it would start instead. A brief of 20,000 characters, a title of 120. Never started by a sub-agent,
+  nor by another machine's agents unless that machine is one of yours (below); a model
   that cannot run now, or one named with its coding agent's mode or whose route sets one, is refused in words, and a
   thread whose model fails at once is taken back — its worktree and branch with it —, as is one a restart caught
   before the tool answered. One your agent was told started gets its brief again after a restart that came before its
@@ -8897,6 +8897,17 @@ another machine of yours to run it on. You make threads too (see *Threads you ma
   carries a key of its own, kept with the chat it makes, and Filament asks that machine to archive whatever that key
   made, as it answers, also after a restart — and the start itself, reaching it only after that ask, makes nothing
   there. A start that did answer, its stand-in made here, is asked nothing.
+- **A thread there starts threads too.** Where the machines are all your own, a thread on Studio starts threads of its
+  own as one here does: beside itself on Studio, or on a third machine that Studio is paired with. The levels are
+  counted from your first chat, over every machine: two, and no deeper. It gives a thread no more than it has itself:
+  its mode as Studio lets it run, its chat's rules, and only folders it may work in there. Work done on the third
+  machine comes back onto a branch in the thread's copy on Studio, and from there onto your branch with the thread's
+  own, once it merges it. A project's first copy to a machine asks you once, on the thread's card on Studio. Archived
+  here, the thread's own threads are archived with it on their machines, and come back with it — **Archive all** counts
+  them —; with Studio's pairing revoked, or **Run my chats there** or Full control switched off, they stop too, and one
+  that runs in Full access on a third machine stops as Studio's **Act without asking** is switched off. A chat dragged under another
+  takes its depth to Studio; one whose thread there has threads of its own goes under none. The chats of a machine that is not yours start none,
+  nor does a thread whose lead's machine runs an older Filament, which does not say how deep the thread stands.
 - **Its work comes back as a branch here.** A thread in a copy there gets a branch in your chat's repository,
   `thread/<its title>` (the next free name where that one is taken), as a thread here gets its worktree's; the start's
   answer names it, or says that what it changes stays there (in a folder your agent named there, where that machine
@@ -8934,7 +8945,9 @@ another machine of yours to run it on. You make threads too (see *Threads you ma
   end of its line and its state there as its mark; on a wide bar its second line says where it works there and what it
   does — while the bar has no word of Studio's chats, its branch here and its state there (*thread/login · asks you on
   Studio*) —, and its hover card where it runs, that branch and its state. Pinned, renamed or marked as unread from its
-  row, it is so on Studio, and on every machine that lists it; those stand off while Studio does not answer. In Now, at work or asking there, it stands in
+  row, it is so on Studio, and on every machine that lists it; those stand off while Studio does not answer. On a
+  third machine and on your phone its **Archive**, **Detach from its lead** and **Delete chat…** go through the machine
+  of its lead, as here. In Now, at work or asking there, it stands in
   your chat's group, as a thread that runs here does. Ctrl+K offers no setting rows on its page: they
   are its chat's on Studio. The desk does not list Studio's chat of it again. Its page here keeps the *Thread* tag,
   its brief's foot says *Runs on Studio* and its branch, and its
@@ -9017,7 +9030,8 @@ another machine of yours to run it on. You make threads too (see *Threads you ma
   thread, leaving the lead it had, and is told its new lead's id. One of another project moves there in the same
   step, through Move to project's preview (no Undo then). While you drag, a row that cannot take it says why: threads
   go two levels deep, the threads of the chat you drag counted; a chat never goes under its own thread; a team's chat,
-  another machine's and one Filament keeps but does not run take part in neither; and a chat with threads of its own
+  another machine's and one Filament keeps but does not run take part in neither (but **New child thread…** makes one of
+  a thread that one of your machines started on another); and a chat with threads of its own
   stays in its project. In a terminal, `filament threads new <chat>` and `filament chats attach <id> --to <lead>`.
 - **The Threads pane.** While a chat has threads, the header has a **Threads** button among the pane buttons, before
   the ones you keep, with how many there are and an orange dot while one of them needs you. It opens the chat's

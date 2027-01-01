@@ -315,12 +315,16 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
   /**
    * Whether a call's agent may send work to a machine of this Filament's: a plain chat's, never another machine's
    * agents' chat, nor a website's visitor's — a fact of the chat, never of what is paired now, so a pairing moves no tool (a18b); a call with none
-   * paired is refused in words. Its thread takes `machine` there wherever it has the thread tool (rt2a), as the loop's
-   * does; its background_command where it is given the agent tool. @param {AgentToolCtx} ctx
+   * paired is refused in words. Its background_command takes `machine` where it is given the agent tool.
+   * @param {AgentToolCtx} ctx
    */
-  const machineKept = (ctx) => !!ctx.chain && !agentsChat(ctx.chain) && visitorOf(memory?.archive, ctx.chain) === null;
-  /** Whether a call's background_command takes `machine`: where its agent is given the agent tool. @param {AgentToolCtx} ctx */
-  const machinesFor = (ctx) => !!ctx.launch && machineKept(ctx);
+  const machinesFor = (ctx) => !!ctx.launch && !!ctx.chain && !agentsChat(ctx.chain) && !visitors(ctx.chain);
+  /**
+   * Whether the chat is a website's visitor's. Any other that has the thread tool may name a `machine` for a thread
+   * (rt2a), as the loop's may: another machine's agents' chat has it where that machine is one of the person's own alone
+   * (app/threads.js `offered`). @param {string} chain
+   */
+  const visitors = (chain) => visitorOf(memory?.archive, chain) !== null;
   /** Whether a call is given the plain chat's agent tool. @param {AgentToolCtx} ctx */
   const launchesAgents = (ctx) => !!ctx.launch && !!ctx.chain && !!subagents();
   /**
@@ -415,7 +419,7 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
         ...(ctx.visuals ? [VISUAL_GUIDE_DEF, SHOW_VISUAL_DEF] : []),
         ...(ctx.artifacts && artifacts ? [ARTIFACT_DEF] : []),
         ...(spaceAt(ctx)?.on?.() ? [SPACE_DEF] : []),
-        ...(threadOn ? [machineKept(ctx) ? THREAD_MACHINE_DEF : THREAD_DEF] : []),
+        ...(threadOn ? [visitors(String(ctx.chain)) ? THREAD_DEF : THREAD_MACHINE_DEF] : []),
         ...(flowAt(ctx)?.on?.() ? [FLOW_DEF] : []),
         ...(ctx.browser && ctx.chain && browsers() ? [BROWSER_DEF] : []),
         ...(craftAtOf(craft, ctx.chain) ? [CRAFT_DEF] : []),

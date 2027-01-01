@@ -107,6 +107,8 @@ describe("a thread's agents across two machines", () => {
   const mine = join(base, "mine"), theirs = join(base, "theirs");
   /** @type {any} */ let ai;
   /** @type {Awaited<ReturnType<typeof startTwoMachines>>} */ let two;
+  /** The lead's machine's agents' device there. */
+  let device = "";
   const S = (/** @type {string} */ id) => `/api/sessions/${encodeURIComponent(id)}`;
   /** @param {any} on @param {string} path @param {any} [o] */
   const ask = async (on, path, o) => {
@@ -130,7 +132,8 @@ describe("a thread's agents across two machines", () => {
     });
     const minted = await (await two.ask("/api/remote/agent-device", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).json();
     createMachines({ dataDir: two.here.dataDir }).keep({ url: two.remote.url, fingerprint: two.remote.fingerprint, machine: two.remote.machine, device: minted.device, token: minted.token });
-    await ask(two.there, `/api/remote/devices/${encodeURIComponent(minted.device.id)}`, { method: "PATCH", body: { grants: { agents: true } } });
+    device = `/api/remote/devices/${encodeURIComponent(minted.device.id)}`;
+    await ask(two.there, device, { method: "PATCH", body: { grants: { agents: true } } });
   });
   after(async () => {
     await two?.stop();
@@ -156,10 +159,13 @@ describe("a thread's agents across two machines", () => {
     // What its launch says, and its page.
     const run = await there.subagents.launch({ chainId: far, origin: "agent", worker: "reviewer", prompt: "Look at it.", description: "look" });
     assert.ok(run.ok, JSON.stringify(run));
-    assert.match(there.subagents.launchWords(run.id).chose, /The lead chat's machine runs Reviewer on solo\/sol, which cannot run on this machine \(solo is not set up here\), so it runs on alpha\/m-1 here\./);
+    assert.match(there.subagents.launchWords(run.id).chose, /The lead chat's machine runs Reviewer on solo\/sol, which cannot run on this machine \(not for your agents here\), so it runs on alpha\/m-1 here\./);
     const doc = await ask(two.there, `${S(far)}/settings`);
     assert.deepEqual(doc.leadLists.byCard, { builder: { rows: [{ model: "alpha/m-2", effort: "high" }], chat: lead } });
-    assert.deepEqual(doc.leadLists.sent.missed.byCard, { reviewer: [{ model: "solo/sol", why: "solo is not set up here" }] });
+    // Why is told to the person's own machines, and to one under Full control: another's learns no provider kept here.
+    assert.deepEqual(doc.leadLists.sent.missed.byCard, { reviewer: [{ model: "solo/sol", why: "not for your agents here" }] });
+    await ask(two.there, device, { method: "PATCH", body: { grants: { full: true } } });
+    assert.equal((await ask(two.there, `${S(far)}/settings`)).leadLists.sent.missed.byCard.reviewer[0].why, "solo is not set up here");
     assert.match(doc.leadLists.names[lead], /^The plan on /);
 
     // Changed on the lead: there a moment later, no letter needed; a model that provider does not have there is passed.

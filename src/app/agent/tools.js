@@ -548,12 +548,13 @@ const LEVEL_WORDS = Object.freeze({ read: "reads only", copy: "runs things in it
  * definition holds no runtime fact, so a saved agent's edit or a machine paired moves no tool's bytes): Builder's and
  * Reviewer's places, each with what it does; the saved agents the session names, each with its line and level; and,
  * where the session may send work to a machine (`machines` not null), those paired for Filament's agents by name: a
- * thread or a background command runs there, never a sub-agent. `only`: its orchestrator launches those named and
+ * thread or a background command runs there — a thread alone in a chat another machine's agents started here
+ * (`threadsOnly`) —, never a sub-agent. `only`: its orchestrator launches those named and
  * nobody else (`launchKinds`).
- * @param {{ asks?: readonly Askable[], places?: readonly Askable[], machines?: readonly string[] | null, only?: boolean }} o
+ * @param {{ asks?: readonly Askable[], places?: readonly Askable[], machines?: readonly string[] | null, threadsOnly?: boolean, only?: boolean }} o
  * @param {string} tools  whose tools a worker's are, as the reader knows them
  */
-export function launchesNow({ asks = [], places = [], machines = null, only = false }, tools) {
+export function launchesNow({ asks = [], places = [], machines = null, threadsOnly = false, only = false }, tools) {
   const kinds = launchKinds(asks, places, only);
   if (only && !asks.length) return "Filament's agent tool launches nobody in this chat: the card this chat runs as names no worker. Do the work yourself.";
   const named = kinds.named.map((a) => `\`${a.tag}\` (${a.name}): ${a.goodFor.replace(/[.\s]+$/, "")} (${/** @type {Record<string, string>} */ (LEVEL_WORDS)[a.may] || a.may}).`);
@@ -561,7 +562,7 @@ export function launchesNow({ asks = [], places = [], machines = null, only = fa
     kinds.own.length ? `Who Filament's agent tool launches now (subagent_type): ${ownWords(kinds.own, tools)}` : "",
     named.length ? `Saved agents you may ask, by tag: ${named.join(" ")}` : "",
     only ? "Nobody else: a launch of any other agent, and the thread tool, is refused in this chat." : "",
-    !machines ? "" : machines.length ? `Machines paired for Filament's agents, for a thread or a background command there (machine): ${machines.join(", ")}.` : "No machine is paired for Filament's agents now.",
+    !machines ? "" : machines.length ? `Machines paired for Filament's agents, for a thread ${threadsOnly ? "" : "or a background command "}there (machine): ${machines.join(", ")}.` : "No machine is paired for Filament's agents now.",
   ]
     .filter(Boolean)
     .join("\n");
@@ -637,9 +638,9 @@ export const WEIGH_REFUSALS = Object.freeze({
  * agents its agent may ask, and Builder and Reviewer where what they may do is set on them (`places`,
  * HarnessV4_ShippedAgents_Plan SA1). No model: a launch's falls back to the agent's own (the owner's of 11-06). The
  * agents' context block (PROMPT.coderAgent) distinguishes a client's own helper. `machines`: the session may send work
- * to a machine of this Filament's; `paired`, those kept for its agents now, which the list beside the tool names
+ * to a machine of this Filament's ("threads": its threads alone); `paired`, those kept for its agents now, which the list beside the tool names
  * (`launchesNow`) — nothing of an offer moves the tool (a18b). `only`: those of `asks` and nobody else (`launchKinds`).
- * @typedef {{ asks: readonly Askable[], places?: readonly Askable[], only?: boolean, held?: boolean, machines?: boolean, paired?: readonly string[] }} LaunchOffer
+ * @typedef {{ asks: readonly Askable[], places?: readonly Askable[], only?: boolean, held?: boolean, machines?: boolean | "threads", paired?: readonly string[] }} LaunchOffer
  */
 /**
  * Filament's agent tool in a coding agent's own chat: Builder and Reviewer on the model a launch names, else on this
@@ -758,9 +759,10 @@ const LOOP_OWN = [...HAND_TOOLS, LSP_TOOL, ASK_TOOL, PLAN_TOOL, AGENT_TOOL, WAIT
  * (agent/come-back.js), after them, and `runCheck`, run_check of a sub-agent that only reads and holds its task's check
  * (agent/run-check.js, x20), then the same own agent's secret (agent/secret-tool.js, t-secret-card), last. `machines`:
  * the session may send work to a machine of this Filament's, and bash_background (`BASH_BACKGROUND_THERE`, c-tools) and
- * thread (`THREAD_TOOL_THERE`, rt2a) take `machine` — each while it is on. Who the agent tool launches and what is paired are no part of a set (a18b, `launchesNow`).
+ * thread (`THREAD_TOOL_THERE`, rt2a) take `machine` — each while it is on; "threads": its thread tool alone does, in a
+ * chat another machine's agents started here. Who the agent tool launches and what is paired are no part of a set (a18b, `launchesNow`).
  * @param {string} kind @param {readonly any[]} own @param {any} tasks
- * @param {{ delegateRead: boolean, disabled?: readonly string[], web?: { fetch?: boolean, search?: boolean } | null, graph?: boolean, report?: boolean, browser?: boolean, craft?: boolean, comeBack?: boolean, runCheck?: boolean, machines?: boolean }} args
+ * @param {{ delegateRead: boolean, disabled?: readonly string[], web?: { fetch?: boolean, search?: boolean } | null, graph?: boolean, report?: boolean, browser?: boolean, craft?: boolean, comeBack?: boolean, runCheck?: boolean, machines?: boolean | "threads" }} args
  */
 function frozenSet(kind, own, tasks, { delegateRead, disabled = [], web = null, graph = false, report = false, browser = false, craft = false, comeBack = false, runCheck = false, machines = false }) {
   const off = new Set(disabled);
@@ -774,8 +776,8 @@ function frozenSet(kind, own, tasks, { delegateRead, disabled = [], web = null, 
   // The chat's own agent asks the person for a secret on its card (agent/secret-tool.js), where it may come back.
   const secretOn = comeBack && !off.has(SECRET);
   const runCheckOn = runCheck && !off.has(RUN_CHECK);
-  const commandsThere = machines && !off.has(BASH_BACKGROUND_THERE.name);
-  const threadsThere = machines && !off.has(THREAD);
+  const commandsThere = machines === true && !off.has(BASH_BACKGROUND_THERE.name);
+  const threadsThere = !!machines && !off.has(THREAD);
   const key = `${kind}|${delegateRead ? "d" : "-"}|${[...off].sort().join(",")}|${fetchOn ? "f" : "-"}${searchOn ? "s" : "-"}${graph ? "g" : "-"}${report ? "r" : "-"}${browserOn ? "b" : "-"}${craftOn ? "c" : "-"}${comeBackOn ? "w" : "-"}${secretOn ? "z" : "-"}${runCheckOn ? "x" : "-"}${commandsThere ? "k" : "-"}${threadsThere ? "t" : "-"}`;
   let set = SETS.get(key);
   if (!set) {
@@ -809,8 +811,8 @@ function frozenSet(kind, own, tasks, { delegateRead, disabled = [], web = null, 
  * a crafter chat, whose main agent has the craft tool. `comeBack`: the agent is a harness chat's own, which may come
  * back to it later (agent/come-back.js). `runCheck`: a sub-agent that only reads, holding the check of the graph task
  * it looks at (agent/run-check.js, x20). `machines`: the session may send work to a machine of this Filament's, and
- * bash_background and thread take `machine`.
- * @param {{ delegateRead: boolean, disabled?: readonly string[], web?: { fetch?: boolean, search?: boolean } | null, graph?: boolean, report?: boolean, browser?: boolean, craft?: boolean, comeBack?: boolean, runCheck?: boolean, machines?: boolean }} args
+ * bash_background and thread take `machine`; "threads": thread alone.
+ * @param {{ delegateRead: boolean, disabled?: readonly string[], web?: { fetch?: boolean, search?: boolean } | null, graph?: boolean, report?: boolean, browser?: boolean, craft?: boolean, comeBack?: boolean, runCheck?: boolean, machines?: boolean | "threads" }} args
  */
 export const toolSetFor = (args) => frozenSet("loop", LOOP_OWN, TASKS_TOOL, args);
 
@@ -827,8 +829,9 @@ export const toolSetFor = (args) => frozenSet("loop", LOOP_OWN, TASKS_TOOL, args
  * browser switch (HarnessV4_Browser_Plan BR-D5); `craft`,
  * a crafter chat's main agent (agent/craft-tool.js); `comeBack`, a harness chat's own agent, which may come back to it
  * later (agent/come-back.js); `runCheck`, a sub-agent that only reads and holds its task's check (agent/run-check.js);
- * `machines`, the session may send work to a machine of this Filament's — bash_background and thread take `machine`.
- * @param {{ delegateRead?: boolean, disabled?: readonly string[], web?: { fetch?: boolean, search?: boolean } | null, recall?: boolean, graph?: boolean, report?: boolean, browser?: boolean, craft?: boolean, comeBack?: boolean, runCheck?: boolean, machines?: boolean }} [args]
+ * `machines`, the session may send work to a machine of this Filament's — bash_background and thread take `machine`, or
+ * thread alone ("threads").
+ * @param {{ delegateRead?: boolean, disabled?: readonly string[], web?: { fetch?: boolean, search?: boolean } | null, recall?: boolean, graph?: boolean, report?: boolean, browser?: boolean, craft?: boolean, comeBack?: boolean, runCheck?: boolean, machines?: boolean | "threads" }} [args]
  * @returns {any[]}
  */
 export function loopToolArgs({ delegateRead = false, disabled = [], web = null, recall = false, graph = false, report = false, browser = false, craft = false, comeBack = false, runCheck = false, machines = false } = {}) {

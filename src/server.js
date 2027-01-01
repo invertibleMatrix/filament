@@ -53,7 +53,7 @@ import { createAgentAccounts } from "./services/agent-accounts.js";
 import { createMachine } from "./services/machine.js";
 import { UNREAD_DEVICE, createDevices, fullControl, heldGrant, ownAgents } from "./services/devices.js";
 import { createOwner } from "./services/owner.js";
-import { copiesRootOf, createCopies } from "./services/copies.js";
+import { copiesRootOf, createCopies, folderKeyOf } from "./services/copies.js";
 import { createVisits, embedSettings, visitStands, visitorOf } from "./services/embed.js";
 import { createTransfers } from "./services/transfers.js";
 import { createHandoverThere } from "./app/chat-handover-there.js";
@@ -486,6 +486,13 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   const devices = createDevices({ dataDir, log, pageHost: () => machine.pageHost() });
   // This computer's key to the admin API (services/owner.js), minted as Filament listens: its own programs send it.
   const owner = createOwner({ dataDir, log });
+  /**
+   * Why another machine's agents' chat without Full control may not work in a folder, judged at each of its turns as it
+   * was as it started (http/admin/remote.js `agentFolderRefusal`; the fc-review's), and where a thread of it would; null
+   * where it may. @param {string} cwd @param {string | null | undefined} device
+   */
+  const fencedFolder = (cwd, device) =>
+    agentFolderRefusal(cwd, { dataDir, roots: config.get().agentLoop?.roots || [], folders: memory.chatFolders({ person: true }), doing: "work", ...remoteCopies.fenceOf(device || "") });
   // Where another machine's agents work in a copy of their project (services/copies.js, the remote plan's cp-root).
   const remoteCopies = createCopies({ dataDir, root: copiesRootOf(), devices, log, removeFolder: (f) => removeTree(f, { tries: 5, delayMs: 200 }) });
   // The copies of a project another machine sends here for its agents, taken into its mirror in that machine's store.
@@ -562,6 +569,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   };
   /** Whether the agents of the device `id` are another of the person's own machines' (devices.js `ownAgents`). @param {string | null | undefined} id */
   const ownDevice = (id) => ownAgents(devices, id, (mark) => group.member(mark));
+  /** Whether the agents' device `id` is told who serves the models here, and what keeps one from running. @param {string | null | undefined} id */
+  const tellsProviders = (id) => ownDevice(id) || fullControl(devices, id);
   const gitAccounts = createGitAccountStore({ dataDir, encrypt: () => config.get().server?.encryptSecrets !== false, log });
   /** What the person's other machines lend this one. */
   const gitLending = createGitLending({
@@ -1194,6 +1203,15 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
    * @type {ReturnType<typeof createRemoteThreads> | null}
    */
   let remoteThreads = null;
+  /**
+   * The mode a chat set to `mode` runs in here (agent/turn.js `sessionMode`): another machine's agents' runs in Full
+   * access as Edit while their device may not run without asking — and a thread it starts, on any machine, runs no
+   * further than it does. @param {string} chainId @param {string | null} mode
+   */
+  const modeRuns = (chainId, mode) => {
+    const device = mode === "auto" ? agentDeviceOf(chainId) : null;
+    return device !== null && !heldGrant(devices.get(device), "unasked") ? "edit" : mode;
+  };
   /** @type {import("./app/agent/thread-tool.js").ThreadDeps} */
   const thread = {
     start: (chainId, input, ctx) => {
@@ -1202,8 +1220,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     },
     starts: (chainId) => {
       const kind = chainHeadOf(chainId)?.kind;
-      return kind === "interactive" || kind === "fork";
+      return (kind === "interactive" || kind === "fork") && threads?.offered(chainId) !== false;
     },
+    theirDepth: (chainId) => threads?.theirDepth(chainId) ?? null,
     // A thread the person starts themselves, empty, in its lead's own folder (app/threads.js `child`).
     child: (chainId, input) => {
       if (!threads) throw Object.assign(new Error("threads need Filament's archive"), { status: 503 });
@@ -1228,7 +1247,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // answer its agent's calls now (tools.js `judgedOutside`). A chat that cannot be read is refused.
     mode: (chainId) => {
       try {
-        return deps.sessions ? permissionMode(loopConfig(config.get().agentLoop || {}, deps.sessions.effectiveOf(chainId)?.loop || null).permissions) : null;
+        return deps.sessions ? modeRuns(chainId, permissionMode(loopConfig(config.get().agentLoop || {}, deps.sessions.effectiveOf(chainId)?.loop || null).permissions)) : null;
       } catch {
         return null;
       }
@@ -1237,7 +1256,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       try {
         if (!deps.sessions) return "refuse";
         const doc = deps.sessions.effectiveOf(chainId);
-        const mode = permissionMode(loopConfig(config.get().agentLoop || {}, doc?.loop || null).permissions);
+        const mode = permissionMode(modeRuns(chainId, permissionMode(loopConfig(config.get().agentLoop || {}, doc?.loop || null).permissions)));
         return judgedOutside(mode, doc, String(deps.sessions.launchInfo(chainId)?.cwd || ""), calls);
       } catch {
         return "refuse";
@@ -2692,10 +2711,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     subagents,
     machines,
     devices,
-    // Where another machine's agents' chat without Full control may work, judged at each of its turns as their chat was
-    // as it started (http/admin/remote.js `agentFolderRefusal`; the fc-review's).
-    agentsFolder: (/** @type {string} */ cwd, /** @type {string | null | undefined} */ device) =>
-      agentFolderRefusal(cwd, { dataDir, roots: config.get().agentLoop?.roots || [], folders: memory.chatFolders({ person: true }), doing: "work", ...remoteCopies.fenceOf(device || "") }),
+    agentsFolder: fencedFolder,
     ownAgents: ownDevice,
     ownCopy,
     // Parallelize tasks for a chat: its own switch, else Settings › Experimental's (`parallelFor`).
@@ -2993,7 +3009,10 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // knows it, and a model that machine sent as it runs here, where its device's agents may run on it.
     agentRows: {
       provider: (model) => providerElsewhere(config.get(), model),
-      here: (row, device) => servedHere(row.model, row.provider, choiceBook(modelBook.now()), { may: servedTo(config.get(), devices.get(device)), problem: workerProblem }),
+      here: (row, device) => {
+        const at = servedHere(row.model, row.provider, choiceBook(modelBook.now()), { may: servedTo(config.get(), devices.get(device)), problem: workerProblem });
+        return "model" in at || tellsProviders(device) ? at : { why: "not for your agents here" };
+      },
     },
     pack,
     // The machines paired for Filament's agents now, which a draft's weight names as its first turn's prompt does.
@@ -3097,13 +3116,16 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   );
   // A chat deleted lets go of the copy it was bound to: the person's (Run on) is no one's own then.
   remoteCopies.setChatThere((chat) => memory.archive?.hasChain?.(chat) !== false);
-  // A thread of a chat on another machine holds the copy it works in while it stands: not archived, the agents' device
-  // that started it not revoked (http/admin/sessions.js `agentLead`).
-  remoteCopies.setThreadStands((chat) => {
+  // A thread of a chat on another machine holds the copy it works in while it stands: not archived, or with a thread of
+  // its own that is not — that one's worktree, or the branch its work comes back onto, is the copy's, detached since or
+  // not —, the agents' device that started it not revoked (http/admin/sessions.js `agentLead`).
+  remoteCopies.setThreadStands((chat, folder) => {
     const m = memory.archive?.metaOf?.(chat, ["agentDevice", "agentLead", "archived"]);
-    if (typeof m?.agentDevice !== "string" || typeof m?.agentLead?.chat !== "string" || m.archived) return false;
+    if (typeof m?.agentDevice !== "string" || typeof m?.agentLead?.chat !== "string") return false;
     const d = devices.get(m.agentDevice);
-    return !!d && d.revokedAt == null;
+    if (!d || d.revokedAt != null) return false;
+    return !m.archived || !!threadArchive?.standing(chat).length ||
+      !!memory.archive?.agentChats([m.agentDevice]).some((c) => !c.archived && c.tree && folderKeyOf(c.tree.main) === folderKeyOf(folder));
   });
   // The threads a chat waits on (the owner's design of 11-30, screen 6), said on the `turns` topic as a turn of it or of
   // one of its threads takes or lets go of its chat: for the chat whose agent started it, and for it where its own agent
@@ -4103,7 +4125,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // its follower, which hands its letters to its lead and says what its lead waits on as its state there moves. A
   // project's first copy to a machine is asked once, whoever sends it: the sub-agents' record of those yeses is its own.
   remoteThreads = createRemoteThreads({
-    remote: createRemoteAgents({ machines, sourceSet: (root, id) => memory.archive ? worktreeSets().remoteSource(root, id) : Promise.resolve(null) }),
+    remote: createRemoteAgents({ machines, copyOf: (repo) => remoteCopies.projectAt(repo), sourceSet: (root, id) => memory.archive ? worktreeSets().remoteSource(root, id) : Promise.resolve(null) }),
     sent: sendsKept(join(dataDir, "remote-sends.json")),
     sessions,
     archive: () => {
@@ -4125,6 +4147,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       const lead = memory.archive?.threadsOf(standIn).from;
       if (lead) stillOpen.threadMoved(lead);
     },
+    depthOf: (chainId) => threads?.depthOf(chainId) ?? 0,
     self: () => machine.get().id,
     owedFile: join(dataDir, "remote-threads-owed.json"),
     log,
@@ -4160,7 +4183,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // A thread's own worktree (the owner's design of 11-30), made as a flow's orchestrator box's is, its project's template
     // copied in.
     places: {
-      own: (cwd, name) => ownWorktree(cwd, name, { refuse: (x) => newFolderRefusal(config.get(), x, { from: cwd }) }),
+      own: (cwd, name, device) => ownWorktree(cwd, name, { refuse: (x) => newFolderRefusal(config.get(), x, { from: cwd }) || (device && !fullControl(devices, device) ? fencedFolder(x, device) : null) }),
       takeBack,
       template: (chatId, made) => copies.start(chatId, { from: made.place, to: made.folder, paths: sessions.worktreeTemplate(made.place).copy }),
       untemplate: (chatId, why) => copies.stop(chatId, why),
@@ -4168,6 +4191,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     remote: remoteThreads,
     failTold: (leadId, threadId, turn) => stillOpen.threadTold(leadId, threadId, turn),
     agentCards: () => agentCards,
+    ownAgents: ownDevice,
+    agentsFolder: (folder, device) => (fullControl(devices, device) ? null : fencedFolder(folder, device)),
+    modeRuns,
     parallelFor,
     log,
   });
@@ -4188,11 +4214,17 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       }
     },
     setArchived: (id, on) => memory.patchSessionSettings(id, { patch: { display: { archived: on } } }),
-    unlink: (id) => memory.detachThread(id),
+    unlink: (id) => {
+      const done = memory.detachThread(id);
+      // How deep it and its threads stand on other machines moved.
+      remoteThreads?.agentsMoved();
+      return done;
+    },
     // A chat made a thread of another (the owner's of 12-19): what both leads wait on said again, and the pages showing
     // either read its cards of its threads again; its agent told whose thread it is, with its next message.
     attach: (id, lead) => memory.attachThread(id, lead),
     relinked: (done) => {
+      remoteThreads?.agentsMoved();
       for (const lead of [done.lead, done.from]) if (lead) waitsMoved(lead);
       events.publish("turns", { type: "thread-cards", chainIds: [done.lead, ...(done.from ? [done.from] : [])] });
     },
@@ -4924,7 +4956,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   const machineLoad = machineLoadOf({ dataDir, memory });
   const feedReads = createFeedReads({
     memory, runs, sessions, subagents, rules: FEED_RULES,
-    listed: createChatsListed({ memory, devices, chatOwners, remoteThreads, everything, remoteKeys: folderKeys }),
+    listed: createChatsListed({ memory, devices, chatOwners, remoteThreads, threadTool: thread, everything, remoteKeys: folderKeys }),
     atWork: createAtWork({ memory, sessions, sessionTurns, flows, dashboards, wakesAgain }),
     ...createAsksWaiting({ memory, usage, sessionTurns, runs, subagents, sessions, graphs }),
     place: async (folder, apart, fresh) => {
@@ -4999,7 +5031,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     devices,
     ownAgents: ownDevice,
     // Who serves each model, told to another of the person's own machines, and to one that acts here as they do.
-    tellsProviders: (device) => ownDevice(device?.id) || fullControl(devices, device?.id),
+    tellsProviders: (device) => tellsProviders(device?.id),
     modelChoices: async () => choiceBook(await modelBook.fresh()),
     gitLogins,
     shared,

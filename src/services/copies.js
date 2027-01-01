@@ -394,7 +394,7 @@ export function createCopies({ dataDir = null, root = copiesRootOf(), devices, n
    * room as any idle copy (the review of s2a: it held its place for a week). @param {Copy} c
    */
   const own = (c) => !!c.owned && (chatsOf(c).length ? chatsOf(c).some(there) : c.busyUntil > now());
-  /** Whether a chat is a thread of a chat on another machine that stands (`setThreadStands`). @type {((chat: string) => boolean) | null} */
+  /** Whether a chat is a thread of a chat on another machine that stands, or one stands in a worktree of its folder's (`setThreadStands`). @type {((chat: string, folder: string) => boolean) | null} */
   let threadStands = null;
   /**
    * Whether a copy is held for its chat, a thread of a chat on another machine, while that thread stands (the remote
@@ -405,7 +405,7 @@ export function createCopies({ dataDir = null, root = copiesRootOf(), devices, n
    */
   const threadHeld = (c) => {
     try {
-      return !!c.chat && !!threadStands && threadStands(c.chat);
+      return !!c.chat && !!threadStands && threadStands(c.chat, c.folder);
     } catch {
       return false;
     }
@@ -977,6 +977,11 @@ export function createCopies({ dataDir = null, root = copiesRootOf(), devices, n
     projectName(c) {
       return `${c.project} (from ${machineOf(c.device)?.name || machines[c.machine]?.name || "another machine"})`;
     },
+    /** The project a folder is a copy of, whichever machine sent it; null where it is none. @param {string} folder @returns {string | null} */
+    projectAt(folder) {
+      const k = keyOf(folder);
+      return copies.find((c) => !c.group && keyOf(c.folder) === k)?.project ?? null;
+    },
     /** The copy a folder is or lies in, of that device's machine alone. @param {string} deviceId @param {string} folder @returns {Copy | null} */
     copyAt(deviceId, folder) {
       const m = machineOf(deviceId);
@@ -1171,8 +1176,9 @@ export function createCopies({ dataDir = null, root = copiesRootOf(), devices, n
     },
     /**
      * What tells whether a chat is a thread of a chat on another machine that stands — not archived, its agents' device
-     * not revoked —, whose copy is held for it while it does (`threadHeld`). Set once the archive and the devices are.
-     * @param {((chat: string) => boolean) | null} fn
+     * not revoked —, whose copy is held for it while it does (`threadHeld`), or whether another of that machine's stands
+     * in a worktree of the copy's `folder`. Set once the archive and the devices are.
+     * @param {((chat: string, folder: string) => boolean) | null} fn
      */
     setThreadStands(fn) {
       threadStands = fn;

@@ -29,6 +29,10 @@ test("a chat may become another's thread where neither is tied to other work, no
   assert.equal(attachProblem(a, "lead", "t"), "its new lead is a thread under it");
   assert.equal(attachProblem(a, "lead", "lead"), "a chat cannot be a thread of itself");
   assert.equal(attachProblem(a, "t", "lead"), null, "already its thread: no rule against it, the caller says so");
+  // A thread of its on another machine counts with those it started there.
+  const far = (/** @type {any} */ under) => archiveOf({ lead: plain, me: plain, away: { meta: { remoteThread: { chat: "x", under } } } }, { away: "me" });
+  assert.equal(attachProblem(far(null), "me", "lead"), null);
+  assert.equal(attachProblem(far({ threads: 1, levels: 1 }), "me", "lead"), "threads go 2 levels deep: under its new lead, it and its threads would go 3");
 });
 
 // (fails before: yes — as above)
@@ -86,6 +90,11 @@ test("the left bar reads its list as the archive is read: a row says why a drop 
   assert.equal(dropProblem(rows, mid, row("box", { fromAgents: { name: "Box" } })), "not under a chat of another machine's agents");
   assert.deepEqual([childProblem(rows, lead), childProblem(rows, t), childProblem(rows, tt)], [null, null, "threads go 2 levels deep, and this is a thread at the deepest"]);
   assert.equal(childProblem(rows, row("old", { archived: true })), "not for archived");
+  // Of the person's own machines' agents, whose list says how deep a chat stands over all the machines.
+  const theirs = (/** @type {object} */ fromAgents, o = {}) => childProblem(rows, row("theirs", { fromAgents, ...o }));
+  assert.deepEqual([theirs({ name: "Box" }), theirs({ depth: 0 }), theirs({ depth: 1 }), theirs({ depth: 2 }), theirs({ depth: 1 }, { archived: true })],
+    ["not for a chat of another machine's agents", null, null, "threads go 2 levels deep, and this is a thread at the deepest", "not for archived"]);
+  assert.equal(dropProblem(rows, mid, row("box", { fromAgents: { depth: 1 } })), "not under a chat of another machine's agents", "a chat of this machine's own stays out of their family");
   assert.deepEqual(
     [{ kind: "team" }, { native: false }, { fromAgents: {} }, { remoteThread: {} }, { there: {} }, { archived: true }].map((o) => tiedOf(row("x", o))),
     ["a team's chat", "a chat Filament keeps but does not run", "a chat of another machine's agents", "a thread that runs on another machine", "a chat of another machine", "archived"],

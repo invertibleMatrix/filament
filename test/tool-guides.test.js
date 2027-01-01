@@ -58,14 +58,15 @@ test("a guide cannot turn on a disabled tool, and speaks of machines only where 
     subagents: () => ({ offer: () => ({ asks: [] }) }), thread: { starts: () => true, on: () => true },
   }));
   const theirs = of({ archive: { awayWhy: () => null, metaOf: () => ({ agentDevice: "dev-1" }) } });
+  const visitors = of({ archive: { awayWhy: () => null, metaOf: () => ({ visitor: "v-1" }) } });
   for (const name of ["agent", "thread"]) {
     const plain = await of(null).call(name, { action: "guide" }, ctx);
     assert.ok(!plain.isError, plain.text);
     assert.match(plain.text, name === "agent" ? /A worker runs on this machine alone\. For work on another machine start a thread there/ : /call action machines with the model, provider and effort/);
     const agents = await theirs.call(name, { action: "guide" }, ctx);
     assert.ok(!agents.isError, agents.text);
-    assert.doesNotMatch(agents.text, /action machines|100 MB/);
-    if (name === "agent") assert.equal(agents.text, plain.text);
+    assert.equal(agents.text, plain.text, "a chat another machine's agents started starts threads on machines too");
+    assert.doesNotMatch((await visitors.call(name, { action: "guide" }, ctx)).text, /action machines|100 MB/);
   }
 });
 

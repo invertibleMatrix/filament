@@ -8,7 +8,7 @@ import { threadsByLead } from "./threads.js";
 
 /** A machine, as these rules read it. @typedef {{ id: string, status: string }} Machine */
 /** Where a chat is now that its machine holds a copy of: on its way to `to` (`held`), or that machine's since `at` (`given`). @typedef {{ standing: "held" | "given", to: { id: string }, at: number }} Away */
-/** A thread's chat, on the machine it runs on, as its stand-in names it. @typedef {{ machine: { id: string }, chat: string }} RunsOn */
+/** A thread's chat, on the machine it runs on, and how it stands there, as its stand-in says them. @typedef {{ machine: { id: string }, chat: string, state?: string }} RunsOn */
 /** The machine and its chat that started a chat as a thread. @typedef {{ machine: string, chat: string }} LeadThere */
 /** What a thread stands under, as a record of it says: its starter, the nearest above it while that one is archived, and that one's name then. @typedef {{ threadOf: string | null, threadUnder: string | null, threadOfName: string }} LedBy */
 /**
@@ -153,6 +153,18 @@ export function movedChats(desk, own, hidden = new Set(), kept = ofNone) {
 export const NO_KIN = Object.freeze({ rows: new Map(), leads: new Map(), twins: new Map() });
 
 /**
+ * Whether a chat says itself that a machine's chat started it: 2 where it names that machine, 1 where, the lead moved
+ * since, that chat alone. @param {LeadThere | null | undefined} by @param {{ key: string, machine: { id: string }, threadOf?: string | null }} c  the record that machine keeps
+ */
+const says = (by, c) => (!by ? 0 : by.machine === c.machine.id ? 2 : chatKey(c.machine.id, by.chat) === c.threadOf ? 1 : 0);
+/**
+ * The record a thread's lead's machine keeps of it, among these chats; null where none of them is.
+ * @template {{ key: string, machine: { id: string }, threadOf?: string | null, runsOn?: { machine: { id: string }, chat: string } | null }} C
+ * @param {{ key: string, leadThere?: LeadThere | null }} chat @param {readonly C[]} among @returns {C | null}
+ */
+export const recordAmong = (chat, among) => among.find((c) => c.runsOn && c.key !== chat.key && chatKey(c.runsOn.machine.id, c.runsOn.chat) === chat.key && says(chat.leadThere, c)) || null;
+
+/**
  * The threads that run apart from their leads, joined (`Kin`). A stand-in here stands for its chat there. A stand-in
  * there stands aside for its chat, here or on a third machine, where that one is listed and says it was started from
  * there: a machine's word alone moves none of another's chats.
@@ -191,8 +203,6 @@ export function kinOf(desk, own, stands) {
     const c = there.get(key);
     if (c) twins.set(id, c);
   }
-  /** Whether a chat says itself that a machine's chat started it: 2 where it names that machine, 1 where, the lead moved since, that chat alone. @param {LeadThere | null} by @param {C} c */
-  const says = (by, c) => (!by ? 0 : by.machine === c.machine.id ? 2 : chatKey(c.machine.id, by.chat) === c.threadOf ? 1 : 0);
   /** How well the stand-in a chat stands by is borne out: of two machines that keep one, that of the lead as it says it. @type {Map<string, number>} */
   const borne = new Map();
   /** A chat led as its stand-in there says. @param {string} id @param {C} c @param {number} how */

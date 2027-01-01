@@ -58,15 +58,15 @@ export function SureSheet({ title, sub, read, yes, icon = "trash2", onYes }: { t
 
 /** `read`: where what goes along is not known yet. Null from it: there is nothing to ask, and it is archived at once. */
 export function ArchiveSheet({ chat, asked, read, onPick }: {
-  chat: Chat; asked?: ArchiveAsk; read: () => Promise<ArchiveAsk | null>; onPick: (plan: ArchiveAsk["plan"] | null, threads: boolean) => void;
+  chat: Chat; asked?: ArchiveAsk; read: () => Promise<ArchiveAsk | null>; onPick: (ask: ArchiveAsk | null, threads: boolean) => void;
 }) {
   const { close } = useSheet();
   const [ask, setAsk] = useState(asked);
   const [wrong, setWrong] = useState("");
   const [tries, setTries] = useState(0);
-  const pick = (plan: ArchiveAsk["plan"] | null, threads: boolean) => {
+  const pick = (said: ArchiveAsk | null, threads: boolean) => {
     close();
-    onPick(plan, threads);
+    onPick(said, threads);
   };
   useEffect(() => {
     if (ask) return;
@@ -88,8 +88,8 @@ export function ArchiveSheet({ chat, asked, read, onPick }: {
           </Foot>
         ) : (
           <Foot>
-            <Button grow disabled={!ask} onPress={() => pick(ask!.plan, false)}>{ask?.only ?? "Only this chat"}</Button>
-            <Button grow main disabled={!ask} icon="archive" onPress={() => pick(ask!.plan, true)}>{ask?.all ?? "Archive all"}</Button>
+            <Button grow disabled={!ask} onPress={() => pick(ask!, false)}>{ask?.only ?? "Only this chat"}</Button>
+            <Button grow main disabled={!ask} icon="archive" onPress={() => pick(ask!, true)}>{ask?.all ?? "Archive all"}</Button>
           </Foot>
         )}
       </SheetScroll>

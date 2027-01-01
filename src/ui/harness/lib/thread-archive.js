@@ -12,8 +12,9 @@
  */
 /**
  * One chat of the plan: its name, the branch it works on where that is its own, how far that is ahead of its base, and
- * what archiving does to its folder (null: none of Filament's to put away).
- * @typedef {{ id: string, title: string, branch: string | null, base: string | null, ahead: number | null, folder: FolderFate | null }} PlanRow
+ * what archiving does to its folder (null: none of Filament's to put away); `there`: the threads it started on the other
+ * machine it runs on, which go with it.
+ * @typedef {{ id: string, title: string, branch: string | null, base: string | null, ahead: number | null, folder: FolderFate | null, there?: { machine: string, threads: number } }} PlanRow
  */
 
 /** @param {number} n @param {string} one */
@@ -46,7 +47,10 @@ export function archiveAsk(name, plan) {
   const threads = plan?.threads || [];
   const n = threads.length;
   if (!n) return null;
-  const goes = n === 1 ? "Its thread is archived with it." : `Its ${n} threads are archived with it.`;
+  const far = threads.flatMap((t) => (t.there ? [t.there] : []));
+  const more = far.reduce((sum, t) => sum + t.threads, 0);
+  const theirs = more ? `, and ${more === 1 ? "one" : more} started by ${n === 1 ? "it" : "them"} on ${listed([...new Set(far.map((t) => t.machine))])}` : "";
+  const goes = `${n === 1 ? "Its thread is" : `Its ${n} threads are`} archived with it${theirs}.`;
   const ahead = threads.filter((t) => t.branch && t.base && Number(t.ahead) > 0).map((t) => `${t.branch} has ${many(Number(t.ahead), "commit")} not on ${t.base}`);
   const kept = !threads.some((t) => t.branch) ? "" : ` ${n === 1 ? "Its branch is kept" : "Their branches are kept"}${ahead.length ? `; ${listed(ahead)}` : ""}.`;
   return {
@@ -54,7 +58,7 @@ export function archiveAsk(name, plan) {
     text: `${goes}${kept}`,
     kept: [plan.lead, ...threads].map(folderKeptWords).filter(Boolean),
     only: "Only this chat",
-    all: `Archive all ${n + 1}`,
+    all: `Archive all ${n + 1 + more}`,
   };
 }
 
@@ -67,11 +71,11 @@ export function archiveAsk(name, plan) {
  * @param {{ lead: PlanRow, threads: PlanRow[] } | null} [plan]  the plan it was asked with, which names each chat
  */
 export function archivedWords(done, plan = null) {
-  const n = done?.archived?.length || 0;
+  const rows = new Map([...(plan ? [plan.lead, ...plan.threads] : [])].map((r) => [r.id, r]));
+  const n = (done?.archived || []).reduce((sum, id) => sum + 1 + (rows.get(id)?.there?.threads || 0), 0);
   const head = done?.already
     ? `This chat was archived already${n ? `, and ${n === 1 ? "its thread is" : `${n} of its threads are`} archived now` : ""}. Unarchive brings it back`
     : n > 1 ? `${n} chats archived. The archive keeps them` : "Chat archived. The archive keeps it";
-  const rows = new Map([...(plan ? [plan.lead, ...plan.threads] : [])].map((r) => [r.id, r]));
   const kept = (done?.folders || []).map((f) => folderKeptWords({ title: rows.get(f.id)?.title || "", branch: f.branch || null, folder: f })).filter(Boolean);
   return [head, ...kept].join(". ");
 }

@@ -42,8 +42,9 @@ Build, Qoder, Antigravity…) start one the same way, through Filament's tool.
 
 Limits: 2 levels deep, a brief of 20,000 characters, a title of 120; no limit on how many threads you start.
 
-- **Depth**: a thread may start threads of its own; a thread of a thread starts none (its **Threads** switch starts
-  off, and a start from it is refused even with the switch on): ask your lead for one by letter.
+- **Depth**: a thread may start threads of its own, here or on a third machine; a thread of a thread starts none (its
+  **Threads** switch starts off, and a start is refused even with it on): ask your lead for one by letter. The levels
+  are counted across machines.
 
 ## Where it works, and what the person is asked
 
@@ -67,8 +68,8 @@ Refused in words before the person is asked, where no answer of theirs would let
 - *Not run: the person switched the thread tool off for this chat.* Its **Threads** switch (`thread` in
   `loop.tools`) is the person's.
 - The 5 starts since the person last wrote are used: wait for their word.
-- A thread of a thread, a sub-agent, a routine's run, another machine's agents' chat and a thread's
-  stand-in for its chat on another machine start none.
+- A thread of a thread, a sub-agent, a routine's run and a thread's stand-in start none; nor does a chat of another
+  machine's agents, unless that machine is the person's own and on a Filament as new as this.
 - A model that cannot run now, one named with its coding agent's mode or whose route sets one, a `provider` with no
   `model`, an `effort` the list lacks.
 - A thread whose model fails at once is taken back, its worktree and branch with it. One whose brief is refused after
@@ -116,15 +117,15 @@ machine's line says whether it answers, how busy it is and what that would run a
   fenced as that machine's words. Your chat waits on it as on a thread here.
 - **Out of reach**: a machine that does not answer is asked again, up to every 30 seconds, and nothing is lost. A
   pairing revoked or run out there ends it, and the lead gets a letter, *<title>: out of reach*. A letter that machine
-  refuses goes no more: *<title>: a letter not taken*. A start whose answer never came (that machine cut off, or this
-  Filament stopped meanwhile) leaves no chat running there: Filament archives what its start's key made there, as that
-  machine answers, after a restart too.
+  refuses goes no more: *<title>: a letter not taken*. A start whose answer never came leaves no chat running there:
+  Filament archives what it made.
+- **Its own threads** run with no more than it may itself, and are archived and brought back with it.
 - **Archived here, archived there**: archiving the stand-in (alone, or with its lead's Archive all) archives its chat
   there, its running turn stopped; brought back here, it comes back there and is followed again, held letters going.
   Deleting the stand-in archives its chat there, which that machine keeps; its branch here stays. **Detach from its
   lead** ends letters both ways and archives its chat there, as deleting the lead does for each of its threads on
   another machine. While that machine does not answer, each waits and goes as it answers, after a restart too; one it
-  never will (it says its chat there is gone, or this machine was revoked or forgotten) is dropped and logged.
+  never will is dropped and logged.
 - **On its own machine** it stands under its lead where that machine's left bar lists this one's chats, and reads
   *Thread of <lead> on <machine>*: its header's chip, its brief and its
   letters name its lead there, never as a chat of that machine's; in the desktop app the person's press on the lead's

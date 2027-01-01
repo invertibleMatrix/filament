@@ -65,7 +65,7 @@ const NAME_MOST = 80;
  * its folder's branch. `runsOn`: a thread of a chat there that runs on another machine, of which that machine keeps this row beside its lead
  * (a stand-in); `leadThere`: the machine and its chat that started this one as a thread (rules/family.js `kinOf` joins the two).
  * @typedef {{ id: string, key: string, chain: string, title: string, project: string, projectId: string, cwd: string, when: number,
- *   unread: boolean, pinned: boolean, fresh: boolean, from: string, remoteKey: string | null, merge: string | null, aside: boolean, shelved: boolean, archived: boolean,
+ *   unread: boolean, pinned: boolean, fresh: boolean, from: string, fromDepth: number | null, remoteKey: string | null, merge: string | null, aside: boolean, shelved: boolean, archived: boolean,
  *   threadOf: string | null, threadUnder: string | null, threadOfName: string, last: { fact: string, failed: boolean, at: number } | null,
  *   ranOn: import("./makers.js").RanOn | null, away: DeskAway | null, where: Said | null, apart: Said | null, branch: string, runsOn: RunsOn | null, leadThere: LeadThere | null, machine: DeskMachine, there: There }} DeskChat
  * @typedef {{ text: string, title: string }} Said  words, and what their hover says
@@ -211,6 +211,7 @@ function chatOf(c, m) {
     pinned: c.pinned === true,
     fresh: c.fresh === true,
     from: words(c.from, NAME_MOST),
+    fromDepth: Number.isInteger(c.fromDepth) ? c.fromDepth : null,
     remoteKey,
     merge: mergeKey(remoteKey),
     aside: c.kind === "team",

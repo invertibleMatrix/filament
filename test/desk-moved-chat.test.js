@@ -296,6 +296,46 @@ test("another machine's chat has a chat's whole menu in the bar, each item done 
   assert.equal(menuOf(/^Shader Ball/).find((i) => i.label === "Rename…")?.off, true);
 });
 
+// (fails before: yes — there its Archive left the record its lead's machine keeps in the bar, and nothing detached it)
+test("a thread on a third machine is archived, detached and deleted through the machine that started it, and has the rest done where it runs", async () => {
+  const m = machines(true);
+  const on = { project: "p-mac", projectName: "game", cwd: "/Users/w/game", remoteKey: "github.com/o/game" };
+  m.mac.sessions.push({ ...chat("far-tex", "Textures, as briefed", 12, { threadOf: "bake", there: { machine: { id: "M-LAP", name: "Laptop" }, chat: "tex", state: "rests" } }), ...on });
+  m.lap.sessions.push({ ...chat("tex", "Textures", 10, { native: true, fromAgents: { name: "Mac", machineId: "M-MAC", lead: { chat: "bake", title: "Bake settings" }, depth: 1 } }), ...on, project: "p" });
+  m.lap.projects.push({ id: "p", name: "game", cwd: "/w/game", remoteKey: "github.com/o/game" });
+  const { host, tell } = await bar(m.pc, await deskOf(PC, [[MAC, m.mac], [LAP, m.lap]]), { more: { coming: { of: () => null, key: () => "", take() {}, act() {} } } });
+  /** @type {string[]} */
+  const asked = [];
+  /** @type {any} */ (globalThis).filamentMachines.call = async (/** @type {any} */ p) => {
+    asked.push([p.op, p.machine, p.chat].join(" "));
+    return { ok: true, status: 200, json: p.op === "archive-plan" ? { lead: { id: "far-tex", title: "x", folder: null }, threads: [] } : p.op === "child" ? { chat: "t1" } : { ok: true } };
+  };
+  const item = (/** @type {string} */ label) => {
+    const row = all(host, "sess-row").find((r) => wordsOf(r, "sess-title") === "Textures");
+    row.dispatch("contextmenu", {});
+    const at = all(all(document.body, "zc-menu").at(-1), "zc-menu-item").find((i) => (all(i, "zc-menu-label-line")[0] || all(i, "zc-menu-text")[0])?.textContent === label);
+    row.dispatch("contextmenu", {});
+    return at;
+  };
+  const button = (/** @type {string} */ label) => all(document.body, "zc-btn").filter((b) => b.textContent === label).at(-1).dispatch("click");
+  const settled = () => new Promise((r) => setTimeout(r, 5));
+  for (const label of ["Pin", "Archive", "Detach from its lead"]) item(label).dispatch("click");
+  item("New child thread…").dispatch("click");
+  button("Create");
+  await settled();
+  item("Delete chat…").dispatch("click");
+  await settled();
+  assert.match(all(document.body, "zc-dialog").at(-1).textContent, /It is on Mac\..+Its chat on Laptop is archived there, and stays\./);
+  button("Delete");
+  await settled();
+  assert.deepEqual(asked.splice(0).sort(), ["archive m-mac far-tex", "archive-plan m-mac far-tex", "child m-lap tex", "delete m-mac far-tex", "detach m-mac far-tex", "pin m-lap tex"]);
+  // The machine that started it is silent: the chat is archived where it runs.
+  tell(await deskOf(PC, [[MAC, m.mac, "offline"], [LAP, m.lap]]));
+  item("Archive").dispatch("click");
+  await settled();
+  assert.deepEqual(asked, ["archive-plan m-lap tex", "archive m-lap tex"]);
+});
+
 test("moved on from machine to machine: the copy that knows best says where it is", () => {
   const at = (/** @type {string} */ id, /** @type {number} */ when) => ({ standing: "given", to: { id, name: id }, at: when });
   const desk = (/** @type {Record<string, any>} */ by) => readDesk({ machines: Object.entries(by).map(([id, away]) => ({ id, name: id, status: "online", recent: [{ chain: "c1", title: id, when: 1, ...(away ? { away } : {}) }] })) });

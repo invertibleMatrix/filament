@@ -3814,21 +3814,24 @@ export class Archive {
     return [...out];
   }
   /**
-   * The chats any of these agents' devices started (`meta.agentDevice`, sessions.js), each with its folder: those that
-   * worked in a copy let go go with it (services/copies.js `onCleared`). @param {readonly string[]} devices
-   * @returns {{ id: string, cwd: string | null }[]}
+   * The chats any of these agents' devices started (`meta.agentDevice`, sessions.js), each with its folder, the worktree
+   * it was made as a thread (`tree`) and whether it is archived: those that worked in a copy let go go with it
+   * (services/copies.js `onCleared`). @param {readonly string[]} devices
+   * @returns {{ id: string, cwd: string | null, tree: { main: string, folder: string } | null, archived: boolean }[]}
    */
   agentChats(devices) {
     const ids = devices.map(String).filter(Boolean);
     if (!ids.length) return [];
     const meta = "c.meta_json IS NOT NULL AND json_valid(c.meta_json)";
     return this.#q(
-      `SELECT c.id, CASE WHEN ${meta} AND json_type(c.meta_json, '$.cwd') = 'text' THEN json_extract(c.meta_json, '$.cwd') END AS cwd
+      `SELECT c.id, CASE WHEN ${meta} AND json_type(c.meta_json, '$.cwd') = 'text' THEN json_extract(c.meta_json, '$.cwd') END AS cwd,
+        CASE WHEN ${meta} THEN json_extract(c.meta_json, '$.threadTree.main') END AS main, CASE WHEN ${meta} THEN json_extract(c.meta_json, '$.threadTree.folder') END AS folder,
+        CASE WHEN ${meta} THEN json_extract(c.meta_json, '$.archived') END AS archived
       FROM chains c WHERE (CASE WHEN ${meta} THEN json_extract(c.meta_json, '$.agentDevice') ELSE NULL END) IN (SELECT value FROM json_each(?))`,
     )
       .all(JSON.stringify(ids))
       .map(plain)
-      .map((r) => ({ id: String(r.id), cwd: typeof r.cwd === "string" ? r.cwd : null }));
+      .map((r) => ({ id: String(r.id), cwd: typeof r.cwd === "string" ? r.cwd : null, tree: r.main && r.folder ? { main: String(r.main), folder: String(r.folder) } : null, archived: !!r.archived }));
   }
   /**
    * Whether a chat is another machine's agents' (`meta.agentDevice`, sessions.js) — it, or one up its line: the chat it

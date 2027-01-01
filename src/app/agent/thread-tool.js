@@ -7,7 +7,7 @@
 // One tool of Filament's own, the same for both engines: the loop offers it, and a coding agent reaches it over Filament's
 // MCP server or as Cursor's custom tools (agent-tools.js). Offered to a harness chat's own agent while its
 // `loop.tools.thread` switch is on, which a thread at the deepest level is started with off (app/threads.js) — never to
-// a sub-agent, nor a chat of another machine's agents.
+// a sub-agent, nor a chat of another machine's agents, unless that machine is one of the person's own (`offered`).
 import { THREAD_LIMITS } from "../../core/threads.js";
 import { GUIDE_ACTION } from "./tool-guides.js";
 import { inNotice } from "../../core/notices.js";
@@ -16,7 +16,7 @@ import { fromJudged } from "../../adapters/agents/asks.js";
 import { SEND_COPY } from "./remote-agents.js";
 
 export const THREAD = "thread";
-/** A call where the chat starts no threads: no harness chat, a sub-agent's, or another machine's agents'. */
+/** A call where the chat starts no threads: no harness chat, a sub-agent's, or another person's machine's agents'. */
 export const THREAD_OFF = "Not run: threads are started by a harness chat's own agent, and this is none.";
 /** A call made after the person switched the tool off for the chat. */
 export const THREAD_SWITCHED_OFF = "Not run: the person switched the thread tool off for this chat. Do the work here, or say in your answer which thread you would have started and why.";
@@ -85,10 +85,11 @@ export const THREAD_TOOL_THERE = Object.freeze({
  * starts threads at all, whether its `loop.tools` switch leaves the tool on now, the folder a start would ask for, and
  * why one would be refused whatever the person answers; and, for a start outside any turn (`folderYesOf`), what the
  * chat's mode and rules answer its agent's calls now (`judge`) and its mode (`mode`); a thread the person starts
- * themselves (`child`, app/threads.js).
+ * themselves (`child`, app/threads.js); how deep a chat that another of their machines started stands (`theirDepth`).
  * @typedef {{ start: (chain: string, input: import("../threads.js").ThreadStart, ctx: import("../threads.js").ThreadCtx) => Promise<import("../threads.js").ThreadStarted>,
  *   child?: (chain: string, input: { title?: unknown, tell?: boolean }) => Promise<{ id: string, title: string, model: string, effort: string | null, folder: string }>,
  *   starts: (chain: string) => boolean, on: (chain: string) => boolean, asks?: (chain: string, input: import("../threads.js").ThreadStart) => import("../threads.js").ThreadFolder | null,
+ *   theirDepth?: (chain: string) => number | null,
  *   refusal?: (chain: string, input: import("../threads.js").ThreadStart) => Promise<string | null>,
  *   machines?: (chain: string, input: any) => Promise<string>,
  *   move?: (chain: string, input: { machine?: unknown, branch?: unknown }) => Promise<import("../move-offer.js").MoveOffer>,

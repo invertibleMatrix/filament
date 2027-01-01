@@ -34,7 +34,7 @@ export function chatMenu(chat: Chat, acts: Acts, { title = false, silent = false
   const about = acts.about(chat);
   const ask = (what: string) => () => acts.ask(what, chat.key);
   const all: Told[] = chatMenuItems(
-    { has: true, pinned: chat.pinned, archived: chat.archived, thread: chat.thread, live: chat.running, away: about.away, viewOnly: about.viewOnly },
+    { has: true, pinned: chat.pinned, archived: chat.archived, thread: chat.thread || about.led, live: chat.running, away: about.away, viewOnly: about.viewOnly },
     {
       pin: (on) => acts.pin(chat.key, on), rename: ask("rename"), archive: () => acts.archive(chat.key), unarchive: ask("unarchive"),
       markUnread: () => acts.unread(chat.key), detach: ask("detach"),

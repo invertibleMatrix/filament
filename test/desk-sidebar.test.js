@@ -13,7 +13,7 @@ import { withThreads } from "../src/ui/harness/lib/now.js";
 import { ICONS } from "../src/ui/harness/lib/icons.js";
 import { MACHINE_COLORS, MACHINE_ICONS, awayWords, deskLed, deskListKey, deskRoute, deskRowsIn, deskShows, readDesk, shortNames } from "../src/ui/harness/lib/desk.js";
 import { followLeads, kinOf, mergeKey, NO_KIN } from "../src/ui/rules/family.js";
-import { deskProjects, ownKeysOf } from "../src/ui/rules/lists.js";
+import { deskProjects, ownKeysOf, stateOf } from "../src/ui/rules/lists.js";
 import { deskGroups, deskMarks } from "../src/ui/rules/now.js";
 import { appSource, harnessCss } from "./helpers/page-source.js";
 
@@ -325,6 +325,12 @@ describe("lib/desk.js: what the app tells, read", () => {
     assert.deepEqual([...kin.twins].map(([id, c]) => [id, c.title]), [["far", d?.machines[1].recent.find((c) => c.there.chain === "l5")?.title]]);
     assert.equal(kinOf(null, own, () => true), NO_KIN);
     assert.equal(kinOf(readDesk(told()), [{ id: "a" }], () => true), NO_KIN, "no thread apart: nothing joined");
+  });
+
+  test("stateOf: a stand-in whose thread runs on a machine that is not told of stands as it says the thread does", () => {
+    const on = (/** @type {string} */ state) => /** @type {any} */ ({ key: "m:a/chat:f", runsOn: { machine: { id: "b" }, chat: "l", state }, unread: true });
+    assert.deepEqual(["asks", "works", "rests", "away", "ended"].map((state) => stateOf(on(state), new Map())), ["needs", "works", "unread", "unread", "unread"]);
+    assert.equal(stateOf(on("works"), new Map([["m:a/chat:f", /** @type {const} */ ("needs")]])), "needs", "its row in Now goes before");
   });
 
   // (fails before: yes — the review of 12-25: whichever machine was read last had it)

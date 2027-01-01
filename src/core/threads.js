@@ -38,6 +38,18 @@ export function threadDepth(fromOf, id) {
 }
 
 /**
+ * How many levels of threads deep a chat another machine's agents started stands by their lead there (`agentLead.depth`,
+ * http/admin/remote.js `leadRefusal`): at the deepest where their Filament does not say, so it starts none; 0 for any
+ * other chat. Counted on top of its own links here: threads go as deep over machines as on one.
+ * @param {{ agentDevice?: unknown, agentLead?: { chat?: unknown, depth?: unknown } | null } | null | undefined} m  the chat's meta
+ */
+export function depthThere(m) {
+  if (typeof m?.agentDevice !== "string") return 0;
+  const depth = Number(m.agentLead?.depth);
+  return typeof m.agentLead?.chat === "string" && Number.isInteger(depth) && depth > 0 ? depth : THREAD_LIMITS.depth;
+}
+
+/**
  * The chat a thread goes with wherever it goes: the one all of its starters are threads of, itself for one that is none.
  * @param {(id: string) => string | null} fromOf  the chat each is a thread of @param {string} id
  */
@@ -50,15 +62,16 @@ export function threadLead(fromOf, id) {
 
 /**
  * How many levels of threads stand under a chat, walked down its links (`startedOf`, the threads of each): 0 for one
- * with none, 1 where its threads have none of their own. A loop counts as deeper than threads go.
- * @param {(id: string) => readonly string[]} startedOf @param {string} id
+ * with none, 1 where its threads have none of their own. A loop counts as deeper than threads go. `there`: how many
+ * stand under one on the other machine it runs on.
+ * @param {(id: string) => readonly string[]} startedOf @param {string} id @param {(id: string) => number} [there]
  */
-export function threadHeight(startedOf, id, passed = new Set([id])) {
-  let most = 0;
+export function threadHeight(startedOf, id, there = () => 0, passed = new Set([id])) {
+  let most = there(id);
   for (const t of startedOf(id)) {
     if (passed.has(t)) return Infinity;
     passed.add(t);
-    most = Math.max(most, 1 + threadHeight(startedOf, t, passed));
+    most = Math.max(most, 1 + threadHeight(startedOf, t, there, passed));
   }
   return most;
 }
@@ -128,7 +141,7 @@ export function attachProblem(a, id, lead) {
     if (up === id) return "its new lead is a thread under it";
     passed.add(up);
   }
-  const under = threadHeight((x) => a.threadsOf(x).started, id);
+  const under = threadHeight((x) => a.threadsOf(x).started, id, (x) => Number(a.metaOf?.(x, ["remoteThread"])?.remoteThread?.under?.levels) || 0);
   const deep = threadDepth(fromOf, lead) + 1 + under;
   if (!Number.isFinite(deep)) return "the links above its new lead or under it loop back";
   if (deep > THREAD_LIMITS.depth) return `threads go ${THREAD_LIMITS.depth} levels deep: under its new lead, it${under ? " and its threads" : ""} would go ${deep}`;

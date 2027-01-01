@@ -59,12 +59,13 @@ export function workingWords(holder) {
  * A chat another machine's agents started here (the remote-agents plan's s-ui), as its sidebar row and its header say
  * it, from the sessions list's `fromAgents`: whose agents — "From MacBook's agents", "From another machine's agents"
  * once this machine keeps no name of them —; started as the thread of a chat there (`lead`), whose: "Thread of Build
- * the login flow on MacBook". Nothing for any other chat.
- * @param {{ fromAgents?: { name: string | null, lead?: { chat: string, title: string } } | null } | null | undefined} s
+ * the login flow on MacBook". Nothing for any other chat, nor for a thread one of theirs started beside itself, which is
+ * that chat's (`threadOfWords`).
+ * @param {{ threadOf?: string | null, fromAgents?: { name: string | null, lead?: { chat: string, title: string } } | null } | null | undefined} s
  */
 export function fromAgentsWords(s) {
   const f = s?.fromAgents;
-  if (!f) return "";
+  if (!f || (s.threadOf && !f.lead)) return "";
   if (f.lead) return `Thread of ${f.lead.title || "a chat"} on ${f.name || "another machine"}`;
   return `From ${f.name ? possessive(f.name) : "another machine's"} agents`;
 }

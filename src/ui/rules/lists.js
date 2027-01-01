@@ -259,11 +259,14 @@ export function joinLists({ own, home, pins, projectOf, placed, each = null }) {
 }
 
 /** The chats of the machines' that wait on you or work, by key (now.js `deskMarks`). @typedef {ReadonlyMap<string, "needs" | "works">} Marks */
+/** A stand-in's state (app/remote-threads.js `StandInState`) that its row is marked by. @type {Readonly<Record<string, "needs" | "works">>} */
+const STANDS = Object.freeze({ asks: "needs", works: "works" });
 /**
  * How a chat there stands, as its row's mark says it: waiting on you or at work, its last run failed, or finished since
- * you looked; "" at rest. @param {Chat} c @param {Marks} marks @returns {"needs" | "works" | "failed" | "unread" | ""}
+ * you looked; "" at rest. A stand-in, of a thread on a machine that is not among these, stands as it says the thread does.
+ * @param {Chat} c @param {Marks} marks @returns {"needs" | "works" | "failed" | "unread" | ""}
  */
-export const stateOf = (c, marks) => marks.get(c.key) || (c.last?.failed ? "failed" : c.unread ? "unread" : "");
+export const stateOf = (c, marks) => marks.get(c.key) || STANDS[c.runsOn?.state || ""] || (c.last?.failed ? "failed" : c.unread ? "unread" : "");
 /** Whether a thread there finished and was seen, so it stands behind its lead's finished line; one with no turn yet does not. @param {Chat} c @param {Marks} marks */
 export const isSettled = (c, marks) => !c.fresh && !stateOf(c, marks);
 
