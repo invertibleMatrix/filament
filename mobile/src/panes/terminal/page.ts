@@ -40,6 +40,8 @@ export type PageSaid = {
 };
 
 export const LETTERS = { least: 9, first: 13, most: 22 };
+/** About what fits in a place of that size, before a page has measured it: a shell begins in its own width, or its first line breaks. */
+export const cellsIn = (width: number, height: number, letters: number) => ({ cols: Math.floor((width - 12) / (letters * 0.602)), rows: Math.floor(height / (letters * 1.3)) });
 /** The sixteen colors a program names, as the desktop draws them (harness.css `--color-terminal-*`). */
 const INKS = {
   dark: ["#363636", "#ff5c5c", "#46bf72", "#ff8a30", "#4099ff", "#7b5ce5", "#42c8c8", "#adadad", "#747474", "#ff9999", "#87d9a4", "#ffb26b", "#80beff", "#a888f2", "#8ee5e5", "#f8f8f8"],
@@ -63,7 +65,7 @@ const REST_MS = 140;
 const HOLD_MS = 450;
 
 const SCRIPT = `(function(){
-var box=document.getElementById("box"),pick=document.getElementById("pick"),letters=${LETTERS.first},mine=false,theirs=null,sent="",mute=0,modes="";
+var box=document.getElementById("box"),pick=document.getElementById("pick"),letters=${LETTERS.first},mine=false,theirs=null,sent="",mute=0,modes="",ends=false;
 function say(m){webkit.messageHandlers.filament.postMessage(JSON.stringify(m))}
 var term=new Terminal({fontFamily:"ui-monospace, Menlo, monospace",fontSize:letters,scrollback:4000,theme:LOOK,cursorBlink:false,cursorInactiveStyle:"block"});
 term.open(box);
@@ -82,16 +84,18 @@ function lay(){
     term.options.fontSize=letters;
     var c=Math.floor(w/cell().width),r=Math.floor(h/cell().height);
     if(!(c>=${LEAST.cols}&&r>=${LEAST.rows}))return;
-    grid(c,r);box.scrollLeft=0;
+    grid(c,r);box.scrollLeft=0;term.element.style.marginTop="";
     if(sent!==c+"x"+r){sent=c+"x"+r;say({size:[c,r]})}
   }else if(theirs){
     term.options.fontSize=letters;
-    var whole=cell().width*theirs[0];
-    if(whole>w)term.options.fontSize=Math.max(${LETTERS.least},Math.floor(letters*w/whole*2)/2);
+    var by=Math.min(w/cell().width/theirs[0],h/cell().height/theirs[1]);
+    if(by<1)term.options.fontSize=Math.max(${LETTERS.least},Math.floor(letters*by*2)/2);
     grid(theirs[0],theirs[1]);
+    // One that is still taller shows its end.
+    term.element.style.marginTop=Math.min(0,h-cell().height*theirs[1])+"px";
   }
 }
-var rest;new ResizeObserver(function(){clearTimeout(rest);rest=setTimeout(lay,${REST_MS})}).observe(box);
+var rest;new ResizeObserver(function(){if(ends)pick.scrollTop=pick.scrollHeight;clearTimeout(rest);rest=setTimeout(lay,${REST_MS})}).observe(box);
 function told(m){
   if(m.out!==undefined)term.write(m.out);
   else if(m.back!==undefined){mute++;term.write(m.back,function(){mute--})}
@@ -115,9 +119,10 @@ function text(from,many){
   return all.join("\\n").replace(/\\s+$/,"");
 }
 function choose(on){
-  if(on){pick.textContent=text(0,term.buffer.active.length);pick.style.display="block";pick.scrollTop=pick.scrollHeight}
-  else{getSelection().removeAllRanges();pick.style.display="none";pick.textContent=""}
+  if(on){pick.textContent=text(0,term.buffer.active.length);pick.style.display="block";pick.scrollTop=pick.scrollHeight;ends=true}
+  else{ends=false;getSelection().removeAllRanges();pick.style.display="none";pick.textContent=""}
 }
+pick.addEventListener("touchstart",function(){ends=false},{passive:true});
 // A finger scrolls as a wheel does: the lines behind, a pager's page, or what a program does with a wheel.
 var at=null,held,speed=0,frame;
 function wheel(dy,x,y){term.element.querySelector(".xterm-screen").dispatchEvent(new WheelEvent("wheel",{deltaY:dy,deltaMode:0,clientX:x,clientY:y,bubbles:true,cancelable:true}))}

@@ -109,7 +109,7 @@ it("opens one in the chat's folder where there is none, in the phone's own size"
   expect(screen.getByText(/^No terminal is open on /)).toBeTruthy();
   await press(screen, "Open one in shop");
   await pass(300);
-  expect(there.did().map(({ ask, body }) => [ask, body])).toEqual([["POST /terminal", { cwd: "C:/work/shop", cols: 80, rows: 24 }]]);
+  expect(there.did().map(({ ask, body }) => [ask, body])).toEqual([["POST /terminal", { cwd: "C:/work/shop", cols: expect.any(Number), rows: expect.any(Number) }]]);
   await live();
   expect(mockTold).toContainEqual({ mine: true });
   await says({ size: [48, 30] });

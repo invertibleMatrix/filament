@@ -2,7 +2,7 @@
 // it has not in a row over it. Each runs on over there when this is left, and is closed by the person alone.
 import * as Clipboard from "expo-clipboard";
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
-import { ScrollView, StyleSheet, View } from "react-native";
+import { ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -25,7 +25,7 @@ import { useToast } from "../../parts/Toast";
 import { useStore } from "../../store/store";
 import { ROW, Typing, type Field, type Keyboard, type RowKey } from "../keyboard/Typing";
 import { keyBytes, pasteBytes, runsOf, typedBytes } from "./keys";
-import { engineOf, LETTERS, lookOf, pageOf, type Engine } from "./page";
+import { cellsIn, engineOf, LETTERS, lookOf, pageOf, type Engine } from "./page";
 import { createTerminal, type Row } from "./terminal";
 import { namesOf, useTerminals } from "./terminals";
 
@@ -37,13 +37,16 @@ const KEYS: readonly RowKey[] = [
 ];
 /** Always the same one, and no prose: the keyboard mends nothing in it. */
 const FIELD: Field = { kind: "", n: 0 };
+/** What its name and its buttons take. */
+const HEAD = 52;
 /** How large its letters are, until the app is begun anew. */
 let letters = LETTERS.first;
 
 export function TerminalPage({ place: { machine, chain } }: { place: Place }) {
   const { c } = useLook();
   const { chats, wire } = useMine();
-  const { top } = useSafeAreaInsets();
+  const { top, bottom } = useSafeAreaInsets();
+  const { width, height } = useWindowDimensions();
   const { close } = useDeep();
   const { open } = useSheet();
   const menu = useMenu();
@@ -58,7 +61,7 @@ export function TerminalPage({ place: { machine, chain } }: { place: Place }) {
   const folder = chats.at(chatKey(machine, chain))?.folder() ?? "";
   const [picked, pick] = useState("");
   const [opens, setOpens] = useState(false);
-  /** The ones this phone opened are its size from the start. */
+  /** The ones in this phone's size, those it opened from the start. */
   const own = useRef(new Set<string>());
   const names = useMemo(() => namesOf(rows ?? []), [rows]);
   const row = rows?.find(({ id }) => id === picked) ?? rows?.at(-1);
@@ -68,7 +71,7 @@ export function TerminalPage({ place: { machine, chain } }: { place: Place }) {
     if (!folder) return say("Choose the chat's folder first: the terminal works there");
     setOpens(true);
     try {
-      const made = await does.open(folder);
+      const made = await does.open(folder, cellsIn(width, height - top - bottom - HEAD - ROW, letters));
       own.current.add(made.id);
       pick(made.id);
     } catch (why) {
@@ -119,7 +122,7 @@ export function TerminalPage({ place: { machine, chain } }: { place: Place }) {
           </ScrollView>
         </View>
       ) : null}
-      {row ? <Shown key={row.id} ref={shows} machine={machine} row={row} name={name} mine={own.current.has(row.id)} onEnd={() => end({ ...row, exited: true }, name)} onCopy={(text) => acts.copy(text, "What it shows")} /> : (
+      {row ? <Shown key={row.id} ref={shows} machine={machine} row={row} name={name} own={own.current} onEnd={() => end({ ...row, exited: true }, name)} onCopy={(text) => acts.copy(text, "What it shows")} /> : (
         <View style={styles.none} accessibilityLiveRegion="polite">
           {not ? <Words tone="l2" line={22} style={styles.middle}>{not}</Words>
             : rows ? (
@@ -136,7 +139,7 @@ export function TerminalPage({ place: { machine, chain } }: { place: Place }) {
 }
 
 type Shows = { paste: () => Promise<void>; choose: () => void; read: () => void; letters: () => void };
-function Shown({ machine, row, name, mine, onEnd, onCopy, ref }: { machine: string; row: Row; name: string; mine: boolean; onEnd: () => void; onCopy: (text: string) => void; ref: Ref<Shows> }) {
+function Shown({ machine, row, name, own, onEnd, onCopy, ref }: { machine: string; row: Row; name: string; own: Set<string>; onEnd: () => void; onCopy: (text: string) => void; ref: Ref<Shows> }) {
   const { c, dark } = useLook();
   const { wire } = useMine();
   const { bottom } = useSafeAreaInsets();
@@ -155,10 +158,11 @@ function Shown({ machine, row, name, mine, onEnd, onCopy, ref }: { machine: stri
   const copied = useRef(onCopy);
   copied.current = onCopy;
   const [terminal] = useState(() => createTerminal({
-    id: row.id, mine, line: () => wire.at(machine), tell: (words) => void view.current?.tell(words).catch(() => {}),
+    id: row.id, mine: own.has(row.id), line: () => wire.at(machine), tell: (words) => void view.current?.tell(words).catch(() => {}),
     ears: { tap: () => keyboard.current?.show(), hold: (at) => held.current(at), read: (text) => copied.current(text) },
   }));
   const now = useStore(terminal.now, (now) => now);
+  useEffect(() => void (now.mine ? own.add(row.id) : own.delete(row.id)), [now.mine, own, row.id]);
   const read = () => {
     const line = wire.at(machine);
     if (!line) return setMade({ engine: null, why: "Its computer is not known to this phone any more." });
@@ -183,7 +187,7 @@ function Shown({ machine, row, name, mine, onEnd, onCopy, ref }: { machine: stri
     const put = () => void terminal.write(pasteBytes(text, now));
     const runs = runsOf(text, now);
     if (!runs) return put();
-    open(<SureSheet title={`Paste ${runs} lines?`} sub={name} read={async () => "Each line runs as it lands, one after another."} yes="Paste" icon="clipboardPaste" onYes={put} />);
+    open(<SureSheet title={`Paste ${runs} lines?`} sub={name} read={async () => "Each line runs as it lands, one after another."} yes="Paste" no="Don’t paste" icon="clipboardPaste" onYes={put} />);
   };
   const choose = (on: boolean) => {
     setChooses(on);

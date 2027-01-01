@@ -31,8 +31,8 @@ export function useTerminals(machine: string, looks: boolean) {
   }, [look, looks]);
   return {
     ...now, look,
-    open: async (cwd: string): Promise<Row> => {
-      const { said } = await send(machine, "/terminal", { method: "POST", body: { cwd, cols: 80, rows: 24 } });
+    open: async (cwd: string, size: { cols: number; rows: number }): Promise<Row> => {
+      const { said } = await send(machine, "/terminal", { method: "POST", body: { cwd, ...size } });
       round.current++;
       setNow(({ rows }) => ({ rows: [...(rows ?? []), said.terminal], why: "" }));
       return said.terminal;
