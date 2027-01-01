@@ -1,15 +1,16 @@
-// Over the box, for the whole chat: what its agents made and what they looked at, each a button with how many, and the
-// list it opens. What is taken off a list stays in the chat, and is put back from what was cleared. Which are there, in
+// Over the box, for the whole chat: its browser while an agent works in it or a page stands open there, and what its
+// agents made and what they looked at, each a button with how many, and the list it opens. What is taken off a list stays in the chat, and is put back from what was cleared. Which are there, in
 // what order and words, is the desktop's (lib/seen-words.js, conversation/seen-line.js).
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Image, StyleSheet, View } from "react-native";
+import { browserLineOf, usingWords } from "../../../src/ui/harness/lib/browser-words.js";
 import { markOf } from "../../../src/ui/harness/lib/artifacts.js";
 import { chatTagWords, firstLine } from "../../../src/ui/harness/lib/labels.js";
 import { clears, count, countOf, countWords, emptyWords, goneWords, madeKind, madeName, newestFirst, newsOf, putsBack, sees, standingOf, type LookedAt, type MadeArtifact, type MadePicture, type Mark, type Which } from "../../../src/ui/harness/lib/seen-words.js";
-import { useAge, useLists } from "../chats/desk";
+import { useAge, useDesk, useLists } from "../chats/desk";
 import { Icon } from "../look/Icon";
 import { useColors } from "../look/Look";
-import { Tile } from "../look/Mark";
+import { Arc, Tile } from "../look/Mark";
 import type { IconName } from "../look/shapes";
 import { digits, Words } from "../look/Words";
 import { useMine } from "../machines/mine";
@@ -30,20 +31,31 @@ const useMadeLists = () => {
   return useStore(chat.beside.now, (now) => now.seen) ?? NONE;
 };
 
-/** The two buttons. Neither is there for a chat that made nothing and looked at nothing. */
+/** The buttons. None is there for a chat that made nothing, looked at nothing and opened no page. */
 export function Seen() {
   const c = useColors();
   const here = useHere();
+  const { acts } = useLists();
+  const running = useDesk((desk) => !!desk.chats[here.key]?.running);
+  const use = useStore(here.chat.beside.now, (now) => now.browser);
+  const line = browserLineOf(use, running, Date.now());
+  const browses = !here.viewOnly && !!use?.available && (!!line || use.tabs > 0);
   const { open } = useSheet();
   const lists = useMadeLists();
   const made = standingOf(lists.made).standing.length;
   const looked = standingOf(lists.looked).standing;
   const news = newsOf(lists).length > 0;
-  if (!lists.made.length && !lists.looked.length) return null;
+  if (!lists.made.length && !lists.looked.length && !browses) return null;
   // A sheet stands outside the chat's page: it is given the chat.
   const show = (sheet: ReactNode) => () => open(<HereProvider value={here}>{sheet}</HereProvider>);
   return (
     <View style={styles.line}>
+      {browses ? (
+        <Chip label={line ? `Watch the browser live. ${usingWords(line)}` : "Browser"} onPress={() => acts.browser(here.chat.place)}>
+          {line ? <Arc size={15} color={c.teal} /> : <Icon name="globe" size={15} color={c.teal} />}
+          <Words size={13.5} weight={500} tone="l2">{line ? "Watch live" : "Browser"}</Words>
+        </Chip>
+      ) : null}
       {lists.made.length ? (
         <Chip label={`Made ${made}${news ? ", something new" : ""}`} onPress={show(<MadeSheet />)}>
           <Icon name="sparkles" size={15} color={c.purple} />

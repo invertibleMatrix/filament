@@ -17,7 +17,7 @@ const picturesIn = (rows: readonly Row[]) => rows.reduce((n, row) => n + (row.ki
 
 /** Asks the open chat's machine, while the chat is before the person, for what stands beside its words as that may have moved. It draws nothing. */
 export function Watch() {
-  const { chat, key } = useHere();
+  const { chat, key, viewOnly } = useHere();
   const { docs } = useMine();
   const { beside, gauge, now, place: { machine, chain }, weighing } = chat;
   const at = useDesk((desk) => desk.chats[key]?.at);
@@ -26,20 +26,23 @@ export function Watch() {
   useEffect(() => beside.look("agents", "commands", "goal", "place"), [at, beside, runs]);
   const shows = useStore(chat.rows, picturesIn);
   useEffect(() => beside.look("seen"), [at, beside, runs, shows]);
+  // A phone that may only look is shown no browser.
+  useEffect(() => { if (!viewOnly) beside.look("browser"); }, [at, beside, runs, viewOnly]);
   useEffect(() => { if (agents) beside.look("agents"); }, [agents, beside]);
   // What the chat has used is booked by the end of its turn.
   useEffect(() => { if (!runs) void docs(machine, settingsAt(chain)).ask(); }, [chain, docs, machine, runs]);
   useEffect(() => {
     const each = setInterval(() => {
-      const { agents, commands, switching } = beside.now.get();
+      const { agents, browser, commands, switching } = beside.now.get();
       const { rest } = now.get();
       if (agents?.subagents?.some((row: any) => row.status === "running")) beside.look("agents");
       if (gauge.get().streaming || commands?.length) beside.look("commands");
+      if (!viewOnly && (gauge.get().streaming || browser?.busy || browser?.tabs)) beside.look("browser");
       if (switching?.pending || switching?.move) beside.look("switching");
       if (rest.compacting || rest.agentTasks?.length) chat.again();
     }, EVERY_MS);
     return () => clearInterval(each);
-  }, [beside, chat, gauge, now]);
+  }, [beside, chat, gauge, now, viewOnly]);
   const hash = useStands(({ view }) => view.settings?.hash);
   // A turn that runs may follow a change of what the chat runs on, and one that ended may have done so to go on elsewhere.
   useEffect(() => beside.look("switching"), [at, beside, hash, runs]);

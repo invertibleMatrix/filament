@@ -27,6 +27,8 @@ export type Acts = {
   agent: (chat: Place, agent: string) => void;
   /** An artifact of a machine's, whole; `made`: where in which chat. */
   artifact: (machine: string, name: string, made?: Where) => void;
+  /** A chat's browser, live. */
+  browser: (chat: Place) => void;
   /** A drawing of a chat's, whole. */
   drawing: (made: Where, title: string) => void;
   /** `lifts`: its chat, which only read, may change files from here on. */

@@ -103,6 +103,12 @@ public final class FilamentTransportModule: Module {
       AsyncFunction("tell") { (view: PageView, words: String) in view.tell(words) }
     }
 
+    Constant("casts") { true }
+    View(CastView.self) {
+      Events("onShown", "onSeen", "onLost")
+      Prop("cast") { (view: CastView, key: String) in view.show(key) }
+    }
+
     Constant("notes") { true }
     AsyncFunction("mayTell") { (promise: Promise) in Notes.shared.may { promise.resolve($0) } }.runOnQueue(.main)
     AsyncFunction("askToTell") { (promise: Promise) in Notes.shared.ask { promise.resolve($0) } }.runOnQueue(.main)

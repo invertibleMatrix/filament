@@ -17,6 +17,7 @@ import { usePages } from "../move/Pages";
 import { AgentPage } from "../panes/agents/AgentPage";
 import { ArtifactPage } from "../panes/artifact/ArtifactPage";
 import { DrawingPage } from "../panes/artifact/DrawingPage";
+import { BrowserPage } from "../panes/browser/BrowserPage";
 import { useSheet } from "../parts/Sheet";
 import { useStore } from "../store/store";
 import { useToast } from "../parts/Toast";
@@ -171,6 +172,7 @@ export function Lists({ children }: { children: ReactNode }) {
       seen: (chat, agent) => run(agent ? doing.seeAgent(chat, agent) : doing.clear([chat])),
       agent: (chat, agent) => screen.current?.deep(<AgentPage key={agent} place={chat} agent={agent} />),
       artifact: (machine, name, made) => screen.current?.deep(<ArtifactPage machine={machine} name={name} made={made} />, true),
+      browser: (chat) => screen.current?.deep(<BrowserPage place={chat} />, true),
       drawing: (made, title) => screen.current?.deep(<DrawingPage made={made} title={title} />, true),
       answer: (ask, answer, lifts) => run(doing.answer(ask, answer, lifts)),
       always: (ask) => run(doing.always(ask)),

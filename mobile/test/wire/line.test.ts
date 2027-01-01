@@ -278,7 +278,7 @@ describe("cut off after any word", () => {
     make();
     await pass();
     const frames: number[] = [];
-    const cast = line.cast("a", { state() {}, frame: (frame) => frames.push(frame.seq), refused() {} });
+    const cast = line.cast("a", { state() {}, frame: (frame) => frames.push(frame.seq), field() {}, refused() {} }, { video: [], sharp: 1 });
     await pass();
     const { key } = now.play.took("cast")[0];
     now.play.say({ key, frame: { seq: 1 } });
@@ -293,6 +293,30 @@ describe("cut off after any word", () => {
     cast.stop();
     await pass();
     expect(now.play.took("stop")).toEqual([{ op: "stop", key }]);
+  });
+});
+
+describe("a live browser", () => {
+  it("is asked for as the phone takes it, says what was drawn and what takes writing, and begins again without a video", async () => {
+    make();
+    await pass();
+    const fields: string[] = [];
+    const cast = line.cast("a", { state() {}, frame() {}, field: (kind) => fields.push(kind), refused() {} }, { video: ["avc1.640033"], sharp: 3 });
+    await pass();
+    const { key } = now.play.took("cast")[0];
+    expect(key).toBe(cast.key);
+    now.play.say({ key, field: "email" });
+    now.play.say({ key, field: "" });
+    cast.seen(12);
+    cast.again([]);
+    now.play.cut();
+    await pass();
+    expect(fields).toEqual(["email", ""]);
+    expect(now.play.took("seen")).toEqual([{ op: "seen", key, seq: 12 }]);
+    // What it is asked for as the line comes back is what it came to.
+    const asked = now.play.took("cast");
+    expect(asked.length).toBeGreaterThan(1);
+    for (const one of asked) expect(one).toEqual({ op: "cast", key, chain: "a", video: [], sharp: 3, fields: true });
   });
 });
 

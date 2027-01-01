@@ -64,6 +64,24 @@ it("shows a button for each list that holds something, and none for a chat with 
   expect([!!button(/^Made 1, something new$/), !!button(/^Looked at 4 pictures$/)]).toEqual([true, true]);
 });
 
+it("leads to the chat's browser while an agent works in it or a page stands open", async () => {
+  await show(lists([]));
+  const says = async (said: object) => {
+    made.answers["/api/sessions/c/browser"] = { available: true, tabs: [], taken: false, droveAt: null, busy: null, last: null, ...said };
+    await act(async () => made.chat.beside.look("browser"));
+    await settle();
+  };
+  await says({});
+  expect(button(/rowser/)).toBeNull();
+  await says({ busy: { words: "Clicks Buy", at: 1, by: "Checker" }, droveAt: Date.now() });
+  await press(screen, "Watch the browser live. Checker is using it: Clicks Buy");
+  expect(drawn.browser).toHaveBeenCalledWith({ machine: "pc", chain: "c" });
+  await says({ tabs: [{ id: "t1" }] });
+  expect(button(/^Browser$/)).toBeTruthy();
+  await says({ available: false, tabs: [{ id: "t1" }] });
+  expect(button(/^Browser$/)).toBeNull();
+});
+
 it("lists what was made, and says to its machine once that the new of it was seen", async () => {
   await show(lists([doc("Belt plan", 2, { fresh: true }), thing("difficulty_curve", 1)]));
   await press(screen, /^Made 2/);

@@ -2,6 +2,7 @@
 // it, the commands they left running, its goal, where it works in git, what it made and looked at, and a change of its
 // model that its turn may follow.
 // What cannot be read stands as it last did.
+import { useOf, type BrowserUse } from "../../../src/ui/harness/lib/browser-use.js";
 import type { Lists, Mark } from "../../../src/ui/harness/lib/seen-words.js";
 import type { SwitchState } from "../../../src/ui/harness/lib/switch-ask.js";
 import { createStore, steady, type Reads } from "../store/store";
@@ -15,10 +16,12 @@ export type Beside = {
   place: any;
   /** What its agents made and what they looked at, over all of its turns. */
   seen: Lists | null;
+  /** What its agents do with its browser, and how many pages stand open in it; null where it has none this phone sees. */
+  browser: (BrowserUse & { tabs: number }) | null;
   /** What its turn runs on, the change it may follow, and the move to another agent that it ends for; null where no turn runs and none is owed. */
   switching: SwitchState | null;
 };
-export type Part = "agents" | "commands" | "goal" | "place" | "seen" | "switching";
+export type Part = "agents" | "commands" | "goal" | "place" | "seen" | "browser" | "switching";
 
 /** The machine's word for it as the desktop's page keeps it. A move stands from the step its turn ends at until the next one began there. */
 const switchingOf = (said: any): SwitchState | null => said && {
@@ -27,7 +30,7 @@ const switchingOf = (said: any): SwitchState | null => said && {
 };
 
 export function createBeside({ ask, chain, folder }: { ask: (path: string) => Promise<any>; chain: string; folder: () => string }) {
-  const now = createStore<Beside>({ agents: null, agentsAt: 0, commands: null, goal: null, place: null, seen: null, switching: null });
+  const now = createStore<Beside>({ agents: null, agentsAt: 0, commands: null, goal: null, place: null, seen: null, browser: null, switching: null });
   /** How often the person marked its lists, how many of those marks are on their way, and whether a reading was missed for them. */
   const marks = { n: 0, out: 0, missed: false };
   const root = `/api/sessions/${encodeURIComponent(chain)}`;
@@ -35,6 +38,10 @@ export function createBeside({ ask, chain, folder }: { ask: (path: string) => Pr
     agents: async () => ({ agents: await ask(`${root}/subagents`), agentsAt: Date.now() }),
     commands: async () => ({ commands: (await ask(`${root}/commands`))?.commands ?? [] }),
     goal: async () => ({ goal: (await ask(`${root}/goal`))?.goal ?? null }),
+    async browser() {
+      const said = await ask(`${root}/browser`);
+      return { browser: { ...useOf(said), tabs: said?.tabs?.length ?? 0 } };
+    },
     switching: async () => ({ switching: switchingOf((await ask(`${root}/switch`))?.switch) }),
     async seen() {
       const { n, out } = marks;

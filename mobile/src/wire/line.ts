@@ -61,7 +61,10 @@ export type News = { version: string; whole: boolean; rows: ({ id: string } & Re
 export type FeedEars = { news: (news: News) => void; none: () => void };
 export type CastEars = {
   state: (at: { on: boolean; tab: string | null; why?: string }) => void;
+  /** Told where the phone draws none by itself (`CastView`). */
   frame: (frame: { tab: string; seq: number; data: string; width: number; height: number; way?: string }) => void;
+  /** After a press of this phone's: the kind of field that takes what is written now, "" for none. */
+  field: (kind: string) => void;
   refused: (why: string) => void;
 };
 /** `carries`: files whose bytes the body carries (`Ask`). `head`: a good answer is over with its head. */
@@ -491,19 +494,33 @@ export function createLine(transport: Transport, first: Machine, tab: string, to
       });
     },
     /** A chat's browser as it is painted there. `input` is the person's click or key: one that finds no line is dropped. */
-    cast(chain: string, ears: CastEars) {
+    /** A chat's browser, live. `video`: what it may come as a video in; `sharp`: how many times finer than the page's points. */
+    cast(chain: string, ears: CastEars, { video, sharp }: { video: readonly string[]; sharp: number }) {
       const key = name();
       let times = 0;
+      let takes = video;
+      const ask = () => ({ op: "cast", key, chain, video: takes, sharp, fields: true });
       const stop = begin(key, {
-        ask: () => ({ op: "cast", key, chain }),
+        ask,
         hear(said) {
           if (said.frame) ears.frame(said.frame);
           else if (said.cast) ears.state(said.cast);
+          else if (typeof said.field === "string") ears.field(said.field);
           else if (said.refused) ears.refused(String(said.refused));
           else if (said.failed) retry(key, times++);
         },
       });
-      return { stop, input: (input: Record<string, unknown>) => say({ op: "input", key, input }) };
+      return {
+        key, stop,
+        input: (input: Record<string, unknown>) => say({ op: "input", key, input }),
+        /** The piece of a video that was drawn last. */
+        seen: (seq: number) => say({ op: "seen", key, seq }),
+        /** From its beginning, and as `video` from here on where it is given. */
+        again(video = takes) {
+          takes = video;
+          say(ask());
+        },
+      };
     },
     request,
     page,

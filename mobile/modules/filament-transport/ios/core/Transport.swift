@@ -446,7 +446,7 @@ final class Transport {
         going[id] = line.open(request, of: machine) { [weak self] said in
           switch said {
           case .open: self?.heard(["id": id, "open": true])
-          case .text(let text): self?.heard(["id": id, "text": text])
+          case .text(let text): if !Casts.shared.take(text) { self?.heard(["id": id, "text": text]) }
           case .end(let reason, let status):
             self?.going[id] = nil
             self?.heard(["id": id, "end": reason, "status": status])

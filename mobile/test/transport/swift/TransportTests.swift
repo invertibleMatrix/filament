@@ -1,6 +1,7 @@
 // The connection's iPhone core, against the test machine beside (../host.mjs): what jvm/TransportTest.kt asks of
 // Android's, asked again, as the system's own connections behave otherwise. swift.mjs runs it on a Mac.
 import CryptoKit
+import VideoToolbox
 import XCTest
 
 @testable import FilamentTransport
@@ -413,6 +414,83 @@ final class TransportTests: XCTestCase {
     XCTAssertEqual(try answer("/api/say?status=409&body=over").status, 409)
     _ = try phone.keep(machine, ["https://127.0.0.1:1"], nil)
     XCTAssertEqual(why { _ = try answer("/api/echo") }, "unreachable")
+  }
+
+  /// A frame as a machine writes one.
+  private func frame(_ seq: Int, _ data: Data = Data([1]), key: Bool? = nil, of cast: String = "r-9") -> String {
+    let way = key.map { "\"way\":\"video\",\"key\":\($0),\"codec\":\"avc1.640033\"" } ?? "\"way\":\"screencast\""
+    return "{\"key\":\"\(cast)\",\"frame\":{\"tab\":\"t1\",\"seq\":\(seq),\"data\":\"\(data.base64EncodedString())\",\"width\":1280,\"height\":800,\(way)}}"
+  }
+
+  func testAFrameGoesToWhatShowsItsCastAndToNobodyElse() throws {
+    let casts = Casts()
+    var drew: [Int] = []
+    XCTAssertFalse(casts.take("{\"key\":\"r-9\",\"cast\":{\"on\":true}}"))
+    XCTAssertFalse(casts.take("{\"key\":\"r-1\",\"data\":{\"x\":\"y\",\"frame\":{\"tab\":\"t1\"}}}"), "A run's own event")
+    // A page at rest sends one: it waits for its view, and a video from the piece it can begin at.
+    for one in [frame(1), frame(2)] { XCTAssertTrue(casts.take(one)) }
+    casts.show("r-9") { drew.append($0.seq) }
+    XCTAssertEqual(drew, [2])
+    XCTAssertTrue(casts.take(frame(3)))
+    XCTAssertTrue(casts.take(frame(4, of: "r-10")))
+    casts.leave("r-9")
+    XCTAssertTrue(casts.take(frame(5)))
+    casts.show("r-9") { drew.append($0.seq) }
+    XCTAssertEqual(drew, [2, 3], "What came once it was left is nobody's")
+    let film = Casts()
+    for one in [frame(1, key: false), frame(2, key: true), frame(3, key: false)] { _ = film.take(one) }
+    var pieces: [CastFrame] = []
+    film.show("r-9") { pieces.append($0) }
+    XCTAssertEqual(pieces.map { "\($0.seq) \($0.film) \($0.key)" }, ["2 true true", "3 true false"])
+    XCTAssertEqual([pieces[0].width, pieces[0].height], [1280, 800])
+  }
+
+  func testAVideoIsMadeReadyForThePhonesDecoder() throws {
+    XCTAssertEqual(Film.units(Data([0, 0, 0, 1, 9, 16, 0, 0, 1, 103, 7, 0, 0, 0, 1, 101, 0, 0, 3, 1])).map { [UInt8]($0) }, [[9, 16], [103, 7], [101, 0, 0, 3, 1]])
+    XCTAssertEqual(Film.units(Data()), [])
+    // A real video, as this Mac makes one: put the way the machine sends it, and read back whole.
+    var session: VTCompressionSession?
+    VTCompressionSessionCreate(allocator: nil, width: 320, height: 200, codecType: kCMVideoCodecType_H264, encoderSpecification: nil, imageBufferAttributes: nil, compressedDataAllocator: nil, outputCallback: nil, refcon: nil, compressionSessionOut: &session)
+    var image: CVPixelBuffer?
+    CVPixelBufferCreate(nil, 320, 200, kCVPixelFormatType_32BGRA, [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &image)
+    var sent: [(Bool, Data)] = []
+    for at in 0..<3 {
+      VTCompressionSessionEncodeFrame(session!, imageBuffer: image!, presentationTimeStamp: CMTime(value: Int64(at), timescale: 30), duration: .invalid, frameProperties: nil, infoFlagsOut: nil) { _, _, sample in
+        guard let sample, let block = CMSampleBufferGetDataBuffer(sample) else { return }
+        var bytes = [UInt8](repeating: 0, count: CMBlockBufferGetDataLength(block))
+        CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: bytes.count, destination: &bytes)
+        var out = Data()
+        if at == 0 {
+          for set in 0..<2 {
+            var of: UnsafePointer<UInt8>?
+            var size = 0
+            CMVideoFormatDescriptionGetH264ParameterSetAtIndex(CMSampleBufferGetFormatDescription(sample)!, parameterSetIndex: set, parameterSetPointerOut: &of, parameterSetSizeOut: &size, parameterSetCountOut: nil, nalUnitHeaderLengthOut: nil)
+            out += Data([0, 0, 0, 1]) + Data(bytes: of!, count: size)
+          }
+        }
+        var from = 0
+        while from < bytes.count {
+          let size = bytes[from..<from + 4].reduce(0) { $0 << 8 | Int($1) }
+          out += Data([0, 0, 0, 1]) + Data(bytes[from + 4..<from + 4 + size])
+          from += 4 + size
+        }
+        sent.append((at == 0, out))
+      }
+    }
+    VTCompressionSessionCompleteFrames(session!, untilPresentationTimeStamp: .invalid)
+    XCTAssertEqual(sent.count, 3)
+    var film = Film()
+    XCTAssertNil(film.sample(CastFrame(frame(9, sent[1].1, key: false))!), "Nothing it builds on came")
+    let ready = sent.enumerated().compactMap { at, piece in film.sample(CastFrame(frame(at, piece.1, key: piece.0))!) }
+    XCTAssertEqual(ready.count, 3)
+    let size = CMVideoFormatDescriptionGetDimensions(film.format!)
+    XCTAssertEqual([size.width, size.height], [320, 200])
+    var decoder: VTDecompressionSession?
+    VTDecompressionSessionCreate(allocator: nil, formatDescription: film.format!, decoderSpecification: nil, imageBufferAttributes: nil, outputCallback: nil, decompressionSessionOut: &decoder)
+    var drawn = 0
+    for sample in ready { VTDecompressionSessionDecodeFrame(decoder!, sampleBuffer: sample, flags: [], infoFlagsOut: nil) { status, _, image, _, _ in if status == noErr, image != nil { drawn += 1 } } }
+    VTDecompressionSessionWaitForAsynchronousFrames(decoder!)
+    XCTAssertEqual(drawn, 3)
   }
 
   func testATokenMovedToAnotherMachinesRowOpensNothing() throws {

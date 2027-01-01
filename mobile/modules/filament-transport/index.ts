@@ -64,6 +64,8 @@ export type Transport = {
   lines?: boolean;
   /** Whether it shows the pages a machine's agents made (`page`, `PageView`). */
   pages?: boolean;
+  /** Whether it draws a chat's browser as it comes (`CastView`): the frames of a cast are told to nobody then. */
+  casts?: boolean;
   /**
    * Where a page an agent made is shown from: `page`, its address as its machine gives it on that way, with a pass in it
    * that opens it alone for some hours. `url` null: the machine gave none, and answered with `status`.
@@ -130,6 +132,17 @@ export type PageProps = Omit<ViewProps, "ref"> & {
   ref?: Ref<{ tell(words: string): Promise<void> }>;
 };
 
+/** A chat's browser as its machine casts it. `cast`: the key that was asked for by, "" for none. */
+export type CastProps = Omit<ViewProps, "ref"> & {
+  cast: string;
+  /** What is drawn now: the tab, and its page's own size. */
+  onShown: Heard<{ tab: string; width: number; height: number }>;
+  /** The piece of a video drawn last, a few times a second. */
+  onSeen: Heard<{ seq: number }>;
+  /** A video goes on no more: this phone decodes none ("broke"), or it let go of it ("cut"). */
+  onLost: Heard<{ why: "broke" | "cut" }>;
+};
+
 const native = requireOptionalNativeModule<Transport & Notes & { folder: string | null; notes?: boolean }>("FilamentTransport");
 /** Null in a browser, which has no such connection. */
 export const transport: Transport | null = native;
@@ -137,5 +150,7 @@ export const transport: Transport | null = native;
 export const notes: Notes | null = native?.notes ? native : null;
 /** Null where the phone shows none. */
 export const PageView: ComponentType<PageProps> | null = native?.pages ? requireNativeView<PageProps>("FilamentTransport") : null;
+/** Null where the phone draws none. */
+export const CastView: ComponentType<CastProps> | null = native?.casts ? requireNativeView<CastProps>("FilamentTransport", "CastView") : null;
 /** Where the app may keep what no backup of the phone takes along. Null where there is no such place. */
 export const folder = native?.folder ?? null;
