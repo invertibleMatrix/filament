@@ -54,7 +54,7 @@ type Kinds = {
   threads: { started: Started };
   pictures: { pictures: Picture[] };
   /** What it drew or published. */
-  piece: { piece: { what: "drawing" | "page"; id: string; title: string } };
+  piece: { piece: { what: "drawing" | "page"; id: string; title: string; /** A page's artifact, "" where that is not told. */ name: string } };
   sites: { sites: { url: string; title: string }[] };
   files: { said: NonNullable<ReturnType<typeof treeSaid>>; open: boolean };
   /** `limit`: what of its agent's plan stopped it. `again`: its message is the person's to send again. */

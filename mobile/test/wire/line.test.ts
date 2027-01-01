@@ -75,6 +75,47 @@ describe("which way", () => {
   });
 });
 
+describe("where an artifact is shown from", () => {
+  let at: Record<string, string | null>;
+  const states = () => now.play.asked.filter(({ path }) => path === "/api/state").map(({ origin }) => origin);
+  beforeEach(async () => {
+    at = { [LAN]: "https://10.0.0.2:4889/{name}/", [TAIL]: "https://pc.tail.ts.net:4889/{name}/" };
+    now.play.answer = ({ origin }) => reply({ artifacts: at[origin] && { page: at[origin] } });
+    make();
+    await pass();
+  });
+
+  it("is what its machine says on the way the phone has, asked once", async () => {
+    expect(await line.page("plan")).toEqual({ url: "https://10.0.0.2:4889/plan/~pass/", status: 302 });
+    expect(await line.page("plan", 2)).toEqual({ url: "https://10.0.0.2:4889/plan/_filament/v/2/~pass/", status: 302 });
+    expect(states()).toEqual([LAN]);
+  });
+
+  it("is asked anew once nothing answers there, and sought on the other way", async () => {
+    await line.page("plan");
+    now.play.shows = (page) => page.startsWith("https://10.") ? Promise.reject(Object.assign(new Error(), { code: "unreachable" })) : Promise.resolve({ url: page, status: 302 });
+    expect(await line.page("plan")).toEqual({ url: "https://pc.tail.ts.net:4889/plan/", status: 302 });
+    now.play.shows = async (page) => ({ url: page, status: 302 });
+    await line.page("plan");
+    expect(states()).toEqual([LAN, TAIL, LAN]);
+  });
+
+  it("is nowhere for a machine that shows none, and for one whose address no certificate holds", async () => {
+    for (const page of [null, "http://{name}.art.localhost:4888/"]) {
+      at[LAN] = page;
+      expect(await line.page("plan")).toEqual({ url: null, status: 0 });
+    }
+    expect(now.play.pages).toEqual([]);
+  });
+
+  it("is never at another machine's, which may answer at one of its addresses", async () => {
+    now.play.shows = (page) => page.startsWith("https://10.") ? Promise.reject(Object.assign(new Error(), { code: "trust" })) : Promise.resolve({ url: page, status: 302 });
+    expect(await line.page("plan")).toMatchObject({ url: "https://pc.tail.ts.net:4889/plan/" });
+    now.play.shows = () => Promise.reject(Object.assign(new Error(), { code: "trust" }));
+    await expect(line.page("plan")).rejects.toMatchObject({ code: "trust" });
+  });
+});
+
 describe("whether it is there", () => {
   it("asks after two missed beats, and comes back by itself where nothing answers", async () => {
     make();

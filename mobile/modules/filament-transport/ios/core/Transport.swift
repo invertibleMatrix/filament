@@ -8,6 +8,8 @@ private let pairLimit = 20_000
 /// How long one of a machine's ways may take with an answer given on a note, and the start each is given on the next.
 private let answerLimit = 20_000
 private let nextWay = 1.5
+/// What the name of a port here that leads to a machine's pages ends in.
+private let pagesGate = " pages"
 
 /// Where a machine is met for the first time: `print` is its certificate's, which an address on the tailnet does without.
 struct Target {
@@ -100,23 +102,30 @@ final class Transport {
     return url
   }
 
-  /// Where a machine's address is asked: there, or at a port here where that is its home's, from anywhere.
-  private func reached(_ machine: Machine, _ at: String, _ token: String) throws -> URL {
+  /// Where a machine's address is asked: there, or at a port here where that is its home's, from anywhere. `pages`: where
+  /// it shows what its agents made, which has a port of its own.
+  private func reached(_ machine: Machine, _ at: String, _ token: String, pages: Bool = false) throws -> URL {
     guard let home = try lineTo(at) else { return try origin(of: at) }
-    let name = "\(machine.device) \(at)"
+    let name = "\(machine.device) \(at)\(pages ? pagesGate : "")"
     if let gate = gates[name] {
       if gate.stands { return gate.origin }
       gate.close()
     }
-    let gate = try Gate(to: home, token: token)
+    let gate = try Gate(to: home, token: token, pages: pages)
     gates[name] = gate
     return gate.origin
   }
 
-  /// What is asked of a machine, with its token on it.
-  private func signed(_ machine: Machine, _ at: String, _ path: String, _ headers: [String: String]) throws -> (Line, URLRequest) {
+  /// A machine's token, to be sent to one of its own addresses.
+  private func token(_ machine: Machine, for at: String) throws -> String {
     guard machine.origins.contains(at) else { throw Fault("invalid", "That is not where the machine answers") }
     guard let token = book.token(machine) else { throw Fault("locked", "The phone cannot open this machine's token") }
+    return token
+  }
+
+  /// What is asked of a machine, with its token on it.
+  private func signed(_ machine: Machine, _ at: String, _ path: String, _ headers: [String: String]) throws -> (Line, URLRequest) {
+    let token = try token(machine, for: at)
     let origin = try reached(machine, at, token)
     var request = URLRequest(url: try url(origin, path))
     for (name, value) in headers {
@@ -309,6 +318,39 @@ final class Transport {
     }
   }
 
+  /// Where a page its agents made is shown from: the page's own address there, with a pass in it that opens that page alone
+  /// for some hours. Its machine gives it for the token, which goes no further than this. Nil where it gave none, with what
+  /// it answered.
+  func page(_ id: String, _ machine: String, origin at: String, _ page: String, _ done: @escaping (Result<(URL?, Int), Fault>) -> Void) {
+    asked(done) { [self] in
+      let its = try book.get(machine)
+      let token = try token(its, for: at)
+      guard var parts = URLComponents(string: page) else { throw Fault("invalid", "That is no page's address") }
+      let path = parts.percentEncodedPath
+      parts.path = ""
+      let from: URL
+      if try lineTo(at) != nil {
+        from = try reached(its, at, token, pages: true)
+      } else {
+        from = try origin(of: parts.string ?? "")
+        guard from.host?.lowercased() == (try origin(of: at).host?.lowercased()) else { throw Fault("invalid", "That page is another machine's") }
+      }
+      var request = URLRequest(url: try url(from, path))
+      request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+      let line = try line(from, its.pin)
+      try go(id, machine, line, request, limit: pairLimit, most: whoMost) { [self] result in
+        // A port here that leads nowhere any more is made anew the next time.
+        if case .failure(let fault) = result, fault.reason == "unreachable" { shutGates { $0 == "\(its.device) \(at)\(pagesGate)" } }
+        done(result.flatMap { reply in
+          guard reply.status == 302 else { return .success((nil, reply.status)) }
+          guard let to = reply.headers["location"], to.contains("/~"), let led = try? url(from, to) else { return .failure(Fault("cut", "The answer could not be read")) }
+          Pages.shared.expect(from, line.pin)
+          return .success((led, reply.status))
+        })
+      }
+    }
+  }
+
   /// Tells a machine what to tell this phone of while the app is out of sight, with the key to seal it by; or that it is
   /// to tell it nothing any more.
   func tell(_ id: String, _ machine: String, origin: String, _ phone: PushPhone?, wants: [String: Bool], _ done: @escaping (Result<Reply, Fault>) -> Void) {
@@ -432,10 +474,11 @@ final class Transport {
   }
 
   /// Lets go of the connections kept for the next call, and of the ports here: the phone slept or went to another
-  /// network, and they may lead nowhere.
+  /// network, and they may lead nowhere. A port a page is shown from stays: it goes on asking there, by connections anew.
   func refresh() {
     work.async { [self] in
-      shutGates()
+      shutGates { !$0.hasSuffix(pagesGate) }
+      gates.values.forEach { $0.cut() }
       lines.values.forEach { $0.renew() }
     }
   }

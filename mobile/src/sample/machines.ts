@@ -171,6 +171,8 @@ export function sampleTransport(paired = true, asks = false): Transport {
   }
   return {
     lines: true,
+    pages: true,
+    page: () => after(300, null).then(() => { throw Object.assign(new Error(), { code: "unreachable" }); }),
     phone: async () => "Galaxy S22 Ultra",
     certificate: () => after(500, PRINT),
     look: () => after(500, reply({ id: "studio", name: "Mac Studio", protocol: 1, protocolLowest: 1 })),

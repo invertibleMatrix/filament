@@ -8,6 +8,7 @@ import type { Place } from "../acts/changes";
 import type { Answer, Ask, Permission, Secret } from "../asks/ask";
 import type { WorkerPreview } from "../../../src/ui/harness/lib/worker-ways.js";
 import type { Offer, OfferAnswer } from "../asks/offer";
+import type { Where } from "../panes/artifact/made";
 import { derive, useStore, type Reads, type Store } from "../store/store";
 import { barLines, keepLines, type Line } from "./lines";
 import type { Desk, View } from "./types";
@@ -24,6 +25,10 @@ export type Acts = {
   seen: (chat: Place, agent: string | null) => void;
   /** One of a chat's agents, on a page of its own. */
   agent: (chat: Place, agent: string) => void;
+  /** An artifact of a machine's, whole; `made`: where in which chat. */
+  artifact: (machine: string, name: string, made?: Where) => void;
+  /** A drawing of a chat's, whole. */
+  drawing: (made: Where, title: string) => void;
   /** `lifts`: its chat, which only read, may change files from here on. */
   answer: (ask: Ask, answer: Answer, lifts?: boolean) => void;
   /** A yes, and one to every call like it. */

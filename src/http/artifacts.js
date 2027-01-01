@@ -52,6 +52,7 @@ import {
   isTyped,
   lookSheet,
   mermaidInline,
+  phoneOf,
   portAfter,
   rootedUnder,
   runsItself,
@@ -893,7 +894,7 @@ export function artifactsDoor({ answer, server, devices = null, log = () => {}, 
   };
   /**
    * A pass a path carries that is good for the caller: its artifact's, still preview or not, given to the caller's
-   * address, to whom is still let in. @param {{ name: string, still: boolean, pass?: string } | null} at @param {string} from
+   * address or its phone's line, to whom is still let in. @param {{ name: string, still: boolean, pass?: string } | null} at @param {string} from
    */
   const goodPass = (at, from) => {
     const p = at?.pass ? passes.read(at.pass, from) : null;
@@ -922,7 +923,9 @@ export function artifactsDoor({ answer, server, devices = null, log = () => {}, 
       res.writeHead(204, { ...NETWORK_CORS, "access-control-allow-methods": "GET, HEAD, POST, PATCH, DELETE", "access-control-allow-headers": headers, "access-control-max-age": "600" });
       return void res.end();
     }
-    const from = callerAddress(req);
+    // A phone on its own line proved which it is before a word of this came, and its address moves with it from one
+    // network to the next: a page it has open reads on.
+    const from = phoneOf(req) ? `phone ${phoneOf(req)}` : callerAddress(req);
     const at = artifactOfPath(url.pathname);
     try {
       if (at?.pass) {

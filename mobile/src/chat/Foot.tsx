@@ -3,6 +3,7 @@ import { memo } from "react";
 import { Linking, StyleSheet, View } from "react-native";
 import { replyTextOf } from "../../../src/ui/harness/lib/labels.js";
 import { detailRows, type footSaid } from "../../../src/ui/harness/lib/turn-foot.js";
+import { useLists } from "../chats/desk";
 import { soft } from "../look/colors";
 import { Icon } from "../look/Icon";
 import { useColors } from "../look/Look";
@@ -128,18 +129,25 @@ export const Fault = memo(function Fault({ row: { said, limit, again, open, key,
 });
 
 /** What it drew or published, by its name. */
-export const Piece = memo(function Piece({ row: { piece } }: { row: RowOf<"piece"> }) {
-  const { on } = useHere();
+export const Piece = memo(function Piece({ row: { piece, turn } }: { row: RowOf<"piece"> }) {
+  const c = useColors();
+  const { agent, chat } = useHere();
+  const { acts } = useLists();
+  const title = piece.title.replaceAll("_", " ") || (piece.what === "page" ? "A page" : "A drawing");
+  // An agent's turns are numbered by themselves, and not as the chat's that its work was for.
+  const made = { place: chat.place, turn: agent ? null : turn.n, piece: piece.id };
+  const show = piece.what === "drawing" ? () => acts.drawing(made, piece.title) : piece.name ? () => acts.artifact(chat.place.machine, piece.name, made) : undefined;
   return (
-    <Card>
+    <Press label={`Open ${title}`} disabled={!show} onPress={show} style={[styles.piece, { backgroundColor: c.card, borderColor: c.hair }]}>
       <View style={styles.top}>
         <Tile icon={piece.what === "page" ? "appWindow" : "shapes"} tone={piece.what === "page" ? "blue" : "purple"} size={34} />
         <View style={styles.fill}>
-          <Words size={15} weight={600} numberOfLines={2}>{piece.title.replaceAll("_", " ") || (piece.what === "page" ? "A page" : "A drawing")}</Words>
-          <Words size={13} tone="l2">{`${piece.what === "page" ? "Page" : "Drawing"} · it opens on ${on}`}</Words>
+          <Words size={15} weight={600} numberOfLines={2}>{title}</Words>
+          <Words size={13} tone="l2">{piece.what === "page" ? "Page" : "Drawing"}</Words>
         </View>
+        {show ? <Icon name="chevronRight" size={16} color={c.l3} /> : null}
       </View>
-    </Card>
+    </Press>
   );
 });
 
@@ -172,6 +180,7 @@ const styles = StyleSheet.create({
   letter: { width: 20, height: 20, borderRadius: 6, alignItems: "center", justifyContent: "center" },
   fault: { borderWidth: 1, borderRadius: 18, padding: 13, gap: 8 },
   top: { flexDirection: "row", gap: 11, alignItems: "center" },
+  piece: { borderWidth: 1, borderRadius: 16, paddingVertical: 11, paddingHorizontal: 13 },
   sites: { gap: 8 },
   site: { flexDirection: "row", alignItems: "center", gap: 11, minHeight: 50, paddingVertical: 7, paddingHorizontal: 13, borderWidth: 1, borderRadius: 16 },
 });

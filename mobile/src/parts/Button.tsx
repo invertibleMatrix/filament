@@ -7,13 +7,14 @@ import { digits, Words } from "../look/Words";
 import { Press } from "./Press";
 
 /** A round button on glass, over what scrolls. */
-export function Round({ icon, label, onPress, size = 42, iconSize = 20, count, primary, style }: {
-  icon: IconName; label: string; onPress: () => void; size?: number; iconSize?: number; count?: number; primary?: boolean; style?: StyleProp<ViewStyle>;
+export function Round({ icon, label, onPress, size = 42, iconSize = 20, count, primary, style, ref }: {
+  icon: IconName; label: string; onPress: () => void; size?: number; iconSize?: number; count?: number; primary?: boolean; style?: StyleProp<ViewStyle>; ref?: Ref<View>;
 }) {
   const c = useColors();
   return (
     <View style={style}>
       <Press
+        ref={ref}
         sinks
         label={label}
         onPress={onPress}

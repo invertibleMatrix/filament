@@ -24,7 +24,7 @@ console.log = console.info = console.warn = () => {};
 // result makes it wait, told to TRY one that says nothing; told to PICK, it asks a question; told to WRITE, it says so, writes a file and reads it again; told
 // to do so SLOWLY, its words come one by one; and one message has it fail for as long as it is broken. Told of a SECRET, it
 // asks for the key of its provider, which takes any but `k-bad`; told to SPLIT, it suggests two tasks side by side; told to
-// LAUNCH, it starts a sub-agent that waits for a yes.
+// LAUNCH, it starts a sub-agent that waits for a yes; told to PUBLISH, it makes a page, and told to DRAW, a drawing.
 let answer = null;
 let broken = false;
 /** By a word that names a chat in all that is said there. */
@@ -72,6 +72,8 @@ const model = await fakeUpstream(async (call) => {
     if (said.includes("SECRET")) return uses("secret", { for: "provider", id: "keyed", why: "To list its models." });
     if (said.includes("SPLIT")) return uses("tasks", TASKS, { id: "t1" });
     if (said.includes("LAUNCH")) return uses("agent", { prompt: "Say hello", description: "Say hello there", subagent_type: "builder" }, { id: "l1" });
+    if (said.includes("PUBLISH")) return uses("artifact", { action: "publish", title: "Launch week", html: "<h1>Launch week</h1>" });
+    if (said.includes("DRAW")) return uses("show_visual", { title: "difficulty_curve", code: '<svg viewBox="0 0 9 9" width="100%"><path d="M0 9L9 0" stroke="var(--accent)"/></svg>' });
     if (said.includes("PICK")) return uses("ask", { question: "Which colour?", options: [{ label: "Red (Recommended)", description: "Warm" }, { label: "Blue" }] });
   }
   if (said.includes('"w1"')) return uses("read", { path: "notes.txt" }, { id: "r1", says: "Then I read it." });

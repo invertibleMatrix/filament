@@ -27,7 +27,7 @@ it("stands everything a turn did where it happened", async () => {
     [{ type: "round-thinking" }, { type: "round-text" }, ...call("a", "Bash"), { type: "hook", on: "PreToolUse", tool: "Bash", command: "check.sh", verdict: "allow", exit: 0, ms: 12 }],
     [{ type: "round-text" }, ...call("b", "Edit", { kind: "edit", subject: "a.ts" }), { type: "compaction", trigger: "auto", before: 100_000, after: 20_000 }],
     [{ type: "steer", id: "s1", kind: "note", text: "And the claws", at: 1 }, { type: "steer-read", ids: ["s1"] }],
-    [...call("c", "Bash"), { type: "artifact", id: "p1", title: "A page", v: 1 }, { type: "visual", id: "v1", title: "a_drawing" }],
+    [...call("c", "Bash"), { type: "artifact", id: "p1", name: "a-page", title: "A page", v: 1 }, { type: "visual", id: "v1", title: "a_drawing" }],
   ];
   const { lines } = await laid({
     logs: { 1: logOf(rounds) }, works: { 1: [{ thinks: "Hm.", says: "First.", calls: ["a"] }, { says: "Second.", calls: ["b"] }, { calls: ["c"] }] },

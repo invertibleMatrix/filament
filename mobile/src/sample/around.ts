@@ -71,10 +71,17 @@ const settings = (machine: string) => (flat[machine] ??= {
 });
 
 const sampleBook = createBook();
+const CURVE = `<svg viewBox="0 0 360 240" width="100%"><path d="M30 20V210H345" fill="none" stroke="var(--line-strong)"/><path d="M30 205C120 200 150 60 340 40" fill="none" stroke="var(--accent)" stroke-width="3"/><path d="M30 205C160 190 220 130 340 110" fill="none" stroke="var(--orange)" stroke-width="3"/><g fill="var(--text-muted)" font-size="12"><text x="300" y="30">Before</text><text x="306" y="100">Now</text><text x="160" y="230">Wave</text></g></svg>`;
 /** What it answers of these; undefined for what is none of them. */
 export function sampleAround(machine: string, method: string, path: string, body: any, rows: readonly Row[]): unknown {
   const said = sampleBook(method, path, body, rows);
   if (said) return said;
+  const [, artifact] = /^\/api\/artifacts\/([^/?]+)$/.exec(path) ?? [];
+  if (artifact) {
+    const one = (LISTS["/api/artifacts"] as { artifacts: { name: string }[] }).artifacts.find(({ name }) => name === artifact) ?? { name: artifact, title: "Touch test report", icon: "check", description: "Every tap, and how long it took", updatedAt: now };
+    return { type: "page", ...one, versions: [1, 2, 3].map((v) => ({ v, at: now - (4 - v) * DAY, model: "claude-opus-5-6", chain: "touch" })), chats: { touch: { title: "Touch controls", gone: false } } };
+  }
+  if (/\/visuals\/[^/]+$/.test(path)) return { title: "stick_dead_zone", code: CURVE };
   if (path === "/api/agent-accounts") return { agents: agentsOf(machine) };
   if (path.startsWith("/api/agent-accounts/")) {
     if (method === "PATCH" && body.shareWorkerHistory) shares.add(machine);

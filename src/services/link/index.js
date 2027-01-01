@@ -55,7 +55,7 @@ const NEAR_MAX = 65_534;
  * @typedef {import("./open-port.js").PortState & { on: boolean, listening: number, pid: number, reachedAt: number, words: string }} LinkState
  */
 
-/** `near`: the port on the other machine's loopback this one is opened at. @typedef {(s: import("./carrier.js").Stream, from: { address: string, port: number, near: number }) => void} Take */
+/** `near`: the port on the other machine's loopback this one is opened at; `phone`: whose line it came by, where a phone's. @typedef {(s: import("./carrier.js").Stream, from: { address: string, port: number, near: number, phone?: string }) => void} Take */
 /**
  * @param {{ group: import("../group/index.js").Group, settings: () => LinkSettings | undefined,
  *   take: Take, takeArt?: Take, print: () => string, phones?: () => readonly import("./phone.js").Phone[],
@@ -358,7 +358,7 @@ export function createLink({ group, settings, take, takeArt = (s) => void s.dest
     onPhone: ({ phone, address, port, art, near, stream }) => {
       if (stopped || !phones().some(({ id }) => id === phone)) return void stream.destroy();
       cameIn(address);
-      (art ? takeArt : take)(stream, { address, port, near: near > 0 && near <= NEAR_MAX ? near : 0 });
+      (art ? takeArt : take)(stream, { address, port, near: near > 0 && near <= NEAR_MAX ? near : 0, phone });
     },
   });
   const inside = () => (Number.isInteger(settings()?.port) ? Number(settings()?.port) : LINK_PORT);

@@ -21,6 +21,8 @@ const lists = (made: object[], looked: object[] = []) => ({ made, looked }) as u
 
 let made: ReturnType<typeof there>;
 let to: ReturnType<typeof sends>;
+/** What the page's presses do. */
+let drawn: Awaited<ReturnType<typeof draw>>;
 // What lies over a sheet is beside it: each of the two hides the other from the tests' search.
 beforeAll(() => configure({ defaultIncludeHiddenElements: true }));
 afterAll(resetToDefaults);
@@ -47,7 +49,7 @@ async function show(first: Lists, { viewOnly = false, turns = [turn(1, { ask: "D
   const acts = createActs({ send, changes, box: to.box, desk: { clear }, machines, library, lists: { again: jest.fn() } });
   made.chats.show("m:pc/chat:c");
   await settle();
-  await draw(<><Transcript high={makeMutable(0)} foot={0} under={0} /><Seen /></>, { ...to.mine, acts, desk } as unknown as Mine, { chat: made.chat, viewOnly });
+  drawn = await draw(<><Transcript high={makeMutable(0)} foot={0} under={0} /><Seen /></>, { ...to.mine, acts, desk } as unknown as Mine, { chat: made.chat, viewOnly });
   await act(async () => made.chat.beside.look("seen"));
   await settle();
 }
@@ -68,7 +70,6 @@ it("lists what was made, and says to its machine once that the new of it was see
   const list = await sheet();
   expect(list.getByLabelText("Belt plan, new, Doc · v2 · 1h")).toBeTruthy();
   expect(list.getByLabelText("Difficulty curve, Drawing · 1h")).toBeTruthy();
-  expect(list.getByText("They open on Main PC. A press here shows where each was made.")).toBeTruthy();
   expect(to.did()).toEqual([["POST made", { seen: AT + 2 }]]);
 });
 
@@ -124,11 +125,20 @@ it("groups what was looked at under its message, one message's pictures open at 
   expect(screen.getByTestId("viewer")).toBeTruthy();
 });
 
+it("opens what was made, with where in the chat that was", async () => {
+  await show(lists([doc("plan", 2, { turn: null }), thing("curve", 1, { turn: 4 })]));
+  await press(screen, "Made 2");
+  await press(await sheet(), /^plan/);
+  expect(drawn.artifact).toHaveBeenCalledWith("pc", "plan", { place: made.chat.place, turn: null, piece: "c" });
+  await press(screen, "Made 2");
+  await press(await sheet(), /^Curve/);
+  expect(drawn.drawing).toHaveBeenCalledWith({ place: made.chat.place, turn: 4, piece: "curve" }, "curve");
+});
+
 it("reads the chat back to the turn a thing was made in", async () => {
   await show(lists([thing("curve", 1, { turn: 1 })]), { turns: Array.from({ length: 90 }, (_, i) => turn(i + 1)) });
   expect(made.chat.rows.get().some((row) => row.turn.n === 1)).toBe(false);
-  await press(screen, "Made 1");
-  await press(await sheet(), /^Curve/);
+  await act(async () => made.chat.sought.set({ turn: 1, piece: "curve" }));
   for (let i = 0; i < 6; i++) await settle();
   expect(made.chat.rows.get().some((row) => row.turn.n === 1)).toBe(true);
   expect(made.chat.sought.get().turn).toBe(0);

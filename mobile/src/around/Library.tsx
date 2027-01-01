@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { View } from "react-native";
 import { LIBRARY, LIBRARY_COUNTS } from "../../../src/ui/harness/lib/library-rows.js";
+import { useLists } from "../chats/desk";
 import type { Machine } from "../chats/types";
 import { Tile } from "../look/Mark";
 import { Words } from "../look/Words";
@@ -26,7 +27,7 @@ export function LibraryPage({ id }: { id: LibraryId }) {
   return (
     <Page title={LIBRARY.find((one) => one.id === id)!.label} sub={WORDS[id].sub}>
       {machines.map((machine) => <Held key={machine.id} id={id} machine={machine} named={machines.length > 1} />)}
-      <Note>These are changed on the computer.</Note>
+      <Note>{id === "artifacts" ? "They are renamed, pinned and deleted on the computer." : "These are changed on the computer."}</Note>
     </Page>
   );
 }
@@ -40,20 +41,21 @@ function Held({ id, machine, named }: { id: LibraryId; machine: Machine; named: 
     <View>
       {named ? <Words accessibilityRole="header" size={20} weight={700} line={26} style={{ paddingTop: 20, paddingHorizontal: 6 }}>{machine.name}</Words> : null}
       {lacks ? <View accessibilityLiveRegion="polite"><Note>{lacks}</Note></View> : null}
-      {groups?.map((group) => <Some key={group.name} {...group} />)}
+      {groups?.map((group) => <Some key={group.name} machine={machine.id} {...group} />)}
       {groups && !groups.length ? <Note>{WORDS[id].none}</Note> : null}
     </View>
   );
 }
 
-function Some({ name, entries }: Group) {
+function Some({ machine, name, entries }: Group & { machine: string }) {
+  const { acts } = useLists();
   const [most, setMost] = useState(FIRST);
   const left = entries.length - most;
   return (
     <>
       {name ? <Label end={String(entries.length)}>{name}</Label> : <View style={{ height: 10 }} />}
       <Well>
-        {entries.slice(0, most).map(({ key, name: title, words, icon, tone, value }) => <Item key={key} lead={<Tile icon={icon} tone={tone} size={30} />} title={title} sub={words || undefined} value={value} />)}
+        {entries.slice(0, most).map(({ key, name: title, words, icon, tone, value, artifact }) => <Item key={key} lead={<Tile icon={icon} tone={tone} size={30} />} title={title} sub={words || undefined} value={value} goes={!!artifact} onPress={artifact ? () => acts.artifact(machine, artifact) : undefined} />)}
         {left > 0 ? <Item title={`Show ${Math.min(left, FIRST)} more`} value={`${left} left`} onPress={() => setMost(most + FIRST)} /> : null}
       </Well>
     </>

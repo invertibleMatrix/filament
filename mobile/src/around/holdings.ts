@@ -6,7 +6,7 @@ import type { LIBRARY_COUNTS } from "../../../src/ui/harness/lib/library-rows.js
 import type { Tone } from "../look/colors";
 import type { IconName } from "../look/shapes";
 
-export type Entry = { key: string; name: string; words: string; icon: IconName; tone: Tone; value?: string };
+export type Entry = { key: string; name: string; words: string; icon: IconName; tone: Tone; value?: string; /** An artifact, by its name: a press shows it. */ artifact?: string };
 export type Group = { name: string; entries: Entry[] };
 
 const all = (list: unknown) => (Array.isArray(list) ? (list as any[]) : []);
@@ -52,6 +52,6 @@ export const GROUPS: Readonly<Record<keyof typeof LIBRARY_COUNTS, (...said: any[
     ];
   },
   artifacts(said) {
-    return [{ name: "", entries: all(said.artifacts).map((one): Entry => ({ key: one.name, name: String(one.title), words: String(one.description || ""), icon: markOf(one.icon) as IconName, tone: "indigo", value: one.updatedAt ? sessionAge(new Date(one.updatedAt).toISOString()) : "" })) }];
+    return [{ name: "", entries: all(said.artifacts).map((one): Entry => ({ key: one.name, name: String(one.title), words: String(one.description || ""), icon: markOf(one.icon) as IconName, tone: "indigo", artifact: String(one.name), value: one.updatedAt ? sessionAge(new Date(one.updatedAt).toISOString()) : "" })) }];
   },
 };

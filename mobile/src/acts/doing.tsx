@@ -15,6 +15,8 @@ import { useMine } from "../machines/mine";
 import { useDeep } from "../move/Deep";
 import { usePages } from "../move/Pages";
 import { AgentPage } from "../panes/agents/AgentPage";
+import { ArtifactPage } from "../panes/artifact/ArtifactPage";
+import { DrawingPage } from "../panes/artifact/DrawingPage";
 import { useSheet } from "../parts/Sheet";
 import { useStore } from "../store/store";
 import { useToast } from "../parts/Toast";
@@ -27,7 +29,7 @@ import { ArchiveSheet, RenameSheet, SureSheet } from "./sheets";
 import { WorktreeSheet } from "./worktree";
 
 /** What the acts do on the screen: a sheet opened, a page over the others, a chat shown. */
-type Screen = { open: (sheet: ReactNode) => void; deep: (page: ReactNode) => void; show: () => void };
+type Screen = { open: (sheet: ReactNode) => void; deep: (page: ReactNode, edge?: boolean) => void; show: () => void };
 const Below = createContext<RefObject<Screen | null> | null>(null);
 
 const NO_NOTE = { get: () => ({ key: "" }), subscribe: () => () => {} };
@@ -168,6 +170,8 @@ export function Lists({ children }: { children: ReactNode }) {
       clearDone: (chats) => run(doing.clear(chats)),
       seen: (chat, agent) => run(agent ? doing.seeAgent(chat, agent) : doing.clear([chat])),
       agent: (chat, agent) => screen.current?.deep(<AgentPage key={agent} place={chat} agent={agent} />),
+      artifact: (machine, name, made) => screen.current?.deep(<ArtifactPage machine={machine} name={name} made={made} />, true),
+      drawing: (made, title) => screen.current?.deep(<DrawingPage made={made} title={title} />, true),
       answer: (ask, answer, lifts) => run(doing.answer(ask, answer, lifts)),
       always: (ask) => run(doing.always(ask)),
       keep: (ask, value) => doing.keep(ask, value).then(told),

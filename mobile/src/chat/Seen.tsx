@@ -6,7 +6,7 @@ import { Image, StyleSheet, View } from "react-native";
 import { markOf } from "../../../src/ui/harness/lib/artifacts.js";
 import { chatTagWords, firstLine } from "../../../src/ui/harness/lib/labels.js";
 import { clears, count, countOf, countWords, emptyWords, goneWords, madeKind, madeName, newestFirst, newsOf, putsBack, sees, standingOf, type LookedAt, type MadeArtifact, type MadePicture, type Mark, type Which } from "../../../src/ui/harness/lib/seen-words.js";
-import { useAge } from "../chats/desk";
+import { useAge, useLists } from "../chats/desk";
 import { Icon } from "../look/Icon";
 import { useColors } from "../look/Look";
 import { Tile } from "../look/Mark";
@@ -25,7 +25,7 @@ import { Shots } from "./Shots";
 
 type Thing = MadeArtifact | MadePicture;
 const NONE = { made: [], looked: [] };
-const useLists = () => {
+const useMadeLists = () => {
   const { chat } = useHere();
   return useStore(chat.beside.now, (now) => now.seen) ?? NONE;
 };
@@ -35,7 +35,7 @@ export function Seen() {
   const c = useColors();
   const here = useHere();
   const { open } = useSheet();
-  const lists = useLists();
+  const lists = useMadeLists();
   const made = standingOf(lists.made).standing.length;
   const looked = standingOf(lists.looked).standing;
   const news = newsOf(lists).length > 0;
@@ -92,7 +92,7 @@ function useMarks() {
 }
 
 /** A list with what was cleared off it under the rest, once that is asked for. */
-function List<T extends Thing | LookedAt>({ which, all, children, foot }: { which: Which; all: readonly T[]; children: (one: T) => ReactNode; foot?: string }) {
+function List<T extends Thing | LookedAt>({ which, all, children }: { which: Which; all: readonly T[]; children: (one: T) => ReactNode }) {
   const { viewOnly } = useHere();
   const { clear } = useMarks();
   const menu = useMenu();
@@ -111,18 +111,17 @@ function List<T extends Thing | LookedAt>({ which, all, children, foot }: { whic
       <SheetScroll>
         {standing.length ? <Well>{standing.map(children)}</Well> : <Note>{emptyWords(which)}</Note>}
         {too && cleared.length ? <><Label>Cleared</Label><Well>{cleared.map(children)}</Well></> : null}
-        {foot ? <Note>{foot}</Note> : null}
       </SheetScroll>
     </Sheet>
   );
 }
 
 function MadeSheet() {
-  const { chat, on, viewOnly } = useHere();
-  const { made } = useLists();
+  const { chat, viewOnly } = useHere();
+  const { acts } = useLists();
+  const { made } = useMadeLists();
   const { see } = useMarks();
   const { close } = useSheet();
-  const say = useToast();
   /** What was new as it came to stand here keeps its dot while the list is open. */
   const [news, setNews] = useState<ReadonlySet<string>>(new Set());
   const seen = useRef(-1);
@@ -136,12 +135,12 @@ function MadeSheet() {
     see(to);
   }, [made, see, viewOnly]);
   const show = (x: Thing) => {
-    if (x.turn === null) return say(`Where it was made is not in the chat now. It opens on ${on}`);
     close();
-    chat.sought.set({ turn: x.turn, piece: (x.kind === "artifact" ? x.visual ?? x.name : x.id) });
+    if (x.kind === "artifact") acts.artifact(chat.place.machine, x.name, { place: chat.place, turn: x.turn, piece: x.visual ?? x.call ?? "" });
+    else acts.drawing({ place: chat.place, turn: x.turn, piece: x.id }, x.title);
   };
   return (
-    <List which="made" all={made} foot={`They open on ${on}. A press here shows where each was made.`}>
+    <List which="made" all={made}>
       {(x) => <MadeRow key={x.key} x={x} fresh={!x.closed && news.has(x.key)} onPress={() => show(x)} />}
     </List>
   );
@@ -179,7 +178,7 @@ function Off({ one, words }: { one: Thing | LookedAt; words: string }) {
 }
 
 function LookedSheet() {
-  const { looked } = useLists();
+  const { looked } = useMadeLists();
   /** The message whose pictures stand open: the newest's until one is chosen, "" for none. */
   const [chosen, choose] = useState<string | null>(null);
   const shown = chosen ?? standingOf(looked).standing[0]?.key;

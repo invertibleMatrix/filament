@@ -126,12 +126,24 @@ server.listen(0, "127.0.0.1");
 await once(server, "listening");
 const { port } = server.address();
 
+// Where it shows what its agents made, as src/http/artifacts.js does: a page's address leads a device to one with a pass.
+const pages = https.createServer(tls, (req, res) => {
+  const { pathname } = new URL(req.url, "https://host");
+  count("pages");
+  if (!tokens.has(tokenOf(req))) return void res.writeHead(403).end();
+  const [, name, rest] = /^(\/[a-z-]+)(\/.*)$/.exec(pathname) ?? [];
+  res.writeHead(name ? 302 : 404, name ? { location: `${name}/~cGFzcw.c2lnbmVk${rest}` } : {}).end();
+});
+pages.listen(0, "127.0.0.1");
+await once(pages, "listening");
+const shown = pages.address().port;
+
 // Its home's door, which the phone comes in by from anywhere: Filament's own, leading to the machine above.
 const own = makeKey().private;
 const door = createDoor({
   host: "127.0.0.1",
   onCaller: ({ stream }) => stream.destroy(),
-  onPhone: ({ stream }) => (count("lines"), join(net.connect(port, "127.0.0.1"), stream)),
+  onPhone: ({ stream, art }) => (count("lines"), join(net.connect(art ? shown : port, "127.0.0.1"), stream)),
 });
 function letIn() {
   door.admit([], [...tokens].map(([token, id]) => ({ id, secret: proofByToken(token, "phone line") })));
@@ -166,7 +178,7 @@ const TELL = {
   "/claims-true": () => (claimed = ""),
   // A renewal keeps the key; a new key is another machine to whoever pinned the first.
   "/renew": () => (server.setSecureContext((tls = serves(keys))), cutAll()),
-  "/new-key": () => ((keys = newKey()), server.setSecureContext((tls = serves(keys))), cutAll()),
+  "/new-key": () => ((keys = newKey()), server.setSecureContext((tls = serves(keys))), pages.setSecureContext(tls), pages.closeAllConnections(), cutAll()),
   "/print": () => fingerprintOf(tls.cert),
   "/ends": () => ((ends = true), cutAll()),
   "/stays": () => (ends = false),
@@ -176,6 +188,6 @@ const TELL = {
 const told = http.createServer(async (req, res) => res.end(JSON.stringify((await TELL[req.url]()) ?? null)));
 told.listen(0, "127.0.0.1");
 await once(told, "listening");
-console.log(JSON.stringify({ origin: `https://127.0.0.1:${port}`, line: `line://127.0.0.1:${door.state().port}`, print: fingerprintOf(tls.cert), told: `http://127.0.0.1:${told.address().port}` }));
+console.log(JSON.stringify({ origin: `https://127.0.0.1:${port}`, line: `line://127.0.0.1:${door.state().port}`, pages: `https://127.0.0.1:${shown}`, print: fingerprintOf(tls.cert), told: `http://127.0.0.1:${told.address().port}` }));
 // It goes with whoever started it.
 process.stdin.on("close", () => process.exit(0)).resume();

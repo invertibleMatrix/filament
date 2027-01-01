@@ -18,6 +18,9 @@ export function played() {
     asked: [] as (Ask & { machine: string })[],
     cancelled: [] as string[],
     refreshed: 0,
+    /** What a page was asked for, and how it is answered. */
+    pages: [] as string[],
+    shows: async (page: string): Promise<{ url: string | null; status: number }> => ({ url: page.replace(/\/$/, "/~pass/"), status: 302 }),
     /** Deaf: a word sent to it is lost, as over a link that is gone. */
     deaf: false,
     /** The socket takes no word. */
@@ -77,6 +80,10 @@ export function played() {
       if (way === "silent" || way === "nobody") throw fault("unreachable");
       play.asked.push({ ...ask, machine });
       return play.answer(ask);
+    },
+    async page(_id, _machine, _origin, page) {
+      play.pages.push(page);
+      return play.shows(page);
     },
     async refresh() { play.refreshed++; },
     addListener(_name, listener) {

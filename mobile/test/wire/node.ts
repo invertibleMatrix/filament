@@ -100,6 +100,13 @@ export function overNode() {
       if (away) throw fault("unreachable");
       return go(id, origin, print, path, { method, headers: { ...signed(token), ...headers } }, body);
     },
+    async page(id, machine, origin, page) {
+      const { token, print } = rowOf(machine);
+      const { port, pathname } = new URL(page);
+      const at = `https://${new URL(origin).hostname}:${port}`;
+      const { status, headers } = await go(id, at, print, pathname, { headers: signed(token) });
+      return { url: status === 302 ? at + headers.location : null, status };
+    },
     addListener(_name, listener) {
       listeners.add(listener);
       return { remove: () => void listeners.delete(listener) };

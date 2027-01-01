@@ -10,8 +10,10 @@ import { useBack } from "./back";
 import { Edge, hiddenUnless, usePages } from "./Pages";
 import { deepGoes, SLOP, SPRING } from "./settle";
 
-type Layer = { id: number; page: ReactNode };
-type Deep = { open: (page: ReactNode) => void; close: () => void; /** All of them go. */ clear: () => void };
+/** How much of a page's side a swipe back begins on, where the rest of it is its own. */
+export const EDGE = 22;
+type Layer = { id: number; page: ReactNode; edge: boolean };
+type Deep = { /** `edge`: what is on it takes every finger but one that comes in from the side. */ open: (page: ReactNode, edge?: boolean) => void; close: () => void; /** All of them go. */ clear: () => void };
 const Current = createContext<Deep | null>(null);
 
 export function useDeep() {
@@ -39,9 +41,9 @@ export function DeepPages({ children }: { children: ReactNode }) {
       if (done) scheduleOnRN(cut, left);
     });
   }, [cut, depth]);
-  const open = useCallback((page: ReactNode) => {
+  const open = useCallback((page: ReactNode, edge = false) => {
     const id = ++next.current;
-    setLayers((was) => [...was.slice(0, staying), { id, page }]);
+    setLayers((was) => [...was.slice(0, staying), { id, page, edge }]);
     rest(staying + 1);
   }, [rest, staying]);
   const close = useCallback(() => {
@@ -59,15 +61,15 @@ export function DeepPages({ children }: { children: ReactNode }) {
   return (
     <Current value={deep}>
       {children}
-      {layers.map(({ id, page }, i) => (
-        <Over key={id} i={i} depth={depth} here={i === staying - 1} onRest={rest}>{page}</Over>
+      {layers.map(({ id, page, edge }, i) => (
+        <Over key={id} i={i} edge={edge} depth={depth} here={i === staying - 1} onRest={rest}>{page}</Over>
       ))}
     </Current>
   );
 }
 
-function Over({ i, depth, here, onRest, children }: {
-  i: number; depth: SharedValue<number>; here: boolean; onRest: (left: number, speed: number) => void; children: ReactNode;
+function Over({ i, edge, depth, here, onRest, children }: {
+  i: number; edge: boolean; depth: SharedValue<number>; here: boolean; onRest: (left: number, speed: number) => void; children: ReactNode;
 }) {
   const c = useColors();
   const { width } = useWindowDimensions();
@@ -79,6 +81,7 @@ function Over({ i, depth, here, onRest, children }: {
   const pan = usePanGesture({
     testID: `deep-${i}`,
     enabled: here,
+    hitSlop: edge ? { left: 0, width: EDGE } : undefined,
     activeOffsetX: [-1000, SLOP],
     failOffsetY: [-SLOP * 1.5, SLOP * 1.5],
     onActivate: (e) => {

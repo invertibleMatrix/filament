@@ -18,7 +18,7 @@ import { X509Certificate, createPrivateKey, createPublicKey, generateKeyPairSync
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { hostname, networkInterfaces } from "node:os";
 import { join } from "node:path";
-import { sayNear } from "../core/artifacts.js";
+import { sayNear, sayPhone } from "../core/artifacts.js";
 import { keyPrintOf, selfSigned } from "../core/x509.js";
 import { isList } from "../core/lists.js";
 import { RUNTIME } from "../core/runtime.js";
@@ -396,16 +396,18 @@ export function createLanListener({ dataDir, handler, upgrade, name = () => host
      * A connection that came another way than the network (services/link: one of the person's machines, over their line),
      * answered as one from the network is: the same certificate, the same door, and a caller at `address`, which is never
      * this computer's own, whatever it says. On or off, as its key was looked at before it came here.
-     * @param {import("node:stream").Duplex} stream @param {{ address: string, port: number, near?: number }} from  `near`: the
-     *   port on that machine's own loopback its pages are opened at (core/artifacts.js `nearOf`)
+     * @param {import("node:stream").Duplex} stream @param {{ address: string, port: number, near?: number, phone?: string }} from  `near`: the
+     *   port on that machine's own loopback its pages are opened at (core/artifacts.js `nearOf`); `phone`: whose line it is,
+     *   where a phone's
      */
-    take(stream, { address, port, near = 0 }) {
+    take(stream, { address, port, near = 0, phone = "" }) {
       if (closed) return void stream.destroy();
       const { key, cert } = own();
       const c = new tls.TLSSocket(stream, { isServer: true, secureContext: tls.createSecureContext({ key, cert, minVersion: MIN_TLS }) });
       const here = !address || /^(?:::1$|127\.|::ffff:127\.)/.test(address);
       for (const [k, value] of Object.entries({ remoteAddress: here ? "0.0.0.0" : address, remotePort: port, remoteFamily: address.includes(":") ? "IPv6" : "IPv4" })) Object.defineProperty(c, k, { value });
       if (near) sayNear(c, near);
+      if (phone) sayPhone(c, phone);
       const late = (/** @type {number} */ ms) => {
         clearTimeout(waits.get(c));
         waits.set(c, setTimeout(() => c.destroy(), ms));

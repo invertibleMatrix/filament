@@ -119,8 +119,8 @@ export function layTurn(turn: Turn, { open, divider, stands, paused }: Around, l
     });
     return row("steer", `steer:${s.id}`, { said: { id: String(s.id), waits: canTakeBack(s, !live), left: tone === "unread" && !s.from && !!s.delivery, text: text || (files.length ? "(pictures)" : ""), state, tone, action, from: s.from ? steerFromWords(s) : "", files, pictures, answer: String(s.answer ?? "") }, step });
   }
-  const pieceOf = (what: "drawing" | "page", id: string, title: string, round?: number): Made => ({
-    kind: what === "page" ? "artifact" : "visual", round, rows: () => [row("piece", `piece:${id}`, { piece: { what, id, title }, step: 0 })],
+  const pieceOf = (what: "drawing" | "page", id: string, title: string, round?: number, name = ""): Made => ({
+    kind: what === "page" ? "artifact" : "visual", round, rows: () => [row("piece", `piece:${id}`, { piece: { what, id, title, name }, step: 0 })],
   });
   const boxNote = (name: string, said: Note, segment: Segment): Made => ({ ...segment, rows: () => [note(name, said, 1)] });
 
@@ -174,7 +174,7 @@ export function layTurn(turn: Turn, { open, divider, stands, paused }: Around, l
     function boxMade(rounds: number[], cell: any, own: any[], rows: Row[]): Made[] | null {
       const pieces = rounds.flatMap((r) => {
         const c: any = al.byRound.get(r);
-        return [...(c?.visuals ?? []).map((v: any) => pieceOf("drawing", String(v.id), String(v.title ?? ""), r)), ...(c?.artifacts ?? []).map((a: any) => pieceOf("page", String(a.id), String(a.title ?? ""), r))];
+        return [...(c?.visuals ?? []).map((v: any) => pieceOf("drawing", String(v.id), String(v.title ?? ""), r)), ...(c?.artifacts ?? []).map((a: any) => pieceOf("page", String(a.id), String(a.title ?? ""), r, String(a.name ?? "")))];
       });
       if (!rows.length && !pieces.length && !own.length) return null;
       return [
@@ -214,7 +214,7 @@ export function layTurn(turn: Turn, { open, divider, stands, paused }: Around, l
         },
       }),
       visual: (v) => pieceOf("drawing", String(v.id), String(v.title ?? "")),
-      page: (a) => pieceOf("page", String(a.call), String(a.title ?? "")),
+      page: (a) => pieceOf("page", String(a.call), String(a.title ?? ""), undefined, String(a.name ?? "")),
     }) ?? words;
   }
   function cardRows(b: any, step: Row["step"]): Row[] {

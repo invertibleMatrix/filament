@@ -90,8 +90,18 @@ public final class FilamentTransportModule: Module {
     AsyncFunction("send") { (id: String, text: String, promise: Promise) in
       self.transport.send(id, text, promise.settle { _ in nil })
     }
+    AsyncFunction("page") { (id: String, machine: String, origin: String, page: String, promise: Promise) in
+      self.transport.page(id, machine, origin: origin, page, promise.settle { url, status -> [String: Any?] in ["url": url?.absoluteString, "status": status] })
+    }
     AsyncFunction("cancel") { (id: String) in self.transport.cancel(id) }
     AsyncFunction("refresh") { self.transport.refresh() }
+
+    Constant("pages") { true }
+    View(PageView.self) {
+      Events("onSaid", "onLink", "onAway", "onFile")
+      Prop("page") { (view: PageView, page: PageRecord) in view.show(page) }
+      AsyncFunction("tell") { (view: PageView, words: String) in view.tell(words) }
+    }
 
     Constant("notes") { true }
     AsyncFunction("mayTell") { (promise: Promise) in Notes.shared.may { promise.resolve($0) } }.runOnQueue(.main)

@@ -27,6 +27,7 @@ import { Press } from "../../parts/Press";
 import { useToast } from "../../parts/Toast";
 import { Top } from "../../parts/Top";
 import { useStore } from "../../store/store";
+import { linkTo } from "../artifact/frame";
 import { Ask, FOOT, LOW } from "./Ask";
 import { Changes } from "./Changes";
 import { Onward } from "./Onward";
@@ -43,7 +44,9 @@ export function AgentPage({ place, agent }: { place: Place; agent: string }) {
   const here = useMemo<Here | null>(() => chat && {
     chat, on, viewOnly, agent, key: `m:${place.machine}/thread:${agent}`,
     go: (goes) => {
-      if ("web" in goes) void Linking.openURL(goes.web).catch(() => {});
+      const to = "web" in goes ? linkTo(goes.web) : null;
+      if (to && "artifact" in to) acts.artifact(place.machine, to.artifact);
+      else if ("web" in goes) void Linking.openURL(goes.web).catch(() => {});
       else if ("agent" in goes) acts.agent(place, goes.agent);
       else acts.ask("chat", chatKey(place.machine, goes.chat));
     },

@@ -213,6 +213,12 @@ const nears = new WeakMap();
 export const sayNear = (socket, port) => void nears.set(socket, port);
 /** That port on the machine a request came from, where it came over a line; 0 where it did not. @param {{ socket?: object | null } | null | undefined} req */
 export const nearOf = (req) => (req?.socket && nears.get(req.socket)) || 0;
+/** The phone each connection is from that came by a phone's line (services/link), by its pairing's id. @type {WeakMap<object, string>} */
+const phones = new WeakMap();
+/** @param {object} socket @param {string} phone */
+export const sayPhone = (socket, phone) => void phones.set(socket, phone);
+/** The phone a request came from by its line; "" where it did not. @param {{ socket?: object | null } | null | undefined} req */
+export const phoneOf = (req) => (req?.socket && phones.get(req.socket)) || "";
 /** The port after another: an address's artifacts are served there. @param {number} port */
 export const portAfter = (port) => port + 1;
 

@@ -3,6 +3,7 @@
 // is gone, and comes back by itself with each part asked again from where it stood. Nobody above it knows of sockets.
 // What the socket says and takes is written at the head of ../../../src/http/admin/run-socket.js.
 import type { Ask, Fault, Machine, Reply, SocketEvent, Transport } from "../../modules/filament-transport";
+import { NAME_SLOT } from "../../../src/ui/harness/lib/artifacts.js";
 import { createStore, type Reads } from "../store/store";
 
 const SOCKET = "/api/runs/socket";
@@ -270,10 +271,9 @@ export function createLine(transport: Transport, first: Machine, tab: string, to
   }
   const askWhetherOut = () => request("/api/remote/me").catch(() => {});
 
-  /** A short question. It goes by the way the line has, then by the others where nothing had left the phone. */
-  async function request(path: string, { signal, ...ask }: Call & Pick<Ask, "limit" | "file"> = {}): Promise<Reply> {
+  /** Asks by the way the line has, then by the others where nothing had left the phone. */
+  async function byWay<T>(ask: (origin: string, id: string) => Promise<T>, signal?: AbortSignal): Promise<T> {
     let fault = new Lost("unreachable");
-    const { device } = machine;
     for (const origin of new Set([standing.get().way ?? best, ...machine.origins])) {
       if (!origin) continue;
       if (signal?.aborted) throw new Lost("cancelled");
@@ -281,10 +281,7 @@ export function createLine(transport: Transport, first: Machine, tab: string, to
       const stop = () => void transport.cancel(id).catch(() => {});
       signal?.addEventListener("abort", stop);
       try {
-        const reply = await transport.request(id, machine.id, { ...ask, origin, path, headers: { "x-filament-tab": tab, ...ask.headers } });
-        if (!live) best = origin;
-        readOut(reply, device);
-        return reply;
+        return await ask(origin, id);
       } catch (e) {
         fault = new Lost(codeOf(e));
         if (!UNSENT.has(fault.code)) break;
@@ -294,6 +291,33 @@ export function createLine(transport: Transport, first: Machine, tab: string, to
     }
     throw fault;
   }
+  /** A short question. */
+  const request = (path: string, { signal, ...ask }: Call & Pick<Ask, "limit" | "file"> = {}): Promise<Reply> => byWay(async (origin, id) => {
+    const { device } = machine;
+    const reply = await transport.request(id, machine.id, { ...ask, origin, path, headers: { "x-filament-tab": tab, ...ask.headers } });
+    if (!live) best = origin;
+    readOut(reply, device);
+    return reply;
+  }, signal);
+
+  /** Where it shows its artifacts, as it says it on each way, with `NAME_SLOT` for one's name. */
+  const shows = new Map<string, string>();
+  /** Where an artifact is shown from now, with its pass; `v`: an old version of it. `url` null: it is not, and `status`, 0 where it shows none on that way. */
+  const page = (artifact: string, v?: number) => byWay(async (origin, id) => {
+    if (!shows.has(origin)) {
+      const { body } = await transport.request(id, machine.id, { origin, path: "/api/state", headers: { "x-filament-tab": tab } });
+      const at: unknown = JSON.parse(body)?.artifacts?.page;
+      if (typeof at !== "string" || !at.startsWith("https://")) return { url: null, status: 0 };
+      shows.set(origin, at);
+    }
+    try {
+      return await transport.page(id, machine.id, origin, `${shows.get(origin)!.replace(NAME_SLOT, artifact)}${v ? `_filament/v/${v}/` : ""}`);
+    } catch (e) {
+      // It may show them elsewhere by now.
+      shows.delete(origin);
+      throw e;
+    }
+  });
 
   /**
    * A call that answers over time: a turn, a compaction. Lost with `cut` it may have been done, and is never sent twice
@@ -482,6 +506,7 @@ export function createLine(transport: Transport, first: Machine, tab: string, to
       return { stop, input: (input: Record<string, unknown>) => say({ op: "input", key, input }) };
     },
     request,
+    page,
     call,
     close() {
       shut = true;

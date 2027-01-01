@@ -1,6 +1,8 @@
 // The phone's connections to its machines. Native code holds each machine's token, which nothing here can read, and
 // sends it to that machine alone. What is asked and what an answer means is decided on this side.
-import { requireOptionalNativeModule } from "expo";
+import type { ComponentType, Ref } from "react";
+import type { NativeSyntheticEvent, ViewProps } from "react-native";
+import { requireNativeView, requireOptionalNativeModule } from "expo";
 
 /** `print`: the certificate's fingerprint, as the pairing link says it. An address on the tailnet has none. */
 export type Target = { origin: string; print?: string };
@@ -60,6 +62,13 @@ export type SocketEvent = { id: string } & (
 export type Transport = {
   /** Whether it comes in at a machine's home from anywhere (`line://`). */
   lines?: boolean;
+  /** Whether it shows the pages a machine's agents made (`page`, `PageView`). */
+  pages?: boolean;
+  /**
+   * Where a page an agent made is shown from: `page`, its address as its machine gives it on that way, with a pass in it
+   * that opens it alone for some hours. `url` null: the machine gave none, and answered with `status`.
+   */
+  page(id: string, machine: string, origin: string, page: string): Promise<{ url: string | null; status: number }>;
   /** What the person calls this phone. */
   phone(): Promise<string>;
   /** The fingerprint of the certificate shown at an address, to be compared by the person. Nothing is asked there. */
@@ -100,10 +109,32 @@ export type Notes = {
   addListener(name: "note", listener: () => void): { remove(): void };
 };
 
+/**
+ * What is shown in the web view: a page of the app's own, `html`, with one frame in it for what an agent made. `from`:
+ * the origin that is shown from, "" where the page holds it itself; `own`: its path there with no pass.
+ */
+export type Page = { html: string; from: string; own: string };
+type Heard<T> = (event: NativeSyntheticEvent<T>) => void;
+export type PageProps = Omit<ViewProps, "ref"> & {
+  page: Page;
+  /** What the page around the frame says, in its own words. */
+  onSaid: Heard<{ words: string }>;
+  /** A link was pressed. Nothing was opened. */
+  onLink: Heard<{ url: string }>;
+  /** It is shown no more: its pass is over, another machine answered there, or the phone let it go. */
+  onAway: Heard<{ why: "ended" | "trust" | "cut" }>;
+  /** A file it handed over, by its address; "" where that came to nothing. */
+  onFile: Heard<{ file: string }>;
+  /** Says something to the page around the frame, as JSON. */
+  ref?: Ref<{ tell(words: string): Promise<void> }>;
+};
+
 const native = requireOptionalNativeModule<Transport & Notes & { folder: string | null; notes?: boolean }>("FilamentTransport");
 /** Null in a browser, which has no such connection. */
 export const transport: Transport | null = native;
 /** Null where the phone cannot be told so. */
 export const notes: Notes | null = native?.notes ? native : null;
+/** Null where the phone shows none. */
+export const PageView: ComponentType<PageProps> | null = native?.pages ? requireNativeView<PageProps>("FilamentTransport") : null;
 /** Where the app may keep what no backup of the phone takes along. Null where there is no such place. */
 export const folder = native?.folder ?? null;

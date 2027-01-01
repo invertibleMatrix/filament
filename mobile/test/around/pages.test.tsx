@@ -329,13 +329,15 @@ describe("The Library", () => {
   });
 
   it("opens a long list on its first few", async () => {
-    await show({ view: { machine: "pc" }, answers: { "pc GET /artifacts": { artifacts: Array.from({ length: 130 }, (_, i) => ({ name: `a${i}`, title: `Page ${i}`, icon: "page", updatedAt: 1 })) } } });
+    await show({ view: { machine: "pc" }, answers: { "pc GET /artifacts": { artifacts: Array.from({ length: 130 }, (_, i) => ({ name: `a${i}`, title: `Page ${i}`, icon: "page", updatedAt: 1 })) }, "pc GET /artifacts/a129": { name: "a129", title: "Page 129, whole", versions: [] } } });
     await goes("library", "artifacts");
     lacks("Page 60");
     await press(button("Show 60 more, 70 left"));
     says("Page 119");
     await press(button("Show 10 more, 10 left"));
     says("Page 129");
+    await press(button(/^Page 129/));
+    screen.getByRole("header", { name: "Page 129, whole" });
     expect(screen.queryByRole("button", { name: /^Show/ })).toBeNull();
   });
 });

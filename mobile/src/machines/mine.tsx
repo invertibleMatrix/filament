@@ -28,9 +28,10 @@ import { useStore, type Reads, type Store } from "../store/store";
 import type { Standing } from "../wire/line";
 import { phone } from "../wire/phone";
 import { createWire, type Wire } from "../wire/wire";
+import { createMade, type Made } from "../panes/artifact/made";
 import { createMachines, type Machines, type Now } from "./machines";
 
-export type Mine = { machines: Machines; wire: Wire; kept: Kept; desk: Reads<Desk>; view: Store<View>; acts: Acts; chats: OpenChats; box: Outbox; pieces: Pieces; fresh: FreshChat; inbox: Reads<Inbox>; waits: ReturnType<typeof createWaits>; outcomes: Outcomes; opened: Pick<ReturnType<typeof createOpened>, "open">; said: SaidStore; send: Send; docs: Docs; knobs: ReturnType<typeof knobsOf>; prefs: ReturnType<typeof keptPrefs>; /** Null where the phone cannot be told of a chat while the app is out of sight. */ notes: Notes | null };
+export type Mine = { machines: Machines; wire: Wire; kept: Kept; desk: Reads<Desk>; view: Store<View>; acts: Acts; chats: OpenChats; box: Outbox; pieces: Pieces; fresh: FreshChat; inbox: Reads<Inbox>; waits: ReturnType<typeof createWaits>; outcomes: Outcomes; opened: Pick<ReturnType<typeof createOpened>, "open">; said: SaidStore; send: Send; docs: Docs; knobs: ReturnType<typeof knobsOf>; prefs: ReturnType<typeof keptPrefs>; /** Null where the phone cannot be told of a chat while the app is out of sight. */ notes: Notes | null; made: Made };
 const Current = createContext<Mine | null>(null);
 export const MineProvider = ({ mine, children }: { mine: Mine; children: ReactNode }) => <Current value={mine}>{children}</Current>;
 
@@ -60,7 +61,7 @@ export function start(transport: Transport, files: Files, pieces: Pieces, native
   tidyDrafts(changes.now);
   const notes = native && createNotes({ native, prefs, wire, feeds: kept.feeds, phone });
   void machines.load().catch(() => {});
-  return { machines, wire, kept, desk, view, acts, chats, box, pieces, fresh: createFresh({ said, send, machines: machines.now, desk, view, box, written: kept.written }), inbox: createInbox({ feeds: changes.now, desk, view }), waits: createWaits(changes.now), outcomes: createOutcomes(acts.outcome), opened, said, send, docs, knobs: knobsOf(docs), prefs, notes };
+  return { machines, wire, kept, desk, view, acts, chats, box, pieces, fresh: createFresh({ said, send, machines: machines.now, desk, view, box, written: kept.written }), inbox: createInbox({ feeds: changes.now, desk, view }), waits: createWaits(changes.now), outcomes: createOutcomes(acts.outcome), opened, said, send, docs, knobs: knobsOf(docs), prefs, notes, made: createMade({ wire, machines: machines.now, shows: !!transport.pages }) };
 }
 
 export function useMine() {
@@ -73,4 +74,4 @@ export const useMachines = <P,>(pick: (now: Now) => P) => useStore(useMine().mac
 const OFF: Standing = { state: "off", since: 0, why: null, way: null, out: false };
 const none: Reads<Standing> = { get: () => OFF, subscribe: () => () => {} };
 const whole = (standing: Standing) => standing;
-export const useStanding = (machine: Machine) => useStore(useMine().wire.at(machine.id)?.standing ?? none, whole);
+export const useStanding = (machine: Pick<Machine, "id">) => useStore(useMine().wire.at(machine.id)?.standing ?? none, whole);

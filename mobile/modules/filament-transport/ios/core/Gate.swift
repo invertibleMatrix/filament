@@ -68,13 +68,15 @@ private struct Pieces {
 final class Gate {
   private let listener: NWListener
   private let work = DispatchQueue(label: "filament.gate", qos: .userInitiated)
-  /// How many go through now. Counted on `work`.
-  private final class Count { var now = 0 }
+  /// What goes through now. Kept on `work`.
+  private final class Through { var now: [ObjectIdentifier: Passage] = [:] }
+  private let through = Through()
   let origin: URL
   /// Whether it takes connections still: the system may have taken its port back.
   var stands: Bool { if case .ready = listener.state { true } else { false } }
 
-  init(to home: NWEndpoint, token: String) throws {
+  /// `pages`: it leads to where the machine shows what its agents made, and not to the machine itself.
+  init(to home: NWEndpoint, token: String, pages: Bool = false) throws {
     let here = NWParameters.tcp
     here.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
     guard let listener = try? NWListener(using: here) else { throw Fault("unreachable", "No port here for it") }
@@ -85,11 +87,11 @@ final class Gate {
       default: break
       }
     }
-    let count = Count()
-    listener.newConnectionHandler = { [work, weak listener] near in
-      guard count.now < passagesMost else { return near.cancel() }
-      count.now += 1
-      Passage(near, home, Words(token: token), port: listener?.port?.rawValue ?? 0, on: work) { count.now -= 1 }.begin()
+    listener.newConnectionHandler = { [work, through, weak listener] near in
+      guard through.now.count < passagesMost else { return near.cancel() }
+      let one = Passage(near, home, Words(token: token), says: "{\"near\":\(listener?.port?.rawValue ?? 0)\(pages ? ",\"art\":1" : "")}", on: work) { through.now.removeValue(forKey: $0) }
+      through.now[ObjectIdentifier(one)] = one
+      one.begin()
     }
     listener.start(queue: work)
     guard stands.wait(timeout: .now() + 2) == .success, let port = listener.port, port != .any, let origin = URL(string: "https://127.0.0.1:\(port.rawValue)") else {
@@ -102,28 +104,31 @@ final class Gate {
 
   /// It takes no more; what goes through goes on.
   func close() { listener.cancel() }
+  /// What goes through is over; its port stays, for whoever asks at it again.
+  func cut() { work.async { [through] in through.now.values.forEach { $0.stop() } } }
 }
 
-/// One connection through a gate. It is kept by what it waits for, and is over with either end.
+/// One connection through a gate. It is over with either end.
 private final class Passage {
   private let near: NWConnection
   private let far: NWConnection
   private let words: Words
-  private let port: UInt16
+  /// What the door hears first: where this leads.
+  private let says: String
   private let work: DispatchQueue
-  private var over: (() -> Void)?
+  private var over: ((ObjectIdentifier) -> Void)?
   private var ended = 0
 
-  init(_ near: NWConnection, _ home: NWEndpoint, _ words: Words, port: UInt16, on work: DispatchQueue, over: @escaping () -> Void) {
+  init(_ near: NWConnection, _ home: NWEndpoint, _ words: Words, says: String, on work: DispatchQueue, over: @escaping (ObjectIdentifier) -> Void) {
     let tcp = NWProtocolTCP.Options()
     tcp.connectionTimeout = answerLimit
     tcp.noDelay = true
     tcp.enableKeepalive = true
     tcp.keepaliveIdle = 30
-    (self.near, far, self.words, self.port, self.work, self.over) = (near, NWConnection(to: home, using: NWParameters(tls: nil, tcp: tcp)), words, port, work, over)
+    (self.near, far, self.words, self.says, self.work, self.over) = (near, NWConnection(to: home, using: NWParameters(tls: nil, tcp: tcp)), words, says, work, over)
   }
 
-  private func stop() {
+  func stop() {
     near.forceCancel()
     far.forceCancel()
     finish()
@@ -131,7 +136,7 @@ private final class Passage {
   /// Nothing holds it from here on but what is still on its way.
   private func finish() {
     (near.stateUpdateHandler, far.stateUpdateHandler) = (nil, nil)
-    over?()
+    over?(ObjectIdentifier(self))
     over = nil
   }
 
@@ -157,7 +162,7 @@ private final class Passage {
       late.cancel()
       guard let answer, answer.count == 48, let keys = words.keys(answer) else { return stop() }
       var out = Pieces(keys.phone)
-      guard let first = try? out.seal(Data("{\"near\":\(port)}".utf8)) else { return stop() }
+      guard let first = try? out.seal(Data(says.utf8)) else { return stop() }
       far.send(content: first, completion: .contentProcessed { _ in })
       goes(out)
       comes(Pieces(keys.door))

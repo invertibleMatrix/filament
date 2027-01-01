@@ -26,11 +26,13 @@ const talk = createStore<Talk>({ setup: setupOf({ model: "claude-opus-5-6" }, un
 
 export async function draw(body: ReactNode, mine: Mine, here: Pick<Here, "chat"> & Partial<Here>) {
   const { desk, view } = given();
+  const acts = fakeActs();
   await render(
     <GestureHandlerRootView><SafeAreaProvider initialMetrics={metrics}><LookProvider theme="dark"><MineProvider mine={mine}><ToastProvider>
-      <ListsProvider desk={desk} view={view} acts={fakeActs()}><PagesProvider><MenuProvider><ViewerProvider><SheetProvider>
+      <ListsProvider desk={desk} view={view} acts={acts}><PagesProvider><MenuProvider><ViewerProvider><SheetProvider>
         <TalkProvider place={{ machine: "pc", chain: "c" }} chat={here.chat} talk={talk} state={createStore({}) as unknown as Reads<never>} facts={createStore({}) as unknown as Reads<never>} acts={{} as TalkActs}><HereProvider value={{ key: KEY, on: "Main PC", viewOnly: false, go: jest.fn(), copy: jest.fn(), fork: jest.fn(), back: jest.fn(), write: jest.fn(), ...here }}>{body}</HereProvider></TalkProvider>
       </SheetProvider></ViewerProvider></MenuProvider></PagesProvider></ListsProvider>
     </ToastProvider></MineProvider></LookProvider></SafeAreaProvider></GestureHandlerRootView>,
   );
+  return acts;
 }

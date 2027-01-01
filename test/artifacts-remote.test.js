@@ -13,10 +13,12 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import https from "node:https";
+import tls from "node:tls";
 import vm from "node:vm";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { duplexPair } from "node:stream";
 import * as core from "../src/core/artifacts.js";
 import { NO_PASS_WORDS, PASS_KEY_FILE, PASS_MS, PASS_WORDS, PAGE_SCRIPT_TEXT, VIEW_WRITES_WORDS, artifactsListener, artifactsPort, createArtifactsHandler, createPasses, passKeyIn } from "../src/http/artifacts.js";
 import { createArtifactStore } from "../src/services/artifacts.js";
@@ -611,6 +613,44 @@ describe("the network's artifacts address, over TLS", () => {
     } finally {
       await net.close();
       await shim.stop();
+      removeTreeSync(dir);
+    }
+  });
+
+  // (fails before: yes — the review of the phone's artifacts: its pass ended as the phone went from Wi-Fi to its carrier)
+  test("a page a phone has open over its own line reads on from another network; no other phone reads it, nor any caller at the address it was given to", async () => {
+    const dir = scratch();
+    const store = createArtifactStore({ dataDir: join(dir, "data"), log: () => {} });
+    const devices = createDevices({ dataDir: dir });
+    const { name } = /** @type {any} */ (store.publish({ title: "Plan", type: "page", files: [{ path: "index.html", data: Buffer.from("<p>The plan</p>") }], by: { chain: "c", model: "m", folder: dir, helper: null, call: null }, who: "c" })).artifact;
+    const net = artifactsListener({ dataDir: dir, devices, server: () => ({}), nets: () => NETS, answer: createArtifactsHandler({ store, server: () => ({}), port: () => 0 }) });
+    const phone = () => /** @type {any} */ (devices.claim(devices.startPairing({ scope: "full" }).code, { name: "iPhone", kind: "phone", from: "192.168.1.9" }));
+    /** A request that comes by a phone's line, or by none. @param {string} path @param {{ address: string, phone?: string, token?: string }} by @returns {Promise<{ status: number, location: string, text: string }>} */
+    const ask = (path, { token, ...by }) =>
+      new Promise((resolve, reject) => {
+        const [near, far] = duplexPair();
+        net.take(/** @type {any} */ (far), { port: 5000, ...by });
+        const req = https.request({ path, rejectUnauthorized: false, headers: { host: "127.0.0.1:50000", ...(token ? { authorization: `Bearer ${token}` } : {}) }, createConnection: () => tls.connect({ socket: near, rejectUnauthorized: false }) }, (res) => {
+          let text = "";
+          res.on("data", (d) => (text += d)).on("end", () => resolve({ status: Number(res.statusCode), location: String(res.headers.location), text }));
+        });
+        req.on("error", reject).end();
+      });
+    try {
+      const [mine, other] = [phone(), phone()];
+      const led = await ask(`/${name}/`, { address: "81.2.71.4", phone: mine.device.id, token: mine.token });
+      assert.equal(led.status, 302);
+      const page = await ask(led.location, { address: "185.9.1.1", phone: mine.device.id });
+      assert.equal(page.status, 200, "on its carrier now");
+      assert.match(page.text, /The plan/);
+      const data = `${led.location}_filament/data/rows`;
+      for (const by of [{ address: "81.2.71.4", phone: other.device.id }, { address: "81.2.71.4" }]) assert.equal((await ask(data, by)).status, 302, "a load of it is led to its address with no pass");
+      const at = await ask(`/${name}/`, { address: "81.2.71.4", phone: other.device.id });
+      assert.equal(at.status, 403, "which opens nothing to who shows no token");
+      devices.revoke(mine.device.id);
+      assert.equal((await ask(led.location, { address: "185.9.1.1", phone: mine.device.id })).status, 302, "a phone let go");
+    } finally {
+      await net.close();
       removeTreeSync(dir);
     }
   });

@@ -22,6 +22,7 @@ import { Words } from "../look/Words";
 import { useMine } from "../machines/mine";
 import { usePages } from "../move/Pages";
 import { Riding, useRide } from "../move/Riding";
+import { linkTo } from "../panes/artifact/frame";
 import { useSheet } from "../parts/Sheet";
 import { useToast } from "../parts/Toast";
 import { Top } from "../parts/Top";
@@ -72,7 +73,9 @@ function Open({ chat: key }: { chat: string }) {
     return {
       chat, key, on, viewOnly: wire.at(machine)?.machine().scope !== "full",
       go(goes) {
-        if ("web" in goes) void Linking.openURL(goes.web).catch(() => {});
+        const to = "web" in goes ? linkTo(goes.web) : null;
+        if (to && "artifact" in to) acts.artifact(machine, to.artifact, { place: chat.place, turn: null, piece: "" });
+        else if ("web" in goes) void Linking.openURL(goes.web).catch(() => {});
         else if ("agent" in goes) acts.agent(chat.place, goes.agent);
         else acts.ask("chat", chatKey(machine, goes.chat));
       },
