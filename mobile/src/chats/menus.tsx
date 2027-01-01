@@ -89,7 +89,7 @@ export function FilterMenu() {
   const projects = useDesk((desk) => desk.projects);
   const many = machines.length > 1;
   const head = (label: string): MenuItem => ({ type: "label", label });
-  const one = (label: string, picked: boolean, set: Partial<View>, more: Pick<Said, "icon"> | null = null): MenuItem => ({ label, picked, ...more, onPress: () => view.set(set) });
+  const one = (label: string, picked: boolean, set: Partial<View>, more: Pick<MenuItem & { type?: undefined }, "icon" | "tone"> | null = null): MenuItem => ({ label, picked, ...more, onPress: () => view.set(set) });
   const onOff = (label: string, on: boolean, set: Partial<View>): MenuItem => ({ label, on, onPress: () => view.set(set) });
   const folded = projects.some((project, i) => !isOpen(now, project.id, i));
   return (
@@ -109,7 +109,7 @@ export function FilterMenu() {
         ...(many ? [
           line, head("Machines"),
           one("All machines", !machines.some((m) => m.id === machine), { machine: "" }),
-          ...machines.map((m) => one(m.name, m.id === machine, { machine: m.id }, { icon: m.icon })),
+          ...machines.map((m) => one(m.name, m.id === machine, { machine: m.id }, { icon: m.icon, tone: m.away ? undefined : m.tone })),
         ] : []),
         ...(projects.length ? [line, {
           label: folded ? "Expand all" : "Collapse all", icon: folded ? "maximize2" as const : "minimize2" as const,

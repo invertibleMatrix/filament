@@ -9,7 +9,7 @@ import { atField, createMoveFollow } from "../lib/move-follow.js";
 import { viewOf } from "../views/host.js";
 import { chipStanding } from "../session-start.js";
 import { dialog, confirmDialog } from "../lib/ui.js";
-import { chatTagWords, placeName } from "../lib/labels.js";
+import { chatTagWords, firstLine, placeName } from "../lib/labels.js";
 import { moveSheet } from "../move-sheet.js";
 import { moveOnSheet } from "../move-on-sheet.js";
 import { bringBackSheet } from "../bring-back-sheet.js";
@@ -17,11 +17,11 @@ import { bringCalls } from "../lib/bring-back.js";
 import { clockWords } from "../lib/space-dashboards.js";
 import { comingOf, comingWords, endsOf, isUnderWay, moveCalls, moveCardOf } from "../lib/move-on.js";
 import { createMoveCard } from "../conversation/move-card.js";
-import { createSeenLine, madeName } from "../conversation/seen-line.js";
+import { createSeenLine } from "../conversation/seen-line.js";
 import { visualCard } from "../conversation/visual.js";
-import { firstLine } from "../conversation/agent-card.js";
 import { onScreen, routeFor } from "../lib/router.js";
 import { withoutMove } from "../conversation/history.js";
+import { madeName } from "../lib/seen-words.js";
 import { onBus } from "../lib/bus.js";
 
 /** @param {import("../app.js").Page} page */

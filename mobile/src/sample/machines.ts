@@ -11,6 +11,7 @@ import { createBeside } from "./beside";
 import { SAMPLE_WEIGHED, sampleHeld, sampleOffer } from "./held";
 import { answerTo, RUNNING, sampleRun, type SampleRun } from "./run";
 import { samplePicture, sampleSaid, turnsOf, type Said } from "./said";
+import { createSeen } from "./seen";
 import { createSwitches } from "./switch";
 import { sampleTyped } from "./typed";
 
@@ -44,6 +45,7 @@ export function sampleTransport(paired = true, asks = false): Transport {
   const agents = createSampleAgents();
   const beside = createBeside(agents.of);
   const switches = createSwitches();
+  const seen = createSeen();
   /** The turns that ran in each chat since the app began. The last may go on. */
   const runs = new Map<string, SampleRun[]>();
   const runsOf = (chain: string) => runs.get(chain) ?? [];
@@ -153,7 +155,7 @@ export function sampleTransport(paired = true, asks = false): Transport {
       return !run || run.over() ? new Head({ error: "no loop is running for this run" }, 409) : { ok: true, message: { id: run.note(body.text, body.sendId) } };
     }
     if (path.includes("/changes") && path.includes("&first=1")) return { totals: { files: sampleOutcome[chain]?.added ? 2 : 0, ...sampleOutcome[chain] } };
-    if (path.endsWith("/made")) return { made: Array.from({ length: sampleOutcome[chain]?.made ?? 0 }, () => ({ turn: Number(row(`end:${chain}`)?.turn) })) };
+    if (path.endsWith("/made")) return seen(chain, Number(row(`end:${chain}`)?.turn) || 1, sampleOutcome[chain]?.made ?? 0, body ?? undefined);
     const said = method === "GET" ? saidOf(machine, path) : null;
     if (said) return said;
     const unread = body?.patch?.display?.unread;

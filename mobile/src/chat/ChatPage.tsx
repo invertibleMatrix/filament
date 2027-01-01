@@ -19,6 +19,7 @@ import { Writing, type Said as Written } from "../composer/Writing";
 import { soft } from "../look/colors";
 import { useColors } from "../look/Look";
 import { Words } from "../look/Words";
+import { MachineSheet } from "../machines/MachineSheet";
 import { useMine } from "../machines/mine";
 import { usePages } from "../move/Pages";
 import { Riding, useRide } from "../move/Riding";
@@ -31,6 +32,7 @@ import { ContextSheet } from "./ContextSheet";
 import { NEW } from "./fresh";
 import { HereProvider, useHere, type Here } from "./here";
 import { NewChat } from "./NewChat";
+import { Seen } from "./Seen";
 import { SoFarSheet } from "./SoFarSheet";
 import { StatusSheet } from "./StatusSheet";
 import { useFacts, useTalk, useTalks } from "./talk";
@@ -160,6 +162,7 @@ function Looks({ words }: { words: string }) {
       <View pointerEvents="box-none" onLayout={(e) => setHigh(e.nativeEvent.layout.height)} style={styles.looks}>
         <View pointerEvents="none" style={[styles.back, { backgroundImage: `linear-gradient(180deg, ${soft(c.bg, 0)}, ${c.bg} 26px)` }]} />
         <AskDock />
+        <Seen />
         <View pointerEvents="none" style={[styles.later, { height: LOOKS + bottom, paddingBottom: bottom }]}>
           <Words size={13} tone="l3">{words}</Words>
         </View>
@@ -207,7 +210,7 @@ function Box({ input, live }: { input: RefObject<TextInputInstance | null>; live
     <Writing
       at={place}
       on={{ ...place, folder, run }}
-      over={<><AskDock /><Waiting live={live} /></>}
+      over={<><AskDock /><Waiting live={live} /><Seen /></>}
       input={input}
       facts={facts}
       live={live}
@@ -223,7 +226,11 @@ function Box({ input, live }: { input: RefObject<TextInputInstance | null>; live
 
 function Under({ live }: { live: boolean }) {
   const facts = useFacts((now) => now);
-  return <Strip facts={facts} live={live} onOpen={useOpens()} />;
+  const { machine } = useHere().chat.place;
+  const { open } = useSheet();
+  // With one there is nothing to tell apart.
+  const on = useDesk(({ machines }) => (machines && machines.length > 1 ? machines.find(({ id }) => id === machine) : undefined));
+  return <Strip facts={facts} live={live} on={on} onMachine={() => open(<MachineSheet id={machine} />)} onOpen={useOpens()} />;
 }
 
 const styles = StyleSheet.create({

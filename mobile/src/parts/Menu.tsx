@@ -8,7 +8,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
 import { Icon } from "../look/Icon";
 import { useColors } from "../look/Look";
-import { soft } from "../look/colors";
+import { soft, type Tone } from "../look/colors";
 import type { IconName } from "../look/shapes";
 import { Words } from "../look/Words";
 import { useBack } from "../move/back";
@@ -21,7 +21,7 @@ export type MenuItem =
   | { type: "separator" }
   | { type: "label"; label: string }
   | {
-      type?: undefined; label: string; icon?: IconName; desc?: string; disabled?: boolean; bad?: boolean; onPress: () => void;
+      type?: undefined; label: string; icon?: IconName; /** The icon's color, where it is somebody's own. */ tone?: Tone; desc?: string; disabled?: boolean; bad?: boolean; onPress: () => void;
       /** One of several: the one that holds wears a check. `on`: a switch. Either leaves the menu open. */
       picked?: boolean; on?: boolean;
     };
@@ -139,7 +139,7 @@ function Item({ item }: { item: MenuItem }) {
   const { close } = useMenu();
   if (item.type === "separator") return <View style={[styles.line, { backgroundColor: c.hair }]} />;
   if (item.type === "label") return <Words size={12.5} weight={600} tone="l3" style={styles.label}>{item.label}</Words>;
-  const { label, icon, desc, disabled, bad, picked, on, onPress } = item;
+  const { label, icon, tone, desc, disabled, bad, picked, on, onPress } = item;
   const stays = picked !== undefined || on !== undefined;
   const color = bad ? c.red : c.l1;
   return (
@@ -153,7 +153,7 @@ function Item({ item }: { item: MenuItem }) {
       }}
       style={[styles.item, disabled ? styles.off : null]}
     >
-      {icon ? <Icon name={icon} size={19} color={bad ? c.red : c.l2} /> : null}
+      {icon ? <Icon name={icon} size={19} color={bad ? c.red : tone ? c[tone] : c.l2} /> : null}
       <View style={styles.grow}>
         <Words color={color}>{label}</Words>
         {desc ? <Words size={12.5} tone="l2" line={16.5}>{desc}</Words> : null}

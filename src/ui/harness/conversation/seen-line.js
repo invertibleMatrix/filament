@@ -10,29 +10,22 @@
 import { h, morphChildren } from "../../lib/dom.js";
 import { ICONS } from "../lib/icons.js";
 import { button, menu, pageViewOnly } from "../lib/ui.js";
-import { markOf, typeWord } from "../lib/artifacts.js";
+import { markOf } from "../lib/artifacts.js";
 import { pictureLost, pictureThumb, pictureUrl } from "../lib/picture-view.js";
+import { clears, count, countOf, countWords, emptyWords, goneWords, madeKind, madeName, newestFirst, newsOf, putsBack, sees, standingOf } from "../lib/seen-words.js";
 import { agoEl } from "./turn.js";
 
 /**
- * The chat's lists, as Filament answers them (app/sessions/made-list.js says what each field is).
- * @typedef {{ key: string, title: string, at: number, turn: number | null, helper: string | null, exchange: number | null, closed?: true, fresh?: true }} Made
- * @typedef {Made & { kind: "artifact", name: string, icon: string, type: string, v: number, call: string | null, visual: string | null }} MadeArtifact
- * @typedef {Made & { kind: "picture", id: string, own: boolean }} MadePicture
- * @typedef {{ key: string, turn: number, at: number, pictures: { ref: string, name: string, at: number }[], gone: number, closed?: true }} LookedAt
- * @typedef {{ made: (MadeArtifact | MadePicture)[], looked: LookedAt[] }} Lists
+ * @typedef {import("../lib/seen-words.js").MadeArtifact} MadeArtifact
+ * @typedef {import("../lib/seen-words.js").MadePicture} MadePicture
+ * @typedef {import("../lib/seen-words.js").LookedAt} LookedAt
+ * @typedef {import("../lib/seen-words.js").Lists} Lists
  */
 
 /** How long after what moved a list it is read again: a run of calls is one read. */
 const READ_AFTER_MS = 600;
 /** How many chats' lists the page holds, to draw at once as one is shown again. */
 const CHATS_HELD = 20;
-
-const count = (/** @type {number} */ n, /** @type {string} */ thing) => `${n} ${thing}${n === 1 ? "" : "s"}`;
-/** A thing's name as a person reads it: a drawing's is its agent's own, `difficulty_curve`. @param {MadeArtifact | MadePicture} x */
-export const madeName = (x) => (x.kind === "artifact" ? x.title : x.title.replace(/_+/g, " ").trim().replace(/^./, (c) => c.toUpperCase()));
-/** The pictures of the open groups, the newest first. @param {LookedAt[]} groups */
-const newestFirst = (groups) => groups.flatMap((g) => [...g.pictures].reverse());
 
 /**
  * @param {{ ask: (chat: string) => Promise<Lists>, send: (chat: string, change: any) => Promise<Lists>,
@@ -111,11 +104,10 @@ export function createSeenLine({ ask, send, words, onOpen, onView, onShow, onErr
     if (chat) due ??= setTimeout(() => (reading || (chat && sending.includes(chat)) ? ((due = null), soon()) : void read()), READ_AFTER_MS);
   };
   /**
-   * The person's marks sent, the lists drawn as they will stand at once. @param {any} change
-   * @param {(x: any) => any} as  each thing as the marks leave it
+   * The person's marks sent, the lists drawn as they will stand at once. @param {import("../lib/seen-words.js").Mark} marks
    * @param {(why: unknown) => void} [refused]  told of a refusal, the lists read again after it
    */
-  const mark = async (change, as, refused = onError) => {
+  const mark = async ({ change, as }, refused = onError) => {
     const of = chat;
     if (!of) return;
     const { made, looked } = lists();
@@ -155,9 +147,8 @@ export function createSeenLine({ ask, send, words, onOpen, onView, onShow, onErr
   };
   /** @param {(MadeArtifact | MadePicture | LookedAt)[]} things @param {string} said */
   const clear = (things, said) => {
-    const at = new Map(things.map((x) => [x.key, x.at]));
-    const mine = undo = { keys: [...at.keys()], words: said };
-    void mark({ close: [...at].map(([key, t]) => ({ key, at: t })) }, (x) => (at.has(x.key) ? { ...x, closed: true } : x), (e) => {
+    const mine = undo = { keys: things.map((x) => x.key), words: said };
+    void mark(clears(things), (e) => {
       // What did not take place has no Undo.
       if (undo === mine) undo = null;
       onError(e);
@@ -166,18 +157,18 @@ export function createSeenLine({ ask, send, words, onOpen, onView, onShow, onErr
   /** @param {string[]} keys */
   const putBack = (keys) => {
     undo = null;
-    void mark({ open: keys }, (x) => (keys.includes(x.key) ? { ...x, closed: undefined } : x));
+    void mark(putsBack(keys));
   };
   /** What is new in the list the person looks at is seen, its dot kept while the list is open. */
   const seeNews = () => {
-    const fresh = lists().made.filter((x) => x.fresh && !x.closed);
+    const fresh = newsOf(lists());
     if (open !== "made" || !fresh.length) return;
     for (const x of fresh) news.add(x.key);
     const to = Math.max(...fresh.map((x) => x.at));
     if (pageViewOnly() || to <= seenTo) return;
     seenTo = to;
     // The person pressed nothing: refused, it is news again as the list is next opened, and nothing is said.
-    void mark({ seen: to }, (x) => (x.fresh ? { ...x, fresh: undefined } : x), () => {});
+    void mark(sees(to), () => {});
   };
 
   // ---- the drawing ---------------------------------------------------------------------------------------------------
@@ -216,7 +207,7 @@ export function createSeenLine({ ask, send, words, onOpen, onView, onShow, onErr
         h("span", { class: "seen-title" },
           h("button", { class: "seen-name", type: "button", title: opens, onclick: (/** @type {Event} */ e) => { e.stopPropagation(); go(); } }, madeName(x)),
           !x.closed && (x.fresh || news.has(x.key)) ? dot("New since you looked") : null),
-        h("span", { class: "seen-sub" }, x.kind === "artifact" ? `${typeWord(x.type)} · v${x.v}` : "Drawing")),
+        h("span", { class: "seen-sub" }, madeKind(x))),
       agoEl(x.at, "seen-ago"),
       h("span", { class: "seen-acts", "data-key": "acts" },
         x.turn === null ? null : act("show", "Show in chat", "Bring the chat to where it was made", () => onShow(x)),
@@ -238,7 +229,7 @@ export function createSeenLine({ ask, send, words, onOpen, onView, onShow, onErr
         h("button", { class: "seen-group-name", type: "button", "aria-expanded": String(on), title: said, onclick: (/** @type {Event} */ e) => { e.stopPropagation(); turn(); } },
           h("span", { class: "seen-chev", "aria-hidden": "true", html: ICONS.chevronRight }), h("span", { class: "seen-group-words" }, said)),
         on ? null : stack(pictures),
-        h("span", { class: "seen-count", "data-key": "count", ...(g.gone ? { title: `${count(g.gone, "more picture")} no longer kept` } : {}) }, `${count(pictures.length, "picture")} · `, agoEl(g.at, "")),
+        h("span", { class: "seen-count", "data-key": "count", ...(g.gone ? { title: goneWords(g) } : {}) }, `${count(pictures.length, "picture")} · `, agoEl(g.at, "")),
         g.closed ? act("back", "Put back", "Put them back on the list", () => putBack([g.key]), { link: true, writes: true }) : clearer("Take these off this list. They stay in the chat.", () => clear([g], count(pictures.length, "picture")))),
       on
         ? h("div", { class: "seen-strip", "data-key": "strip" }, ...pictures.map((p, i) => {
@@ -253,7 +244,7 @@ export function createSeenLine({ ask, send, words, onOpen, onView, onShow, onErr
   const moreOf = (standing, cleared) => [
     ...(cleared ? [{ label: `${clearedToo ? "Hide" : "Show"} cleared (${cleared})`, icon: "eye", onClick: () => { clearedToo = !clearedToo; paint(); } }] : []),
     ...(standing.length && !pageViewOnly()
-      ? [{ label: "Clear the list", icon: "x", desc: "It all stays in the chat", writes: true, onClick: () => clear(standing, open === "made" ? count(standing.length, "thing") : count(newestFirst(/** @type {LookedAt[]} */ (standing)).length, "picture")) }]
+      ? [{ label: "Clear the list", icon: "x", desc: "It all stays in the chat", writes: true, onClick: () => clear(standing, countWords(/** @type {"made" | "looked"} */ (open), standing)) }]
       : []),
   ];
   /** @param {"made" | "looked"} key @param {string} label @param {number} n @param {any} mark @param {any} [after] */
@@ -277,9 +268,9 @@ export function createSeenLine({ ask, send, words, onOpen, onView, onShow, onErr
     el.classList.toggle("hidden", !all.made.length && !all.looked.length);
     el.classList.toggle("is-open", !!open);
     list.classList.toggle("hidden", !open);
-    const made = all.made.filter((x) => !x.closed);
-    const seen = all.looked.filter((x) => !x.closed);
-    const shut = open ? all[open].filter((x) => x.closed) : [];
+    const made = standingOf(all.made).standing;
+    const seen = standingOf(all.looked).standing;
+    const shut = open ? standingOf(/** @type {any[]} */ (all[open])).cleared : [];
     if (!shut.length) clearedToo = false;
 
     const shown = group === null ? seen[0]?.key : group;
@@ -287,7 +278,7 @@ export function createSeenLine({ ask, send, words, onOpen, onView, onShow, onErr
     const rowFor = (x) => (open === "made" ? row(x) : groupOf(x, x.key === shown));
     const standing = open === "made" ? made : seen;
     morphChildren(list, !open ? [] : [
-      ...(standing.length ? standing.map(rowFor) : [h("div", { class: "seen-empty", "data-key": "empty" }, `Everything here is cleared. What the agent ${open === "made" ? "makes" : "looks at"} next shows here.`)]),
+      ...(standing.length ? standing.map(rowFor) : [h("div", { class: "seen-empty", "data-key": "empty" }, emptyWords(open))]),
       ...(clearedToo ? [h("div", { class: "seen-cap", "data-key": "cleared" }, "Cleared"), ...shut.map(rowFor)] : []),
     ]);
 
@@ -295,7 +286,7 @@ export function createSeenLine({ ask, send, words, onOpen, onView, onShow, onErr
     const more = open ? moreOf(standing, shut.length) : [];
     morphChildren(bar, [
       all.made.length ? tab("made", "Made", made.length, h("span", { class: "seen-ic", "aria-hidden": "true", html: ICONS.sparkles }), open !== "made" && made.some((x) => x.fresh) ? dot("Something new since you looked") : null) : null,
-      all.looked.length ? tab("looked", "Looked at", seen.reduce((n, g) => n + g.pictures.length, 0), stack(newestFirst(seen))) : null,
+      all.looked.length ? tab("looked", "Looked at", countOf("looked", seen), stack(newestFirst(seen))) : null,
       open
         ? h("span", { class: "seen-end", "data-key": "end" },
           last ? h("span", { class: "seen-undo", "data-key": "undo", role: "status" }, h("span", { class: "seen-undo-words" }, `Cleared ${last.words}`), act("undo", "Undo", "Put it back on the list", () => putBack(last.keys), { link: true, writes: true })) : null,

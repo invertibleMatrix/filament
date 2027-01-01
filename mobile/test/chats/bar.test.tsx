@@ -90,8 +90,10 @@ it("says a row in words to one who does not see its marks", async () => {
   await show();
   expect(label("now-m:pc/chat:touch")).toBe("Touch controls on phones, waits for you, Asks to run a command, orbit-drift, on Main PC, now");
   expect(label("now-m:mac/chat:mob")).toBe("Filament mobile apps, waits for you, 4 threads · step 4, filament, on MacBook Pro, now");
+  // The machine is named in its own color, as the menu of machines draws it.
+  expect(within(screen.getByTestId("now-m:mac/chat:mob")).getByText("MacBook Pro")).toBeTruthy();
   expect(label("under-m:srv/chat:night")).toBe("Nightly builds for both stores, waits for you, asks which channel, on build-1 server");
-  expect(label("under-m:mac/chat:and")).toBe("Android app, at work, step 31");
+  expect(label("under-m:mac/chat:and")).toBe("Android app, at work, step 31, on MacBook Pro");
   expect(label("chat-m:pc/chat:warden")).toBe("Warden boss balance, balance/warden, 4 commits not on main, on Main PC, 6h");
   expect(label("chat-m:mac/chat:arena")).toBe("Arena level, 2 threads, on MacBook Pro, 2h");
   await act(async () => { foldNow(made.view); foldProject(made.view, "repo:github.com/you/orbit-drift", false); });

@@ -100,6 +100,18 @@ function Rails({ at: { step, lead, last, past }, x, y, across }: { at: Branch; x
   );
 }
 
+/** The machine a chat runs on, by its name in its own color. */
+function OnNamed({ runs }: { runs: RunsOn }) {
+  const c = useColors();
+  const color = runs.off ? c.l3 : c[runs.tone];
+  return (
+    <>
+      {runs.going ? <Icon name="arrowRight" size={11} color={c.l3} /> : null}
+      <Icon name={runs.icon} size={13} color={color} />
+      <Words size={12.5} weight={500} color={color} numberOfLines={1} style={styles.cuts}>{runs.name}</Words>
+    </>
+  );
+}
 /** A line under a row's title: whose thread it is, whose agents began it, where it works. */
 function Beside({ icon, words, children }: { icon: IconName; words: string; children?: ReactNode }) {
   const c = useColors();
@@ -116,13 +128,18 @@ function Apart({ words }: { words: string }) {
   const c = useColors();
   return <View style={[styles.apart, { backgroundColor: soft(c.yellow, 0.17) }]}><Words size={11} weight={600} tone="yellow" style={digits}>{words}</Words></View>;
 }
-function Places({ project = "", of = "", from, chat }: { project?: string; of?: string; from: string; chat: Chat }) {
+function Places({ project = "", of = "", from, chat, runs = null }: { project?: string; of?: string; from: string; chat: Chat; runs?: RunsOn | null }) {
   return (
     <>
       {project ? <Beside icon="folder" words={project} /> : null}
       {from ? <Beside icon="bot" words={from} /> : null}
       {of ? <Beside icon="messagesSquare" words={of} /> : null}
-      {chat.where ? <Beside icon="gitBranch" words={chat.where}>{chat.apart ? <Apart words={chat.apart.text} /> : null}</Beside> : null}
+      {runs || chat.where ? (
+        <View style={styles.at}>
+          {runs ? <View style={[styles.beside, styles.on]}><OnNamed runs={runs} /></View> : null}
+          {chat.where ? <Beside icon="gitBranch" words={chat.where}>{chat.apart ? <Apart words={chat.apart.text} /> : null}</Beside> : null}
+        </View>
+      ) : null}
     </>
   );
 }
@@ -251,14 +268,13 @@ export function NowRow({ line, touch, lifted }: Held<"now">) {
         <View style={styles.fill}>
           <View style={styles.first}>
             <Words weight={told.badge === "unread" ? 600 : 400} line={22} numberOfLines={1} style={styles.fill}>{chat.title}</Words>
-            <On runs={chat.runs} />
             <Age slim>{age}</Age>
           </View>
           <View style={styles.second}>
             {chat.project ? <Chip name={chat.project} /> : null}
             <Fact told={told} size={13.5} />
           </View>
-          <Places from={chat.from} chat={chat} />
+          <Places from={chat.from} chat={chat} runs={chat.runs} />
         </View>
       </Press>
       {line.lead && !lifted ? <View style={[styles.line, styles.stem, { backgroundColor: tree }]} /> : null}
@@ -291,7 +307,7 @@ export function Under({ line, touch, lifted }: Held<"under">) {
       <Press
         ref={row}
         testID={`under-${line.chat}`}
-        label={heard(chat.title, told, says || age, of, line.elsewhere ? where(chat.runs) : "", away ? SILENT : "")}
+        label={heard(chat.title, told, says || age, of, where(chat.runs), away ? SILENT : "")}
         onPress={touch && (() => touch.open(line.chat))}
         onHold={touch && !chat.agent ? () => touch.hold(line.id, row.current) : undefined}
         style={[styles.thread, of ? styles.threadOf : null, away ? styles.away : null, lifted ? styles.lifted : { marginLeft: 14 + STEP * line.step }]}
@@ -301,7 +317,7 @@ export function Under({ line, touch, lifted }: Held<"under">) {
           <Words size={14.5} numberOfLines={1}>{chat.title}</Words>
           {of ? <Beside icon="messagesSquare" words={of} /> : null}
         </View>
-        {line.elsewhere ? <On runs={chat.runs} size={14} /> : null}
+        <On runs={chat.runs} size={14} />
         {says ? <View testID="thread-fact" style={styles.says}><Fact told={told} size={13} tone="l3" /></View> : <Age slim>{age}</Age>}
       </Press>
     </View>
@@ -488,7 +504,10 @@ const styles = StyleSheet.create({
   end: { flexDirection: "row", alignItems: "center", gap: 12 },
   going: { flexDirection: "row", alignItems: "center", gap: 2 },
   age: { minWidth: 26, textAlign: "right" },
-  beside: { flexDirection: "row", alignItems: "center", gap: 5, marginTop: 1 },
+  beside: { flexDirection: "row", alignItems: "center", gap: 5, marginTop: 1, flexShrink: 1, minWidth: 0 },
+  at: { flexDirection: "row", alignItems: "center", gap: 10 },
+  // The branch is cut before the machine's name is.
+  on: { flexShrink: 0, maxWidth: "60%" },
   apart: { minHeight: 17, paddingHorizontal: 6, borderRadius: 5.5, justifyContent: "center" },
   stack: { flexDirection: "row", alignItems: "center", gap: 7 },
   fold: { position: "absolute", right: 10, top: 2, width: 34, height: 40, borderRadius: 10, alignItems: "center", justifyContent: "center" },

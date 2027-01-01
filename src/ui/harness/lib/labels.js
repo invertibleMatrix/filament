@@ -822,6 +822,12 @@ export function chatTag(title, id) {
 /** A text with each chat tagged in it by its title alone, for a place that shows words and no links. @param {string} text */
 export const chatTagWords = (text) => String(text || "").replace(CHAT_LINK, (_, title) => title.replace(/\\(.)/g, "$1"));
 
+/** A text's first line, as plain words: the markdown's marks dropped. @param {string} text */
+export function firstLine(text) {
+  const line = String(text || "").split("\n").map((l) => l.trim()).find((l) => l && !/^(```|---+$|\*\*\*+$)/.test(l)) || "";
+  return line.replace(/^(#{1,6}|>|[-*+]|\d+[.)])\s+/, "").replace(/\*\*(.+?)\*\*/g, "$1").replace(/__(.+?)__/g, "$1").replace(/`([^`]+)`/g, "$1");
+}
+
 /** The skills' names the page has read (the `$` list's reads, `noteSkillNames`): what a sent `$<name>` chips by. */
 const skillNames = new Set();
 let skillsRead = false;

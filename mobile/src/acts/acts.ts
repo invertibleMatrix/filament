@@ -26,6 +26,7 @@ import type { createDesk } from "../chats/gather";
 import { asksOf, type Outbox } from "../composer/outbox";
 import type { Row } from "../store/disk";
 import type { Feed } from "../store/feeds";
+import type { Lists, Mark } from "../../../src/ui/harness/lib/seen-words.js";
 import type { Known } from "../store/library";
 import type { Reads } from "../store/store";
 import { besideIn, rowIn, type Change, type Changes, type Place } from "./changes";
@@ -600,6 +601,8 @@ export function createActs({ send, changes, desk, machines, library, lists, box 
       const { files = 0, added = 0, removed = 0 } = changed?.totals ?? {};
       return { files, added, removed, made: (made?.made ?? []).filter((one: { turn?: number; closed?: boolean }) => one.turn === turn && !one.closed).length };
     },
+    /** The person's marks on the lists of what it made and looked at. With the lists as they stand then. */
+    markSeen: async (chat: Place, change: Mark["change"]): Promise<Lists> => (await send(chat.machine, `/sessions/${at(chat.chain)}/made`, { method: "POST", body: change, again: {} })).said,
   };
 }
 export type Acts = ReturnType<typeof createActs>;

@@ -125,8 +125,8 @@ function ChooseMachine({ onAll }: { onAll: () => void }) {
   return (
     <MenuItems
       items={[
-        { label: "All machines", icon: "monitor", picked: !machines.some((m) => m.id === only), onPress: pick("") },
-        ...machines.map((m) => ({ label: m.name, icon: m.icon, desc: about[m.id]?.old ? TOO_OLD : m.away ? "Out of reach: its chats as they last stood" : undefined, picked: m.id === only, onPress: pick(m.id) })),
+        { label: "All machines", icon: "layers", picked: !machines.some((m) => m.id === only), onPress: pick("") },
+        ...machines.map((m) => ({ label: m.name, icon: m.icon, tone: m.away ? undefined : m.tone, desc: about[m.id]?.old ? TOO_OLD : m.away ? "Out of reach: its chats as they last stood" : undefined, picked: m.id === only, onPress: pick(m.id) })),
         { type: "separator" },
         { label: "Your machines…", icon: "settings", onPress: onAll },
       ]}

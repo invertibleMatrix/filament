@@ -72,6 +72,13 @@ export function useFollow<T>(list: RefObject<FlashListRef<T> | null>) {
         now.own = Date.now() + SLIDE;
         if (now.following) toEnd(false);
       },
+      /** It is shown elsewhere than at its end. */
+      leave: () => {
+        now.following = false;
+        now.still = null;
+        now.own = Date.now() + SLIDE;
+        tell();
+      },
       /** Slides to the end and follows it, wherever the chat was scrolled to. */
       take: () => {
         now.following = true;

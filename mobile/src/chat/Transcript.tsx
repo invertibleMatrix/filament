@@ -58,7 +58,7 @@ export function Transcript({ high, foot: rests, under, up, after: sent = NONE, e
   const list = useRef<FlashListRef<Row>>(null);
   // Letters of another size make rows of another height, which a list does not find out by itself.
   const letters = useWindowDimensions().fontScale;
-  const { away, heard, onContentInsetChange, hold, opened, take } = useFollow(list);
+  const { away, heard, leave, onContentInsetChange, hold, opened, take } = useFollow(list);
   const foot = rests + bottom;
   const more = useDerivedValue(() => Math.max(0, high.value - foot));
   // Until it stands at its end, a composer that grows does not move it: it would count from the top.
@@ -102,6 +102,23 @@ export function Transcript({ high, foot: rests, under, up, after: sent = NONE, e
   };
   // Nor does a page of turns that were all taken back, which are one line however many: it does not grow by them.
   const earlier = useStore(chat.now, (now) => now.earlier);
+  const sought = useStore(chat.sought, same);
+  const older = useStore(chat.now, (now) => now.older);
+  const tried = useRef<typeof sought>(null);
+  // It is read up to the turn that is wanted, and stands there.
+  useEffect(() => {
+    if (!sought.turn || older === "reading") return;
+    const first = rows.findIndex((row) => row.turn.n === sought.turn);
+    if (first < 0 && earlier && !(older === "failed" && tried.current === sought)) {
+      tried.current = sought;
+      return chat.older();
+    }
+    chat.sought.set({ turn: 0, piece: "" });
+    if (first < 0) return;
+    const piece = rows.findIndex((row) => row.kind === "piece" && row.turn.n === sought.turn && row.piece.id === sought.piece);
+    leave();
+    void list.current?.scrollToIndex({ index: Math.max(first, piece), animated: false, viewOffset: -(top + TOP_ROOM + 8) });
+  }, [chat, earlier, leave, older, rows, sought, top]);
   const drawn = useRef(rows.length);
   useEffect(() => {
     if (drawn.current === rows.length) fill();

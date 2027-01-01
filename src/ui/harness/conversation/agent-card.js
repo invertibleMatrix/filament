@@ -30,7 +30,7 @@ import { ICONS } from "../lib/icons.js";
 import { copyText } from "../lib/clipboard.js";
 import { prettyModel } from "../lib/families.js";
 import { seatWords } from "../lib/pool.js";
-import { formatWorkedFor } from "../lib/labels.js";
+import { firstLine, formatWorkedFor } from "../lib/labels.js";
 import { attachedNames, attachedWords, cardTone, handedWords } from "../lib/agent-cards.js";
 import { answeredOther, cardCut, exchangeSpeed } from "../lib/subagents.js";
 import { mdChat } from "../lib/md-stream.js";
@@ -43,12 +43,6 @@ import { releasesWithChat } from "../lib/release.js";
 const ENDED_WORDS = Object.freeze({ failed: "failed", stopped: "was stopped", aborted: "was cut off", "budget-stopped": "stopped at a budget" });
 /** For this long after a question was sent, a card whose agent the page's list does not hold yet is starting, not lost. */
 const STARTING_MS = 15_000;
-
-/** An answer's first line, as plain words: the markdown's marks dropped. @param {string} text */
-export function firstLine(text) {
-  const line = String(text || "").split("\n").map((l) => l.trim()).find((l) => l && !/^(```|---+$|\*\*\*+$)/.test(l)) || "";
-  return line.replace(/^(#{1,6}|>|[-*+]|\d+[.)])\s+/, "").replace(/\*\*(.+?)\*\*/g, "$1").replace(/__(.+?)__/g, "$1").replace(/`([^`]+)`/g, "$1");
-}
 
 /**
  * Whether an ended exchange's answer reached the main agent (the owner's of 11-25: its card in the chat is "just a

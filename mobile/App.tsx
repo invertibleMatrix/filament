@@ -50,15 +50,15 @@ function Phone() {
   const pages = (
     <PagesProvider onLeaveChat={Keyboard.dismiss}>
       <MenuProvider>
-        <SheetProvider>
-          <Gone />
-          <ViewerProvider>
+        <ViewerProvider>
+          <SheetProvider>
+            <Gone />
             <DeepPages>
               <Asking />
               <Pages />
             </DeepPages>
-          </ViewerProvider>
-        </SheetProvider>
+          </SheetProvider>
+        </ViewerProvider>
       </MenuProvider>
     </PagesProvider>
   );

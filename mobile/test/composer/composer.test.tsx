@@ -64,6 +64,14 @@ it("goes on with its chat to another machine, and takes along what was being wri
   expect(page.box.draft(STORE)).toBe("");
 });
 
+it("names the machine the chat is on under the box, where there are several", async () => {
+  page = await show();
+  expect(button("On MacBook Pro")).toBeTruthy();
+  await act(async () => page!.made.machines.set(({ all }) => ({ all: all!.filter(({ id }) => id === "mac") })));
+  await settle();
+  expect(screen.queryByRole("button", { name: /^On / })).toBeNull();
+});
+
 it("offers Stop while the agent works, and Send again as soon as there are words", async () => {
   page = await show({ run: { kind: "harness" } });
   expect(screen.getByTestId("composer").props.placeholder).toBe("Write to it while it works");

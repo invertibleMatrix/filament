@@ -16,8 +16,7 @@ export type Line =
   | { kind: "unheard"; id: string; machine: string }
   | { kind: "group"; id: string; group: Group }
   | { kind: "now"; id: string; chat: string; group: Group; lead: boolean }
-  /** `elsewhere`: on another machine than its lead. */
-  | ({ kind: "under"; id: string; chat: string; of: string; elsewhere: boolean } & Branch)
+  | ({ kind: "under"; id: string; chat: string; of: string } & Branch)
   | { kind: "earlier"; id: string; n: number }
   /**
    * `threads`: how many it has, folded or not, and `stack` those whose marks it wears while they are folded. `dated`:
@@ -61,7 +60,6 @@ export function barLines(desk: Desk, view: View): Line[] {
   if (!desk.machines) return [];
   if (!desk.machines.length) return [{ kind: "alone", id: "alone" }];
   const lines: Line[] = [];
-  const runsAt = (key: string) => desk.chats[key]?.runs?.name;
   const section = (title: Extract<Line, { kind: "section" }>["title"], waiting = 0, open = true, quiet = false) =>
     lines.push({ kind: "section", id: title === "Chats" ? "Projects" : title, title, waiting, open, quiet });
 
@@ -91,7 +89,7 @@ export function barLines(desk: Desk, view: View): Line[] {
       if (rows.length) lines.push({ kind: "group", id: `now/${group}`, group });
       for (const row of rows) {
         lines.push({ kind: "now", id: `now/${row.key}`, chat: row.key, group, lead: row.threads.length + row.finished.length > 0 });
-        under(row, ({ key: chat, of = "" }, stands) => ({ kind: "under", id: `now/${chat}`, chat, of, elsewhere: runsAt(chat) !== runsAt(row.key), ...stands }), "now/");
+        under(row, ({ key: chat, of = "" }, stands) => ({ kind: "under", id: `now/${chat}`, chat, of, ...stands }), "now/");
       }
     }
     if (desk.earlier) lines.push({ kind: "earlier", id: "now/earlier", n: desk.earlier });

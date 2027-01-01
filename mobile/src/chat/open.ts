@@ -24,6 +24,8 @@ export type OpenChat = Pick<ReturnType<typeof createReading>, "gauge" | "older" 
   behind: Behind;
   beside: ReturnType<typeof createBeside>;
   weighing: ReturnType<typeof createWeighing>;
+  /** What the person wants shown in it: a turn, and what of it. None: turn 0. */
+  sought: Store<Sought>;
   /** The folder it works in. */
   folder: () => string;
   /** The parts of it that stand unfolded, by their rows' keys. `mine`: the person did it last. */
@@ -33,6 +35,7 @@ export type OpenChat = Pick<ReturnType<typeof createReading>, "gauge" | "older" 
 };
 /** One of a chat's agents, which is read as a chat is. */
 export type OpenAgent = OpenChat & { agent: string; its: Reads<Agent>; draft: Store<{ text: string }> };
+export type Sought = { turn: number; piece: string };
 type Unfolded = { keys: ReadonlySet<string>; mine: boolean };
 type By = Readonly<Record<string, Feed>>;
 
@@ -79,7 +82,7 @@ export function createOpenChats({ wire, kept, feeds }: { wire: Pick<Wire, "at" |
     const rows = derive([reading.now, unfolded], createLaying(reading.now, unfolded));
     const folder = () => String(rowIn(feeds.get().by[machine]?.rows ?? {}, chain)?.cwd ?? "");
     return {
-      ...reading, rows, unfolded, folder, ...(source ? { agent, its: source.now, draft: source.draft } : {}),
+      ...reading, rows, unfolded, folder, sought: createStore<Sought>({ turn: 0, piece: "" }), ...(source ? { agent, its: source.now, draft: source.draft } : {}),
       /** What moved in a chat that was left is read as it is looked at again. */
       again: () => { if (watched.has(key)) reading.again(); }, place: { machine, chain }, behind: createBehind({ at: () => wire.at(machine), chain, agent }),
       beside: createBeside({ ask: reading.ask, chain, folder }), weighing: createWeighing((path) => reading.ask(`/api/sessions/${encodeURIComponent(chain)}${path}`)),

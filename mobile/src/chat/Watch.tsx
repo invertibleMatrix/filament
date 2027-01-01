@@ -7,10 +7,13 @@ import { useToast } from "../parts/Toast";
 import { useStore } from "../store/store";
 import { useHere } from "./here";
 import type { OpenChat } from "./open";
+import type { Row } from "./rows";
 import { useStands } from "./talk";
 import { stateOf } from "./weigh";
 
 const EVERY_MS = 5000;
+/** How many of its rows show something its agent made or looked at. */
+const picturesIn = (rows: readonly Row[]) => rows.reduce((n, row) => n + (row.kind === "piece" || (row.kind === "call" && row.call.images?.length) ? 1 : 0), 0);
 
 /** Asks the open chat's machine, while the chat is before the person, for what stands beside its words as that may have moved. It draws nothing. */
 export function Watch() {
@@ -21,6 +24,8 @@ export function Watch() {
   const runs = useStore(gauge, ({ streaming }) => streaming);
   const agents = useStore(gauge, ({ agents }) => agents);
   useEffect(() => beside.look("agents", "commands", "goal", "place"), [at, beside, runs]);
+  const shows = useStore(chat.rows, picturesIn);
+  useEffect(() => beside.look("seen"), [at, beside, runs, shows]);
   useEffect(() => { if (agents) beside.look("agents"); }, [agents, beside]);
   // What the chat has used is booked by the end of its turn.
   useEffect(() => { if (!runs) void docs(machine, settingsAt(chain)).ask(); }, [chain, docs, machine, runs]);
