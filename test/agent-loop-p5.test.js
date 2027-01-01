@@ -479,13 +479,13 @@ describe("Phase 5 mechanisms on a native session", () => {
     up.reset();
     assert.equal(text((await turn(denyId, "push")).json.content), "Not pushed.");
 
-    // ask mode + an allow rule: `printf` runs without a question; another command still asks. (`echo` only reads, and
-    // runs in every mode since HarnessV3-AtHome AH-F2: the rule's command is one the reader does not pass.)
-    const askId = await create({ loop: { permissions: "ask", rules: [{ tool: "bash", pattern: "printf *", verdict: "allow" }] } });
+    // ask mode + an allow rule: `expr` runs without a question; another command still asks. (`echo` and `printf` only
+    // read, and run in every mode: the rule's command is one the reader does not pass.)
+    const askId = await create({ loop: { permissions: "ask", rules: [{ tool: "bash", pattern: "expr *", verdict: "allow" }] } });
     round = 0;
     brain = (call) => {
       round++;
-      if (round === 1) return reply([toolUse("b1", "bash", { command: "printf hello" })], "tool_use");
+      if (round === 1) return reply([toolUse("b1", "bash", { command: "expr hello" })], "tool_use");
       if (round === 2) {
         assert.match(lastResults(call.body.messages)[0].content, /hello/);
         return reply([toolUse("b2", "bash", { command: "dir" })], "tool_use");
@@ -497,7 +497,7 @@ describe("Phase 5 mechanisms on a native session", () => {
     const rec = await shim.record(asked.headers.get("x-filament-request-id"));
     assert.equal(rec.agent.status, "paused", "the second command asks as ask mode does");
     assert.equal(rec.agent.ruleRuns, 1);
-    assert.ok(rec.changes.some((c) => c === "agent: bash ran on the rule bash(printf *) allow"), rec.changes.join("\n"));
+    assert.ok(rec.changes.some((c) => c === "agent: bash ran on the rule bash(expr *) allow"), rec.changes.join("\n"));
 
     // edit mode + an ask rule on *.env: the write pauses the turn with the rule's question.
     const envId = await create({ loop: { rules: [{ tool: "*", pattern: "*.env", verdict: "ask" }] } });
@@ -514,10 +514,10 @@ describe("Phase 5 mechanisms on a native session", () => {
     assert.equal(rec2.agent.status, "paused");
   });
 
-  // (fails before: yes — the loop gave the rules no folder: an ask-mode `cd <the session's folder> && printf hello`
-  // under bash(printf *) allow asked, as run 3 of the G2 drive's sub-agent was refused for its own cd)
+  // (fails before: yes — the loop gave the rules no folder: an ask-mode `cd <the session's folder> && expr hello`
+  // under bash(expr *) allow asked, as run 3 of the G2 drive's sub-agent was refused for its own cd)
   test("an allow rule runs a command that first cds into the session's own folder, without asking (HarnessV3-TaskGraph G2-14)", async () => {
-    const id = await create({ loop: { permissions: "ask", rules: [{ tool: "bash", pattern: "printf *", verdict: "allow" }] } });
+    const id = await create({ loop: { permissions: "ask", rules: [{ tool: "bash", pattern: "expr *", verdict: "allow" }] } });
     // The folder as the loop knows it, spelled as the bash hand's shell reads it: Git Bash's /c/… where that is the shell.
     const real = realpathSync(root).replace(/\\/g, "/");
     const folder = SHELL.kind === "git-bash" ? real.replace(/^([A-Za-z]):/, (_, d) => `/${d.toLowerCase()}`) : real;
@@ -526,7 +526,7 @@ describe("Phase 5 mechanisms on a native session", () => {
     let results = [];
     brain = (call) => {
       round++;
-      if (round === 1) return reply([toolUse("b1", "bash", { command: `cd "${folder}" && printf hello` })], "tool_use");
+      if (round === 1) return reply([toolUse("b1", "bash", { command: `cd "${folder}" && expr hello` })], "tool_use");
       results = lastResults(call.body.messages);
       return reply([{ type: "text", text: "Said hello." }]);
     };
@@ -536,7 +536,7 @@ describe("Phase 5 mechanisms on a native session", () => {
     assert.match(String(results[0]?.content), /hello/);
     const rec = await shim.record(r.headers.get("x-filament-request-id"));
     assert.equal(rec.agent.ruleRuns, 1);
-    assert.ok(rec.changes.some((c) => c === "agent: bash ran on the rule bash(printf *) allow"), rec.changes.join("\n"));
+    assert.ok(rec.changes.some((c) => c === "agent: bash ran on the rule bash(expr *) allow"), rec.changes.join("\n"));
   });
 
   test("a yes given after a deny rule was added while the question waited does not run the call; the result says the rules won", async () => {

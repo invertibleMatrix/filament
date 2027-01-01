@@ -8,6 +8,7 @@ import { createCaster } from "../desktop/lib/caster.js";
 import { CAST_CODECS } from "../src/core/browser.js";
 import { FILM_CODECS, FILM_REST_MS, createFilm, filmCodecs } from "../src/ui/harness/lib/film.js";
 import { FILM_MOVE_MS, SHOT_MS, refreshBrowser, renderBrowser } from "../src/ui/harness/panes/browser.js";
+import { mockTimers } from "./helpers/clock.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import "../desktop/caster-page.js";
 
@@ -534,7 +535,7 @@ describe("the video, as a page draws it", () => {
       casts[0].tap.frame(piece(5, true));
       assert.deepEqual(shown(), [false, true]);
       // The app gone and back, the tab opened again under its id: numbered from its first.
-      t.mock.timers.enable({ apis: ["Date"], now: Date.now() + SHOT_MS });
+      mockTimers(t.mock.timers, { apis: ["Date"], now: Date.now() + SHOT_MS });
       casts[0].tap.state({ on: false, tab: "t1", why: "gone" });
       img.dispatch("load");
       assert.deepEqual(shown(), [true, false]);

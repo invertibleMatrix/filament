@@ -262,7 +262,7 @@ test("a line says how many sessions said it, and the block says what the mark me
     );
     const { seen } = await w.session("z").send("which port does the api server listen on, and where do its logs go?");
     assert.match(servedAs(seen, "fact", "port 3000") || "", /· ✓4\] /, "four sessions, its own and three more; a session saying it twice counts once");
-    assert.match(servedAs(seen, "fact", "stdout") || "", /· 2026-\d\d-\d\d\] /, "said once: no mark");
+    assert.match(servedAs(seen, "fact", "stdout") || "", /· \d{4}-\d\d-\d\d\] /, "said once: no mark");
     assert.ok(block(seen, "briefing").includes("✓n: n separate sessions said it."));
     // The fact four sessions said opens every session here, in the project's dossier (M4-7), and its mark is explained there too.
     const { seen: here } = await w.session("x").send("hello");
