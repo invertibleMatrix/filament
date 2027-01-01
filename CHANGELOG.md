@@ -3,6 +3,64 @@
 Each release, in plain words: what you can do now, what works better, and what was fixed. The newest comes first.
 Every release's notes on GitHub start with its part of this page.
 
+## 0.9.99
+
+This one keeps your chats going while you are away: when a plan's limit cuts a turn short, the chat goes on by itself. And
+any machine of yours now shows and opens the chats of all the others. Update every machine you use Filament on.
+
+### New
+
+- **Chats go on by themselves when a limit cuts a turn short.** A chat on your **Fallback order** moves to your next
+  account, then to the next model in the order, or waits for the first limit to reset and goes on then, also after a
+  restart. It still stops where you asked it to, and never spends money you have not allowed. To look at each cut turn
+  yourself, turn off **Go on in a new turn when a limit cuts a turn short** in the order.
+- **More than one Fallback order.** Press **+ New preset** to keep a second one under a name, for the night say, and pick
+  the one a chat follows in the model picker. It tells you what could stop the chat while you are away.
+- **A model, effort and context window for each row** of a Fallback order.
+- **Every machine's chats, from any of them.** Pick another machine and its left bar lists all your machines' chats, too.
+  Press one and it opens in place, live. Ctrl+K and the chat shortcuts work on it where it runs.
+- **Another machine's projects have their whole menu,** with their Space, and **Show archived** lists every machine's
+  archived chats.
+- **Your look and shortcuts are the same on all your machines.**
+- **Localhost links from another machine open here.** Press one in its chat and that machine's server opens in this
+  computer's browser.
+- **Another machine's browser plays as smooth video,** up to 60 frames a second, on less data than before.
+
+### Better
+
+- **Codex has a folder of its own,** so chats you start in Filament stay out of the Codex app's list. Your Codex settings,
+  skills and rules come along, and the Codex app stays signed in as it is. If Filament uses the Codex app's sign-in
+  today, choose **Sign in to a folder of its own…** in **Settings › Coding agents**.
+- **Less of your plan goes on repeats.** After a refused message, a compaction or a change of model, an agent is no longer
+  told again what it already has in front of it. Its task graph takes far less room, too.
+- **Folding a chat at once always makes room.** An instant fold keeps the newest messages word for word, and a line for
+  each older turn.
+- **Your own messages stand out** in teal, so they are easy to find in a long chat.
+- **Fewer questions about harmless commands.** Filament now sees that loops, `awk`, `sed` and the like only read, and
+  on a Mac or Linux it reads Codex's commands the same way.
+- **Finished threads fold away by themselves** after a minute. One that failed or waits for you keeps its line, and the
+  agent that leads it is told when it fails.
+- **Unread marks are right everywhere.** A chat that finishes is marked even with no window open, and the mark goes on
+  every machine once you look at it on one.
+- **A machine's chats stay listed while it is off.**
+- **An overloaded machine is a small mark on the Machines button** now, not a card that keeps coming back.
+- **A saved agent keeps the model on its card,** whatever the chat's other agents run on. A thread's agents follow the
+  models picked in the chat that leads it.
+- **An IDE that is closed says so,** with no more warnings in every chat.
+- **The Made list has a Close.** Clearing it is in its menu.
+
+### Fixed
+
+- **A chat keeps the account you picked in it** after you make a Fallback order.
+- **A chat keeps its effort and context window** when it falls back to another model.
+- **Moving a project to another machine** no longer fails over its files' line endings, or while the other machine's disk
+  is full for a moment.
+- **A message on its way while its chat moves** is never lost, nor sent twice.
+- **The line that says who took a chat over** no longer stays for the whole next turn.
+- **Two files with the same name** can both be kept with a task.
+- **Filament no longer slows down Git** when you have many worktrees.
+- **Hiding a coding agent's models** could leave the list of chats empty until the next start.
+
 ## 0.9.98
 
 This one makes all your computers one Filament: add a machine once and it is in every window, with the same settings
