@@ -15,7 +15,7 @@ import { gitReady } from "../../adapters/tools/git-login-env.js";
 import { countOwnerless, drives, endsWithDevice, hostAllowed, hostNameOf, ownOrigin, pressRefusal, safeEq, whoIs } from "../guards.js";
 import { lowerHeaders } from "../../core/headers.js";
 import { artifactNameOfHost, isArtifactOrigin, nearOf } from "../../core/artifacts.js";
-import { wsHandshake, wsTextFrame, wsCloseFrame, WsDecoder } from "../ws.js";
+import { wsHandshake, wsTextFrame, wsCloseFrame, wsPongFrame, WsDecoder } from "../ws.js";
 
 /** The most words a terminal's program is given, and the longest of them: ssh's, a script for sh encoded in its last. */
 const PROGRAM_ARGS_MAX = 64;
@@ -182,7 +182,7 @@ export function terminalUpgrade(a) {
           return;
         }
         if (f.opcode === 9) {
-          socket.write(Buffer.from([0x8a, 0x00])); // FIN + pong, no payload
+          socket.write(wsPongFrame(f.data));
           continue;
         }
         if (f.opcode !== 1) continue;

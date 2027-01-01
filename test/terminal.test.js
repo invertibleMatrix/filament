@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { wsAcceptKey, wsHandshake, wsTextFrame, wsCloseFrame, WsDecoder } from "../src/http/ws.js";
+import { wsAcceptKey, wsHandshake, wsTextFrame, wsCloseFrame, wsPongFrame, WsDecoder } from "../src/http/ws.js";
 import { createTerminalService, MAX_TERMINALS } from "../src/services/terminal.js";
 import { spawnTerminal } from "../src/adapters/terminal/pty.js";
 import { terminalRoutes } from "../src/http/admin/terminal.js";
@@ -54,6 +54,13 @@ test("WsDecoder: a masked client frame is unmasked; a chunk split mid-frame wait
   assert.deepEqual(dec.feed(clientFrame("ab", { fin: false })), [], "the first half of a fragmented message holds");
   assert.equal(dec.feed(clientFrame("cd", { fin: true, opcode: 0 }))[0].text, "abcd", "the continuation completes it");
   assert.equal(wsCloseFrame().length, 4);
+});
+
+// (fails before: yes — every pong was empty, which iOS hears as none: the phone cut each of its sockets after 40 s)
+test("wsPongFrame: an answer carries the bytes its ping came with", () => {
+  const [ping] = new WsDecoder().feed(clientFrame("1234", { opcode: 9 }));
+  assert.deepEqual([...wsPongFrame(ping.data)], [0x8a, 4, ...Buffer.from("1234")]);
+  assert.deepEqual([...wsPongFrame()], [0x8a, 0]);
 });
 
 // (fails before: yes — the bug hunt of 10-30, HTTP-6: the decoder held a frame's bytes for whatever length its header

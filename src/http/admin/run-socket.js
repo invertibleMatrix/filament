@@ -567,7 +567,7 @@ function serve(socket, head, { runs, liveWords, sseClients, maxBytes, browsers, 
         return;
       }
       if (f.opcode === 9) {
-        writeHeld(socket, wsPongFrame());
+        writeHeld(socket, wsPongFrame(f.data));
         continue;
       }
       if (f.opcode !== 1) continue;

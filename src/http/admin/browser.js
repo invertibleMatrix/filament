@@ -15,7 +15,7 @@ import { countOwnerless, deviceCaller, deviceTokenOf, endsWithDevice, hostAllowe
 import { lowerHeaders } from "../../core/headers.js";
 import { artifactNameOfHost, isArtifactOrigin, nearOf } from "../../core/artifacts.js";
 import { HEADLESS, HERE, deviceHost } from "../../app/browser/host.js";
-import { wsHandshake, wsTextFrame, wsBinaryFrame, wsCloseFrame, wsPingFrame, WsDecoder } from "../ws.js";
+import { wsHandshake, wsTextFrame, wsBinaryFrame, wsCloseFrame, wsPingFrame, wsPongFrame, WsDecoder } from "../ws.js";
 import { STREAMS_PATH } from "./tunnel.js";
 
 /** The host's socket path. */
@@ -240,7 +240,7 @@ export function browserUpgrade(a) {
           return;
         }
         if (f.opcode === 9) {
-          socket.write(Buffer.from([0x8a, 0x00]));
+          socket.write(wsPongFrame(f.data));
           continue;
         }
         if (f.opcode === 2 && f.data) tunnel?.take(f.data);

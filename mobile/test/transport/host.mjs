@@ -108,10 +108,13 @@ server.on("upgrade", (req, socket, head) => {
   if (!tokens.has(tokenOf(req))) return socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
   socket.write(wsHandshake(req.headers["sec-websocket-key"]));
   const decoder = new WsDecoder(8 * 1024 * 1024);
+  const { pathname } = new URL(req.url, "https://host");
+  /** A Filament of before 0.9.100 answers a ping with an empty pong, and a machine that is gone with none. */
+  const pong = (data) => (pathname === "/api/gone" ? [] : [wsPongFrame(pathname === "/api/old" ? undefined : data)]);
   const receive = (chunk) => {
     for (const frame of decoder.feed(chunk)) {
       if (frame.opcode === 8) return socket.end(wsCloseFrame());
-      if (frame.opcode === 9) socket.write(wsPongFrame());
+      if (frame.opcode === 9) for (const said of pong(frame.data)) socket.write(said);
       if (frame.opcode !== 1) continue;
       if (frame.text === "close") return socket.end(wsCloseFrame());
       if (frame.text === "drop") return socket.destroy();

@@ -1,7 +1,7 @@
 import Foundation
 
 /// How often a socket is asked whether its machine is still there: one that slept, or a network that went, says no end.
-private let pingEvery = 20
+var pingEvery = 20
 /// The largest message a socket takes, and how long one may take to open.
 private let messageMost = 64 * 1024 * 1024
 private let upgradeLimit = 12_000
@@ -68,6 +68,9 @@ final class Line: NSObject, URLSessionDataDelegate, URLSessionWebSocketDelegate 
   private let looks: Bool
   private(set) var shown: String?
   private var going: [URLSessionTask: Going] = [:]
+  /// Whether a ping was ever answered here. The system hears no answer of a Filament of before 0.9.100, whose pongs are
+  /// empty: silence there says nothing of the machine.
+  private var answers = false
   private lazy var session = made()
 
   init(pin: Pin?, on work: DispatchQueue, looks: Bool = false, learned: @escaping (Pin) -> Void) {
@@ -264,11 +267,17 @@ final class Line: NSObject, URLSessionDataDelegate, URLSessionWebSocketDelegate 
     work.asyncAfter(deadline: .now() + .seconds(pingEvery)) { [weak self] in
       guard let self, let mine = self.of(task) else { return }
       mine.there = false
-      task.sendPing { [weak self] error in self?.work.async { mine.there = error == nil } }
+      task.sendPing { [weak self] error in
+        guard error == nil else { return }
+        self?.work.async {
+          mine.there = true
+          self?.answers = true
+        }
+      }
       self.work.asyncAfter(deadline: .now() + .seconds(pingEvery)) { [weak self] in
         guard let self, self.of(task) != nil else { return }
         // Ended here, it reads as cut: it was open, and no reason was given.
-        if mine.there { self.ping(task) } else { task.cancel() }
+        if mine.there || !self.answers { self.ping(task) } else { task.cancel() }
       }
     }
   }

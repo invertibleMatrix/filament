@@ -74,9 +74,13 @@ export function wsPingFrame() {
   return Buffer.from([0x89, 0x00]); // FIN + ping
 }
 
-/** One unmasked pong, no payload: the answer to a client's ping. */
-export function wsPongFrame() {
-  return Buffer.from([0x8a, 0x00]); // FIN + pong
+/**
+ * One unmasked pong: the answer to a client's ping, with the bytes the ping carried. iOS tells its pongs by them, and
+ * takes a socket whose pongs are empty for dead. @param {Buffer} [data]
+ */
+export function wsPongFrame(data = Buffer.alloc(0)) {
+  const said = data.subarray(0, 125);
+  return Buffer.concat([Buffer.from([0x8a, said.length]), said]); // FIN + pong
 }
 
 /** The most one message may hold where its socket names no cap: server.maxBodyBytes's own default. */
@@ -84,7 +88,7 @@ const MESSAGE_MAX = 64 * 1024 * 1024;
 
 /**
  * @typedef {{ opcode: number, text: string, data?: Buffer }} WsMessage  a whole message: `text`, a text message's payload
- *   decoded, "" for the others; `data`, a binary message's bytes
+ *   decoded, "" for the others; `data`, the bytes of a binary message or a control frame
  */
 
 /**
@@ -191,7 +195,7 @@ export class WsDecoder {
         continue;
       }
       if (control) {
-        out.push({ opcode, text: "" });
+        out.push({ opcode, text: "", data: payload });
         continue;
       }
       if (!fin) {

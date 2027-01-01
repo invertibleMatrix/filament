@@ -128,6 +128,21 @@ final class TransportTests: XCTestCase {
     XCTAssertEqual(phone.next()["text"] as? String, "still there")
   }
 
+  func testASocketStaysWhileItsMachineAnswersAndEndsOnceItIsGone() throws {
+    pingEvery = 1
+    defer { pingEvery = 20 }
+    for path in ["old", "echo"] {
+      phone.transport.connect(path, machine.id, origin: at, path: "/api/\(path)")
+      XCTAssertEqual(phone.next()["open"] as? Bool, true)
+      Thread.sleep(forTimeInterval: 3)
+      say(path, "still here")
+      XCTAssertEqual(phone.next()["text"] as? String, "still here", path)
+    }
+    phone.transport.connect("gone", machine.id, origin: at, path: "/api/gone")
+    XCTAssertEqual(phone.next()["open"] as? Bool, true)
+    XCTAssertEqual(phone.next()["end"] as? String, "cut")
+  }
+
   func testAPageIsShownAtItsOwnAddressWithAPassAndNoToken() throws {
     for path in ["/launch-week/", "/launch-week/_filament/v/2/"] {
       let (url, status) = try phone.page(machine, shown + path)
