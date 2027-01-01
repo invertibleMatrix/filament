@@ -137,6 +137,8 @@ final class TransportTests: XCTestCase {
       Thread.sleep(forTimeInterval: 3)
       say(path, "still here")
       XCTAssertEqual(phone.next()["text"] as? String, "still here", path)
+      phone.transport.cancel(path)
+      XCTAssertEqual(phone.next()["end"] as? String, "cancelled")
     }
     phone.transport.connect("gone", machine.id, origin: at, path: "/api/gone")
     XCTAssertEqual(phone.next()["open"] as? Bool, true)
