@@ -1,6 +1,6 @@
 // Filament's left bar, the whole of a page: Now, Pinned, Spaces, Projects, Library.
 import { useCallback, useMemo, useRef } from "react";
-import { StyleSheet, View } from "react-native";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { FlashList } from "@shopify/flash-list";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon } from "../look/Icon";
@@ -52,9 +52,12 @@ export function Bar({ onOpen }: { onOpen: (chat: string) => void }) {
   }), [desk, lines, onOpen, open]);
   const render = useCallback(({ item }: { item: Line }) => <Row line={item} touch={touch} />, [touch]);
   const room = useMemo(() => ({ paddingTop: top + TOP_ROOM, paddingBottom: Math.max(bottom, 14) + DOCK_ROOM }), [top, bottom]);
+  // Letters of another size make rows of another height, which a list does not find out by itself.
+  const letters = useWindowDimensions().fontScale;
   return (
     <View style={styles.whole} {...hands.touch}>
       <FlashList
+        key={letters}
         testID="bar"
         data={shown}
         renderItem={render}

@@ -77,10 +77,10 @@ export const Mark = memo(function Mark({ maker, size = 20, running, badge, color
   );
 });
 
-/** A square of one hue with white on it: a maker, or an icon. */
+/** A square of one hue with white on it: a maker, or an icon. It is another's whole: an iPhone leaves a mark undrawn that comes as the hue under it changes. */
 export const Tile = memo(function Tile({ maker, icon, tone = "gray", size = 26 }: { maker?: Maker; icon?: IconName; tone?: Tone; size?: number }) {
   return (
-    <View style={[styles.mark, {
+    <View key={maker?.key} style={[styles.mark, {
       width: size, height: size, borderRadius: size * 0.265, backgroundColor: maker?.hue ?? tiles[tone],
       backgroundImage: "linear-gradient(180deg, rgba(255,255,255,0.2), rgba(255,255,255,0) 58%, rgba(0,0,0,0.12))",
       boxShadow: "inset 0 1px 0 rgba(255,255,255,0.26), 0 1px 2px rgba(0,0,0,0.28)",

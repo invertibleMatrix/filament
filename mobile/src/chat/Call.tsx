@@ -189,7 +189,7 @@ const styles = StyleSheet.create({
   lead: { width: 30, height: 30, alignItems: "center", justifyContent: "center" },
   over: { position: "absolute", top: 2, right: 0 },
   beside: { right: 24 },
-  pill: { paddingHorizontal: 7, height: 18, borderRadius: 9, justifyContent: "center", flexShrink: 0, maxWidth: 134 },
+  pill: { paddingHorizontal: 7, minHeight: 18, borderRadius: 9, justifyContent: "center", flexShrink: 0, maxWidth: 134 },
   body: { paddingTop: 3, paddingBottom: 9, gap: 8 },
   item: { flexDirection: "row", gap: 9 },
   sign: { width: 15, paddingTop: 2.5 },

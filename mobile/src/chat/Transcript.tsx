@@ -2,7 +2,7 @@
 // come before it as they are neared, and what is looked at stays where it is. What is written now stands under the list,
 // which its words then never touch. The end follows the composer, on the keyboard and as the box grows, by the same number.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { StyleSheet, View, type NativeSyntheticEvent } from "react-native";
+import { StyleSheet, useWindowDimensions, View, type NativeSyntheticEvent } from "react-native";
 import { FlashList, type FlashListRef, type ViewToken } from "@shopify/flash-list";
 import Animated, { FadeIn, FadeOut, useAnimatedStyle, useDerivedValue, useSharedValue, type SharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -56,6 +56,8 @@ export function Transcript({ high, foot: rests, under, up, after: sent = NONE }:
     return sent.filter((m) => m.state !== "in" || !told.has(`${m.run} ${m.note}`));
   }, [all, sent]);
   const list = useRef<FlashListRef<Row>>(null);
+  // Letters of another size make rows of another height, which a list does not find out by itself.
+  const letters = useWindowDimensions().fontScale;
   const { away, heard, onContentInsetChange, hold, opened, take } = useFollow(list);
   const foot = rests + bottom;
   const more = useDerivedValue(() => Math.max(0, high.value - foot));
@@ -109,6 +111,7 @@ export function Transcript({ high, foot: rests, under, up, after: sent = NONE }:
   return (
     <>
       <FlashList
+        key={letters}
         ref={list}
         testID="said"
         data={rows}

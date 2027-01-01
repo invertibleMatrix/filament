@@ -32,7 +32,7 @@ export function Count({ n, color = "#1c1200", fill }: { n: number; color?: strin
   const c = useColors();
   return (
     <View style={[styles.count, { backgroundColor: fill ?? c.fill }]}>
-      <Words size={11} weight={700} color={color} style={digits}>{n > 99 ? "99+" : n}</Words>
+      <Words size={11} weight={700} color={color} style={digits} maxFontSizeMultiplier={1.6}>{n > 99 ? "99+" : n}</Words>
     </View>
   );
 }
@@ -68,7 +68,7 @@ const styles = StyleSheet.create({
     boxShadow: "inset 0 1px 0 rgba(255,255,255,0.35), 0 12px 28px -10px rgba(10,132,255,0.75)",
   },
   corner: { position: "absolute", top: -3, right: -3 },
-  count: { minWidth: 18, height: 18, paddingHorizontal: 5, borderRadius: 9, alignItems: "center", justifyContent: "center" },
+  count: { minWidth: 18, minHeight: 18, paddingHorizontal: 5, borderRadius: 9, alignItems: "center", justifyContent: "center" },
   button: { height: 42, paddingHorizontal: 16, borderRadius: 21, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7 },
   small: { height: 34, paddingHorizontal: 13 },
   square: { width: 42, paddingHorizontal: 0 },

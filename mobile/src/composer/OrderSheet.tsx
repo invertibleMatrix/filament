@@ -308,7 +308,7 @@ function Model({ row, book, keeps, taken, onPick }: { row: Row; book: Book; keep
   return (
     <>
       {list.length > 8 ? <Field value={asked} onChange={setAsked} placeholder="Search models" /> : null}
-      <SheetScroll style={styles.fill}>
+      <SheetScroll style={styles.rest}>
         {tuningChoices(at, book.families).map((one) => (
           <View key={one.label}>
             <Label first>{one.label}</Label>
@@ -353,6 +353,7 @@ function Add({ book, order, names, now, onAdd, onModel }: { book: Book; order: O
 
 const styles = StyleSheet.create({
   fill: { flex: 1, minWidth: 0 },
+  rest: { flexGrow: 1, flexBasis: 0 },
   presets: { flexDirection: "row", flexWrap: "wrap", gap: 7, paddingTop: 12, paddingHorizontal: 2 },
   pick: { flexDirection: "row", alignItems: "center", gap: 6, height: 34, paddingHorizontal: 13, borderRadius: 17 },
   does: { flexDirection: "row", gap: 8, paddingTop: 10, paddingHorizontal: 2 },
@@ -360,7 +361,7 @@ const styles = StyleSheet.create({
   next: { paddingTop: 10, paddingHorizontal: 6 },
   row: { flexDirection: "row", alignItems: "center", gap: 11, minHeight: 54, paddingVertical: 8, paddingHorizontal: 13 },
   n: { width: 14 },
-  bill: { height: 21, justifyContent: "center", paddingHorizontal: 8, borderRadius: 7 },
+  bill: { minHeight: 21, justifyContent: "center", paddingHorizontal: 8, borderRadius: 7 },
   more: { gap: 6, paddingBottom: 12, paddingLeft: 38, paddingRight: 13 },
   acts: { flexDirection: "row", flexWrap: "wrap", gap: 7, paddingTop: 4 },
   use: { flexDirection: "row", paddingVertical: 10, paddingHorizontal: 14, borderTopWidth: 1 },
