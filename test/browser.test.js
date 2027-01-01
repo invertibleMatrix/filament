@@ -518,7 +518,7 @@ describe("each chat's browser", () => {
     assert.equal((await browsers.stateOf("c1")).droveAt, null, "no call yet");
     await browsers.call("c1", { action: "navigate", url: "https://shop.test/login" });
     assert.equal((await browsers.stateOf("c1")).droveAt, t, "when an agent last drove it: the pane's veil reads it");
-    assert.deepEqual(await browsers.person("c1", { act: "take", hand: true }), { ok: true });
+    assert.deepEqual(await browsers.person("c1", { act: "take", hand: true }), { ok: true, took: true });
     const st = await browsers.stateOf("c1");
     assert.deepEqual([st.taken, st.hand], [true, true]);
     const before = app.sent.length;

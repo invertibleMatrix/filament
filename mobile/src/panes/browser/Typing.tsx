@@ -39,7 +39,7 @@ export function Typing({ browser, onUp, ref }: { browser: Browser; onUp: (up: bo
     stands.current = "";
     input.current?.clear();
   }, []);
-  // The page says after each press what takes writing now: another field begins with nothing behind it.
+  // The page says after each press, and each key that may move on, what takes writing now: another field begins with nothing behind it.
   useEffect(() => {
     if (!field.n) return;
     empty();

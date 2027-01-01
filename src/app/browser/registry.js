@@ -1339,7 +1339,7 @@ export function createBrowsers({ host, now = Date.now, log = () => {}, looks = (
      * from the pane's bar, or by hand —, but a release, which lets go a button held as the hand went.
      * @param {string} chain @param {any} ev  `{ kind: "mouse" | "key" | "text", … }` (`inputCommand`)
      * @param {Watcher | null} [by]  the watcher (`watch`) it comes from: a button it holds is let go as it stops, and it
-     *   hears which field its press went to
+     *   hears which field takes typing after a press of its, and after a key that may move it on
      */
     async input(chain, ev, by = null) {
       const b = chats.get(String(chain));
@@ -1362,7 +1362,8 @@ export function createBrowsers({ host, now = Date.now, log = () => {}, looks = (
       else if (type === "mouseReleased") b.pressed = null;
       else if (type && b.pressed?.tab === t.id) b.pressed = { ...b.pressed, x: Number(p.x), y: Number(p.y) };
       await host.call("cdp", { tab: t.id, method: cmd.method, params: cmd.params }, { ms: INPUT_MS, host: t.host });
-      if (type !== "mouseReleased" || !by?.field) return;
+      const moves = type === "mouseReleased" || (cmd.method === "Input.dispatchKeyEvent" && p.type === "keyUp" && (p.key === "Tab" || p.key === "Enter"));
+      if (!moves || !by?.field) return;
       const said = await host.call("cdp", { tab: t.id, method: "Runtime.evaluate", params: { expression: FIELD_ASKED, returnByValue: true, awaitPromise: true } }, { ms: INPUT_MS, host: t.host }).catch(() => null);
       if (said && b.watchers.has(by) && shownOf(b) === t) by.field(fieldOf(said.result?.value));
     },

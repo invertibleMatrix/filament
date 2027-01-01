@@ -657,6 +657,12 @@ describe("Filament hands the cast to the pages that watch", () => {
     await browsers.input("c1", release, desk);
     await browsers.input("c1", release);
     assert.deepEqual(fields, ["email", ""]);
+    // A key that moves on to another field says so too, and no other key.
+    says = "password";
+    const key = (/** @type {string} */ name) => browsers.input("c1", { kind: "key", type: "keyUp", key: name, code: name, windowsVirtualKeyCode: 9, modifiers: 0 }, phone);
+    await key("Tab");
+    await key("Escape");
+    assert.deepEqual(fields.splice(2), ["password"]);
     const late = browsers.input("c1", release, phone);
     stop();
     await late;
@@ -763,7 +769,7 @@ describe("Filament hands the cast to the pages that watch", () => {
     await browsers.call("c1", { action: "tabs", op: "new" });
     assert.deepEqual(await browsers.person("c1", { act: "take" }), { ok: true, took: true });
     assert.deepEqual(await browsers.person("c1", { act: "take" }), { ok: true, took: false });
-    const first = (await browsers.stateOf("c1")).takenAt;
+    const first = (await browsers.stateOf("c1")).takenAt ?? undefined;
     await browsers.person("c1", { act: "give", at: first });
     assert.equal((await browsers.stateOf("c1")).taken, false);
     at += 50;
