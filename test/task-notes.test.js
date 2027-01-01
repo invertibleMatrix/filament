@@ -462,6 +462,12 @@ describe("end to end on a native session: kept on disk, read on demand, gone wit
     // The page's reads: the session's answer marks it, the list, a note whole, a file's bytes.
     const answer = await (await shim.api(`/api/sessions/${encodeURIComponent(id)}`)).json();
     assert.deepEqual(answer.inForce.graph.tasks[0].kept, { notes: 1, files: 1, bytes: 30_000 + PNG.length, titles: ["Designer review", "shot.png"] });
+    // The graph alone, as a phone with its Plan open asks it again and again: told once for each rev.
+    const own = await (await shim.api(`/api/sessions/${encodeURIComponent(id)}/graph`)).json();
+    assert.deepEqual(own.graph, answer.inForce.graph);
+    assert.deepEqual(await (await shim.api(`/api/sessions/${encodeURIComponent(id)}/graph?rev=${own.graph.startedAt}.${own.graph.rev}`)).json(), { same: true });
+    assert.equal((await (await shim.api(`/api/sessions/${encodeURIComponent(id)}/graph?rev=${own.graph.startedAt}.0`)).json()).graph.rev, own.graph.rev);
+    assert.equal((await shim.api("/api/sessions/none/graph")).status, 404);
     const list = await (await shim.api(`/api/sessions/${encodeURIComponent(id)}/graph/kept?task=t1`)).json();
     assert.deepEqual([list.task, list.notes.map((/** @type {any} */ n) => n.title), list.files.map((/** @type {any} */ f) => f.name)], ["t1", ["Designer review"], ["shot.png"]]);
     const note = await (await shim.api(`/api/sessions/${encodeURIComponent(id)}/graph/kept?task=t1&note=${encodeURIComponent("designer review")}`)).json();

@@ -16,6 +16,8 @@ import { Top, TOP_ROOM } from "../parts/Top";
 import { useStore } from "../store/store";
 import { besideNone, browserSub } from "./browser/words";
 import { changesSub } from "./changes/words";
+import { usePlanCount } from "./plan/PlanPage";
+import { threadsSub } from "./plan/ThreadsPage";
 
 export function Panes() {
   const { go } = usePages();
@@ -42,15 +44,19 @@ function List({ chat: key }: { chat: string }) {
   const running = useDesk((desk) => !!desk.chats[key]?.running);
   const use = useStore(chat?.beside.now ?? besideNone, (now) => now.browser);
   const changed = useStore(chat?.beside.now ?? besideNone, changesSub);
+  const threads = useDesk((desk) => threadsSub(desk.chats, key));
+  const plan = usePlanCount(chat);
   if (!chat) return null;
   return (
     <>
       <Well>
+        <Item title="Plan" sub={plan ? `${plan.done} of ${plan.all} done` : ""} lead={<Tile icon="listTodo" tone="purple" size={30} />} goes onPress={() => acts.plan(chat.place)} />
+        {threads ? <Item title="Threads" sub={threads} lead={<Tile icon="gitFork" tone="orange" size={30} />} goes onPress={() => acts.threads(chat.place)} /> : null}
         <Item title="Changes" sub={changed} lead={<Tile icon="fileDiff" tone="green" size={30} />} goes onPress={() => acts.changes(chat.place)} />
         <Item title="Files" sub={placeName(chat.folder()) || "What its agents wrote"} lead={<Tile icon="folder" tone="blue" size={30} />} goes onPress={() => acts.files(chat.place)} />
         <Item title="Browser" sub={browserSub(use, browserLineOf(use, running, Date.now()))} lead={<Tile icon="globe" tone="teal" size={30} />} goes onPress={() => acts.browser(chat.place)} />
       </Well>
-      <Note>The chat’s agents, plan and terminal come here with later parts.</Note>
+      <Note>The chat’s agents and terminal come here with later parts.</Note>
     </>
   );
 }

@@ -112,8 +112,12 @@ export const Group = memo(function Group({ row }: { row: RowOf<"group"> }) {
 });
 
 export const Plan = memo(function Plan({ row: { items, live } }: { row: RowOf<"plan"> }) {
-  return <View style={styles.body}><Card><Steps items={items.map((it) => ({ text: String(it?.text ?? it?.content ?? ""), state: it?.status === "done" || it?.status === "completed" ? "done" : it?.status === "doing" || it?.status === "in_progress" ? "doing" : "pending" }))} live={live} /></Card></View>;
+  return <View style={styles.body}><Card><Checklist items={items} live={live} /></Card></View>;
 });
+/** An agent's checklist, as it sent it. */
+export const Checklist = ({ items, live }: { items: readonly any[]; live: boolean }) => (
+  <Steps items={items.map((it) => ({ text: String(it?.text ?? it?.content ?? ""), state: it?.status === "done" || it?.status === "completed" ? "done" : it?.status === "doing" || it?.status === "in_progress" ? "doing" : "pending" }))} live={live} />
+);
 function Steps({ items, live }: { items: readonly { text: string; state: "done" | "doing" | "pending" }[]; live: boolean }) {
   const c = useColors();
   return items.map(({ text, state }, i) => (

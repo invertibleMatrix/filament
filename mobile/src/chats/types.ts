@@ -35,6 +35,8 @@ export type Chat = {
   /** The chat on another machine that this row of its lead's machine stands for; "" for the chat itself. */
   standsFor: string;
   thread: boolean;
+  /** The chat whose agents started it, by its key, or the nearest over that one that is not archived; "" for none. */
+  lead: string;
   pinned: boolean;
   archived: boolean;
   /** A round's or an agent's transcript, not a chat of the person's. */

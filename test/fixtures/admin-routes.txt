@@ -178,6 +178,7 @@ GET /api/sessions/*/flows/*
 GET /api/sessions/*/flows/*/boxes/*
 GET /api/sessions/*/flows/uncommitted
 GET /api/sessions/*/goal
+GET /api/sessions/*/graph
 GET /api/sessions/*/graph/kept
 GET /api/sessions/*/graph/side-run
 GET /api/sessions/*/held-launches

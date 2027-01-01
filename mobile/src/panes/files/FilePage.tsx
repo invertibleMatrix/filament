@@ -1,7 +1,7 @@
 // One file of a machine's, to read: its lines in color, its words laid out where it is written in Markdown, a picture as
 // it is, and in words what cannot be shown.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Image, Linking, StyleSheet, View } from "react-native";
+import { Image, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SvgXml } from "react-native-svg";
 import { fileTag, sizeWords } from "../../../../src/ui/harness/lib/labels.js";
@@ -21,10 +21,9 @@ import { Press } from "../../parts/Press";
 import { Scroll } from "../../parts/Scroll";
 import { useToast } from "../../parts/Toast";
 import { Answer } from "../../words/Answer";
-import type { Place as Goes } from "../../words/places";
-import { linkTo } from "../artifact/frame";
 import { CodeList } from "../code/CodeList";
 import { fileRows } from "../code/lines";
+import { useGoes } from "../goes";
 
 type Said = { size: number; kind: "text" | "image" | "binary"; mime?: string | null; note?: string; dataUrl?: string; content?: string; truncated?: boolean; lines?: number };
 /** Past this it is a log, not code: its lines stand in one color. */
@@ -77,12 +76,7 @@ export function FilePage({ place, folder, path, away, line }: { place: Place; fo
   const facts = said ? [said.lines ? `${said.lines.toLocaleString("en-US")} line${said.lines === 1 ? "" : "s"}` : "", sizeWords(said.size)].filter(Boolean).join(" · ") : "";
   const behind = chats.at(chatKey(place.machine, place.chain))?.behind;
   const picture = said?.kind === "image" ? said.dataUrl ?? "" : "";
-  const go = useCallback((to: Goes) => {
-    const web = "web" in to ? linkTo(to.web) : null;
-    if (web && "artifact" in web) acts.artifact(place.machine, web.artifact);
-    else if ("web" in to) void Linking.openURL(to.web).catch(() => {});
-    else acts.ask("chat", chatKey(place.machine, to.chat));
-  }, [acts, place]);
+  const go = useGoes(place.machine);
   const middle = (words: string, again = false) => (
     <View style={styles.none} accessibilityLiveRegion="polite"><Words tone="l2" line={22} style={styles.middle}>{words}</Words>{again ? <Button small onPress={look}>Try again</Button> : null}</View>
   );

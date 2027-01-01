@@ -17,7 +17,7 @@ import type { Phone } from "../../src/wire/phone";
 
 export const fakeActs = () => ({
   about: jest.fn(() => ABOUT), pin: jest.fn(), archive: jest.fn(), unread: jest.fn(), clearDone: jest.fn(), projects: jest.fn((): ProjectAt[] => []), inProject: jest.fn(), ask: jest.fn(),
-  seen: jest.fn(), agent: jest.fn(), artifact: jest.fn(), browser: jest.fn(), changes: jest.fn(), files: jest.fn(), write: jest.fn(), drawing: jest.fn(), answer: jest.fn(), always: jest.fn(), keep: jest.fn(async () => {}), offer: jest.fn(), left: jest.fn(async () => null), worker: jest.fn(async () => { throw new Error("No."); }), again: jest.fn(async () => {}), goOn: jest.fn(async () => {}), reset: jest.fn(async () => true), forkAt: jest.fn(), copy: jest.fn(),
+  seen: jest.fn(), agent: jest.fn(), artifact: jest.fn(), browser: jest.fn(), changes: jest.fn(), files: jest.fn(), plan: jest.fn(), threads: jest.fn(), write: jest.fn(), drawing: jest.fn(), answer: jest.fn(), always: jest.fn(), keep: jest.fn(async () => {}), offer: jest.fn(), left: jest.fn(async () => null), worker: jest.fn(async () => { throw new Error("No."); }), again: jest.fn(async () => {}), goOn: jest.fn(async () => {}), reset: jest.fn(async () => true), forkAt: jest.fn(), copy: jest.fn(),
 }) satisfies Acts;
 /** What the acts say of a chat that nothing stands in the way of. */
 export const ABOUT = { folder: "C:/work", away: "", noChild: null as string | null, viewOnly: false, threads: false, led: false, row: { native: true, project: "p", cwd: "C:/work" } as Record<string, any>, targets: [] as ReturnType<typeof moveTargets> };

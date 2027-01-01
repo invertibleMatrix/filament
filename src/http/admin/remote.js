@@ -46,7 +46,7 @@ export const VIEW_ROUTES = Object.freeze([
   // The chats.
   "/sessions/holders", "/sessions/:id", "/sessions/:id/goal", "/sessions/:id/live-state", "/sessions/:id/requests",
   "/sessions/:id/subagents", "/sessions/:id/subagents/views", "/sessions/:id/subagents/:sid", "/sessions/:id/second-looks/:sid",
-  "/sessions/:id/graph/kept", "/sessions/:id/subagents/:sid/changes", "/sessions/:id/subagents/:sid/calls/:call/change",
+  "/sessions/:id/graph", "/sessions/:id/graph/kept", "/sessions/:id/subagents/:sid/changes", "/sessions/:id/subagents/:sid/calls/:call/change",
   "/sessions/:id/transcript", "/sessions/:id/thread-cards", "/sessions/:id/thread-view", "/sessions/:id/threads", "/sessions/:id/asks",
   "/sessions/:id/turns/:n/work", "/sessions/:id/turns/:n/calls/:call/change", "/sessions/:id/turns/:n/calls/:call/result",
   "/sessions/:id/turns/:n/files/:name", "/sessions/:id/turns/:n/visuals/:vid", "/sessions/:id/visuals/:vid", "/sessions/:id/made",

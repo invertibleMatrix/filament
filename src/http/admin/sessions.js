@@ -843,6 +843,15 @@ export function sessionRoutes(a) {
         return meta ? sendJson(r.res, 200, { goal: goalOf(meta.goal), pinned: !!meta.pinned, archived: !!meta.archived }) : sendJson(r.res, 404, { error: "no such session" });
       }),
     ],
+    // The session's task graph alone, as the runner draws it: what a phone with the Plan open asks again and again, by
+    // the rev it holds (`?rev=`), told only where the graph is another by now.
+    ["GET", "/sessions/:id/graph", guard((r) => {
+      if (!graphs) return sendJson(r.res, 503, { error: "the task graph is not wired in this Filament" });
+      if (memory.archive && !memory.archive.hasChain(r.params.id)) return sendJson(r.res, 404, { error: "no such session" });
+      const graph = graphs.view(r.params.id);
+      const held = r.url.searchParams.get("rev");
+      return sendJson(r.res, 200, graph && held !== null && held === `${graph.startedAt}.${graph.rev}` ? { same: true } : { graph });
+    })],
     // Who runs a turn in the session now, as its transcript says it (`live`), its turns unread: what a page asks again
     // and again while a chat it shows runs. `?after=<run>`: the turn after that run's too, by its newest request (`next`).
     ["GET", "/sessions/:id/live-state", guard((r) => {

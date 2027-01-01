@@ -33,6 +33,10 @@ export type Acts = {
   changes: (chat: Place) => void;
   /** Puts words into a chat's box, under what stands there, and goes to them: the person sends. */
   write: (chat: Place, words: string, between?: string) => void;
+  /** Its plan, as it moves. */
+  plan: (chat: Place) => void;
+  /** The chats its agents started. */
+  threads: (chat: Place) => void;
   /** The files of its folder, and what its agents wrote outside git. */
   files: (chat: Place) => void;
   /** A drawing of a chat's, whole. */

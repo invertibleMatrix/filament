@@ -392,6 +392,7 @@ export const PRESS_TABLE = [
   // The person's Accept or One at a time on the card for sub-agents that change files, in their chat; Always accept in
   // this chat presses, as the chat's own Parallelize tasks written does (session-settings.js `asksLess`).
   ["POST /sessions/:id/held-launches/:hold", body((b) => b?.answer === "always")],
+  ["GET /sessions/:id/graph", READS],
   ["GET /sessions/:id/graph/kept", READS],
   ["GET /sessions/:id/subagents/:sid/changes", READS],
   ["POST /sessions/:id/subagents/:sid/apply", CHAT],
