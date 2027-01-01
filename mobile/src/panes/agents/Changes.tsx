@@ -17,8 +17,8 @@ import { Tile } from "../../look/Mark";
 import { digits, Words } from "../../look/Words";
 import { useMine } from "../../machines/mine";
 import { Button } from "../../parts/Button";
-import { Press } from "../../parts/Press";
 import { useStore } from "../../store/store";
+import { FileRow } from "../changes/FileRow";
 
 export function Changes({ chat }: { chat: OpenAgent }) {
   const row = useStore(chat.its, ({ row }) => row);
@@ -173,10 +173,8 @@ function Overlap({ one, choice, off, onPick }: { one: Conflict; choice?: Choice;
   );
 }
 
-const LETTERS: Record<string, "green" | "red" | "orange"> = { A: "green", D: "red" };
 /** A file it changed, and how, once it is opened. */
 function File({ chat, file }: { chat: OpenAgent; file: any }) {
-  const c = useColors();
   const { acts } = useMine();
   const id = `copy ${file.path}`;
   const [open, turn] = useUnfolded(id);
@@ -188,17 +186,9 @@ function File({ chat, file }: { chat: OpenAgent; file: any }) {
     void acts.diffAgent(chat.place, chat.agent, file.path).then((diff) => { if (!left) setSaid({ diff }); }, (why: Error) => { if (!left) setSaid({ wrong: why.message }); });
     return () => { left = true; };
   }, [acts, chat, file.path, open, tries]);
-  const tint = c[LETTERS[file.status] ?? "orange"];
-  const cut = file.path.lastIndexOf("/") + 1;
   return (
     <View>
-      <Press state={{ expanded: open }} onPress={turn} label={`${file.path}, ${file.binary ? "binary" : `${file.added} added, ${file.removed} removed`}`} style={styles.file}>
-        <View style={[styles.letter, { backgroundColor: soft(tint, 0.16) }]}><Words size={11} weight={700} color={tint}>{file.status}</Words></View>
-        <Words size={14} weight={500} numberOfLines={1} style={styles.name}>{file.path.slice(cut)}</Words>
-        <Words size={12.5} tone="l3" numberOfLines={1} ellipsizeMode="head" style={styles.fill}>{file.path.slice(0, cut)}</Words>
-        <Words size={12.5} tone="l3" style={digits}>{file.binary ? "binary" : `+${file.added} −${file.removed}`}</Words>
-        <Chevron open={open} size={14} />
-      </Press>
+      <FileRow file={file} open={open} onPress={turn} end={<Chevron open={open} size={14} />} />
       {open ? (
         <View style={styles.diff}>
           {!said ? <Words size={13} tone="l3">Reading what it changed…</Words>
@@ -215,8 +205,5 @@ const styles = StyleSheet.create({
   head: { flexDirection: "row", alignItems: "center", gap: 10 },
   fill: { flex: 1, minWidth: 0 },
   does: { flexDirection: "row", gap: 8, marginTop: 3 },
-  file: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 38, marginHorizontal: -6, paddingHorizontal: 6, borderRadius: 10 },
-  letter: { width: 20, height: 20, borderRadius: 6, alignItems: "center", justifyContent: "center" },
-  name: { flexShrink: 0, maxWidth: "62%" },
   diff: { paddingVertical: 6, paddingHorizontal: 13, marginHorizontal: -13 },
 });

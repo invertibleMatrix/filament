@@ -72,7 +72,8 @@ function Details({ details }: { details: NonNullable<Said["details"]> }) {
 const LETTERS: Record<string, "green" | "red" | "orange" | "blue"> = { A: "green", D: "red", M: "orange" };
 export const FilesCard = memo(function FilesCard({ row: { said, open, key } }: { row: RowOf<"files"> }) {
   const c = useColors();
-  const { chat } = useHere();
+  const { agent, chat, viewOnly } = useHere();
+  const { acts } = useLists();
   const { head, added, removed, rows, more, during, note } = said;
   return (
     <Card>
@@ -98,6 +99,7 @@ export const FilesCard = memo(function FilesCard({ row: { said, open, key } }: {
           {more ? <Words size={13} tone="l3">{more}</Words> : null}
           {during ? <Words size={13} line={19} tone="l3">{[during.words, during.names.join("\n"), during.more].filter(Boolean).join("\n")}</Words> : null}
           {note ? <Words size={12.5} line={18} tone="l3">{sentence(note)}</Words> : null}
+          {agent || viewOnly ? null : <Link onPress={() => acts.changes(chat.place)}>Open Changes</Link>}
         </>
       ) : null}
     </Card>

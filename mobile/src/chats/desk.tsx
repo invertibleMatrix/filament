@@ -29,6 +29,10 @@ export type Acts = {
   artifact: (machine: string, name: string, made?: Where) => void;
   /** A chat's browser, live. */
   browser: (chat: Place) => void;
+  /** What is uncommitted where its agents write. */
+  changes: (chat: Place) => void;
+  /** Puts words into a chat's box, under what stands there, and goes to them: the person sends. */
+  write: (chat: Place, words: string) => void;
   /** A drawing of a chat's, whole. */
   drawing: (made: Where, title: string) => void;
   /** `lifts`: its chat, which only read, may change files from here on. */

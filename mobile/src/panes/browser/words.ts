@@ -4,7 +4,7 @@ import type { Beside } from "../../chat/beside";
 import { createStore, type Reads } from "../../store/store";
 
 /** Of a chat that is not open nothing is known. */
-export const besideNone: Reads<Pick<Beside, "browser">> = createStore<Pick<Beside, "browser">>({ browser: null });
+export const besideNone: Reads<Pick<Beside, "agents" | "browser" | "place">> = createStore<Pick<Beside, "agents" | "browser" | "place">>({ agents: null, browser: null, place: null });
 /** Under its name in a list. `line`: an agent works in it now. */
 export function browserSub(use: Beside["browser"], line: BrowserLine | null) {
   if (line) return usingWords(line);

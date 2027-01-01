@@ -14,6 +14,7 @@ import { Scroll } from "../parts/Scroll";
 import { Top, TOP_ROOM } from "../parts/Top";
 import { useStore } from "../store/store";
 import { besideNone, browserSub } from "./browser/words";
+import { changesSub } from "./changes/words";
 
 export function Panes() {
   const { go } = usePages();
@@ -39,11 +40,15 @@ function List({ chat: key }: { chat: string }) {
   const chat = chats.at(key);
   const running = useDesk((desk) => !!desk.chats[key]?.running);
   const use = useStore(chat?.beside.now ?? besideNone, (now) => now.browser);
+  const changed = useStore(chat?.beside.now ?? besideNone, changesSub);
   if (!chat) return null;
   return (
     <>
-      <Well><Item title="Browser" sub={browserSub(use, browserLineOf(use, running, Date.now()))} lead={<Tile icon="globe" tone="teal" size={30} />} goes onPress={() => acts.browser(chat.place)} /></Well>
-      <Note>The chat’s agents, plan, changes, files and terminal come here with later parts.</Note>
+      <Well>
+        <Item title="Changes" sub={changed} lead={<Tile icon="fileDiff" tone="green" size={30} />} goes onPress={() => acts.changes(chat.place)} />
+        <Item title="Browser" sub={browserSub(use, browserLineOf(use, running, Date.now()))} lead={<Tile icon="globe" tone="teal" size={30} />} goes onPress={() => acts.browser(chat.place)} />
+      </Well>
+      <Note>The chat’s agents, plan, files and terminal come here with later parts.</Note>
     </>
   );
 }

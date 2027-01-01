@@ -18,6 +18,7 @@ import { AgentPage } from "../panes/agents/AgentPage";
 import { ArtifactPage } from "../panes/artifact/ArtifactPage";
 import { DrawingPage } from "../panes/artifact/DrawingPage";
 import { BrowserPage } from "../panes/browser/BrowserPage";
+import { ChangesPage } from "../panes/changes/ChangesPage";
 import { useSheet } from "../parts/Sheet";
 import { useStore } from "../store/store";
 import { useToast } from "../parts/Toast";
@@ -62,7 +63,7 @@ export function Asking() {
 const LATER: Record<string, string> = { space: "A Space's page", folders: "Folders and worktrees", watch: "A watcher", reload: "Reload", "load-into": "Load into a new chat" };
 
 export function Lists({ children }: { children: ReactNode }) {
-  const { desk, view, acts: doing, fresh, wire } = useMine();
+  const { box, desk, view, acts: doing, fresh, wire } = useMine();
   const say = useToast();
   const screen = useRef<Screen>(null);
   const acts = useMemo<Acts>(() => {
@@ -173,6 +174,12 @@ export function Lists({ children }: { children: ReactNode }) {
       agent: (chat, agent) => screen.current?.deep(<AgentPage key={agent} place={chat} agent={agent} />),
       artifact: (machine, name, made) => screen.current?.deep(<ArtifactPage machine={machine} name={name} made={made} />, true),
       browser: (chat) => screen.current?.deep(<BrowserPage place={chat} />, true),
+      changes: (chat) => screen.current?.deep(<ChangesPage place={chat} />),
+      write(chat, words) {
+        const was = box.draft(chat);
+        box.write(chat, was.trim() ? `${was.trimEnd()}\n\n${words}` : words);
+        show(chat);
+      },
       drawing: (made, title) => screen.current?.deep(<DrawingPage made={made} title={title} />, true),
       answer: (ask, answer, lifts) => run(doing.answer(ask, answer, lifts)),
       always: (ask) => run(doing.always(ask)),
@@ -197,6 +204,6 @@ export function Lists({ children }: { children: ReactNode }) {
       },
       inProject: (what, at) => (Object.hasOwn(inProject, what) ? inProject[what]!(at) : later(what)),
     };
-  }, [desk, doing, fresh, say, view, wire]);
+  }, [box, desk, doing, fresh, say, view, wire]);
   return <Below value={screen}><ListsProvider desk={desk} view={view} acts={acts}>{children}</ListsProvider></Below>;
 }
