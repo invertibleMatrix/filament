@@ -25,7 +25,8 @@ g.fetch = async (/** @type {string} */ url) => {
     : new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
 };
 // The page reads `fetch` as its modules load: they load after the stand-in stands.
-const { renderOutputs, refreshOutputs, folderWords, markOf, rowFacts, goneWords, NOTHING_YET, NO_CHAT, SNAPSHOTS_OFF, COMMANDS_NOTE } = await import("../src/ui/harness/panes/outputs.js");
+const { renderOutputs, refreshOutputs } = await import("../src/ui/harness/panes/outputs.js");
+const { folderWords, markOf, rowFacts, goneWords, NOTHING_YET, NO_CHAT, SNAPSHOTS_OFF, COMMANDS_NOTE } = await import("../src/ui/harness/panes/outputs-data.js");
 const { fileWhere } = await import("../src/ui/harness/panes/pane-data.js");
 const { h } = await import("../src/ui/lib/dom.js");
 

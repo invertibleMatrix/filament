@@ -19,6 +19,7 @@ import { ArtifactPage } from "../panes/artifact/ArtifactPage";
 import { DrawingPage } from "../panes/artifact/DrawingPage";
 import { BrowserPage } from "../panes/browser/BrowserPage";
 import { ChangesPage } from "../panes/changes/ChangesPage";
+import { FilesPage } from "../panes/files/FilesPage";
 import { useSheet } from "../parts/Sheet";
 import { useStore } from "../store/store";
 import { useToast } from "../parts/Toast";
@@ -175,9 +176,10 @@ export function Lists({ children }: { children: ReactNode }) {
       artifact: (machine, name, made) => screen.current?.deep(<ArtifactPage machine={machine} name={name} made={made} />, true),
       browser: (chat) => screen.current?.deep(<BrowserPage place={chat} />, true),
       changes: (chat) => screen.current?.deep(<ChangesPage place={chat} />),
-      write(chat, words) {
+      files: (chat) => screen.current?.deep(<FilesPage place={chat} />),
+      write(chat, words, between = "\n\n") {
         const was = box.draft(chat);
-        box.write(chat, was.trim() ? `${was.trimEnd()}\n\n${words}` : words);
+        box.write(chat, was.trim() ? was.trimEnd() + between + words : words);
         show(chat);
       },
       drawing: (made, title) => screen.current?.deep(<DrawingPage made={made} title={title} />, true),

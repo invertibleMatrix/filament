@@ -19,7 +19,7 @@ export function machinesOf(answers: Answers, o: Parameters<typeof given>[0] = {}
     const key = Object.keys(answers).filter((one) => `${machine} ${ask}`.startsWith(one)).sort((a, b) => b.length - a.length)[0];
     if (key === undefined) throw new Refused(`Nothing answers ${machine} ${ask}`, 404);
     const said = answers[key];
-    const is = await (typeof said === "function" ? said(body) : said);
+    const is = await (typeof said === "function" ? said(body, ask) : said);
     if (is instanceof Error) throw is;
     return is;
   };

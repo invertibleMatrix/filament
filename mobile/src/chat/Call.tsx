@@ -129,7 +129,7 @@ const Blocks = ({ parts, ...inside }: { parts: readonly RowBlock[] } & Inside) =
 
 /** A block of what a call opens to. */
 function Block({ b, ...inside }: { b: RowBlock } & Inside) {
-  const { go, on } = useHere();
+  const { go, chat } = useHere();
   const { key } = inside.row;
   switch (b.is) {
     case "box": return b.look === "stack" ? <Blocks parts={b.parts} {...inside} /> : <Card tight={b.look === "pictures"}><Blocks parts={b.parts} {...inside} /></Card>;
@@ -162,10 +162,15 @@ function Block({ b, ...inside }: { b: RowBlock } & Inside) {
         {b.lost ? <Words size={13} line={19} tone="l3">{b.lost}</Words> : null}
       </>
     );
-    // A file its agent made stands in its folder there: files are read with the pane that shows them.
-    case "image": return <Words size={13} line={19} tone="l3">{b.away || `${b.alt || "A picture"}, on ${on}: ${b.path}`}</Words>;
+    case "image": return b.away ? <Words size={13} line={19} tone="l3">{b.away}</Words> : <Shots id={`${key} made`} pictures={[{ alt: b.alt || "A picture", ...standsIn(b.path, chat.folder()) }]} inset />;
     case "change": return <Change {...inside} />;
   }
+}
+
+/** A file its agent made, by the folder it is read in: its own, or the chat's where it is named from there. */
+function standsIn(path: string, folder: string) {
+  const cut = /^(?:\/|[A-Za-z]:[\\/]|\\\\)/.test(path) ? Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) : -1;
+  return cut < 0 ? { cwd: folder, file: path } : { cwd: path.slice(0, cut) || "/", file: path.slice(cut + 1) };
 }
 
 function More({ title, parts, ...inside }: { title: string; parts: readonly RowBlock[] } & Inside) {

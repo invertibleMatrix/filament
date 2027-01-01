@@ -192,8 +192,16 @@ export function createBehind({ at, chain, agent }: { at: () => Pick<Line, "reque
         return { said: ordersOf(json).flatMap(({ rows }) => rows).find((one) => sameRow(one, row))?.payment ?? null, kept: false };
       },
     }),
-    /** A picture as a file on this phone. */
+    /** A picture as a file on this phone. One that stands in a folder there is read as any file is, and may be another by now. */
     picture(picture: Picture): Asked<Shown> {
+      if ("file" in picture) return {
+        key: `picture ${picture.cwd} ${picture.file}`,
+        async read() {
+          const { ok, status, json } = await ask(`/api/files/read?cwd=${encodeURIComponent(picture.cwd)}&path=${encodeURIComponent(picture.file)}`);
+          const uri = ok && json?.kind === "image" ? String(json.dataUrl ?? "") : "";
+          return { said: { uri, why: uri ? "" : status === 404 ? GONE : json?.note || json?.error || "It could not be read" }, kept: !!uri };
+        },
+      };
       const path = "ref" in picture ? `/api/runs/images/${encodeURIComponent(picture.ref)}` : "path" in picture ? picture.path : "";
       return {
         key: `picture ${path || ("data" in picture ? picture.data : "")}`,

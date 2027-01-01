@@ -213,6 +213,19 @@ it("asks for a picture the person sent where its machine keeps it", async () => 
   expect(within(screen.getByTestId("viewer")).getByLabelText("A picture you sent").props.source).toEqual({ uri: "file:////api/sessions/c/turns/1/files/ab12-0" });
 });
 
+it("shows a picture its agent made, read where it stands", async () => {
+  const made1 = (id: string, file: string) => call(id, "image_gen", { kind: "image", subject: id }, { file });
+  await show({ logs: { 1: logOf([made1("A fox", "C:\\art\\fox.png"), made1("A hen", "/gone/hen.png")]) } }, { answers: {
+    "/api/files/read?cwd=C%3A%5Cart&path=fox.png": { kind: "image", dataUrl: "data:image/png;base64,AA" }, "/api/files/read?cwd=%2Fgone&path=hen.png": new Refusal(404),
+  } });
+  await press(/^Worked/);
+  await press(/fox/);
+  await press(/hen/);
+  sees("No longer kept");
+  await press("A fox");
+  expect(within(screen.getByTestId("viewer")).getByLabelText("A fox").props.source).toEqual({ uri: "data:image/png;base64,AA" });
+});
+
 it("reads a picture again that could not be read, where it is looked at whole", async () => {
   const images = [{ ref: "p1", type: "image/png" }, { ref: "p2", type: "image/png" }];
   await show({ logs: { 1: logOf([call("shot", "mcp__phone__screenshot", { kind: "mcp", subject: "the Inbox" }, { images })]) } }, { answers: { "/api/runs/images/p2": true, "/api/runs/images/p1": new Lost("cut") } });

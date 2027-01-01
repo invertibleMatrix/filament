@@ -31,7 +31,7 @@ export type Note = {
 };
 export type Letter = { way: string; name: string; subject: string; machine: string; text: string; note: string; at: number; chat: string };
 export type Started = { head: string; mode: string; threads: { id: string; title: string; sub: string; on: RanOn }[] };
-export type Picture = { alt: string } & ({ ref: string } | { path: string } | { data: string });
+export type Picture = { alt: string } & ({ ref: string } | { path: string } | { data: string } | { file: string; cwd: string });
 
 type Kinds = {
   note: { note: Note; open: boolean };

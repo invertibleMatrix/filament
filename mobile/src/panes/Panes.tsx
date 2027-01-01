@@ -2,6 +2,7 @@
 import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { browserLineOf } from "../../../src/ui/harness/lib/browser-words.js";
+import { placeName } from "../../../src/ui/harness/lib/labels.js";
 import { NEW } from "../chat/fresh";
 import { useDesk, useLists, useView } from "../chats/desk";
 import { Tile } from "../look/Mark";
@@ -46,9 +47,10 @@ function List({ chat: key }: { chat: string }) {
     <>
       <Well>
         <Item title="Changes" sub={changed} lead={<Tile icon="fileDiff" tone="green" size={30} />} goes onPress={() => acts.changes(chat.place)} />
+        <Item title="Files" sub={placeName(chat.folder()) || "What its agents wrote"} lead={<Tile icon="folder" tone="blue" size={30} />} goes onPress={() => acts.files(chat.place)} />
         <Item title="Browser" sub={browserSub(use, browserLineOf(use, running, Date.now()))} lead={<Tile icon="globe" tone="teal" size={30} />} goes onPress={() => acts.browser(chat.place)} />
       </Well>
-      <Note>The chat’s agents, plan, files and terminal come here with later parts.</Note>
+      <Note>The chat’s agents, plan and terminal come here with later parts.</Note>
     </>
   );
 }

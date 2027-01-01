@@ -32,7 +32,9 @@ export type Acts = {
   /** What is uncommitted where its agents write. */
   changes: (chat: Place) => void;
   /** Puts words into a chat's box, under what stands there, and goes to them: the person sends. */
-  write: (chat: Place, words: string) => void;
+  write: (chat: Place, words: string, between?: string) => void;
+  /** The files of its folder, and what its agents wrote outside git. */
+  files: (chat: Place) => void;
   /** A drawing of a chat's, whole. */
   drawing: (made: Where, title: string) => void;
   /** `lifts`: its chat, which only read, may change files from here on. */
