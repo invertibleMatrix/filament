@@ -41,7 +41,7 @@ const shortOf = (url: string) => (url === "about:blank" ? "" : url.replace(/^htt
 const fitOf = ({ width, height }: Size): Size => ({ width: Math.round(Math.max(320, Math.min(2560, width))), height: Math.round(Math.max(320, Math.min(1600, height))) });
 
 export function BrowserPage({ place }: { place: Place }) {
-  const { send, wire } = useMine();
+  const { chats, send, wire } = useMine();
   const key = chatKey(place.machine, place.chain);
   const row = useDesk((desk) => desk.chats[key]);
   const working = useRef(false);
@@ -49,8 +49,12 @@ export function BrowserPage({ place }: { place: Place }) {
   const [browser] = useState(() => createBrowser({ place, line: () => wire.at(place.machine), send, working: () => working.current, draws: !!CastView }));
   useEffect(() => {
     browser.start();
-    return browser.stop;
-  }, [browser]);
+    return () => {
+      browser.stop();
+      // A page opened here stands over the chat's box from now on.
+      chats.at(key)?.beside.look("browser");
+    };
+  }, [browser, chats, key]);
   return <Shown browser={browser} place={place} title={row?.title ?? "its chat"} working={working.current} maker={makerOf(row?.on ?? null)} />;
 }
 

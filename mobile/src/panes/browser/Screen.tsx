@@ -36,7 +36,7 @@ export function Screen({ browser, covered, label, onRoom, children }: { browser:
   useEffect(() => {
     page.value = { width, height };
     whole.value = room;
-    look.value = held(look.value, page.value, room);
+    look.value = held(look.value, { width, height }, room);
   }, [height, look, page, room, whole, width]);
   // Another page is looked at from its top.
   const tab = drawn?.tab;

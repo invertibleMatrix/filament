@@ -757,6 +757,23 @@ describe("Filament hands the cast to the pages that watch", () => {
     assert.equal(mice().length, 6);
   });
 
+  test("a take says whether it began the hold, and a give that names a hold ends no other", async () => {
+    let at = 1_000;
+    const browsers = createBrowsers({ host: fakeApp().host, working: () => true, now: () => at });
+    await browsers.call("c1", { action: "tabs", op: "new" });
+    assert.deepEqual(await browsers.person("c1", { act: "take" }), { ok: true, took: true });
+    assert.deepEqual(await browsers.person("c1", { act: "take" }), { ok: true, took: false });
+    const first = (await browsers.stateOf("c1")).takenAt;
+    await browsers.person("c1", { act: "give", at: first });
+    assert.equal((await browsers.stateOf("c1")).taken, false);
+    at += 50;
+    await browsers.person("c1", { act: "take" });
+    await browsers.person("c1", { act: "give", at: first });
+    assert.equal((await browsers.stateOf("c1")).taken, true, "another's hold stands");
+    await browsers.person("c1", { act: "give" });
+    assert.equal((await browsers.stateOf("c1")).taken, false);
+  });
+
   // (fails before: yes — the hunt of p4-browser: a button held as the browser went back to the agent, as the cast went
   // off, or as the page that pressed it went, stayed down at the page: its release was refused, or never came)
   test("a button the person holds is let go at the page as the hand ends — given back, the cast off or moved, the page that pressed it gone; a late release says nothing", async () => {

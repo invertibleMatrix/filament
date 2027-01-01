@@ -37,7 +37,8 @@ let deep: ReturnType<typeof useDeep>;
 let st: any;
 let ears: CastEars;
 let told: any[];
-const cast = { key: "r-7", stop: jest.fn(), seen: jest.fn(), again: jest.fn(), input: (one: any) => told.push(one) };
+const cast = { key: "r-7", stop: jest.fn(), seen: jest.fn(), again: jest.fn(), input: (one: any) => reached.line && !!told.push(one) };
+const reached = { line: true };
 const Reach = () => {
   acts = useLists().acts;
   deep = useDeep();
@@ -49,12 +50,13 @@ const acted = () => there.asked.filter(({ ask }) => ask === `POST ${ROUTE}`).map
 /** The browser of a chat, opened; `live`: its page is on the phone. */
 async function open({ all = MACHINES, live = true, running = false }: { all?: readonly Machine[]; live?: boolean; running?: boolean } = {}) {
   there = machinesOf({ [`pc GET ${ROUTE}`]: () => st, [`pc POST ${ROUTE}`]: ({ act: what }: any) => {
-    if (what === "take" || what === "give") st = { ...st, taken: what === "take" };
+    if (what === "take" || what === "give") st = { ...st, taken: what === "take", takenAt: what === "take" ? 7 : null };
     return { ok: true, state: st };
   } }, { all, rows: { pc: [{ id: "chat:touch", chain: "touch", title: "Touch controls", when: 1 }, ...(running ? [{ id: "now:chat:touch", key: "chat:touch", chain: "touch", thread: null, group: "works", title: "Touch controls", fact: "", tone: "", tile: "model", at: 1, under: [] }] : [])] } });
   const { made: has, send, wire, lines } = there;
   (lines.pc as any).cast = (_chain: string, heard: CastEars) => { ears = heard; return cast; };
   const mine = {
+    chats: { at: () => undefined },
     acts: createActs({ send, changes: has.changes, box: {}, desk: has, machines: has.machines, library: has.library, lists: { again: jest.fn() } } as unknown as Parameters<typeof createActs>[0]),
     desk: has.desk, view: has.view, inbox: has.inbox, wire, send, said: there.said, notes: null, machines: { now: createStore(has.machines.get()) },
   } as unknown as Mine;
@@ -132,6 +134,26 @@ it("presses the page where the finger is, and writes what its field is given", a
   expect(written().props.secureTextEntry).toBe(true);
 });
 
+it("writes on from what the page was told, whatever the keyboard keeps", async () => {
+  await open();
+  await act(async () => ears.field("text"));
+  await act(async () => { fireEvent.changeText(written(), "ab"); });
+  // The phone had a letter on its way as the field was emptied: what stood there comes along, and is not written twice.
+  await act(async () => ears.field("text"));
+  told = [];
+  await act(async () => { fireEvent.changeText(written(), "abc"); });
+  expect(told.filter(({ type }) => type !== "keyUp").map(({ key, text }) => key ?? text)).toEqual(["c"]);
+  // With no line nothing is there to be taken back.
+  reached.line = false;
+  await pass(1000);
+  await act(async () => { fireEvent.changeText(written(), "abcd"); });
+  reached.line = true;
+  await pass(1000);
+  told = [];
+  await act(async () => { fireEvent.changeText(written(), "x"); });
+  expect(told.filter(({ type }) => type !== "keyUp").map(({ key, text }) => key ?? text)).toEqual(["x"]);
+});
+
 it("scrolls the page with a finger, and holds what is held", async () => {
   await open();
   await act(async () => {
@@ -170,7 +192,7 @@ it("says who has the page, and takes it over and gives it back", async () => {
   // Left, it is the agent's again.
   await act(async () => deep.close());
   await pass(1500);
-  expect(acted()).toEqual([{ act: "take" }, { act: "give" }]);
+  expect(acted()).toEqual([{ act: "take" }, { act: "give", at: 7 }]);
   expect(cast.stop).toHaveBeenCalled();
 });
 

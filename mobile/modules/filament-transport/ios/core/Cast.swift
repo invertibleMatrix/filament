@@ -46,7 +46,7 @@ final class Casts {
     return key.isEmpty || key.contains("\"") ? nil : String(key)
   }
 
-  /// `to` is given each frame of that cast, in their order.
+  /// `to` is given each frame of that cast, in their order. It is called with the door shut: it hands them on and holds nothing.
   func show(_ key: String, _ to: @escaping (CastFrame) -> Void) {
     lock.lock()
     defer { lock.unlock() }

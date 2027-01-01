@@ -12,18 +12,23 @@ let asked: { path: string; ask?: Ask }[];
 let ears: CastEars;
 let works: boolean;
 let says: Stands | Error;
-const cast = { key: "r-1", stop: jest.fn(), seen: jest.fn(), again: jest.fn(), input: (one: any) => told.push(one) };
+let slow: number;
+let there: boolean;
+const cast = { key: "r-1", stop: jest.fn(), seen: jest.fn(), again: jest.fn(), input: (one: any) => there && !!told.push(one) };
 function make({ scope = "full", draws = true } = {}) {
   const line = { machine: () => ({ scope }), cast: jest.fn((_chain: string, heard: CastEars) => { ears = heard; return cast; }) };
   const browser = createBrowser({
     place: { machine: "pc", chain: "a/b" }, line: () => line as any, working: () => works, draws,
     send: async (_machine, path, ask) => {
       asked.push({ path, ask });
+      if (slow) await new Promise((done) => setTimeout(done, slow));
       if (says instanceof Error) throw says;
       if (ask?.method === "POST") {
         const act = (ask.body as any).act;
-        if (act === "take" || act === "give") says = { ...says, taken: act === "take" };
-        return { at: "pc", said: { ok: true, state: says } };
+        const took = act === "take" && !says.taken;
+        if (took) says = { ...says, taken: true, takenAt: Date.now() };
+        if (act === "give") says = { ...says, taken: false, takenAt: null };
+        return { at: "pc", said: { ok: true, ...(act === "take" ? { took } : {}), state: says } };
       }
       return { at: "pc", said: says };
     },
@@ -46,6 +51,8 @@ beforeEach(() => {
   told = [];
   asked = [];
   works = false;
+  slow = 0;
+  there = true;
 });
 afterEach(() => jest.useRealTimers());
 
@@ -115,12 +122,49 @@ it("keeps the person's hands off a page an agent works on, until they take it", 
   // What this phone took goes back as it leaves, and nobody else's does.
   browser.stop();
   await pass();
-  expect(asked.at(-1)!.ask!.body).toEqual({ act: "give" });
+  expect(asked.at(-1)!.ask!.body).toEqual({ act: "give", at: Date.now() });
   const other = await shown({ taken: true });
   asked = [];
   other.stop();
   await pass();
   expect(asked).toEqual([]);
+});
+
+it("gives back what it took though it left before it heard so, and never another's hold", async () => {
+  const browser = await shown();
+  slow = 900;
+  void browser.act({ act: "take" });
+  await pass(100);
+  browser.stop();
+  await pass(2000);
+  expect(asked.map(({ ask }) => (ask?.body as any)?.act).filter(Boolean)).toEqual(["take", "give"]);
+  // Taken elsewhere meanwhile: this phone's press took nothing.
+  slow = 0;
+  const late = await shown({ taken: true, takenAt: 5 });
+  asked = [];
+  await late.act({ act: "take" });
+  late.stop();
+  await pass();
+  expect(asked.map(({ ask }) => (ask?.body as any)?.act)).toEqual(["take"]);
+});
+
+it("hears a computer that is slow to answer", async () => {
+  slow = 4000;
+  says = stands();
+  const { browser } = make();
+  browser.start();
+  await pass(4100);
+  expect(asked).toHaveLength(1);
+  expect(browser.now.get().st).toMatchObject({ tabs: [TAB] });
+  browser.stop();
+});
+
+it("says whether what was written left the phone", async () => {
+  const browser = await shown();
+  expect(browser.write([{ kind: "text", text: "a" }])).toBe(true);
+  there = false;
+  expect(browser.write([{ kind: "text", text: "b" }])).toBe(false);
+  expect(browser.write([])).toBe(true);
 });
 
 it("presses nothing of a tab that is not the one drawn, nor before there is a page", async () => {

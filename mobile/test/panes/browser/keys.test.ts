@@ -16,6 +16,8 @@ it("takes back what the keyboard put right, and no more", () => {
   expect(told("teh", "the ")).toEqual(["rawKeyDown Backspace", "keyUp Backspace", "rawKeyDown Backspace", "keyUp Backspace", "“he ”"]);
   // A face is one letter to the page, as it is here.
   expect(told("a😀", "a")).toEqual(["rawKeyDown Backspace", "keyUp Backspace"]);
+  for (const face of ["👍🏽", "👨‍👩‍👧", "❤️", "1️⃣", "🇵🇰", "🏴󠁧󠁢󠁥󠁮󠁧󠁿"]) expect(told(`a${face}`, "a")).toEqual(["rawKeyDown Backspace", "keyUp Backspace"]);
+  expect(told("🇵🇰🇩🇪", "🇵🇰")).toEqual(["rawKeyDown Backspace", "keyUp Backspace"]);
   expect(told("same", "same")).toEqual([]);
 });
 

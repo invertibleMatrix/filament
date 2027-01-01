@@ -20,6 +20,8 @@ const KEYS: readonly { key: string; label: string; icon?: IconName }[] = [
   { key: "Escape", label: "esc" }, { key: "Tab", label: "tab" }, { key: "Left", label: "Left", icon: "arrowLeft" }, { key: "Up", label: "Up", icon: "arrowUp" },
   { key: "Down", label: "Down", icon: "arrowDown" }, { key: "Right", label: "Right", icon: "arrowRight" }, { key: "Enter", label: "return" },
 ];
+/** How long after the field was emptied a letter may still come with what stood in it. */
+const LATE_MS = 400;
 export type Keyboard = { /** Up by the person's own press: it stays until they put it away. */ toggle: () => void };
 
 export function Typing({ browser, onUp, ref }: { browser: Browser; onUp: (up: boolean) => void; ref: Ref<Keyboard> }) {
@@ -30,7 +32,10 @@ export function Typing({ browser, onUp, ref }: { browser: Browser; onUp: (up: bo
   const own = useRef(false);
   /** What stands in the field nobody sees. */
   const stands = useRef("");
+  /** What stood there as it was emptied, and when: a letter on its way then keeps it there. */
+  const emptied = useRef({ text: "", at: 0 });
   const empty = useCallback(() => {
+    if (stands.current) emptied.current = { text: stands.current, at: Date.now() };
     stands.current = "";
     input.current?.clear();
   }, []);
@@ -77,8 +82,12 @@ export function Typing({ browser, onUp, ref }: { browser: Browser; onUp: (up: bo
         onFocus={() => { setUp(true); onUp(true); }}
         onBlur={() => { own.current = false; setUp(false); onUp(false); }}
         onChangeText={(text) => {
-          browser.write(typed(stands.current, text));
+          const { text: stood, at } = emptied.current;
+          const was = stood && Date.now() - at < LATE_MS && text.length > stood.length && text.startsWith(stood) ? stood : stands.current;
+          emptied.current = { text: "", at: 0 };
           stands.current = text;
+          // What the page was not told is not there to be taken back.
+          if (!browser.write(typed(was, text))) empty();
         }}
         // Nothing stands here to take back: what stands in the page is.
         onKeyPress={({ nativeEvent }) => { if (nativeEvent.key === "Backspace" && !stands.current) browser.write(keyPress("Backspace")); }}

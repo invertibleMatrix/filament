@@ -54,6 +54,8 @@ export type Fault =
 export type SocketEvent = { id: string } & (
   | { open: true }
   | { text: string }
+  /** Frames of a cast came, which the phone draws by itself: said once a second while they do. */
+  | { frames: true }
   /** `refused`: the machine answered with `status` and opened none. `closed`: it closed it. */
   | { end: Fault | "refused" | "closed"; status: number }
 );

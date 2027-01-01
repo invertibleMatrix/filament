@@ -23,7 +23,7 @@ const LEFT = { button: "left" } as const;
 
 export type Tab = { id: string; url: string; title?: string; shown: boolean; busy?: unknown; fit?: boolean; size?: Size; droveAt?: number; by?: string };
 /** The browser as `GET /sessions/:id/browser` says it. */
-export type Stands = { available: boolean; tabs: Tab[]; taken: boolean; hand?: boolean; sites: string[]; busy: { words: string; by?: string } | null };
+export type Stands = { available: boolean; tabs: Tab[]; taken: boolean; takenAt?: number | null; hand?: boolean; sites: string[]; busy: { words: string; by?: string } | null };
 export type Now = {
   st: Stands | null;
   /** Why there is no newer word of it. */
@@ -52,27 +52,42 @@ export function createBrowser({ place: { machine, chain }, line, send, working, 
   const viewOnly = line()?.machine().scope !== "full";
   const now = createStore<Now>({ st: null, why: viewOnly ? VIEW_ONLY_BROWSER_WORDS : "", cast: "", on: false, off: "", drawn: null, picture: "", field: { kind: "", n: 0 }, kept: 0 });
   const shownTab = () => now.get().st?.tabs.find(({ shown }) => shown) ?? null;
-  /** This phone took the browser, and gives it back as it leaves. */
-  let mine = false;
+  /** When this phone took the browser, by its machine's clock: that hold it gives back as it leaves, and no other. */
+  let mine: number | null = null;
   let cast: ReturnType<Line["cast"]> | null = null;
   let each: ReturnType<typeof setInterval> | undefined;
   let round = 0;
+  let asks = false;
 
   /** What it says counts unless something was done meanwhile, whose own answer is newer. */
   async function look() {
-    const asked = ++round;
+    // One that is slow to answer is not asked again over it.
+    if (asks) return;
+    asks = true;
+    const asked = round;
     await send(machine, path, { again: {} }).then(
       ({ said }) => { if (asked === round) now.set({ st: said, why: "" }); },
       (why: Error) => { if (asked === round) now.set({ why: why.message }); },
     );
+    asks = false;
   }
+  const giveBack = () => {
+    if (mine === null) return;
+    void act({ act: "give", at: mine });
+    mine = null;
+  };
   /** An act of the person's on the browser. → why it was not done, "" where it was */
   async function act(what: { act: string } & Record<string, unknown>): Promise<string> {
     const asked = ++round;
+    const before = now.get().st?.taken;
     try {
       const { said } = await send(machine, path, { method: "POST", body: what });
-      if (what.act === "take") mine = true;
-      else if (what.act === "give") mine = false;
+      // A computer of before says nothing of whose hold it is.
+      if (what.act === "take" && (said?.took ?? !before)) {
+        mine = said.state?.takenAt ?? null;
+        // Left before the answer came.
+        if (!each) giveBack();
+      } else if (what.act === "give") mine = null;
       if (asked === round && said?.state) now.set({ st: said.state, why: "" });
       return "";
     } catch (why) {
@@ -86,7 +101,8 @@ export function createBrowser({ place: { machine, chain }, line, send, working, 
     const { st, on, drawn } = now.get();
     return !viewOnly && !!st && on && !!drawn && drawn.tab === shownTab()?.id && !drives(st, working(), clock());
   };
-  const say = (...inputs: Input[]) => { for (const one of inputs) cast?.input(one); };
+  /** → whether all of it left the phone */
+  const say = (...inputs: Input[]) => inputs.map((one) => cast?.input(one) ?? false).every(Boolean);
   const mouse = (type: string, at: { x: number; y: number }, more: object = {}): Input => ({ kind: "mouse", type, ...at, modifiers: 0, ...more });
   /** A press on a page that is an agent's now says so. */
   const may = () => {
@@ -142,7 +158,7 @@ export function createBrowser({ place: { machine, chain }, line, send, working, 
       cast?.stop();
       cast = null;
       now.set({ cast: "", on: false, drawn: null, picture: "" });
-      if (mine) void act({ act: "give" });
+      giveBack();
     },
     /** What the phone's own view of the cast says. */
     shown: (drawn: { tab: string } & Size) => now.set({ drawn }),
@@ -184,9 +200,7 @@ export function createBrowser({ place: { machine, chain }, line, send, working, 
       if (wait <= 0) turn();
       else wheel = setTimeout(turn, wait);
     },
-    /** What was written. */
-    write(inputs: Input[]) {
-      if (inputs.length && may()) say(...inputs);
-    },
+    /** What was written. → whether the page was told of it */
+    write: (inputs: Input[]) => !inputs.length || (may() && say(...inputs)),
   };
 }

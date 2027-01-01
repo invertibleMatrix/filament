@@ -443,10 +443,19 @@ final class Transport {
         if closed { throw Fault("cancelled", "Stopped") }
         guard going[id] == nil else { throw Fault("invalid", "That id is another call's") }
         let (line, request) = try signed(book.get(machine), origin, path, [:])
+        var framed = DispatchTime(uptimeNanoseconds: 0)
         going[id] = line.open(request, of: machine) { [weak self] said in
           switch said {
           case .open: self?.heard(["id": id, "open": true])
-          case .text(let text): if !Casts.shared.take(text) { self?.heard(["id": id, "text": text]) }
+          case .text(let text):
+            guard Casts.shared.take(text) else {
+              self?.heard(["id": id, "text": text])
+              return
+            }
+            // The line is there, though the app is shown none of it.
+            guard framed + 1 < .now() else { return }
+            framed = .now()
+            self?.heard(["id": id, "frames": true])
           case .end(let reason, let status):
             self?.going[id] = nil
             self?.heard(["id": id, "end": reason, "status": status])

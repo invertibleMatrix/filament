@@ -115,13 +115,15 @@ export function createLine(transport: Transport, first: Machine, tab: string, to
     for (const tell of [...waiting]) tell(up);
   };
   /** `unsaid`: the socket did not take it, so the machine never heard it. */
+  /** → whether there was a socket to say it on */
   const say = (message: object, unsaid?: () => void) => {
     const id = live;
-    if (!id) return;
+    if (!id) return false;
     transport.send(id, JSON.stringify(message)).catch(() => {
       unsaid?.();
       if (id === live) lose("cut");
     });
+    return true;
   };
 
   function open() {
@@ -215,6 +217,7 @@ export function createLine(transport: Transport, first: Machine, tab: string, to
     if (event.id !== live) return;
     heard();
     settled(true);
+    if ("frames" in event) return;
     let said: any;
     try {
       said = JSON.parse(event.text);
@@ -496,7 +499,8 @@ export function createLine(transport: Transport, first: Machine, tab: string, to
     /** A chat's browser as it is painted there. `input` is the person's click or key: one that finds no line is dropped. */
     /** A chat's browser, live. `video`: what it may come as a video in; `sharp`: how many times finer than the page's points. */
     cast(chain: string, ears: CastEars, { video, sharp }: { video: readonly string[]; sharp: number }) {
-      const key = name();
+      // What shows its frames goes by this alone: another machine cannot guess it.
+      const key = `${name()}-${Math.random().toString(36).slice(2)}`;
       let times = 0;
       let takes = video;
       const ask = () => ({ op: "cast", key, chain, video: takes, sharp, fields: true });

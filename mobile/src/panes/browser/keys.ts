@@ -11,10 +11,25 @@ export function keyPress(name: string): Input[] {
 /** Text put in where the page writes. */
 export const textIn = (text: string): Input[] => (text ? [{ kind: "text", text }] : []);
 
+/** A face of several signs is taken back as one: a skin, a flag's two halves, those joined to one another. */
+function letters(text: string): string[] {
+  const all: string[] = [];
+  let flag = false;
+  for (const sign of text) {
+    const at = sign.codePointAt(0)!;
+    const half = at >= 0x1f1e6 && at <= 0x1f1ff;
+    const joins = at === 0x200d || at === 0xfe0f || at === 0xfe0e || at === 0x20e3 || (at >= 0x1f3fb && at <= 0x1f3ff) || (at >= 0xe0020 && at <= 0xe007f);
+    if (all.length && (joins || all.at(-1)!.endsWith("\u200d") || (half && flag))) all[all.length - 1] += sign;
+    else all.push(sign);
+    flag = half && !flag;
+  }
+  return all;
+}
+
 /** What the page is told as what stands on the phone goes from `was` to `is`: the end of it is taken back, and what is new follows. */
 export function typed(was: string, is: string): Input[] {
-  const before = [...was];
-  const now = [...is];
+  const before = letters(was);
+  const now = letters(is);
   let same = 0;
   while (same < before.length && before[same] === now[same]) same++;
   const back = before.slice(same).flatMap(() => keyPress("Backspace"));

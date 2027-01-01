@@ -111,9 +111,9 @@ export function browserRoutes(a) {
       guardWith(async (r) => {
         const body = await r.json();
         if (!browsers) return sendJson(r.res, 503, { error: "this Filament has no browser" });
-        const got = await browsers.person(decodeURIComponent(r.params.id), { act: String(body.act || ""), url: body.url, tab: body.tab, site: body.site, size: body.size, width: body.width, height: body.height, fit: body.fit === true, hand: body.hand === true });
+        const got = await browsers.person(decodeURIComponent(r.params.id), { act: String(body.act || ""), url: body.url, tab: body.tab, site: body.site, size: body.size, width: body.width, height: body.height, fit: body.fit === true, hand: body.hand === true, ...(Number.isFinite(body.at) ? { at: body.at } : {}) });
         if (!got.ok) return sendJson(r.res, 409, { error: got.error });
-        return sendJson(r.res, 200, { ok: true, state: await browsers.stateOf(decodeURIComponent(r.params.id)) });
+        return sendJson(r.res, 200, { ...got, state: await browsers.stateOf(decodeURIComponent(r.params.id)) });
       }),
     ],
     [

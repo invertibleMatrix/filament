@@ -1184,8 +1184,9 @@ export function createBrowsers({ host, now = Date.now, log = () => {}, looks = (
      * What the developer does from the pane: take over or give back, go to an address, back, forward, reload, set the
      * page's size — on the tab the pane shows —, show, open or close a tab, take back a site's yes. Their address and
      * their size go through even while an agent works; the agent whose tab it is hears of it (BS-D3).
-     * @param {string} chain @param {{ act: string, url?: string, tab?: string, site?: string, size?: string, width?: number, height?: number, fit?: boolean, hand?: boolean }} p
-     * @returns {Promise<{ ok: true } | { ok: false, error: string }>}
+     * @param {string} chain @param {{ act: string, url?: string, tab?: string, site?: string, size?: string, width?: number, height?: number, fit?: boolean, hand?: boolean, at?: number }} p
+     *   `at`: a give ends the hold that began then alone (`takenAt`), never one that came after it
+     * @returns {Promise<{ ok: true, took?: boolean } | { ok: false, error: string }>}  `took`: this take began the hold
      */
     async person(chain, p) {
       const b = chatOf(String(chain));
@@ -1197,15 +1198,17 @@ export function createBrowsers({ host, now = Date.now, log = () => {}, looks = (
         // By hand — the page's own Take over, given back 5 s after the pointer leaves it (BS3) — or from the bar, held
         // until Give back (BS-D10). A take from the bar over one by hand holds it so; never the other way.
         const byHand = p.hand === true;
-        if (b.taken && !b.taken.hand) return { ok: true };
-        if (!b.taken) b.takes += 1;
+        const took = !b.taken;
+        if (b.taken && !b.taken.hand) return { ok: true, took };
+        if (took) b.takes += 1;
         b.taken = { at: b.taken?.at ?? now(), hand: byHand };
         tell(b);
-        return { ok: true };
+        return { ok: true, took };
       }
       if (act === "give") {
         // By hand, it ends a take by hand alone: one held from the bar stays.
         if (p.hand === true && !b.taken?.hand) return { ok: true };
+        if (p.at !== undefined && p.at !== b.taken?.at) return { ok: true };
         if (b.taken) {
           const ms = now() - b.taken.at;
           tellAll(

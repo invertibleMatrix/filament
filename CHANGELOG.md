@@ -24,6 +24,9 @@ you use Filament on: a thread can name its provider only where both are up to da
   the notification itself, once the phone is unlocked. Your computers tell Apple directly, sealed so Apple can't read it:
   give one of them your push key in Settings › Machines.
 
+- **A chat's browser, live on your phone.** Watch what your agent does in it, take it over, and work the page yourself: tap,
+  scroll, pinch to look closer, and type with the phone's keyboard. Make the page any size, your phone's own among them.
+
 - **What your agents made, on your phone.** Open their artifacts and drawings full screen, try them, ask for a change, and
   save or share them as files.
 

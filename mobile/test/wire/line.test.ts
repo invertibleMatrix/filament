@@ -284,7 +284,7 @@ describe("cut off after any word", () => {
     now.play.say({ key, frame: { seq: 1 } });
     now.play.ways = { [LAN]: "nobody", [TAIL]: "nobody" };
     now.play.cut();
-    cast.input({ kind: "press" });
+    expect(cast.input({ kind: "press" })).toBe(false);
     now.play.ways = {};
     line.wake();
     await pass();
@@ -305,6 +305,7 @@ describe("a live browser", () => {
     await pass();
     const { key } = now.play.took("cast")[0];
     expect(key).toBe(cast.key);
+    expect(key).toMatch(/-[a-z0-9]{6,}$/);
     now.play.say({ key, field: "email" });
     now.play.say({ key, field: "" });
     cast.seen(12);

@@ -37,7 +37,8 @@ export function Watch() {
       const { rest } = now.get();
       if (agents?.subagents?.some((row: any) => row.status === "running")) beside.look("agents");
       if (gauge.get().streaming || commands?.length) beside.look("commands");
-      if (!viewOnly && (gauge.get().streaming || browser?.busy || browser?.tabs)) beside.look("browser");
+      // At rest it is not asked: a page counts as used by each look at it, and would never close.
+      if (!viewOnly && (gauge.get().streaming || browser?.busy)) beside.look("browser");
       if (switching?.pending || switching?.move) beside.look("switching");
       if (rest.compacting || rest.agentTasks?.length) chat.again();
     }, EVERY_MS);
