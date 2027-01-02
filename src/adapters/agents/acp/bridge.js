@@ -6915,7 +6915,7 @@ export class AcpBridge extends TurnBridge {
     const update = context ? contextUpdate(conv.given, standing) : null;
     const canHook = hooksHeld(conv.opened, hooksAt) && typeof turn.toolsAt?.hookAnswer === "function";
     const changes = memoryChanges(context, conv.given, standing, update, canHook);
-    let prompt = promptFor(context, has, seeded, changes?.turn);
+    let prompt = promptFor(context, has, seeded, changes?.turn, conv.sessionId);
     if (canHook && context?.repoHook) {
       context.repoHook(prompt.filter(b => b.id === "repo").map(b => b.text).join("\n\n"));
       prompt = prompt.filter(b => b.id !== "repo");

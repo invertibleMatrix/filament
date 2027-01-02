@@ -39,6 +39,7 @@ import { openIn } from "../../core/open-told.js";
  * @property {(parts: BlockPart[]) => string} [of]  with `parts`: the block's text of the ones given
  * @property {string[]} [stays]  with `parts`: the kinds that do not come back by themselves after the agent's own compaction,
  *   as others of the kind do (`againAfter`)
+ * @property {string} [session]  a prompt block's: the agent's session it goes on with, which alone is told it
  * @property {boolean} [steers]  a standing block's: it says who the agent runs as or what the chat lets it do (its role,
  *   the chat's mode), so it comes back right after the agent's own compaction took it, in the turn that compacted, not
  *   only with its next prompt (`steeringAgain`)
@@ -326,9 +327,10 @@ export function standingFor(context, given, held = false, state = null) {
  * The blocks for one prompt a session takes, by the same rule — those for a session that begins from Filament's copy
  * of the chat where this prompt carries its seed (`seeded`) and the turn gave any. @param {AgentContext | null | undefined} context
  * @param {(tool: string) => boolean} given @param {boolean} [seeded] @param {{ before: string, after: string }} [turn]
+ * @param {string | null} [session]  the session's id, as its agent names it
  */
-export function promptFor(context, given, seeded = false, turn) {
-  const blocks = ((seeded && context?.seeded) || context?.prompt || []).filter(b => !b.tool || given(b.tool));
+export function promptFor(context, given, seeded = false, turn, session = null) {
+  const blocks = ((seeded && context?.seeded) || context?.prompt || []).filter(b => (!b.tool || given(b.tool)) && (!b.session || b.session === session));
   if (!turn) return blocks;
   return blocks.flatMap(b => b.id !== "turn" || b.text !== turn.before ? [b] : turn.after ? [{ ...b, text: turn.after }] : []);
 }

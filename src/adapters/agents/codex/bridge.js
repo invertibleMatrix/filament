@@ -3276,7 +3276,7 @@ export class CodexBridge extends TurnBridge {
     const requiredNotice = !!waiting.length || (!!authored?.block && parts?.required !== false);
     const historyText = carry.flatMap((/** @type {any} */ it) => (Array.isArray(it?.content) ? it.content : []).map((/** @type {any} */ p) => String(p?.text ?? ""))).join("\n\n");
     let kept = notHeldIn([
-      ...(changes?.blocks || []), ...promptFor(context, has, seeded, changes?.turn),
+      ...(changes?.blocks || []), ...promptFor(context, has, seeded, changes?.turn, threadId),
       ...(mcpNote ? [{ id: MCP_CHANGE_BLOCK, text: mcpNote.text }] : []), ...(job ? [job] : []),
     ], historyText);
     // And the scratch pad once, whichever of its history or an earlier prompt told it (`padsFor`).

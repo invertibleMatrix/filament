@@ -3438,6 +3438,7 @@ async function handle(m) {
           if (existsSync(join(gate, "fail"))) {
             write({ jsonrpc: "2.0", id: q.active, error: { code: -32603, message: "Internal error", data: { errorKind: "invalid_request", details: "the request was refused as sent" } } });
             q.active = null;
+            if (!q.waiting.length) s.queue = s.queueing = null;
             return false;
           }
           await new Promise((r) => setTimeout(r, 10));

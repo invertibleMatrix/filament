@@ -26,6 +26,10 @@ describe("Filament's words reach Claude with its hooks (k3)", () => {
   const held = join(root, "held");
   const calls = join(root, "calls.jsonl");
   const gates = join(root, "gates");
+  /** The words of each compaction's summary, while the file is there. */
+  const summary = join(root, "summary.md");
+  /** What each prompt said to its agent. */
+  const prompts = join(root, "prompts.jsonl");
   before(async () => {
     mkdirSync(folder);
     mkdirSync(gates);
@@ -33,7 +37,7 @@ describe("Filament's words reach Claude with its hooks (k3)", () => {
     writeFileSync(join(held, ".claude", "settings.json"), JSON.stringify({ disableAllHooks: true }));
     shim = await startApp({
       configure: (cfg) => {
-        const env = { FAKE_ACP_CLAUDE: "1", FAKE_ACP_CALLS: calls, FAKE_ACP_QUEUE_GATE: gates };
+        const env = { FAKE_ACP_CLAUDE: "1", FAKE_ACP_CALLS: calls, FAKE_ACP_QUEUE_GATE: gates, FAKE_ACP_SUMMARY: summary, FAKE_ACP_LOG: prompts };
         cfg.upstreams = [{ id: "cc", name: "cc", type: "acp", acp: { command: NODE, args: [FAKE_ACP_AGENT], env, cwdDefault: folder, permissions: "allow-all", hints: false } }];
         cfg.routes = [{ match: "cc/*", upstream: "cc", upstreamModel: "{1}", enabled: true }];
         cfg.agentLoop = { enabled: true, permissions: "auto", roots: [root], readerModel: "" };
@@ -158,6 +162,67 @@ describe("Filament's words reach Claude with its hooks (k3)", () => {
     const kept = (await lastTurn(id)).work.flatMap((/** @type {any} */ m) => blocks(m, "text").map((b) => b.text)).join("\n").match(/^R\d{3} /gm) || [];
     assert.deepEqual([kept.length, new Set(kept).size], [300, 300]);
     assert.ok((await notesOf(t.runId)).some((n) => /^acp: Filament's words to cc ran past what one answer of its PostToolUse hook carries whole \(\d+ bytes, 9000 at most\): the rest went with its next hook$/.test(n)));
+  });
+
+  /** A chat whose agent compacted once, its summary holding 300 rules of the person's: its next compaction hands them back. */
+  const withRules = async () => {
+    fresh();
+    const id = await session();
+    const rules = Array.from({ length: 300 }, (_, i) => `- R${String(i).padStart(3, "0")} a rule of the person's — ${"w".repeat(40)}`);
+    writeFileSync(summary, `Kept: the work so far.\n\n<new_rules>\n${rules.join("\n")}\n</new_rules>`);
+    await words((await turn(id, "~compact")).res);
+    writeFileSync(summary, "Kept: the work so far.");
+    return id;
+  };
+  /** The rules in `text`, each time one stands in it. @param {string} text */
+  const rulesIn = (text) => text.match(/\bR\d{3} a rule/g) || [];
+  /** What the chat's next message says to its agent, with it. @param {string} id */
+  const nextPrompt = async (id) => {
+    const from = callsIn(prompts).length;
+    await words((await turn(id, "hello")).res);
+    const sent = callsIn(prompts).slice(from).map((c) => String(c.text)).join("\n");
+    assert.ok(sent.includes("hello"), sent);
+    return sent;
+  };
+
+  // (fails before: yes — the turn's end let the rest go, and the next turn said none of it)
+  for (const [how, ends] of /** @type {const} */ ([["fails", "fail"], ["is stopped", "stop"]]))
+    test(`what comes back after its compaction, cut to its hooks' room, goes on with its next turn's first prompt where its turn ${how} before the last piece went: every rule once`, async () => {
+      const id = await withRules();
+      /** A turn whose agent compacts, ended once its hook said the block's first piece: the rules in that piece. */
+      const cut = async () => {
+        fresh();
+        const from = mark();
+        const t = await turn(id, "~queue ~compactfirst");
+        open("q1");
+        await until(() => hookedIn(calls).length > from.h || null, "the block's first piece");
+        await reached(t.runId, "q2", "tool-start");
+        if (ends === "fail") open("fail");
+        else assert.equal((await shim.api(`/api/sessions/${encodeURIComponent(id)}/stop`, { method: "POST", body: {} })).status, 200);
+        await words(t.res);
+        const rules = rulesIn(hookedIn(calls).slice(from.h).join("\n"));
+        assert.ok(rules.length > 0 && rules.length < 300, `${rules.length} rules went with its hook`);
+        return rules;
+      };
+      // Twice in a row: the block of the newest compaction goes on, and none of the one before it.
+      await cut();
+      const first = await cut();
+      const next = await nextPrompt(id);
+      assert.ok(next.includes("[Filament: the rest of the words from your last step.]\n\n"), next.slice(0, 400));
+      const said = [...first, ...rulesIn(next)];
+      assert.deepEqual([said.length, new Set(said).size], [300, 300], "every rule, once");
+      assert.equal(rulesIn(await nextPrompt(id)).length, 0, "said once");
+    });
+
+  test("what comes back after its compaction, cut to its hooks' room, is heard once its last piece went: its next turn says none of it again", async () => {
+    const id = await withRules();
+    const from = mark();
+    const t = await turn(id, "~queue ~compactfirst");
+    for (const g of ["q1", "q2", "end"]) open(g);
+    await words(t.res);
+    const said = rulesIn(hookedIn(calls).slice(from.h).join("\n"));
+    assert.deepEqual([said.length, new Set(said).size], [300, 300], "every rule, once");
+    assert.equal(rulesIn(await nextPrompt(id)).length, 0, "said once");
   });
 
   // (fails before: yes — words that came after Claude's last call went queued, and ran as a prompt of their own after its

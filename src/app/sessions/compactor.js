@@ -1229,6 +1229,8 @@ export function createCompactor({ memory, config, ops, log, subagents = null, ag
     // Its own summary may have left out what is still open, and nothing after it said it: the next turn's first prompt
     // does — and names the skills it had loaded, kept with the chat until then as a compaction in a turn keeps them.
     stillOpen?.untold(chain.id);
+    // And the rest of older words its session heard only part of (acp-turn.js `hookRest`): what comes back says what stands.
+    archive().mergeMeta?.(chain.id, { hookRest: undefined });
     skillsBack.compacted(chain.id, CHATS_AGENT, [...loaded].reverse());
     const when = triggerWords(trigger);
     const figures = f.tokensBefore && after ? ` — ${f.tokensBefore.toLocaleString()} → ${about ? "about " : ""}${after.toLocaleString()} tokens` : f.tokensBefore ? ` — at ${f.tokensBefore.toLocaleString()} tokens` : "";

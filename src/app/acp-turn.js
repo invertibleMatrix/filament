@@ -322,6 +322,8 @@ const canonical = (v) =>
  * `seedBlocks`): beside what is open there, as what comes back after a compaction names them in one block.
  */
 const SKILLS_BACK_BLOCK = "skills-back";
+/** The prompt block that carries the rest of words an earlier turn's hook said only part of (`hookRest`). */
+const HOOK_REST_BLOCK = "hook-rest";
 /**
  * The events that are the agent at work on its prompt: its words, its thoughts, its calls, its plan, its own compaction,
  * a sub-agent of its own, a call's question, a write or a command Filament served it (`served`, acp/bridge.js). A count
@@ -1179,8 +1181,13 @@ export function createAcpTurn(deps) {
     // The skills come first of what stands, as the block owed names them with what comes back: after the files' news.
     const seedFirst = seedStart ? seedStart.findIndex((b) => b.id !== "file-news") : -1;
     const seedBlocks = !seedStart ? null : !seedSkillsBlock ? seedStart : seedFirst < 0 ? [...seedStart, seedSkillsBlock] : [...seedStart.slice(0, seedFirst), seedSkillsBlock, ...seedStart.slice(seedFirst)];
+    // The rest of words its session heard only part of as an earlier turn ended (`hookRest`, kept with the chat): this
+    // prompt goes on with it in that session — but where it compacted since, which brings back what stands whole.
+    const restKept = memChain && !host && !ownCall ? memory.archive?.metaOf?.(memChain, ["hookRest"])?.hookRest : null;
+    const restAtStart = restKept?.text && restKept.agent === upstream.id && !ownCycle ? [{ id: HOOK_REST_BLOCK, text: String(restKept.text), session: String(restKept.session) }] : [];
+    const restBlocks = unsaid ? [] : restAtStart;
     /** The first prompt's context, with that list and where it stands. @type {import("../adapters/agents/context.js").AgentContext | null} */
-    let firstContext = { ...context, padOver, prompt: [...context.prompt, ...firstBlocks], ...(seedBlocks ? { seeded: [...context.prompt, ...seedBlocks] } : {}) };
+    let firstContext = { ...context, padOver, prompt: [...context.prompt, ...restBlocks, ...firstBlocks], ...(seedBlocks ? { seeded: [...context.prompt, ...seedBlocks] } : {}) };
     // The prompts after it carry what the turn owes the agent — a sub-agent's report, a relayed note, a letter — never
     // the person's words: what goes with a prompt alone (memory's recall, its errata and quotes, made for those words; a
     // move's note) went with theirs, and on each later prompt it would be the same text again, a memory retired since
@@ -2696,8 +2703,9 @@ export function createAcpTurn(deps) {
      * Filament's words for one answer of the agent's hook, cut to what that answer carries whole (the steer's `hookMost`,
      * t-hook-cap: past it the agent's model reads a part, the whole in a file of the agent's own): the rest goes ahead of
      * what is owed already to its next hook, which cuts it again where it still runs past — every word once, the record
-     * saying so. The rest waits on this answer: where it never reached the agent, the rest goes no further either. The
-     * spans said to the session alone go with their words (tool-tail.js `cutWords`).
+     * saying so. The rest waits on this answer: where it never reached the agent, the rest goes no further either. A
+     * prompt that ends before its next hook leaves the rest to the next one of its session (`hookRest`). The spans said
+     * to the session alone go with their words (tool-tail.js `cutWords`).
      * @param {"PostToolUse" | "Stop"} event @param {string | import("../core/relay-words.js").Said} words @param {Promise<boolean> | null} sent
      * @returns {import("../core/relay-words.js").Said}
      */
@@ -2709,16 +2717,33 @@ export function createAcpTurn(deps) {
       if (sent) void sent.then((ok) => void (lost = !ok));
       const size = Buffer.byteLength(typeof words === "string" ? words : words.text, "utf8");
       const what = `Filament's words to ${agentName} ran past what one answer of its ${event} hook carries whole (${size} bytes, ${most} at most)`;
-      hookWords.owe(
-        HOOKED,
-        {
-          text: () => (lost ? "" : rest),
-          said: () => (rec.priorChanges ||= []).push(`acp: ${what}: the rest went with its next hook`),
-          dropped: () => void (!lost && (rec.priorChanges ||= []).push(`acp: ${what}: the rest never reached it — its turn ended before another hook of its`)),
+      const session = sessionNow();
+      /** @type {import("./agent/tool-tail.js").Owed} */
+      const owed = {
+        text: () => (lost ? "" : rest),
+        said: () => (rec.priorChanges ||= []).push(`acp: ${what}: the rest went with its next hook`),
+        dropped: () => {
+          if (!lost) hookRests.push({ owed, text: rest.text, session, what });
         },
-        true,
-      );
+      };
+      hookWords.owe(HOOKED, owed, true);
       return now;
+    };
+    /**
+     * The rests of words a hook's answer said only part of (`fitHook`), its prompt ended before another hook: owed to the
+     * hooks of the turn's next prompt (`steerTo`), or, as the turn ends, kept with the chat for its session's next one
+     * (`keepHookRest`, `restAtStart`). Only what the agent has not heard goes, whoever's words they are.
+     * @type {{ owed: import("./agent/tool-tail.js").Owed, text: string, session: string | null, what: string }[]}
+     */
+    let hookRests = [];
+    /** What no hook took as the turn ends, kept for the next turn's first prompt, after what is kept for it already. */
+    const keepHookRest = () => {
+      for (const { text, session, what } of hookRests.splice(0)) {
+        const was = session && memChain && !host && !ownCall ? memory.archive?.metaOf?.(memChain, ["hookRest"]) : null;
+        const ahead = was?.hookRest?.agent === upstream.id && was.hookRest.session === session ? `${was.hookRest.text}\n\n` : "";
+        const kept = !!was && !!memory.archive?.mergeMeta?.(String(memChain), { hookRest: { agent: upstream.id, session, text: ahead + text } });
+        (rec.priorChanges ||= []).push(`acp: ${what}: its turn ended before another hook of its — ${kept ? "the rest goes with its next prompt" : "the rest never reached it"}`);
+      }
     };
     /**
      * Whose tail of Filament's next tool answer this turn owes (tool-tail.js `tailOf`): the chat's own agent's, or a
@@ -3080,6 +3105,11 @@ export function createAcpTurn(deps) {
         modelDoneRound = -1;
         saidInRound = -1;
         roundHadCall = -1;
+        if (steer?.hooks) {
+          const here = hookRests.filter((r) => r.session === sessionNow());
+          hookRests = hookRests.filter((r) => !here.includes(r));
+          for (const r of here.reverse()) hookWords.owe(HOOKED, r.owed, true);
+        }
       }
       if (steer) {
         endHooked = !!steer.hooks;
@@ -4706,6 +4736,9 @@ export function createAcpTurn(deps) {
         // What is still open goes with it too — not with the agent's own command, which carries nothing of Filament's.
         openInPrompt = !!openAtStart && !ev.facts?.omitted?.includes(OPEN_BLOCK) && (seededStart || given.includes(OPEN_BLOCK));
         movedOmitted = !!ev.facts?.omitted?.includes(MOVED_BLOCK);
+        const restSaid = given.includes(HOOK_REST_BLOCK);
+        restGiven = restSaid || (restAtStart.length > restBlocks.length && openInPrompt);
+        if (restSaid) (rec.priorChanges ||= []).push(`acp: the rest of Filament's words ${agentName} heard only part of as an earlier turn ended went with its first prompt of the turn`);
         // Or the block at the head of its seed says it, as it stands: heard with that. Either way once the prompt reached it.
         const openInSeed = !openAtStart && ev.facts?.seeded === true && !!openFor && !!memChain && openHeardIn(Array.isArray(body.messages) ? body.messages : []) === openIn(openSaid(seedBlock({ open: openFor.lines(memChain) })));
         openGiven = openInSeed || (openInPrompt && openAtStart) ? openAtStart?.keys ?? openFor?.keys(String(memChain)) ?? null : null;
@@ -5072,6 +5105,8 @@ export function createAcpTurn(deps) {
     /** What of it that prompt, or the seed it goes with, says: heard once it reached the agent (`reachedNow`). @type {readonly string[] | null} */
     let openGiven = null;
     let movedOmitted = false;
+    /** Whether that prompt settles the rest kept for its session (`restAtStart`): said with it, or no longer owed. */
+    let restGiven = false;
     /** Whether that prompt opened a new session from Filament's copy of the chat, with the blocks made for one in place of what it was to say of the compaction (`seedBlocks`). */
     let seededStart = false;
     /** Whether the prompt going out carries where it stands (`whereAtStart`): once it reached the agent, the turn's start is kept. */
@@ -5108,6 +5143,10 @@ export function createAcpTurn(deps) {
       const open = openGiven;
       openGiven = null;
       if (open && openFor && memChain) keepOnceSure(() => openFor.startSaid(memChain, open));
+      if (restGiven) {
+        restGiven = false;
+        keepOnceSure(() => memory.archive?.mergeMeta?.(String(memChain), { hookRest: undefined }));
+      }
       // And what changed in the files it read: their sightings move (c-news).
       if (newsGiven) {
         newsGiven = false;
@@ -5172,6 +5211,9 @@ export function createAcpTurn(deps) {
       if (id && compactions.has(id)) return;
       if (id) compactions.add(id);
       compactedTimes++;
+      // What it compacted held the part it heard: the block brings back what stands, and a rest of older words goes no further.
+      hookRests = [];
+      if (restKept) memory.archive?.mergeMeta?.(String(memChain), { hookRest: undefined });
       if (!host && !ownCall && channel) mem?.prep?.agentMemory?.compacted?.();
       backPending = true;
       // The subfolders' notes it was told may be gone with its context: each is told again as its work reaches there.
@@ -5322,6 +5364,7 @@ export function createAcpTurn(deps) {
         clearBgWait();
         onTasksWait.clear();
         hookWords.drop(HOOKED);
+        keepHookRest();
         tailWords?.drop();
         errorsOver.abort();
         errorsDue.clear();

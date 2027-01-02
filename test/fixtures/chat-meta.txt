@@ -49,6 +49,7 @@ chat graph: names folders
 chat heardAgents: as it is
 chat heldTo: as it is
 chat hidden: as it is
+chat hookRest: as it is
 chat hooksSaid: stays
 chat hooksStarted: stays
 chat ids: as it is
