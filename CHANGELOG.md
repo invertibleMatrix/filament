@@ -42,6 +42,8 @@ you use Filament on: a thread can name its provider only where both are up to da
 
 ### Better
 
+- **One notification when you come back.** While your computer is locked or left alone, Filament holds its notifications, and
+  then tells you once what still needs you and what finished. What you already read on your phone isn't in it.
 - **Another machine's Browser pane takes your clicks and keys at once.** **Take over** is there only while an agent drives
   the page.
 - **From anywhere** also lets in the phones you paired with full access, each by its own pairing.

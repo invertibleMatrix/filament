@@ -2634,7 +2634,10 @@ window it leaves out only what is before you there — the chat on screen, and H
 that ends in another chat is told all the same. A click on one opens the chat it names, another machine's in that
 machine's page in the window. A turn that ended while no harness window was open is marked unread there. In the app's
 window the harness's own notifications stand down, so nothing is told twice: there **Settings › General** holds the
-app's own **Notifications** switch, the same choice as **Notifications** in the tray menu.
+app's own **Notifications** switch, the same choice as **Notifications** in the tray menu. While the screen is locked, or
+nobody touched the computer for five minutes, the app holds its notifications, and tells them as one when you are back
+(*While you were away*): the chats that still wait on you, and those that ended and were not read meanwhile, on your
+phone or another machine.
 
 **Start at logon** (a check in the tray's menu) starts the app hidden in the tray when you sign in.
 

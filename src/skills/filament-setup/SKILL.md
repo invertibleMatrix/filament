@@ -158,6 +158,7 @@ the table above.
   it running.
 - Tray menu: Show the card, Open Filament, **Open in browser** (paired), a row per kept machine,
   Restart Filament, Update / Restart to update, Start at logon, Notifications, Check for updates, Quit.
+  While the computer is locked or untouched for five minutes, notifications are held and told as one on return.
 - Updates: the app looks a minute after start and every 6 hours; nothing downloads before **Update**; Settings ›
   About › Updates › **Check now**. It updates itself: `filament update` is for servers.
 

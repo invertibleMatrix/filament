@@ -1466,7 +1466,8 @@ describe("every machine, watched", () => {
     // main.js: each machine's part, the one showing left out, and a press that opens the chat it names on its machine —
     // another's at that chat in its page in the window (rail.js `openOn`), else that machine shown (pinned in the source).
     const main = readFileSync(new URL("../desktop/main.js", import.meta.url), "utf8");
-    assert.match(main, /\.\.\.others\.flatMap\(\(m\) => \(m\.look \? \[\{ machine: m\.id, name: m\.name, needs: m\.look\.needsNew, ended: m\.look\.ended\.filter\(\(e\) => e\.told\), space: m\.look\.spaceNew \}\] : \[\]\)\),\n\s+\],\n\s+showing,/);
+    assert.match(main, /\.\.\.others\.flatMap\(\(m\) => \(m\.look \? \[\{ machine: m\.id, name: m\.name, needs: m\.look\.needsNew, ended: m\.look\.ended\.filter\(\(e\) => e\.told\), space: m\.look\.spaceNew \}\] : \[\]\)\),\n\s+\];/);
+    assert.match(main, /if \(away\(\) \|\| \(only && held\.waits\(\)\)\) return held\.add\(found\);/, "nobody at the computer: held (lib/away.js)");
     assert.match(main, /const route = tick\.chat\?\.chain \? chatRoute\(\{ chain: tick\.chat\.chain, thread: tick\.chat\.thread \}\) : tick\.home \? "#\/your-space" : null;/, "every machine's chat, not this computer's alone");
     assert.match(main, /const openSaid = \(route, machine\) => \(machine === null \? void openWindow\("harness"\) : machine !== LOCAL_ID \? showMachine\(machine, route\) : route \? void openWindow\("harness", route\) : openCard\(\)\);/);
     assert.match(main, /const showMachine = \(id, route = null\) => \{\n\s+openWindow\("harness"\);\n\s+if \(!route \|\| !rail\?\.openOn\(id, route\)\) rail\?\.select\(id\);\n\s+\};/);
@@ -1570,7 +1571,7 @@ describe("every machine, watched", () => {
     assert.match(main, /const said = JSON\.stringify\(d\);\n\s+if \(said === deskSaid\) return;/, "told only what moved");
     // Before the tick's notification, which may end the tick early.
     const tickAt = main.indexOf("async function watchLook({ only = null } = {})");
-    assert.ok(tickAt > 0 && main.indexOf("tellDesk();", tickAt) < main.indexOf("const tick = tickNote(", tickAt), "told every tick, a note or none");
+    assert.ok(tickAt > 0 && main.indexOf("tellDesk();", tickAt) < main.indexOf("return held.add(found);", tickAt), "told every tick, a note or none");
   });
 
   // (fails before: yes — the outside review's: a machine added, removed, disconnected, connected again or renamed reached

@@ -21,7 +21,7 @@ const UNTOLD = ["memory"];
 export const FAILOVER_QUIET_MS = 15 * 60_000;
 
 /** @param {unknown} s @param {number} [n] */
-const cut = (s, n = 240) => {
+export const cut = (s, n = 240) => {
   const t = String(s ?? "").replace(/\s+/g, " ").trim();
   return t.length > n ? `${t.slice(0, n - 1)}…` : t;
 };
@@ -170,11 +170,12 @@ const chats = (n, one, many) => `${n} chat${n === 1 ? ` ${one}` : `s ${many}`}`;
  * while Home is —; the rest — the chats that need you, the turns that ended, Your Space's new rows, on any machine, the
  * one showing too (the owner's of 12-11: a turn that ended in another chat while you were in the window went untold) —
  * is one note, each chat named with its machine where it is another's. `machine`: the one machine it is all of, null
- * where it is several's; `chat`: the one chat it names, else null; `home`: it is Your Space's alone.
- * @param {readonly TickPart[]} parts @param {Showing | null} showing
+ * where it is several's; `chat`: the one chat it names, else null; `home`: it is Your Space's alone. `back`: the title
+ * of several that waited for you (away.js), their own then first in the words.
+ * @param {readonly TickPart[]} parts @param {Showing | null} showing @param {string} [back]
  * @returns {{ note: Note, machine: string | null, chat: ChatRow | null, home: boolean } | null}
  */
-export function tickNote(parts, showing) {
+export function tickNote(parts, showing, back = "") {
   /** A part as it is told: the page before you shows its own. @param {TickPart} p @returns {TickPart} */
   const unshown = (p) =>
     !showing || p.machine !== showing.machine
@@ -191,7 +192,7 @@ export function tickNote(parts, showing) {
   const machine = told.length === 1 ? told[0].machine : null;
   const named = [...needs, ...ended];
   const head = { note: notes[0], machine, chat: notes.length === 1 && named.length === 1 ? named[0] : null, home: notes.length === 1 && !named.length };
-  if (notes.length === 1) return head;
+  if (notes.length === 1) return back && !head.chat && !head.home ? { ...head, note: { ...notes[0], title: back, text: cut(`${notes[0].title}: ${notes[0].text}`) } } : head;
   // Several kinds at once: one note, its title how many of each, its words each kind's own.
   const n = space.reduce((t, x) => t + Math.max(0, Math.floor(Number(x.count) || 0)), 0);
   const failed = ended.filter((e) => e.failed).length;
@@ -201,7 +202,7 @@ export function tickNote(parts, showing) {
     n ? `${n} new in Home` : "",
   ].filter(Boolean).join(", ");
   const text = kinds.map(([x, one]) => `${x?.title}: ${one ? `${x?.text.charAt(0).toLowerCase()}${x?.text.slice(1)}` : x?.text}`).join(" ");
-  return { ...head, note: { title, text: cut(text), tone: notes.some((x) => x.tone === "warning") ? "warning" : "info" } };
+  return { ...head, note: { title: back || title, text: cut(text), tone: notes.some((x) => x.tone === "warning") ? "warning" : "info" } };
 }
 
 /**
@@ -216,8 +217,8 @@ export function balloonOf(note, logo) {
   return { title: note.title, content: note.text, ...own, largeIcon: true, respectQuietTime: true };
 }
 
-/** The line server.log keeps of a notification, shown or not. @param {Note} note @param {boolean} shown */
-export const noteLine = (note, shown) => `${shown ? "told" : "not shown (notifications are off)"}: ${note.title} — ${note.text}`;
+/** The line server.log keeps of a notification, shown, held or not. @param {Note} note @param {boolean} shown @param {boolean} [held] */
+export const noteLine = (note, shown, held = false) => `${held ? "held, as nobody is at the computer" : shown ? "told" : "not shown (notifications are off)"}: ${note.title} — ${note.text}`;
 
 /**
  * An update fetched and checked (lib/updates.js): Restart to update installs it — the harness's notice or the tray's

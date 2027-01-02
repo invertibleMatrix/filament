@@ -30,7 +30,8 @@ import { watchRenderer, RELOAD_AFTER_MS, stoppedWords } from "./lib/renderer-wat
 import { SAMPLE_EVERY_MS, createMemorySampler } from "./lib/metrics.js";
 import { nameRenderer, rendererName } from "./lib/renderer-names.js";
 import { CARD_SIZE, cardHears, cardPlace, downPage, downWords, harnessRoute, trayClick } from "./lib/card.js";
-import { alertNote, backNote, balloonOf, ideAskNote, noteLine, restartingNote, tickNote, updateAskedNote, updateNote, updateOutNote } from "./lib/notes.js";
+import { AWAY_S, createHeld, isAway } from "./lib/away.js";
+import { alertNote, backNote, balloonOf, ideAskNote, noteLine, restartingNote, updateAskedNote, updateNote, updateOutNote } from "./lib/notes.js";
 import { createUpdater, installArgs, kindOf, releasesRepoOf, repoOf, STORE_PAGES, updaterFetch } from "./lib/updates.js";
 import { installDeb, readySquirrel, relaunchOf, replaceAppImage, restartSquirrel } from "./lib/install-update.js";
 import { WATCH_MS, chatRoute, createFleet, createWatch, routeFetch, shownAt, storeSignIn } from "./lib/watch.js";
@@ -1851,6 +1852,9 @@ async function run() {
   let restartAsked = null;
   /** What the last notification named: a click on it opens that — a chat of this computer's, another machine — else the card. @type {{ route: string | null, machine: string | null }} */
   let saidOf = { route: null, machine: LOCAL_ID };
+  /** What came while nobody was at the computer: told as one note at the first tick somebody is back (lib/away.js). */
+  const held = createHeld();
+  const away = () => isAway(powerMonitor.getSystemIdleState(AWAY_S));
   /** Filament's logo, as each notification wears it. */
   const logo = nativeImage.createFromPath(join(ROOT, "src", "ui", "filament-icon.png"));
   /**
@@ -1859,6 +1863,10 @@ async function run() {
    */
   function say(note, route = null, machine = LOCAL_ID) {
     if (!note) return;
+    if (away()) {
+      log.line(noteLine(note, settings.notify, true));
+      return held.keep(note);
+    }
     log.line(noteLine(note, settings.notify));
     if (!settings.notify || tray.isDestroyed()) return;
     saidOf = { route, machine };
@@ -2483,13 +2491,13 @@ async function run() {
       const focused = BrowserWindow.getFocusedWindow();
       const shownOn = rail?.showing() ?? LOCAL_ID;
       const showing = focused && focused === harness ? { machine: shownOn === hereId() ? LOCAL_ID : shownOn, ...shownAt(rail ? rail.urlOf(shownOn) : focused.webContents.getURL()) } : null;
-      const tick = tickNote(
-        [
-          ...(w ? [{ machine: LOCAL_ID, needs: w.needsNew, ended: w.ended.filter((e) => e.told), space: w.spaceNew }] : []),
-          ...others.flatMap((m) => (m.look ? [{ machine: m.id, name: m.name, needs: m.look.needsNew, ended: m.look.ended.filter((e) => e.told), space: m.look.spaceNew }] : [])),
-        ],
-        showing,
-      );
+      const found = [
+        ...(w ? [{ machine: LOCAL_ID, needs: w.needsNew, ended: w.ended.filter((e) => e.told), space: w.spaceNew }] : []),
+        ...others.flatMap((m) => (m.look ? [{ machine: m.id, name: m.name, needs: m.look.needsNew, ended: m.look.ended.filter((e) => e.told), space: m.look.spaceNew }] : [])),
+      ];
+      // What waited is told after a look at every machine, which says what of it still holds.
+      if (away() || (only && held.waits())) return held.add(found);
+      const tick = held.take(found, new Map([...(w ? [/** @type {[string, any]} */ ([LOCAL_ID, w])] : []), ...others.flatMap((m) => (m.look ? [/** @type {[string, any]} */ ([m.id, m.look])] : []))]), showing, LOCAL_ID);
       if (!tick) return;
       // A press opens the chat it names, or what came to Your Space (S5b), on the machine it is of — another's in its page
       // in the window —; a note of several machines', the window.
@@ -2500,6 +2508,7 @@ async function run() {
     }
   }
   const watches = setInterval(() => void watchLook(), WATCH_MS);
+  powerMonitor.on("unlock-screen", () => void watchLook());
   paintTray();
 
   /** A chat's turn a stop cuts is taken up again at the next start (V2-6); nothing else is. */
