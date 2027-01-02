@@ -446,6 +446,18 @@ export function createGroupKeeper({ group, devices, machines, ways, fetchFor, lo
       return { url: way.url, fingerprint: way.fingerprint ?? "", ways: m.card.ways, code: answer.code, id: m.card.id, name: m.card.name };
     },
     /**
+     * A phone paired here let in at a machine of the person's own by the same key: its one-use code there, and where it
+     * answers by its own card. Throws in words. @param {string} mark @param {string} phone  its id (devices.js `phoneId`)
+     */
+    async openPhone(mark, phone) {
+      const m = group.member(mark);
+      if (m?.role !== "own" || m.blocked || !m.card) throw new Error("that is none of your machines");
+      const { answer } = await enter(m, "window", { ...group.news(mark), phone }, last.get(mark)?.url);
+      // One that does not say it back made a window's code: the phone would not end there with this pairing.
+      if (answer.phone !== phone || typeof answer.code !== "string") throw new Error(`${m.card.name} runs an older Filament: update it there, or pair it with a code of its own`);
+      return { ways: m.card.ways, code: answer.code, id: m.card.id, name: m.card.name };
+    },
+    /**
      * This machine leaves: each of the others that is on hears it, and it goes on with new keys. One that hears it tells
      * the rest. → the names of the person's own where none did: they let this one in till it is removed on one of them.
      * @returns {Promise<string[]>}

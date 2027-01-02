@@ -64,15 +64,15 @@ export function leadLists(chainId, { leadOf, ownOf, sentTo }) {
   /** @type {LeadLists} */
   const out = ownAll ? { byCard: {}, pool: null } : listsOver(above, ownOf);
   if (!sent) return out.pool || Object.keys(out.byCard).length ? out : null;
-  const { agents, chat } = sent;
+  const { agents: given, chat } = sent;
   /** Whether a list for all the agents, here, stands over the one sent. */
   const over = ownAll || !!out.pool;
   /** @type {import("./lead-agents.js").MissedAgents} */
-  const missed = { byCard: {}, pool: over ? null : agents.missed.pool, cards: agents.missed.cards, list: over ? null : agents.missed.list };
+  const missed = { byCard: {}, pool: over ? null : given.missed.pool, cards: given.missed.cards, list: over ? null : given.missed.list };
   if (!over) {
-    for (const [tag, rows] of Object.entries(agents.byCard)) if (!Object.hasOwn(out.byCard, tag)) out.byCard[tag] = { rows, chat };
-    for (const [tag, rows] of Object.entries(agents.missed.byCard)) if (!Object.hasOwn(out.byCard, tag)) missed.byCard[tag] = rows;
-    if (agents.pool) out.pool = { rows: agents.pool, chat };
+    for (const [tag, rows] of Object.entries(given.byCard)) if (!Object.hasOwn(out.byCard, tag)) out.byCard[tag] = { rows, chat };
+    for (const [tag, rows] of Object.entries(given.missed.byCard)) if (!Object.hasOwn(out.byCard, tag)) missed.byCard[tag] = rows;
+    if (given.pool) out.pool = { rows: given.pool, chat };
   }
-  return { ...out, sent: { cards: agents.cards, list: over || agents.pool ? null : agents.list, missed, chat } };
+  return { ...out, sent: { cards: given.cards, list: over || given.pool ? null : given.list, missed, chat } };
 }

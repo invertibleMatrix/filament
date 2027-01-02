@@ -273,3 +273,63 @@ it("says so when a machine lets the phone go", async () => {
   await settle();
   expect(screen.queryByText("Main PC let this phone go")).toBeNull();
 });
+
+/** The machine knows two more, and gets the phone a code at each; `deaf`: one that answers the phone nowhere. */
+const knows = (deaf = "") => {
+  Object.assign(there.book.says, {
+    "/api/remote/me": { desk: ["feed", "marks-unread", "group-phones"], device: { id: "d1" } },
+    "/api/group": { mark: "M", machines: [{ mark: "L", id: "Lap", name: "Laptop", role: "own" }, { mark: "S", id: "Srv", name: "Studio", role: "own" }, { mark: "R", id: "rent", name: "Rented", role: "rented" }, { mark: "B", id: "out", name: "Shut out", role: "own", blocked: true }] },
+    "/api/group/machines/L/phone": { code: "AAAA-BBBB", ways: [{ url: "https://10.0.0.3:4888", fingerprint: PRINT.toUpperCase().match(/../g)!.join(":") }, { url: "https://10.9.9.9:4888", fingerprint: PRINT }] },
+    "/api/group/machines/S/phone": { code: "CCCC-DDDD", ways: [{ url: "https://studio.tail.ts.net" }] },
+  });
+  const is: Record<string, [string, string]> = { [LAN]: ["PC", "Main PC"], "https://10.0.0.3:4888": ["Lap", "Laptop"], "https://10.9.9.9:4888": ["else", "Another"], "https://studio.tail.ts.net": ["Srv", "Studio"] };
+  there.transport.look.mockImplementation((async (_id: string, { origin }: { origin: string }) => {
+    const [id, name] = is[origin]!;
+    if (name === deaf) throw fault("unreachable");
+    return reply({ id, name, protocol: 1, protocolLowest: 1 });
+  }) as never);
+  there.transport.pair.mockImplementation(async (_id, { origin }) => {
+    const [id, name] = is[origin]!;
+    const machine = { ...PC, id: id.toLowerCase(), name, origins: [origin] };
+    there.book.all = [...there.book.all.filter((one) => one.id !== machine.id), machine];
+    return { machine, refused: null };
+  });
+};
+const paired = async () => {
+  await show();
+  await pairOpen();
+  await see(CODE);
+  await fireEvent.changeText(screen.getByLabelText("This phone is called"), "My phone");
+  await press("Pair");
+  await pass(500);
+};
+
+it("offers the person's other machines once it is paired with one, and pairs with all of them on one yes", async () => {
+  knows();
+  await paired();
+  says("Your other machines");
+  expect(screen.queryByText("Rented")).toBeNull();
+  expect(screen.queryByText("Shut out")).toBeNull();
+  expect(there.transport.pair).toHaveBeenCalledTimes(1);
+  await press("Pair all 2");
+  await pass(500);
+  expect(there.transport.pair.mock.calls.slice(1).map(([, ...rest]) => rest)).toEqual([
+    [{ origin: "https://10.0.0.3:4888", print: PRINT }, "AAAA-BBBB", "My phone"],
+    [{ origin: "https://studio.tail.ts.net", print: undefined }, "CCCC-DDDD", "My phone"],
+  ]);
+  expect(screen.getByLabelText("Laptop, Paired")).toBeOnTheScreen();
+  expect(screen.getByLabelText("Studio, Paired")).toBeOnTheScreen();
+  expect(button("Pair another")).toBeOnTheScreen();
+});
+
+it("pairs with the one that is pressed, and says which does not answer here", async () => {
+  knows("Studio");
+  await paired();
+  await press(/^Laptop/);
+  await pass(500);
+  expect(screen.getByLabelText("Laptop, Paired")).toBeOnTheScreen();
+  await press("Pair Studio");
+  await pass(500);
+  says(/Studio does not answer this phone here/);
+  expect(there.transport.pair).toHaveBeenCalledTimes(2);
+});

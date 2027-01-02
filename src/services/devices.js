@@ -32,6 +32,8 @@ export const GUESSES_PER_SOURCE = 5;
 export const GUESSES_IN_ALL = 20;
 /** How often a device's last-seen is written: each request reads it, a minute's are one write. */
 const SEEN_WRITE_MS = 60_000;
+/** The most phones let go of that are kept (`endPhone`). */
+const ENDED_MOST = 500;
 /** What a device token starts with: a log or a pasted line names it as Filament's. */
 export const TOKEN_PREFIX = "fdt_";
 /** How long a person's device — full or view, a browser or a command line — goes unused before its token is taken no more. */
@@ -76,9 +78,11 @@ export const FULL_HOLDS = Object.freeze(/** @type {(keyof Grants)[]} */ (["unask
  * press from the desktop app's window — an IDE's Filament page, which asked (http/admin/remote.js `ide-asks`) —: it
  * presses while the app holds its key, as no other browser here does (http/guards.js `pressRefusal`). `member`: the
  * machine of the person's own it was let in for, by its key's mark (services/group): it ends as that machine is removed,
- * or shut out here, and `machine` is its id as its own card says it.
+ * or shut out here, and `machine` is its id as its own card says it. `phone`: one phone's id on every machine of the
+ * person's it was paired with from one pairing (http/admin/group.js), here as `member` where another let it in: let go
+ * of on one, it is on all (`endPhone`).
  * @typedef {{ id: string, name: string, scope: Scope, kind: string, hash: string, grants: Grants, createdAt: number, lastSeenAt: number | null,
- *   lastSeenFrom: string | null, revokedAt: number | null, pairing?: string, of?: string, from?: string, machine?: string, pressless?: true, here?: true, at?: string, allowed?: true, member?: string }} KeptDevice
+ *   lastSeenFrom: string | null, revokedAt: number | null, pairing?: string, of?: string, from?: string, machine?: string, pressless?: true, here?: true, at?: string, allowed?: true, member?: string, phone?: string }} KeptDevice
  */
 /**
  * A code open now, as said to this computer: its id, never the code; how long it has left by the store's own clock, so
@@ -204,6 +208,8 @@ export function createDevices({ dataDir = null, now = () => Date.now(), log = ()
   let devices = [];
   /** Since when unused days are counted at the earliest: the first start that counted them, as the file keeps it. */
   let unusedFrom = now();
+  /** The phones let go of, by their id (`endPhone`): a machine that was off hears of it once it is on. @type {string[]} */
+  let ended = [];
   /** The file was read and kept no `unusedFrom`: written now, so the next start counts from this one. */
   let floorUnkept = false;
   if (file)
@@ -213,9 +219,10 @@ export function createDevices({ dataDir = null, now = () => Date.now(), log = ()
       // One a clock set ahead wrote counts from now: a device is never kept past its days by it.
       if (Number.isFinite(kept) && kept > 0) unusedFrom = Math.min(kept, unusedFrom);
       else floorUnkept = true;
+      ended = (Array.isArray(j?.ended) ? j.ended : []).filter((/** @type {unknown} */ x) => machineIdOf(x)).slice(-ENDED_MOST);
       devices = (Array.isArray(j?.devices) ? j.devices : [])
         .filter((/** @type {any} */ d) => d && typeof d.id === "string" && /^[0-9a-f]{64}$/.test(String(d.hash)))
-        .map((/** @type {any} */ d) => ({ id: d.id, name: cleanName(d.name) || "A device", scope: scopeOf(d.scope), kind: String(d.kind || "browser"), hash: d.hash, grants: grantsOf(d.grants), createdAt: Number(d.createdAt) || 0, lastSeenAt: d.lastSeenAt ?? null, lastSeenFrom: d.lastSeenFrom ?? null, revokedAt: d.revokedAt ?? null, ...(typeof d.pairing === "string" ? { pairing: d.pairing } : {}), ...(typeof d.of === "string" ? { of: d.of } : {}), ...(typeof d.from === "string" && cleanName(d.from) ? { from: cleanName(d.from) } : {}), ...(machineIdOf(d.machine) ? { machine: machineIdOf(d.machine) } : {}), ...(d.pressless === true ? { pressless: /** @type {true} */ (true) } : {}), ...(d.here === true ? { here: /** @type {true} */ (true) } : {}), ...(d.here === true && typeof d.at === "string" && d.at ? { at: d.at.toLowerCase().slice(0, 253) } : {}), ...(d.here === true && d.allowed === true ? { allowed: /** @type {true} */ (true) } : {}), ...(typeof d.member === "string" && d.member ? { member: d.member } : {}) }));
+        .map((/** @type {any} */ d) => ({ id: d.id, name: cleanName(d.name) || "A device", scope: scopeOf(d.scope), kind: String(d.kind || "browser"), hash: d.hash, grants: grantsOf(d.grants), createdAt: Number(d.createdAt) || 0, lastSeenAt: d.lastSeenAt ?? null, lastSeenFrom: d.lastSeenFrom ?? null, revokedAt: d.revokedAt ?? null, ...(typeof d.pairing === "string" ? { pairing: d.pairing } : {}), ...(typeof d.of === "string" ? { of: d.of } : {}), ...(typeof d.from === "string" && cleanName(d.from) ? { from: cleanName(d.from) } : {}), ...(machineIdOf(d.machine) ? { machine: machineIdOf(d.machine) } : {}), ...(d.pressless === true ? { pressless: /** @type {true} */ (true) } : {}), ...(d.here === true ? { here: /** @type {true} */ (true) } : {}), ...(d.here === true && typeof d.at === "string" && d.at ? { at: d.at.toLowerCase().slice(0, 253) } : {}), ...(d.here === true && d.allowed === true ? { allowed: /** @type {true} */ (true) } : {}), ...(typeof d.member === "string" && d.member ? { member: d.member } : {}), ...(machineIdOf(d.phone) ? { phone: machineIdOf(d.phone) } : {}) }));
     } catch (/** @type {any} */ e) {
       // Unread, nothing is let in: a device that cannot be checked is no device. The file is set aside, never written
       // over by the next pairing, for a person to look at.
@@ -239,7 +246,7 @@ export function createDevices({ dataDir = null, now = () => Date.now(), log = ()
     try {
       // Written beside the file, then put in its place; readable by this account alone where the system says so.
       const tmp = `${file}.tmp`;
-      writeFileSync(tmp, JSON.stringify({ version: 1, unusedFrom, devices }, null, 1), { mode: 0o600, flush: true });
+      writeFileSync(tmp, JSON.stringify({ version: 1, unusedFrom, ...(ended.length ? { ended } : {}), devices }, null, 1), { mode: 0o600, flush: true });
       replaceFileSync(tmp, file);
       for (const d of devices) written.set(d.id, d.lastSeenAt || 0);
       return "";
@@ -277,7 +284,7 @@ export function createDevices({ dataDir = null, now = () => Date.now(), log = ()
   };
   /** @type {Set<(id: string, grants: Grants, before: Grants) => void>} what hears an agents' device's grants set (`onGrant`) */
   const grantHeard = new Set();
-  /** @type {{ id: string, code: string, scope: Scope, expiresAt: number, pressless?: true, here?: true, allowed?: true, member?: string }[]} the codes open now, in memory alone */
+  /** @type {{ id: string, code: string, scope: Scope, expiresAt: number, pressless?: true, here?: true, allowed?: true, member?: string, phone?: string }[]} the codes open now, in memory alone */
   let codes = [];
   /** @type {{ at: number, from: string }[]} the wrong codes in the window */
   let guesses = [];
@@ -301,16 +308,17 @@ export function createDevices({ dataDir = null, now = () => Date.now(), log = ()
      * desktop app holds a key; `here`: it pairs a browser on this computer, claimed on loopback alone (KeptDevice);
      * `allowed`, with `here`: that browser presses while the app holds its key — made by the app window's Allow alone.
      * `member`: the machine of the person's own it is for, which asked for it by its person's key (http/admin/group.js).
-     * @param {{ scope?: unknown, pressless?: boolean, here?: boolean, allowed?: boolean, member?: string }} [o]
+     * `phone`, with `member`: it is for a phone paired there (KeptDevice).
+     * @param {{ scope?: unknown, pressless?: boolean, here?: boolean, allowed?: boolean, member?: string, phone?: string }} [o]
      * @returns {OpenCode & { code: string }}
      */
-    startPairing({ scope = "full", pressless = false, here = false, allowed = false, member = "" } = {}) {
+    startPairing({ scope = "full", pressless = false, here = false, allowed = false, member = "", phone = "" } = {}) {
       sweep();
       let code = "";
       do code = Array.from({ length: 8 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join("");
       while (codes.some((c) => c.code === code));
-      /** @type {{ id: string, code: string, scope: Scope, expiresAt: number, pressless?: true, here?: true, allowed?: true, member?: string }} */
-      const open = { id: randomUUID(), code, scope: scope === "full" ? "full" : "view", expiresAt: now() + CODE_TTL_MS, ...(pressless ? { pressless: /** @type {true} */ (true) } : {}), ...(here ? { here: /** @type {true} */ (true) } : {}), ...(here && allowed && !pressless ? { allowed: /** @type {true} */ (true) } : {}), ...(member ? { member } : {}) };
+      /** @type {{ id: string, code: string, scope: Scope, expiresAt: number, pressless?: true, here?: true, allowed?: true, member?: string, phone?: string }} */
+      const open = { id: randomUUID(), code, scope: scope === "full" ? "full" : "view", expiresAt: now() + CODE_TTL_MS, ...(pressless ? { pressless: /** @type {true} */ (true) } : {}), ...(here ? { here: /** @type {true} */ (true) } : {}), ...(here && allowed && !pressless ? { allowed: /** @type {true} */ (true) } : {}), ...(member ? { member } : {}), ...(member && phone ? { phone } : {}) };
       // The oldest of its own kind goes: a link for a browser here (Open in browser, `filament open`),
       // made at each launch and left unused by a window paired already, never pushes out a code made for another
       // machine, nor such a code one of these (the hunt on x46).
@@ -372,9 +380,10 @@ export function createDevices({ dataDir = null, now = () => Date.now(), log = ()
       if (hit.here && (!pageHost() || at !== pageHost())) return { ok: false, why: "That code pairs a browser at the address its link names: open the link as `filament open` or the tray's Open in browser gave it." };
       codes = codes.filter((c) => c !== hit);
       if (hit.member && !letIn(hit.member)) return { ok: false, why: "That code was made for one of your machines, which is let in here no more." };
+      if (hit.phone && ended.includes(hit.phone)) return { ok: false, why: "That code was made for a phone one of your machines let go of since." };
       const token = `${TOKEN_PREFIX}${randomBytes(32).toString("base64url")}`;
       /** @type {KeptDevice} */
-      const d = { id: randomUUID(), name: cleanName(name) || "A device", scope: hit.scope, kind: String(kind || "browser").slice(0, 16), hash: hashOf(token), grants: grantsOf(null), createdAt: now(), lastSeenAt: null, lastSeenFrom: null, revokedAt: null, pairing: hit.id, ...(machineIdOf(machine) ? { machine: machineIdOf(machine) } : {}), ...(hit.pressless ? { pressless: hit.pressless } : {}), ...(hit.here ? { here: hit.here, at: String(at) } : {}), ...(hit.here && hit.allowed ? { allowed: hit.allowed } : {}), ...(hit.member ? { member: hit.member } : {}) };
+      const d = { id: randomUUID(), name: cleanName(name) || "A device", scope: hit.scope, kind: String(kind || "browser").slice(0, 16), hash: hashOf(token), grants: grantsOf(null), createdAt: now(), lastSeenAt: null, lastSeenFrom: null, revokedAt: null, pairing: hit.id, ...(machineIdOf(machine) ? { machine: machineIdOf(machine) } : {}), ...(hit.pressless ? { pressless: hit.pressless } : {}), ...(hit.here ? { here: hit.here, at: String(at) } : {}), ...(hit.here && hit.allowed ? { allowed: hit.allowed } : {}), ...(hit.member ? { member: hit.member } : {}), ...(hit.phone ? { phone: hit.phone } : {}) };
       devices = [...devices, d];
       const why = save();
       if (why) {
@@ -488,10 +497,54 @@ export function createDevices({ dataDir = null, now = () => Date.now(), log = ()
     },
     /**
      * The phones, which come in from anywhere each by a secret made from its token (services/link/phone.js): every full
-     * device taken now that is no browser's and no other machine's. @returns {import("./link/phone.js").Phone[]}
+     * device taken now that is no browser's and no other machine's; one another of the person's let in is the phone's. @returns {import("./link/phone.js").Phone[]}
      */
     phones: () =>
-      devices.filter((x) => x.scope === "full" && x.revokedAt == null && x.kind !== "browser" && !x.machine && !x.here && !x.of && !x.member && !lapsedNow(x)).map((x) => ({ id: x.id, secret: tokenProof(x.hash, PHONE_LINE) })),
+      devices.filter((x) => x.scope === "full" && x.revokedAt == null && x.kind !== "browser" && !x.machine && !x.here && !x.of && (!x.member || !!x.phone) && !lapsedNow(x)).map((x) => ({ id: x.id, secret: tokenProof(x.hash, PHONE_LINE) })),
+    /**
+     * The id of the phone a device is, by which the person's other machines let it in: made the first time it is asked.
+     * "" where `id` is no phone paired here, or it could not be kept. @param {string} id
+     */
+    phoneId(id) {
+      const d = devices.find((x) => x.id === id && x.scope === "full" && x.revokedAt == null && x.kind !== "browser" && !x.machine && !x.here && !x.of && !x.member && !x.pressless && !lapsedNow(x));
+      if (!d) return "";
+      if (d.phone) return d.phone;
+      d.phone = randomUUID();
+      if (!save()) return d.phone;
+      delete d.phone;
+      return "";
+    },
+    /** Whether a phone was let go of, here or on another of the person's machines. @param {string} phone */
+    phoneEnded: (phone) => ended.includes(phone),
+    /** The phones let go of, which the person's other machines are told (server.js). @returns {string[]} */
+    endedPhones: () => [...ended],
+    /**
+     * A phone let go of for good: each device it has here is revoked, and no code pairs it under that id again.
+     * @param {string} phone
+     */
+    endPhone(phone) {
+      const id = machineIdOf(phone);
+      if (!id || ended.includes(id)) return;
+      ended = [...ended, id].slice(-ENDED_MOST);
+      codes = codes.filter((c) => c.phone !== id);
+      const gone = devices.filter((x) => x.phone === id && x.revokedAt == null);
+      const at = now();
+      for (const x of gone) x.revokedAt = at;
+      const why = save();
+      if (why && gone.length) log("warn", `[devices] ${gone[0].name} is let in here no more, and that could not be kept (${why}): look again in Settings › Machines once Filament started anew`);
+      for (const x of gone) heard(x);
+    },
+    /**
+     * What another of the person's machines says it let go of. With no room left for more, those with a device here are taken alone.
+     * @param {unknown} list
+     */
+    phonesEnded(list) {
+      if (!Array.isArray(list)) return;
+      for (const x of list.slice(-ENDED_MOST)) {
+        const id = machineIdOf(x);
+        if (id && (ended.length < ENDED_MOST || devices.some((d) => d.phone === id && d.revokedAt == null))) this.endPhone(id);
+      }
+    },
     /** The id of the Filament a device is another machine's of: its own, or, an agents' device's, its full device's. "" for none. @param {string} id */
     machineOf(id) {
       const d = devices.find((x) => x.id === id);
@@ -499,11 +552,12 @@ export function createDevices({ dataDir = null, now = () => Date.now(), log = ()
     },
     /**
      * Whose a device is, as what is kept here for its machine goes by: the machine's mark where it is one of the group's
-     * — the device's own, or the full one's that minted it —, else that full device's id, else its own. "" for no device.
+     * — the device's own, or the full one's that minted it —, else that full device's id, else its own, as a phone's is. "" for no device.
      * @param {string} id
      */
     ownerOf(id) {
       const d = devices.find((x) => x.id === id);
+      if (d?.phone) return d.id;
       return d ? String(d.member || devices.find((x) => x.id === d.of)?.member || d.of || d.id) : "";
     },
     /**

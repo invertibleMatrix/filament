@@ -7,6 +7,7 @@
 //                         its person's key — a window given a code. A stranger's proof opens nothing.
 //   A person's press, here or on a full device's window of this machine (press.js, the door's rows):
 //     POST /group/join    the other half of an Add: the machine that adds introduces itself, and this one takes it.
+//     POST /group/machines/:mark/phone   a phone just paired here let in at another of them.
 //     POST /group/machines, DELETE /group/machines/:mark, …/block, POST /group/leave, POST /group/machines/:mark/open
 //   GET /group            who is the person's, for the page, the app and the command line.
 import { sendJson } from "../../app/pipeline/respond.js";
@@ -16,10 +17,11 @@ import { ANSWER_MOST, deviceText } from "../../services/group/entry.js";
 import { MEMBER_GRANTS } from "../../services/group/grants.js";
 import { isMark, markOf, sameText } from "../../services/group/keys.js";
 import { SELF } from "../../services/group/table.js";
+import { machineIdOf } from "../../services/devices.js";
 
 /** The rows answered before any caller is known (index.js), as a pairing's claim is: each proves itself. */
 export const GROUP_OPEN_PATHS = Object.freeze(["/group/hello", "/group/enter"]);
-/** How long after a pairing its window may put a machine in the place of the one it was. */
+/** How long after a pairing its window may put a machine in the place of the one it was, and a phone be let in at the others: an older one may be stolen. */
 const PAIRED_MS = 10 * 60_000;
 /** How long a look at every machine is waited on. */
 const SYNC_MS = 5000;
@@ -112,9 +114,11 @@ export function groupRoutes(a) {
         const answer = { machine: here, role: m.role, works: m.works, news: g.news(who.mark), ...a.groupKeeper?.self?.(who.mark) };
         if (who.as === "window") {
           if (m.role !== "own" || !m.persons.includes(who.person)) return sendJson(r.res, 403, { error: `${here?.name || "That machine"} does not know the key your Filament app keeps on ${nameOf(m)}: add ${nameOf(m)} again from another of your machines`, person: true });
-          const open = a.devices.startPairing({ scope: "full", member: who.mark });
-          a.log?.("info", `group: a window of ${nameOf(m)} was given a code`);
-          return sendJson(r.res, 200, { ...answer, code: open.code, leftMs: open.leftMs }, { "cache-control": "no-store" });
+          const phone = machineIdOf(b.phone);
+          if (b.phone !== undefined && (!phone || a.devices.phoneEnded(phone))) return sendJson(r.res, 403, { error: "that phone was let go of: pair it again" });
+          const open = a.devices.startPairing({ scope: "full", member: who.mark, phone });
+          a.log?.("info", `group: a ${phone ? "phone" : "window"} of ${nameOf(m)} was given a code`);
+          return sendJson(r.res, 200, { ...answer, code: open.code, leftMs: open.leftMs, ...(phone ? { phone } : {}) }, { "cache-control": "no-store" });
         }
         const may = m.role === "own" && m.works;
         const has = typeof b.device === "string" && b.device ? a.devices.get(b.device) : null;
@@ -182,6 +186,7 @@ export function groupRoutes(a) {
         const b = await r.json();
         if (b?.as !== "own" && b?.as !== "rented") return sendJson(r.res, 400, { error: `as is "own" or "rented", not ${JSON.stringify(b?.as ?? null)}` });
         const from = r.who?.kind === "device" ? a.devices?.get(r.who.device.id) : null;
+        if (from?.phone) return sendJson(r.res, 403, { error: "a phone is no machine to add: add it on the computer" });
         const id = from && a.devices.machineOf(from.id);
         if (from && !from.member && !id) return sendJson(r.res, 403, { error: "this window was paired without saying which machine it is on: pair it again with a code from Settings › Machines here, then add it" });
         if (from && (from.member ? markOf(String(b.who?.key ?? "")) !== from.member : id !== b.who?.card?.id)) return sendJson(r.res, 403, { error: "this window was opened for one machine, and only that one is added in it: pair the other with a code from Settings › Machines here, then add it" });
@@ -278,6 +283,31 @@ export function groupRoutes(a) {
         let got = null;
         const bad = await tried(r, async () => void (got = await a.groupKeeper.open(m.mark)));
         return bad ?? sendJson(r.res, 200, got, { "cache-control": "no-store" });
+      }),
+    ],
+    [
+      // A phone paired here let in at another of the person's machines, on its person's yes: this one enters it by the
+      // person's key as a window's `open` does, and hands the phone that machine's one-use code, with where it answers.
+      // Within PAIRED_MS of its pairing alone; the phone ends there as it is let go of here (devices.js `endPhone`).
+      "POST",
+      "/group/machines/:mark/phone",
+      guard(async (r) => {
+        const g = group();
+        if (!g || !a.groupKeeper || !a.devices) return none(r);
+        const from = r.who?.kind === "device" ? a.devices.get(r.who.device.id) : null;
+        const phone = from && !g.rentedHere() ? a.devices.phoneId(from.id) : "";
+        if (!phone) return sendJson(r.res, 403, { error: "a phone paired here with full control is let in at your other machines; this is none" });
+        if (Date.now() - from.createdAt >= PAIRED_MS) return sendJson(r.res, 403, { error: "this phone was paired a while ago: pair it again, and your other machines are offered", late: true });
+        const m = named(r);
+        if (m?.role !== "own" || m.blocked) return sendJson(r.res, 404, { error: "none of your machines is that one" });
+        await personHere();
+        /** @type {any} */
+        let got = null;
+        const bad = await tried(r, async () => void (got = await a.groupKeeper.openPhone(m.mark, phone)));
+        if (bad) return bad;
+        if (a.devices.get(from.id)?.revokedAt != null) return sendJson(r.res, 403, { error: "this phone was let go of meanwhile" });
+        a.log?.("info", `group: ${from.name} is let in at ${nameOf(m)}`);
+        return sendJson(r.res, 200, got, { "cache-control": "no-store" });
       }),
     ],
     [

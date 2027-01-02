@@ -28,6 +28,9 @@ it, set up, kept running and updated: the skill **filament-servers**.
   machine (never with `--machine`). While the Filament app runs, `filament pair` is refused: the app makes the code.
 - The code reads `XXXX-XXXX`. Five wrong guesses from one address, or 20 from anywhere, within 5 minutes lock pairing
   for 5 minutes. A code made earlier and still open is said in that sheet, with **Close it**.
+- The Filament app on a phone scans the same code. Paired with full access, it offers the person's other machines in the
+  same sheet for ten minutes and pairs with them with no code each (**Pair all**); later, pair the phone again. Signed out
+  on one of them, it is out on all.
 - Each way in gets its own link with a QR code: the tailnet one (`https://<machine>.<tailnet>.ts.net/ui/pair.html#code=…`,
   no warning on a phone) and the network one (`https://<ip>:20343/ui/pair.html#code=…&fp=…`, a certificate warning
   first: compare its SHA-256 fingerprint with the one shown).

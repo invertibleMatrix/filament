@@ -44,7 +44,9 @@ export function createActs({ m, live, call, app, ask, toast, said, draw, go, her
         : d.scope === "agent"
         ? `Its agents are signed out of ${here()} at once, and what they have open here ends. They come back when it is let run its chats here again, on ${machine}.`
         : `${agents ? "Its app and its agents are" : "Its app is"} signed out of ${here()} at once. To undo, pair it again with a code.`
-      : "It stops now, and what it has open here (a terminal, the live view) closes. It comes back with a new code.";
+      : d.phone
+        ? "The phone is signed out at once, here and on each of your machines this pairing let it in at. It comes back with a new code."
+        : "It stops now, and what it has open here (a terminal, the live view) closes. It comes back with a new code.";
     if (!(await ask({ title: machine ? `Unlink ${name}?` : `Sign ${name} out?`, description, confirmLabel: machine ? "Unlink" : "Sign out", destructive: true }))) return;
     try {
       await call(`/remote/devices/${encodeURIComponent(d.id)}`, { method: "DELETE" });

@@ -85,9 +85,11 @@ const model = await fakeUpstream(async (call) => {
 });
 /** An account of Claude's agent, as the fake plays it. */
 const claude = (email, env = {}) => ({ command: process.execPath, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CLAUDE: "1", FAKE_ACP_AUTH: JSON.stringify({ kind: "account", label: "Claude Pro", account: { plan: "pro", email } }), ...env }, cwdDefault: scratch, permissions: "allow-all", hints: false });
+/** Where the person's other machines are told it answers. */
+const ways = [];
 const app = await startApp({
   memory: true,
-  overrides: { lanHost: "127.0.0.1", holdWriters: true },
+  overrides: { lanHost: "127.0.0.1", holdWriters: true, groupWays: () => ways },
   configure: (config, { dataDir }) => {
     writeFileSync(join(dataDir, "machine.json"), JSON.stringify({ version: 1, id: randomUUID(), name: process.argv[2] ?? "PC" }));
     config.server.lan = { enabled: true, port: 0 };
@@ -110,6 +112,7 @@ const app = await startApp({
   },
 });
 const { listening, fingerprint } = app.started.lan;
+ways.push({ url: `https://127.0.0.1:${listening.port}`, fingerprint });
 const ask = async (method, path, body) => (await fetch(app.url + path, { method, headers: { "content-type": "application/json" }, body: body && JSON.stringify(body) })).json();
 
 const PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
@@ -220,6 +223,10 @@ const TELL = {
     writeFileSync(join(folder, "level.txt"), "two\n");
     return { folder, id: (await ask("POST", "/api/sessions", { cwd: folder, model: "m-1" })).id };
   },
+  // Makes this machine and another each one of the person's: who this one is, taken there, and who that one is, taken here.
+  "/who": () => ask("POST", "/api/group/introduction", {}),
+  "/join": async (who) => (await ask("POST", "/api/group/join", { who: JSON.parse(who), as: "own" })).who,
+  "/joined": (who) => ask("POST", "/api/group/machines", { who: JSON.parse(who), role: "own" }),
   // Pairs this machine with the one of that link.
   "/keep": async (link) => void (await connectTo(app.dataDir, link, { name: "PC" })),
   // A turn of that chat, begun on the computer itself: over once it has its answer.
@@ -231,8 +238,9 @@ const TELL = {
     go();
   },
   "/devices": async () => (await ask("GET", "/api/remote/devices")).devices.filter((d) => d.revokedAt == null).map((d) => d.name),
-  "/revoke": async () => {
-    for (const { id } of (await ask("GET", "/api/remote/devices")).devices) await ask("DELETE", "/api/remote/devices/" + id);
+  // Takes every device off the list, or those of one name.
+  "/revoke": async (name) => {
+    for (const { id } of (await ask("GET", "/api/remote/devices")).devices.filter((d) => !name || d.name === name)) await ask("DELETE", "/api/remote/devices/" + id);
   },
 };
 const told = http.createServer(async (req, res) => {

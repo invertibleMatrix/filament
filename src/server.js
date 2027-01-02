@@ -570,6 +570,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       memory: { said: (mark) => memorySync.said(mark), heard: (mark, said) => memorySync.heard(mark, said) },
       same: { said: (mark) => sameSync.said(mark), heard: (mark, said) => sameSync.heard(mark, said) },
       push: { said: () => (group.rentedHere() ? undefined : push.said()), heard: (mark, said) => void push.heard(mark, said) },
+      phones: { said: () => (group.rentedHere() ? undefined : devices.endedPhones()), heard: (mark, said) => void (ownMachine(mark) && devices.phonesEnded(said)) },
     },
     ...(overrides.groupMs ? { everyMs: overrides.groupMs } : {}),
     onMoved: () => {

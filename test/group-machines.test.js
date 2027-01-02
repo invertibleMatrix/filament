@@ -374,3 +374,67 @@ test("a machine whose list was lost is added again in its app's window, in the p
     await Promise.all([pc, mac, work].map((m) => m.stop()));
   }
 });
+
+/** A phone paired with `m` by a code: what it asks there, and its token. @param {Machine} m @param {string} code @param {string} [scope] */
+async function phoneAt(m, code, scope = "full") {
+  const fetchAt = pinnedFetch(m.lan.fingerprint);
+  const r = await fetchAt(`${m.far}/api/remote/claim`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: code || (await call(m, "POST", "/remote/pair", { scope })).body.code, name: "Phone" }) });
+  const { device, token, error } = await r.json();
+  assert.equal(r.status, 200, error);
+  return {
+    device,
+    /** @param {string} method @param {string} path @param {any} [body] */
+    ask: async (method, path, body) => {
+      const got = await fetchAt(`${m.far}/api${path}`, { method, headers: { authorization: `Bearer ${token}`, "x-filament-ui": "1", ...(body === undefined ? {} : { "content-type": "application/json" }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+      return { status: got.status, body: await got.json().catch(() => null) };
+    },
+  };
+}
+
+test("a phone just paired with one is let in at the others on its person's yes, and let go of on one it is out on all", async () => {
+  const [pc, mac, laptop] = await start("PC", "Mac", "Laptop");
+  try {
+    await add(pc, mac);
+    await add(pc, laptop);
+    await Promise.all([holds(mac, "Laptop PC"), holds(laptop, "Mac PC")]);
+    const atMac = await phoneAt(mac, "");
+    const others = (await atMac.ask("GET", "/group")).body.machines;
+    assert.deepEqual(others.map((/** @type {any} */ m) => m.name), ["Laptop", "PC"]);
+    const [laptopMark, pcMark] = others.map((/** @type {any} */ m) => m.mark);
+    const got = await atMac.ask("POST", `/group/machines/${pcMark}/phone`, {});
+    assert.equal(got.status, 200, JSON.stringify(got.body));
+    assert.deepEqual([got.body.name, got.body.id, got.body.ways], ["PC", pc.machine.id, [{ url: pc.far, fingerprint: pc.lan.fingerprint }]]);
+    const atPc = await phoneAt(pc, got.body.code);
+    assert.equal((await atPc.ask("GET", "/remote/devices")).status, 200);
+    // One phone on both, which comes in from anywhere at each; its agents and its machine are none.
+    const kept = (/** @type {Machine} */ m, /** @type {any} */ p) => m.app.devices.get(p.device.id);
+    assert.ok(kept(mac, atMac)?.phone);
+    assert.equal(kept(pc, atPc)?.phone, kept(mac, atMac)?.phone);
+    assert.deepEqual([pc.app.devices.phones().map((p) => p.id), pc.app.devices.ownerOf(atPc.device.id)], [[atPc.device.id], atPc.device.id]);
+
+    // Let in so, it lets itself in nowhere further, and adds no machine; nor does a phone that looks, an older pairing, or a browser here.
+    assert.equal((await atPc.ask("POST", `/group/machines/${await mark(pc, laptop)}/phone`, {})).status, 403);
+    assert.equal((await atPc.ask("POST", "/group/join", { as: "own", who: mac.app.group.introduction() })).status, 403);
+    assert.equal((await (await phoneAt(mac, "", "view")).ask("POST", `/group/machines/${pcMark}/phone`, {})).status, 403);
+    assert.equal((await call(mac, "POST", `/group/machines/${pcMark}/phone`, {})).status, 403);
+    const now = Date.now;
+    Date.now = () => now() + 11 * 60_000;
+    try {
+      assert.deepEqual((({ status, body }) => [status, body.late])(await atMac.ask("POST", `/group/machines/${laptopMark}/phone`, {})), [403, true]);
+    } finally {
+      Date.now = now;
+    }
+
+    // A code got and not used yet ends with it. It signs itself out on the PC alone; let go of on the Mac, it is out on the laptop.
+    const atLaptop = await phoneAt(laptop, (await atMac.ask("POST", `/group/machines/${laptopMark}/phone`, {})).body.code);
+    assert.equal((await atPc.ask("POST", "/remote/sign-out", {})).status, 200);
+    assert.deepEqual([(await atMac.ask("GET", "/group")).status, (await atLaptop.ask("GET", "/group")).status], [200, 200]);
+    const unused = (await atMac.ask("POST", `/group/machines/${pcMark}/phone`, {})).body.code;
+    assert.equal((await call(mac, "DELETE", `/remote/devices/${atMac.device.id}`)).status, 200);
+    await until(async () => (await atLaptop.ask("GET", "/group")).status === 403, "the laptop let it go too");
+    await until(() => pc.app.devices.phoneEnded(String(kept(mac, atMac)?.phone)), "the PC heard of it");
+    await assert.rejects(phoneAt(pc, unused));
+  } finally {
+    await Promise.all([pc, mac, laptop].map((m) => m.stop()));
+  }
+});

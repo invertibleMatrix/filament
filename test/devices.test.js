@@ -257,6 +257,28 @@ test("a claim from a machine's app keeps that machine's id, lowercased, across a
     assert.equal(createDevices({ dataDir: dir }).get(app.device.id)?.machine, ID.toLowerCase(), "read back");
   }));
 
+test("a phone let go of stays so after a restart, and no code pairs it again; a browser, a machine's app and a view device are no phone", () =>
+  inDir((dir) => {
+    const w = world(dir);
+    const claim = (/** @type {any} */ o, /** @type {any} */ by = {}) => {
+      const got = w.devices.claim(w.devices.startPairing(o).code, { name: "Phone", kind: "cli", ...by });
+      assert.ok(got.ok);
+      return got.device.id;
+    };
+    for (const [o, by] of [[{ scope: "view" }], [{}, { kind: "browser" }], [{}, { machine: "1a8abe5b-793a-444b-81d9-f37af35b242e" }], [{ member: "mac" }], [{ pressless: true }]]) assert.equal(w.devices.phoneId(claim(o, by)), "", JSON.stringify([o, by]));
+    const mine = claim({});
+    const phone = w.devices.phoneId(mine);
+    assert.ok(phone);
+    assert.equal(w.devices.phoneId(mine), phone);
+    const code = w.devices.startPairing({ member: "mac", phone }).code;
+    w.devices.phonesEnded(["no id", 4, phone.toUpperCase()]);
+    assert.ok(w.devices.get(mine)?.revokedAt);
+    assert.equal(w.devices.claim(code, {}).ok, false);
+    const again = createDevices({ dataDir: dir });
+    assert.deepEqual([again.endedPhones(), again.get(mine)?.phone], [[phone], phone]);
+    assert.match(/** @type {any} */ (again.claim(again.startPairing({ member: "mac", phone }).code, {})).why, /let go of/);
+  }));
+
 // (fails before: yes — s4f: a device's token was good until it was revoked, however long it went unused)
 test("a person's device unused 90 days is taken no more and says so, unrevoked; each use moves its day on; a command line's too; an agents' device never lapses", () =>
   inDir((dir) => {

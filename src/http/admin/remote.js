@@ -642,9 +642,10 @@ export const PAGES = Object.freeze(["new", "new-folder"]);
  * whose agents work on none, as it has none (a Filament from before let them). `feed`: it keeps its chats, its Now and
  * its asks as rows, told whole once and then as they move (feed.js, and the run socket's `feed`). `marks-unread`: it marks its own chats
  * unread as their work ends (app/chats-finished.js), which an app marked for a Filament from before. `push`: it tells a phone
- * of its chats while the phone's app is out of sight (push.js).
+ * of its chats while the phone's app is out of sight (push.js). `group-phones`: a phone just paired here is let in at the
+ * person's other machines on their yes (group.js).
  */
-export const DESK = Object.freeze(["remote-key", "ask-events", "events-only", "chat-only", "person-copy", "tunnel-device", "move", "load", "chat-acts", "group", "group-phone", "feed", "marks-unread", "push"]);
+export const DESK = Object.freeze(["remote-key", "ask-events", "events-only", "chat-only", "person-copy", "tunnel-device", "move", "load", "chat-acts", "group", "group-phone", "feed", "marks-unread", "push", "group-phones"]);
 
 /** The claim's path, answered before any caller is known (index.js). */
 export const CLAIM_PATH = "/remote/claim";
@@ -1185,6 +1186,11 @@ export function remoteRoutes(a) {
         const d = devices.revoke(id);
         if (!d) return sendJson(r.res, 404, { error: "no such device" });
         a.log?.("info", `remote: ${d.name} revoked`);
+        // A phone let go of by its person is so on every machine this pairing let it in at; one that signs itself out is not.
+        if (d.phone) {
+          devices.endPhone(d.phone);
+          a.groupKeeper?.soon?.({ own: true });
+        }
         // The agents of one of the person's machines, let in for its key: it would let itself in again, so it is shut out
         // here. A window or a command line of it is that one alone.
         if (d.member && d.scope === "agent") a.group?.block(d.member, true);

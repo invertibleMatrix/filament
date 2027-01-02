@@ -35,6 +35,12 @@ const link = async (): Promise<Link> => {
   if (typeof read === "string") throw new Error(`Read as ${read}: ${first}`);
   return { ...read, origin: there.origin };
 };
+const pairs = async () => {
+  const at = await link();
+  const { id } = await machines.pair(at, await machines.meet(at), "My phone");
+  await until("what it says of itself", () => machines.now.get().about[id]);
+  return id;
+};
 
 it("reads the computer's own link, pairs by it, and learns its ways", async () => {
   const at = await link();
@@ -89,4 +95,31 @@ it("a phone let look there says so, and one signed out there is let go of here",
   await there.tell("/revoke");
   await until("its going", () => machines.now.get().gone);
   expect(machines.now.get()).toMatchObject({ all: [], gone: { id, name } });
+});
+
+it("pairs with the person's other machine by the word of the one it has, and again after that one; let go of on one, it is on both", async () => {
+  expect(await machines.others(await pairs())).toEqual([]);
+  const laptop = await filament("Laptop");
+  try {
+    const say = (who: unknown) => encodeURIComponent(JSON.stringify(who));
+    await there.tell(`/joined?${say(await laptop.tell(`/join?${say(await there.tell("/who"))}`))}`);
+    const pc = await pairs();
+    const [other] = await machines.others(pc);
+    expect(other).toMatchObject({ name: "Laptop", renews: false });
+    expect(await machines.pairOther(pc, other!, "My phone")).toMatchObject({ id: other!.id, name: "Laptop", scope: "full", origins: [laptop.origin] });
+    await until("its line", () => wire.at(other!.id)?.standing.get().state === "live");
+    expect(await laptop.tell("/devices")).toContain("My phone");
+
+    // Paired anew with the first, the other's pairing goes over to the new one.
+    await pairs();
+    expect(await machines.others(pc)).toEqual([{ ...other, renews: true }]);
+    await machines.pairOther(pc, other!, "My phone");
+    await until("the old one's end", async () => (await laptop.tell("/devices")).filter((name: string) => name === "My phone").length === 1);
+    expect(all().map(({ name }) => name).sort()).toEqual(["Laptop", "PC"]);
+
+    await there.tell("/revoke?My%20phone");
+    await until("its end on both", () => !all().length);
+  } finally {
+    await laptop.stop();
+  }
 });

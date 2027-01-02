@@ -33,6 +33,8 @@ you use Filament on: a thread can name its provider only where both are up to da
   agent by itself: start the message with its tag, or press + on the Agents page.
 - **A terminal, on your phone.** Open one in the chat's folder, or go on in one you left open on your computer, with the
   phone's keyboard and a row of the keys it lacks. Scroll back, copy and paste.
+- **Pair once, and your phone has all your machines.** Scan one computer's code, and the phone offers your others: one yes
+  pairs them too. Sign the phone out on one, and it is out on all.
 - **Changes and files, on your phone.** Read what your agents changed line by line, browse and search the chat's folder, and
   open code, notes and pictures. A picture an agent made shows in the chat.
 - **What your agents made, on your phone.** Open their artifacts and drawings full screen, try them, ask for a change, and

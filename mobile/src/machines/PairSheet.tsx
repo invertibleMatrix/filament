@@ -14,6 +14,7 @@ import { useToast } from "../parts/Toast";
 import { codeOf, fromAnywhere, hostOf, isCode, onTailnet, printLines, readAddress, readScan, type Link } from "./link";
 import type { Who } from "./machines";
 import { useMachines, useMine } from "./mine";
+import { Others, useOthers } from "./Others";
 import { Scan } from "./Scan";
 import { Ways } from "./Ways";
 import { iconOf, placeOf, Trouble } from "./words";
@@ -82,7 +83,7 @@ export function PairSheet() {
     const { machine } = step;
     return (
       <Sheet lead={<Tile icon="check" tone="green" size={38} />} title={`${machine.name} is paired`} sub={machine.scope === "full" ? "This phone does everything there that you can" : "This phone looks there, and changes nothing"}>
-        <SheetScroll><Paired machine={machine} onMore={() => go({ at: "scan" })} /></SheetScroll>
+        <SheetScroll><Paired machine={machine} phone={phone.trim() || "Phone"} onMore={() => go({ at: "scan" })} /></SheetScroll>
       </Sheet>
     );
   }
@@ -159,19 +160,31 @@ export function PairSheet() {
 }
 
 /** What is learned of a machine once its line is up: where else it answers, and whether its Filament serves this app. */
-function Paired({ machine: was, onMore }: { machine: Machine; onMore: () => void }) {
+function Paired({ machine: was, phone, onMore }: { machine: Machine; phone: string; onMore: () => void }) {
   const { close } = useSheet();
   const machine = useMachines((now) => now.all?.find((one) => one.id === was.id)) ?? was;
   const about = useMachines((now) => now.about[was.id]);
+  const others = useOthers(was.id, !!about, phone);
+  const { left, busy } = others;
   return (
     <>
+      <Others {...others} />
       <Ways machine={machine} />
       {about?.old ? <Wrong words="Its Filament is too old for this app. Update it there, and its chats come here." />
         : about && machine.scope === "full" && !machine.origins.some((origin) => onTailnet(origin) || fromAnywhere(origin)) ? <Note>It is reached on its own network alone. To reach it while you are out, turn on From anywhere or Over Tailscale in Settings › Machines there.</Note>
         : null}
       <View style={styles.acts}>
-        <Button grow onPress={onMore}>Pair another</Button>
-        <Button main grow onPress={() => close()}>Done</Button>
+        {left.length || busy ? (
+          <>
+            <Button grow onPress={() => close()}>Done</Button>
+            <Button main grow disabled={busy} onPress={() => others.pair(left)}>{busy ? "Pairing" : left.length > 1 ? `Pair all ${left.length}` : `Pair ${left[0]!.other.name}`}</Button>
+          </>
+        ) : (
+          <>
+            <Button grow onPress={onMore}>Pair another</Button>
+            <Button main grow onPress={() => close()}>Done</Button>
+          </>
+        )}
       </View>
     </>
   );
