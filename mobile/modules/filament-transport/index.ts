@@ -118,6 +118,8 @@ export type Hands = {
   keepFile(file: string): Promise<string | null>;
   /** Opens the phone's own choice of who is given it. `content`: its address as another app may read it. */
   sendFile(content: string, name: string): Promise<void>;
+  /** The app goes on under the phone's own bar of buttons, which stand out from it as it looks. */
+  bars(dark: boolean): Promise<void>;
 };
 
 /**
@@ -153,7 +155,7 @@ export type CastProps = Omit<ViewProps, "ref"> & {
 };
 
 const native = requireOptionalNativeModule<Transport & Notes & Hands & { folder: string | null; notes?: boolean }>("FilamentTransport");
-/** A file of the app's given to the person, on Android: there the phone's own sheet keeps none. */
+/** What Android alone has to be told: of a file given to the person, which its own sheet keeps none of, and of its bar. */
 export const hands: Hands | null = native?.keepFile ? native : null;
 /** Null in a browser, which has no such connection. */
 export const transport: Transport | null = native;

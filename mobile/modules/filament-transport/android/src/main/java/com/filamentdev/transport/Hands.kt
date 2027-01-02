@@ -9,11 +9,13 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.view.Window
 import android.webkit.MimeTypeMap
+import androidx.core.view.WindowCompat
 import java.io.File
 import java.io.IOException
 
-/** What the app hands to the person: a file of its own, in their Downloads and to another app. */
+/** What the app hands to the person, a file of its own in their Downloads and to another app, and how the phone's bar lies over it. */
 internal object Hands {
   private fun typeOf(name: String) = MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
 
@@ -43,5 +45,11 @@ internal object Hands {
     val what = Intent(Intent.ACTION_SEND).setType(typeOf(name)).putExtra(Intent.EXTRA_STREAM, content).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     what.clipData = ClipData.newRawUri(name, content)
     over.startActivity(Intent.createChooser(what, name))
+  }
+
+  /** Nothing lies between the app and the phone's bar of buttons, which are light on a dark app. */
+  fun bars(window: Window, dark: Boolean) {
+    if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
+    WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightNavigationBars = !dark
   }
 }

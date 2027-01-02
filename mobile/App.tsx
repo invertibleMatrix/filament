@@ -1,11 +1,12 @@
 // First of all: its parts read it as it reads them, so one of them asked for before it would find names not yet there.
 import "../src/ui/harness/lib/labels.js";
-import { useCallback, useMemo, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, type ReactNode } from "react";
 import { StatusBar } from "expo-status-bar";
-import { Keyboard, StyleSheet, View } from "react-native";
+import { Appearance, Keyboard, StyleSheet, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
+import { hands } from "./modules/filament-transport";
 import { Asking, Lists } from "./src/acts/doing";
 import { ChatPage } from "./src/chat/ChatPage";
 import { ChatSetup } from "./src/chat/Setup";
@@ -42,11 +43,15 @@ export default function App({ mine, theme }: { mine: Mine; theme?: "dark" | "lig
 /** As the person set it on this phone, unless `theme` says which. */
 function Looks({ theme, children }: { theme?: "dark" | "light"; children: ReactNode }) {
   const set = useStore(useMine().prefs, (prefs) => prefs.theme);
-  return <LookProvider theme={theme ?? (set || undefined)}>{children}</LookProvider>;
+  const own = theme ?? (set || undefined);
+  // The phone's own parts in the app look so too: its dialogs, its keyboard.
+  useEffect(() => Appearance.setColorScheme?.(own ?? "unspecified"), [own]);
+  return <LookProvider theme={own}>{children}</LookProvider>;
 }
 
 function Phone() {
   const { c, dark } = useLook();
+  useEffect(() => void hands?.bars(dark), [dark]);
   const pages = (
     <PagesProvider onLeaveChat={Keyboard.dismiss}>
       <MenuProvider>

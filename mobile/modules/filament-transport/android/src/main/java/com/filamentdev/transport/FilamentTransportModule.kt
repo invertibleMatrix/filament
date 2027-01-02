@@ -5,6 +5,7 @@ import android.os.Build
 import android.provider.Settings
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.exception.Exceptions
+import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.kotlin.records.Field
@@ -85,6 +86,7 @@ class FilamentTransportModule : Module() {
 
     AsyncFunction("keepFile") { file: String, promise: Promise -> promise.settle { Hands.keep(context, fileOf(file))?.toString() } }
     AsyncFunction("sendFile") { content: String, name: String -> Hands.send(appContext.throwingActivity, Uri.parse(content), name) }
+    AsyncFunction("bars") { dark: Boolean -> appContext.currentActivity?.let { Hands.bars(it.window, dark) } }.runOnQueue(Queues.MAIN)
 
     Constant("pages") { true }
     View(PageView::class) {
