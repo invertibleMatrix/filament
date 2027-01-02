@@ -63,6 +63,13 @@ describe("what the card says of a change made while the turn runs", () => {
     assert.equal(switchedWhat({ ...ON, effort: null }, EFFORT), "the effort from the model's default to Low");
     assert.equal(switchedWhat(ON, MODEL), "the model from Claude Opus 5.5 to GLM-5.3");
     assert.equal(switchedWhat({ ...ON, upstream: "cc" }, { ...MODEL, kind: "engine", changed: ["upstream"], account: true, to: { ...ON, upstream: "cc-play" } }), "the account from cc to cc-play");
+    // Each login's models go by its own prefix, so the same model on another account has another name.
+    const opus = { ...ON, upstream: "cc", title: "Claude Code", agent: true, base: "cc/opus", effort: "max", name: "cc/opus-max" };
+    const work = { ...opus, upstream: "cc-work", title: "Claude Code · Work", base: "cc-work/opus" };
+    const login = { ...MODEL, kind: "engine", changed: ["upstream", "model"], account: true, name: "cc-work/opus-max", to: work };
+    assert.equal(switchedWhat(opus, login), "the account from Claude Code to Claude Code · Work");
+    assert.equal(switchedWhat(opus, { ...login, changed: ["upstream", "model", "effort"], name: "cc-work/opus-high", to: { ...work, effort: "high" } }), "the account from Claude Code to Claude Code · Work and the effort from Max to High");
+    assert.equal(switchedWhat(opus, { ...login, name: "cc-work/sonnet-max", to: { ...work, base: "cc-work/sonnet" } }), "the model from Opus Max to Sonnet Max");
     assert.equal(switchedWhat(ON, { ...MODEL, changed: ["model", "effort", "fast"], to: { ...MODEL.to, effort: "low", fast: true } }), "the model from Claude Opus 5.5 to GLM-5.3, the effort from High to Low and fast mode on");
   });
 

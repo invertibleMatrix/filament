@@ -8269,7 +8269,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // model where its window is the one the turn runs in (`otherWindow`).
       const takes = takesOf(cfg, sw);
       const automatic = sources["model.fallbackOrder"] === "session" && !!orderFor(cfg, eff, read.name);
-      const stays = automatic ? "Automatic account selection checks this change before the next turn"
+      const stays = automatic ? "Automatic account choice is on in this chat, so a change waits until this turn ends"
         : takes && k.kind !== "engine" ? (!k.changed.every((p) => takes.parts.includes(p)) ? takes.why : k.kind === "model" && takes.line ? otherWindow(cfg, eff, sw, read) : null) : null;
       const set = knobsThatMove(cfg, eff, chain.model, sw.knobs, read);
       // Where Ask before a handoff is off (the owner's of 12-07), a change nobody answered is taken at the turn's next step

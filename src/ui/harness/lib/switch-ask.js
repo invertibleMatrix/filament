@@ -392,7 +392,9 @@ export function switchedWhat(on, p) {
   const windowSaid = (w) => (Number(w) > 0 ? `${fmt.n(Number(w))} tokens` : "the model's standard");
   /** @type {string[]} */
   const parts = [];
-  if (ch.includes("model") || ch.includes("agent")) parts.push(`the model from ${prettyModel(on?.name)} to ${prettyModel(p.name)}`);
+  // Each login's models go by its own prefix: another account's name for the same model is no change of the model.
+  const sameModel = !!p.account && !!on?.base && prettyModel(on.base) === prettyModel(p.to?.base);
+  if ((ch.includes("model") && !sameModel) || ch.includes("agent")) parts.push(`the model from ${prettyModel(on?.name)} to ${prettyModel(p.name)}`);
   else if (ch.includes("upstream")) parts.push(`${p.account ? "the account" : "the provider"} from ${on?.title || on?.upstream || "none"} to ${p.to?.title || p.to?.upstream || "none"}`);
   if (ch.includes("window")) parts.push(`the context window from ${windowSaid(on?.window)} to ${windowSaid(p.to?.window)}`);
   if (ch.includes("effort")) parts.push(`the effort from ${levelSaid(on?.effort)} to ${levelSaid(p.to?.effort)}`);

@@ -1237,6 +1237,26 @@ describe("through the app", () => {
     assert.ok(!/Meanwhile/.test(String(seed?.text)), "the summary and the turns since, once");
   });
 
+  for (const waits of [false, true]) test("the account changed while Claude compacts: the compaction ends on the first account, and the other starts from its summary" + (waits ? ", where the change waits for the next turn" : ""), async () => {
+    const id = await open("cc2/haiku");
+    await say(id, "the word is amber");
+    const gate = join(root, `compacted-${waits}`);
+    const two = say(id, `~slowcompact ${gate.replaceAll("\\", "/")}`);
+    await until(() => calls("cc2").some((c) => c.method === "session/prompt" && /~slowcompact/.test(JSON.stringify(c))) || prompts("cc2").some((p) => String(p.text).includes(gate.replaceAll("\\", "/"))), "the compaction to start");
+    const moved = await shim.api(`${at(id)}/settings`, { method: "PATCH", body: { patch: { model: { name: "cc/haiku" } }, ...(waits ? { runningTurn: "next" } : {}) } });
+    assert.equal(moved.status, 200, await moved.text());
+    assert.equal((await json(`${at(id)}/switch`)).switch.pending.account, true);
+    writeFileSync(gate, "");
+    assert.ok((await two).notes.includes(FOLLOWED.replace("Claude Code", "Claude Code · Work")));
+    assert.deepEqual(rows(id).map((/** @type {any} */ r) => [r.method, r.detail.by, r.detail.during]), [["own", "Claude Code · Work", 2]]);
+    const before = prompts("cc").length;
+    await say(id, "and the word?", { sendAsIs: true });
+    assert.equal(prompts("cc").length, before + 1, "the other account answers");
+    const seed = String(prompts("cc").at(-1)?.text || "");
+    assert.match(seed, /Claude Code · Work compacted its own context during turn 2[\s\S]*Kept: the reading so far, again\.[\s\S]*and the word\?/);
+    assert.ok(!seed.includes("the word is amber"), "what the summary stands for goes in the summary alone");
+  });
+
   /** A first message long enough that a summary of its turn makes the copy smaller (a summary is guessed at 1,000 tokens or more). */
   const LONG_ONE = `one ${"word ".repeat(1500)}`.trim();
 
