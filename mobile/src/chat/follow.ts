@@ -12,9 +12,11 @@ import type { RiderProps } from "./Rider";
 const SLIDE = 400;
 /** Let go for this long, it has a way back: not at every pull that comes to its end again. */
 const AWAY = 250;
+/** A keyboard is gone within this, from the first the page tells of it. */
+const GOING = 1000;
 
 export function useFollow<T>(list: RefObject<FlashListRef<T> | null>) {
-  const now = useRef({ following: true, held: false, still: null as (() => boolean) | null, y: 0, tall: 0, high: 0, below: 0, slides: 0, own: Infinity }).current;
+  const now = useRef({ following: true, held: false, still: null as (() => boolean) | null, y: 0, tall: 0, high: 0, below: 0, slides: 0, own: Infinity, lost: -Infinity }).current;
   return useMemo(() => {
     const away = createStore({ on: false });
     let soon: ReturnType<typeof setTimeout> | undefined;
@@ -34,6 +36,7 @@ export function useFollow<T>(list: RefObject<FlashListRef<T> | null>) {
       const left = contentSize.height + now.below - layoutMeasurement.height - contentOffset.y;
       const was = now.following;
       now.following = !(pulls && up) && shouldFollow(left, was, up);
+      if (was && !now.following && !now.held) now.lost = Date.now();
       if (was !== now.following) tell();
     };
     // Not the list's own way to its end: that goes by its last row, which what is written now can stand far under.
@@ -41,6 +44,7 @@ export function useFollow<T>(list: RefObject<FlashListRef<T> | null>) {
     const held = () => {
       now.held = true;
       now.still = null;
+      now.lost = -Infinity;
     };
     const letGo = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
       judge(event, false);
@@ -69,10 +73,14 @@ export function useFollow<T>(list: RefObject<FlashListRef<T> | null>) {
       onContentInsetChange: ((room) => {
         const less = room.bottom < now.below;
         now.below = room.bottom;
-        // As the keyboard goes the page comes down with it, and Android tells of that first: it is at its end all the same.
-        if (!less || now.held || now.following || now.high + now.below - now.tall - now.y > AT_END_PX) return;
+        if (!less || now.held || now.following) return;
+        // As the keyboard goes the page comes down with it, and Android tells of that first: it is at its end all the
+        // same, or under what was written on the way.
+        const near = now.high + now.below - now.tall - now.y <= AT_END_PX;
+        if (!near && Date.now() - now.lost > GOING) return;
         now.following = true;
         tell();
+        if (!near) toEnd(false);
       }) satisfies RiderProps["onContentInsetChange"],
       /** What the person unfolds, or folds, opens where they pressed it: at the chat's end too. `comes`: more of it is still being read. */
       hold: (comes: () => boolean = () => false) => { if (now.following) now.still = comes; },
@@ -84,6 +92,7 @@ export function useFollow<T>(list: RefObject<FlashListRef<T> | null>) {
       /** It is shown elsewhere than at its end. */
       leave: () => {
         now.following = false;
+        now.lost = -Infinity;
         now.still = null;
         now.own = Date.now() + SLIDE;
         tell();

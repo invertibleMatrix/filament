@@ -32,7 +32,12 @@ const chat = async ({ opens = true } = {}) => {
       heard.onContentSizeChange(400, high);
       return scrollToEnd.mock.calls.length ? (scrollToEnd.mock.calls[0][0].animated ? "slid" : "went") : "stayed";
     },
-    room: (bottom: number) => onContentInsetChange({ top: 0, left: 0, right: 0, bottom }),
+    room: (bottom: number) => {
+      scrollToEnd.mockClear();
+      onContentInsetChange({ top: 0, left: 0, right: 0, bottom });
+      return scrollToEnd.mock.calls.length ? "went" : "stayed";
+    },
+    wait: (ms: number) => { clock += ms; },
     hold,
     take,
     away: () => away.get().on,
@@ -95,6 +100,24 @@ describe("a chat that is being written", () => {
     page.pull(-900);
     page.release();
     page.room(0);
+    expect(page.grow()).toBe("stayed");
+  });
+
+  it("goes to its end as the keyboard goes, where more was written on the way", async () => {
+    const page = await chat();
+    page.room(300);
+    page.to(2500);
+    page.to(2400);
+    page.grow(200);
+    page.to(2200);
+    expect(page.room(0)).toBe("went");
+    page.to(2400);
+    expect(page.grow()).toBe("went");
+    // Where the person let go of it long before, it stays with them.
+    page.room(300);
+    page.to(1200);
+    page.wait(3000);
+    expect(page.room(0)).toBe("stayed");
     expect(page.grow()).toBe("stayed");
   });
 
