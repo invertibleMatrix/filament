@@ -57,7 +57,8 @@ class FilamentTransportModule : Module() {
     OnActivityResult { _, said -> PageView.chose(said.requestCode, said.resultCode, said.data) }
 
     Constant("lines") { true }
-    Constant("folder") { File(context.noBackupFilesDir, "store").path }
+    // Expo's files are let into no folder of the app's but this one and its cache. res/xml keeps all of it on this phone.
+    Constant("folder") { File(context.filesDir, "store").path }
     AsyncFunction("phone") { -> Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME)?.ifBlank { null } ?: Build.MODEL }
     AsyncFunction("certificate") { id: String, origin: String, promise: Promise -> transport.certificate(id, origin, promise.answer { it }) }
     AsyncFunction("look") { id: String, target: TargetRecord, promise: Promise ->
