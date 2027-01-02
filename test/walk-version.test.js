@@ -29,6 +29,8 @@ const PINS = {
   7: "25295d2128bd5ea70c14aa3897c89ff1edd50598d97030cc8b94c6ad78a6dce8",
   // Recheck command credit on named files and on both ends of a rename.
   8: "6af7df8805373b1889b655a071a95304d0191882c2cd1331bf299ca31c53aa43",
+  // A patch no longer shows a file by the text a program the repository's config names makes of it (issue #38).
+  9: "77574bd1799f794187923c42e30bfdb6ad1e263cd9e8ac2e85c3e0e0b119e3fb",
 };
 
 test("WALK_VERSION moves with the walk's source", () => {
