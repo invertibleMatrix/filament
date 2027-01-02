@@ -1,6 +1,7 @@
 import { ExpoSpeechRecognitionModule } from "expo-speech-recognition";
 import { launchImageLibraryAsync } from "expo-image-picker";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
+import { Platform } from "react-native";
 import { sampleTyped } from "../../src/sample/typed";
 import { button, pass, prepare, press, settle, sheet, show, STORE, toast, writes, type Page } from "./shown";
 
@@ -146,6 +147,21 @@ it("writes what is said where the cursor was, and sends nothing by itself", asyn
   await pass(50);
   expect(button("Add to the message")).toBeTruthy();
   expect(page.asked).toEqual([]);
+});
+
+it("says so where an Android phone has nothing that writes down speech", async () => {
+  page = await open();
+  const phone = ExpoSpeechRecognitionModule as unknown as { start: jest.Mock; isRecognitionAvailable: jest.Mock };
+  phone.start.mockClear();
+  phone.isRecognitionAvailable.mockReturnValue(false);
+  const { OS } = Platform;
+  Platform.OS = "android";
+  await press((await sheet(/^Add to the message/)).getByRole("button", { name: "Speak" }));
+  await settle();
+  Platform.OS = OS;
+  phone.isRecognitionAvailable.mockReturnValue(true);
+  expect(toast()).toMatch(/^This phone has no service that writes down speech/);
+  expect(phone.start).not.toHaveBeenCalled();
 });
 
 it("listens no more once what was said is sent", async () => {

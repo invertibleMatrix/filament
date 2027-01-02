@@ -12,7 +12,7 @@ jest.mock("expo-speech-recognition", () => {
   const { useEffect } = require("react");
   const heard = {};
   return {
-    ExpoSpeechRecognitionModule: { start: jest.fn(), stop: jest.fn(), abort: jest.fn(), requestPermissionsAsync: jest.fn(async () => ({ granted: true })), /** For a test: the phone says this. */ say: (name, event) => heard[name]?.(event) },
+    ExpoSpeechRecognitionModule: { start: jest.fn(), stop: jest.fn(), abort: jest.fn(), isRecognitionAvailable: jest.fn(() => true), requestPermissionsAsync: jest.fn(async () => ({ granted: true })), /** For a test: the phone says this. */ say: (name, event) => heard[name]?.(event) },
     useSpeechRecognitionEvent: (name, hear) => useEffect(() => { heard[name] = hear; }),
   };
 });
