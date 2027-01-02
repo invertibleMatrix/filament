@@ -585,10 +585,10 @@ button.aw-line:focus-visible { outline: 2px solid color-mix(in oklab, var(--aq-a
    pointer is over it, firm under it; in sight all along where nothing hovers. */
 .brw-veil { position: absolute; inset: 0; display: grid; place-items: center; transition: background 0.16s ease; }
 .brw-veil.hidden { display: none; }
-.brw-veil:hover { background: rgba(0, 0, 0, 0.16); }
+.brw-veil:hover { background: var(--color-veil); }
 .brw-veil-take {
-  padding: 9px 18px; border: 0; border-radius: 999px; background: rgba(28, 28, 30, 0.78); color: #fff;
-  font-size: var(--text-ui-base); font-weight: 500; line-height: 1; box-shadow: 0 2px 12px rgba(0, 0, 0, 0.28); opacity: 0; transition: opacity 0.16s ease; cursor: pointer;
+  padding: 9px 18px; border: 0; border-radius: 999px; background: var(--color-veil-pill); color: var(--color-on-accent);
+  font-size: var(--text-ui-base); font-weight: 500; line-height: 1; box-shadow: var(--shadow-veil-pill); opacity: 0; transition: opacity 0.16s ease; cursor: pointer;
 }
 .brw-veil:hover .brw-veil-take { opacity: 0.6; }
 .brw-veil .brw-veil-take:hover, .brw-veil .brw-veil-take:focus-visible { opacity: 1; }

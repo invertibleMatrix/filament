@@ -211,6 +211,10 @@
   --color-sys-orange-text: var(--color-sys-orange);
   --color-sys-red-text: var(--color-sys-red);
   --shadow-glass: 0 24px 64px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.3);
+  /* Over a page an agent drives in the Browser pane: the page is anyone's, so both themes say it alike. */
+  --color-veil: rgba(0, 0, 0, 0.16);
+  --color-veil-pill: rgba(28, 28, 30, 0.78);
+  --shadow-veil-pill: 0 2px 12px rgba(0, 0, 0, 0.28);
 }
 
 /* Light: a cool grey page under white cards, popovers and sheets, hairlines and shadows that hold on white, and quiet
@@ -396,6 +400,10 @@
   --color-sys-orange-text: #a04f00;
   --color-sys-red-text: #b8241b;
   --shadow-glass: 0 24px 64px rgba(0, 0, 0, 0.22), 0 2px 10px rgba(0, 0, 0, 0.12), 0 0 0 1px rgba(0, 0, 0, 0.06);
+  /* Over a page an agent drives in the Browser pane: the page is anyone's, so both themes say it alike. */
+  --color-veil: rgba(0, 0, 0, 0.16);
+  --color-veil-pill: rgba(28, 28, 30, 0.78);
+  --shadow-veil-pill: 0 2px 12px rgba(0, 0, 0, 0.28);
 }
 
 /* --- keyframes and motion classes --- */

@@ -137,7 +137,7 @@ A chat's tool switches (`loop.tools`, a map of tool names: **Ask for secrets** i
 | **Memories**; **Settings, skills and agents** | `server.same.memories`, `server.same.settings`: **filament-remote-access** |
 | **Stay awake while chats work** | `server.awake`: `power` (plugged in), `always`, `off` |
 | **Say when a machine is overloaded** | `ui.desk.overload` (on): **filament-machines** |
-| **Leave your machines**, **This device** | Leave, sign out: **filament-remote-access** |
+| **Leave your machines**, **This device**, a phone's **Notifications** | Leave, sign out, push key: **filament-remote-access** |
 | Add › **A computer with Filament**, **A phone or a browser**, **A server without Filament** | Pairing: **filament-remote-access**; SSH setup: **filament-servers** |
 | A machine › **Run its chats here**, **Run chats I send from it**, **Use my coding agents**, **Use my models and keys**, **Act without asking**, **Full control**, **Use my browser** | What it may do here: skill **filament-remote-agents** |
 | **List its chats in the left bar** | `ui.desk.hidden`: the machines it leaves out; `filament desk` |

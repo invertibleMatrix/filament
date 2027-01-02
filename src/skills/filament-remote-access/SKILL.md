@@ -108,6 +108,9 @@ yet, the code's sheet says so and turns the network, the tailnet or Windows Fire
 A phone or tablet's browser shows the chats list, then one chat (**←** back, **⋮** for the panes).
 The Filament app for a phone has the Inbox, the chats of every paired machine and the chat with its composer side by side,
 and the chat's plan, agents, changes, files, browser and terminal behind its top right button. Its own **Settings** pair it.
+Once a phone asks to hear of this computer's chats, **Your phones** › **Notifications** on this computer's page takes the
+push key of the person's Apple membership (**Add the key…**, then **Change…** or **Remove**): a secret, so the person
+chooses its file there themselves. Their other machines take it from this one.
 
 The round arrow asks the paired machines now. Pick one to switch what it may do here and what this one may do there, or
 to unlink it.

@@ -15,7 +15,7 @@ const both = (names) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} an
 export function phonesPart(p, it) {
   const { m, live, acts } = p;
   const at = live.pushNow();
-  if (!at || at.unread || (!at.phones.length && !at.key)) return null;
+  if (!at?.phones || (!at.phones.length && !at.key)) return null;
   const { key, phones } = at;
   const names = both(phones.map((/** @type {any} */ x) => x.name));
   const busy = acts.keying();
