@@ -6,6 +6,7 @@ import { StyleSheet, useWindowDimensions, View, type NativeSyntheticEvent } from
 import { FlashList, type FlashListRef, type ViewToken } from "@shopify/flash-list";
 import Animated, { FadeIn, FadeOut, useAnimatedStyle, useDerivedValue, useSharedValue, type SharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { compactingParts } from "../../../src/ui/harness/lib/compacting-words.js";
 import { formatWorkedFor } from "../../../src/ui/harness/lib/labels.js";
 import { useDesk } from "../chats/desk";
 import { useColors } from "../look/Look";
@@ -192,6 +193,7 @@ function Now({ written, gap, after, end }: { written: readonly Row[]; gap: numbe
   const live = useStore(chat.now, (now) => now.live);
   const why = useStore(chat.now, (now) => now.why);
   const gone = useStore(chat.now, (now) => now.state === "gone");
+  const room = useStore(chat.now, (now) => now.rest.compacting);
   const away = useDesk((desk) => !!desk.machines?.find((machine) => machine.id === chat.place.machine)?.away);
   const works = !!live || running;
   // What it asks, and why it failed, is said where that stands.
@@ -200,10 +202,10 @@ function Now({ written, gap, after, end }: { written: readonly Row[]; gap: numbe
     <>
       {written.map((row, i) => <View key={row.key} style={{ marginTop: i ? gapAfter(written[i - 1]!, row) : gap }}><ChatRow row={row} /></View>)}
       <View style={styles.now}>
-        {live ? <Works live={live} /> : null}
+        {live ? <Works live={live} /> : room ? <Compacts room={room} /> : null}
         {agent ? null : <Switching />}
         {after.map((m, i) => <Sent key={m.id} m={m} held={after.slice(0, i).some((one) => one.state === "stopped")} />)}
-        {!live && (running || after.some((m) => m.state === "taken" && !m.over)) ? (
+        {!live && !room && (running || after.some((m) => m.state === "taken" && !m.over)) ? (
           <View style={styles.works}><Arc size={15} color={c.blue} /><Words size={14.5} weight={500}>Working</Words><Words size={14.5} tone="l3" style={digits}>{told?.running ? told.fact : ""}</Words></View>
         ) : null}
         {end}
@@ -215,19 +217,37 @@ function Now({ written, gap, after, end }: { written: readonly Row[]; gap: numbe
   );
 }
 
-/** What the turn that runs does now, and for how long it has: by the desktop's own words (lib/turn-words.js). */
-function Works({ live: { asks, state, startedAt, sentAt } }: { live: LiveLine }) {
-  const c = useColors();
+function useClock() {
   const [now, tick] = useState(Date.now);
   useEffect(() => {
     const clock = setInterval(() => tick(Date.now()), 1000);
     return () => clearInterval(clock);
   }, []);
+  return now;
+}
+
+/** A compaction between its turns, as far as it is. */
+function Compacts({ room }: { room: any }) {
+  const c = useColors();
+  const now = useClock();
+  return (
+    <View style={styles.works}>
+      <Arc size={15} color={c.blue} />
+      <Words size={14.5} weight={500}>Compacting</Words>
+      <Words size={14.5} tone="l3" numberOfLines={2} style={[digits, styles.does]}>{compactingParts({ ...room, since: room.since ?? now }, now).join(" · ")}</Words>
+    </View>
+  );
+}
+
+/** What the turn that runs does now, and for how long it has: by the desktop's own words (lib/turn-words.js). */
+function Works({ live: { asks, state, startedAt, sentAt } }: { live: LiveLine }) {
+  const c = useColors();
+  const now = useClock();
   return (
     <View style={styles.works}>
       <Arc size={15} color={asks ? c.needs : c.blue} />
       <Words size={14.5} weight={500}>{asks ? "Waiting" : "Working"}</Words>
-      <Words size={14.5} tone="l3" numberOfLines={1} style={[digits, styles.does]}>{[formatWorkedFor(Math.max(0, now - startedAt)), state || (sentAt ? "its agent has it" : "")].filter(Boolean).join(" · ")}</Words>
+      <Words size={14.5} tone="l3" numberOfLines={2} style={[digits, styles.does]}>{[formatWorkedFor(Math.max(0, now - startedAt)), state || (sentAt ? "its agent has it" : "")].filter(Boolean).join(" · ")}</Words>
     </View>
   );
 }

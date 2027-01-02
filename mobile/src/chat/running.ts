@@ -2,7 +2,7 @@
 // folded into what is known of the run and let go of, so hours of it weigh no more than the calls they made. Left, or cut
 // off, it goes on from the event it stood at: none is missed and none comes twice, however long the turn.
 import { newestOnRecord } from "../../../src/ui/harness/conversation/history.js";
-import { alignLate, alignOnto, leaveCallsApart, splitNote } from "../../../src/ui/harness/lib/labels.js";
+import { alignLate, alignOnto, leaveCallsApart, roundCompactingWords, splitNote } from "../../../src/ui/harness/lib/labels.js";
 import { createReplayHold } from "../../../src/ui/harness/lib/replay-hold.js";
 import { applyWords, tailOpen } from "../../../src/ui/harness/lib/stream.js";
 import { createStreamPace } from "../../../src/ui/harness/lib/stream-pace.js";
@@ -353,7 +353,13 @@ export function createRunning({ at, lives, ask, gauge, drawn, reread, began }: {
       if (run?.turn === turn) dress(turn);
     },
     /** What the line under it says while it runs. */
-    line: (): LiveLine | null => (run ? liveLineOf(run.turn) : null),
+    line(): LiveLine | null {
+      if (!run) return null;
+      const line = liveLineOf(run.turn);
+      // The desktop gives this a row of its own among the work, which a phone has folded: it takes minutes.
+      const room: any = line.asks || run.turn.loading ? null : [...(run.turn.aligned?.byRound?.values() ?? [])].findLast((cell: any) => cell.compacting);
+      return room ? { ...line, state: roundCompactingWords(room.compacting).replace(/^⌁ /, "") } : line;
+    },
     back() {
       seen = true;
       go();

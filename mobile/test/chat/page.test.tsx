@@ -69,6 +69,11 @@ it("says that its machine has the chat no more, under the words this phone kept"
 });
 
 const hidden = { includeHiddenElements: true };
+it("says that the chat compacts between its turns", async () => {
+  await show({ turns: [turn(1, { workCount: 0, tally: null })], rest: { compacting: { since: Date.now() - 62_000, own: true } } });
+  expect(screen.getByText("Compacting", hidden)).toBeTruthy();
+  expect(screen.getByText(/^the agent compacts its own session · 1:0\d$/, hidden)).toBeTruthy();
+});
 const scrolls = (y: number, high: number) => ({ nativeEvent: { contentOffset: { x: 0, y }, contentSize: { width: 412, height: high }, layoutMeasurement: { width: 412, height: 892 } } });
 
 it("draws what is written under the list, and touches no row of it for a word", async () => {

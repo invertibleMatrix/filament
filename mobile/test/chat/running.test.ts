@@ -38,6 +38,16 @@ async function plays(made: Made, did: readonly Did[], now: (i: number) => void =
 }
 
 describe("a turn that runs", () => {
+  it("says that its agent compacts, for as long as it does", async () => {
+    const made = await opened();
+    made.does({ type: "round-start", round: 1 });
+    made.does({ type: "compacting", round: 1, own: true, by: "Claude Code" });
+    await settle(200);
+    expect(made.chat.now.get().live).toMatchObject({ state: "Claude Code is compacting its own context…" });
+    made.does({ type: "compaction", round: 1, own: true, trigger: "auto", before: 100_000, after: 20_000 });
+    await settle(200);
+    expect(made.chat.now.get().live).toMatchObject({ state: "" });
+  });
   it("is shown as it goes: its steps, what is written now, and what it does", async () => {
     const made = await opened();
     expect(lines(made)).toEqual(["mine: Go on"]);
