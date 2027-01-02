@@ -29,6 +29,8 @@ you use Filament on: a thread can name its provider only where both are up to da
 
 - **The plan and the threads, on your phone.** See the task graph move, open a task to read it whole, approve or change a
   plan, and start failed work again. Threads show what each asks and the last it wrote.
+- **All of a chat's agents, on your phone.** See who needs you, who works and who is done, and open any of them. Ask a saved
+  agent by itself: start the message with its tag, or press + on the Agents page.
 - **A terminal, on your phone.** Open one in the chat's folder, or go on in one you left open on your computer, with the
   phone's keyboard and a row of the keys it lacks. Scroll back, copy and paste.
 - **Changes and files, on your phone.** Read what your agents changed line by line, browse and search the chat's folder, and

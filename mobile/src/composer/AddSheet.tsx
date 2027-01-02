@@ -14,7 +14,7 @@ import type { Sign } from "./typed";
 export type Gives = "camera" | "photos" | "files" | "speak";
 const GIVES: readonly [Gives, string, IconName, Tone][] = [["camera", "Camera", "camera", "blue"], ["photos", "Photos", "image", "green"], ["files", "Files", "paperclip", "orange"], ["speak", "Speak", "mic", "pink"]];
 const SIGNS: readonly [Sign, string, string, IconName, Tone][] = [
-  ["@", "Files and chats", "Tag one with @", "atSign", "purple"],
+  ["@", "Agents, files and chats", "Tag one with @", "atSign", "purple"],
   ["/", "Commands", "/plan, /compact, /btw and the rest", "squareSlash", "gray"],
   ["$", "Skills", "Load one with $", "wandSparkles", "pink"],
   ["#", "Past chats", "Tag one with #", "messageSquare", "indigo"],

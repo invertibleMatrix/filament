@@ -17,7 +17,7 @@ export type About = {
   run: string;
   /** Its model can load a tagged chat by itself. */
   memory: boolean;
-  /** The saved agents a message can name for its agent to use. */
+  /** The saved agents a message can be for, and name for its agent to use. */
   cards: readonly { tag: string; name: string; goodFor?: string }[];
   /** Whether the model picker finds something by these words. */
   finds: (words: string) => boolean;
@@ -82,12 +82,11 @@ export function createLists({ ask, about, now = Date.now }: { /** Its machine's 
     const mine = ++turn;
     const { sign, query } = token;
     const here = about();
-    const cards = token.first ? [] : here.cards;
     const { open } = list.get();
     // One more letter keeps what is there until the answer to it came.
     const was = open && last && open.sign === sign && last.from === token.from && isName(open) === isName(token) ? open.rows : [];
     last = token;
-    const where = { use: !!cards.length };
+    const where = { [token.first ? "agents" : "use"]: !!here.cards.length };
     const show = (rows: readonly Row[], searching = false, none = "") => { if (mine === turn) list.set({ open: { sign, query, title: listHead(sign, where), rows, searching, none: none || listEmpty(sign, where) } }); };
     if (sign === "$") {
       const rows = await skills(query, here);
@@ -99,7 +98,7 @@ export function createLists({ ask, about, now = Date.now }: { /** Its machine's 
       if (!was.length) show([], true);
       return show(await commands(query, here));
     }
-    const agents = sign === "@" && !isName(token) ? cardRows(cards, query.toLowerCase()) : [];
+    const agents = sign === "@" && !isName(token) ? cardRows(here.cards, query.toLowerCase()) : [];
     show(was.length ? was : agents, true);
     await rest();
     if (mine !== turn) return;

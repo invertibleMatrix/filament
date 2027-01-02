@@ -115,9 +115,10 @@ export async function show({ run = null, ranOn, answers = {}, beside: says = {},
   const said = createSaid(send);
   const acts = createActs({ send, changes: made.changes, box, desk: made, machines: made.machines, library: made.library, lists: { again: jest.fn() } });
   const mine = { wire, box, send, said, acts, pieces: phone.here, fresh: createFresh({ said, send, machines: made.machines, desk, view, box, written }), docs: docsOf({ send, said }), waits: createWaits(feeds), chats: createOpenChats({ wire: wire as never, kept: kept as never, feeds }) } as unknown as Mine;
+  const does = fakeActs();
   await render(
     <GestureHandlerRootView><SafeAreaProvider initialMetrics={metrics}><LookProvider theme="dark"><MineProvider mine={mine}><ToastProvider>
-      <ListsProvider desk={desk} view={view} acts={fakeActs()}><ChatSetup>
+      <ListsProvider desk={desk} view={view} acts={does}><ChatSetup>
         <PagesProvider><MenuProvider><SheetProvider><ChatPage /><Reach /></SheetProvider></MenuProvider></PagesProvider>
       </ChatSetup></ListsProvider>
     </ToastProvider></MineProvider></LookProvider></SafeAreaProvider></GestureHandlerRootView>,
@@ -126,7 +127,7 @@ export async function show({ run = null, ranOn, answers = {}, beside: says = {},
   if (Object.keys(beside).length) await act(async () => reach.go(2));
   await settle();
   return Object.assign(page, {
-    box, mine, phone, view, ends: () => made.say("mac", [], [WORKS.id]),
+    box, does, mine, phone, view, ends: () => made.say("mac", [], [WORKS.id]),
     /** What was asked since the last look: each with its body. */
     did: () => asked.splice(0).map(({ ask, body }) => [ask, body]),
   });

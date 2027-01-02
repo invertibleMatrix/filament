@@ -10,11 +10,12 @@ import { Words } from "../look/Words";
 import { useMine } from "../machines/mine";
 import { usePages, useShown } from "../move/Pages";
 import { Round } from "../parts/Button";
-import { Item, Note, Well } from "../parts/Group";
+import { Item, Well } from "../parts/Group";
 import { Scroll } from "../parts/Scroll";
 import { Top, TOP_ROOM } from "../parts/Top";
 import { useStore } from "../store/store";
 import { besideNone, browserSub } from "./browser/words";
+import { agentsSub } from "./agents/AgentsPage";
 import { changesSub } from "./changes/words";
 import { usePlanCount } from "./plan/PlanPage";
 import { terminalsSub, useTerminals } from "./terminal/terminals";
@@ -45,6 +46,7 @@ function List({ chat: key }: { chat: string }) {
   const running = useDesk((desk) => !!desk.chats[key]?.running);
   const use = useStore(chat?.beside.now ?? besideNone, (now) => now.browser);
   const changed = useStore(chat?.beside.now ?? besideNone, changesSub);
+  const agents = useStore(chat?.beside.now ?? besideNone, agentsSub);
   const threads = useDesk((desk) => threadsSub(desk.chats, key));
   const plan = usePlanCount(chat);
   const shown = useShown();
@@ -55,13 +57,13 @@ function List({ chat: key }: { chat: string }) {
     <>
       <Well>
         <Item title="Plan" sub={plan ? `${plan.done} of ${plan.all} done` : ""} lead={<Tile icon="listTodo" tone="purple" size={30} />} goes onPress={() => acts.plan(chat.place)} />
+        <Item title="Agents" sub={agents} lead={<Tile icon="bot" tone="indigo" size={30} />} goes onPress={() => acts.agents(chat.place)} />
         {threads ? <Item title="Threads" sub={threads} lead={<Tile icon="gitFork" tone="orange" size={30} />} goes onPress={() => acts.threads(chat.place)} /> : null}
         <Item title="Changes" sub={changed} lead={<Tile icon="fileDiff" tone="green" size={30} />} goes onPress={() => acts.changes(chat.place)} />
         <Item title="Files" sub={placeName(chat.folder()) || "What its agents wrote"} lead={<Tile icon="folder" tone="blue" size={30} />} goes onPress={() => acts.files(chat.place)} />
         <Item title="Browser" sub={browserSub(use, browserLineOf(use, running, Date.now()))} lead={<Tile icon="globe" tone="teal" size={30} />} goes onPress={() => acts.browser(chat.place)} />
         <Item title="Terminal" sub={terminalsSub(rows)} lead={<Tile icon="squareTerminal" tone="gray" size={30} />} goes onPress={() => acts.terminal(chat.place)} />
       </Well>
-      <Note>The chat’s agents come here with a later part.</Note>
     </>
   );
 }

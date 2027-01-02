@@ -64,7 +64,7 @@ function Writes({ chat, row }: { chat: OpenAgent; row: any }) {
     if (went) chat.draft.set((now) => ({ text: now.text === text ? "" : now.text }));
   };
   const no = running ? null : noBoxWhy(row);
-  if (no && !failed) return <Why words={no.ask ? no.words.replace(/, open a new thread:$/, `, ask @${no.ask} on ${on}.`) : no.words} />;
+  if (no && !failed) return <Why words={no.ask ? no.words.replace(/, open a new thread:$/, `, ask @${no.ask} in the chat's box.`) : no.words} />;
   return (
     <View style={styles.all}>
       {failed ? (

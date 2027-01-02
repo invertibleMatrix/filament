@@ -1,19 +1,22 @@
 // The box as it is written in: the draft of a place with what goes with it, the list that opens on a word of it, and what
 // the phone adds. A chat's page sends with it, and so does a new chat's.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
-import { Keyboard, useWindowDimensions, View, type TextInputInstance } from "react-native";
+import { Keyboard, StyleSheet, useWindowDimensions, View, type TextInputInstance } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { pdfRefused } from "../../../src/ui/harness/lib/attached.js";
 import { planWordsOf } from "../../../src/ui/harness/lib/plan-ask.js";
 import { usesIn } from "../../../src/ui/harness/lib/tag-words.js";
 import type { Place } from "../acts/changes";
 import { useTalks } from "../chat/talk";
+import { Words } from "../look/Words";
 import { useMine } from "../machines/mine";
 import { useSheet } from "../parts/Sheet";
 import { useToast } from "../parts/Toast";
 import { TOP_ROOM } from "../parts/Top";
 import { useStore } from "../store/store";
 import { AddSheet, type Gives } from "./AddSheet";
+import { askedOf, askedSays, type Asked } from "./agents";
 import { overMuch, take, type Found } from "./attach";
 import { Attached } from "./Attached";
 import { Composer } from "./Composer";
@@ -38,10 +41,10 @@ const BOX_ROOM = 190;
  * @param at whose draft it is @param on the chat's machine, its folder, and its agent's newest run there
  * @param over what stands over the box while no list does @param onSend takes it, and the box is empty from then on
  */
-export function Writing({ at, on, over, input, facts, live, stopping, hint, fresh, busy, onSend, onWays, onStop, onOpen }: {
+export function Writing({ at, on, over, input, facts, live, stopping, hint, fresh, busy, onSend, onAsk, onWays, onStop, onOpen }: {
   at: Place; on: { machine: string; chain: string; folder: string; run: string }; over?: ReactNode; input: RefObject<TextInputInstance | null>;
   facts: Facts; live?: boolean; stopping?: Stopping; hint: string; fresh?: boolean; busy?: boolean;
-  onSend: (what: Said) => void; onWays?: (send: () => Said) => void; onStop: (force: boolean) => void; onOpen: (what: Opens) => void;
+  onSend: (what: Said) => void; /** It is for saved agents, and not for the chat's. */ onAsk: (what: Asked, said: Said) => void; onWays?: (send: () => Said) => void; onStop: (force: boolean) => void; onOpen: (what: Opens) => void;
 }) {
   const { box, pieces, send } = useMine();
   const say = useToast();
@@ -136,13 +139,16 @@ export function Writing({ at, on, over, input, facts, live, stopping, hint, fres
     const use = usesIn(words, cards).map(({ tag }) => tag);
     return { text: words, ...(files.length ? { files } : {}), ...(use.length ? { use } : {}) };
   };
-  /** It is done with what is in the box: false where that does not go, which is said. */
-  const settles = () => {
+  const asks = askedOf(draft.trim(), cards);
+  /** It is done with what is in the box, which goes by `goes`, or to those it asks; where it does not go, that is said. */
+  const settles = (goes: () => void) => {
     lists.look(null);
     speech.drop();
-    const why = notHere(draft, cards) || overMuch(box.files(at));
-    if (why) say(why);
-    return !why;
+    const pdf = asks && files.find(({ kind }) => kind === "pdf");
+    const why = notHere(draft) || (asks && !asks.question ? `Ask ${asks.names} something` : pdf ? pdfRefused(pdf.name) : "") || overMuch(box.files(at));
+    if (why) return say(why);
+    if (asks) onAsk(asks, whole());
+    else goes();
   };
   const opens = (what: Opens) => {
     if (busy) return;
@@ -162,7 +168,12 @@ export function Writing({ at, on, over, input, facts, live, stopping, hint, fres
       <Composer
         setup={setup} facts={facts} live={live} stopping={stopping} hint={hint} fresh={fresh} box={input} busy={busy}
         draft={text} ready={(!!text.trim() && (!plans || !!planWordsOf(draft)?.trim())) || files.length > 0} reads={reads}
-        over={<Attached files={files} reads={reads} onOut={busy ? undefined : (id) => box.attach(at, box.files(at).filter((one) => one.id !== id))} />}
+        over={
+          <>
+            {asks ? <Words accessibilityLiveRegion="polite" size={13} line={18} tone="l2" style={styles.asks}>{askedSays(asks)}</Words> : null}
+            <Attached files={files} reads={reads} onOut={busy ? undefined : (id) => box.attach(at, box.files(at).filter((one) => one.id !== id))} />
+          </>
+        }
         hears={speech.hears} onHeard={speech.stop}
         onDraft={(now) => {
           speech.drop();
@@ -170,8 +181,8 @@ export function Writing({ at, on, over, input, facts, live, stopping, hint, fres
         }}
         onCursor={(cursor) => { last.current.at = cursor; looksSoon(); }}
         onBlur={() => lists.look(null)}
-        onSend={() => { if (settles()) onSend(whole()); }}
-        onWays={onWays && (() => { if (settles()) onWays(whole); })}
+        onSend={() => settles(() => onSend(whole()))}
+        onWays={onWays && (() => settles(() => onWays(whole)))}
         onStop={onStop} onOpen={opens}
       />
     </>
@@ -190,3 +201,5 @@ function Room({ children }: { children: (high: number) => ReactNode }) {
   const keyboard = useKeyboardState((now) => (now.isVisible ? now.height : 0));
   return children(Math.max(LIST_LEAST, Math.min(340, height - top - TOP_ROOM - Math.max(keyboard, bottom) - BOX_ROOM)));
 }
+
+const styles = StyleSheet.create({ asks: { marginBottom: 8, marginLeft: 1 } });

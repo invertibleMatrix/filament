@@ -117,6 +117,11 @@ export async function contentOf(text: string, files: readonly Piece[], pieces: P
   return { content: messageContent(text, blocks), ...(Object.keys(named).length ? { carries: named } : {}) };
 }
 const markOf = ({ id }: Piece) => `carried-${id}`;
+/** What goes with a question to saved agents: they take pictures, and a text's words under its name. */
+export async function withAsked(files: readonly Piece[], pieces: Pieces) {
+  const texts = await Promise.all(files.filter(({ kind }) => kind === "text").map(async (piece) => `\n\nFile: ${piece.name}\n\`\`\`\n${await pieces.text(where(piece, pieces))}\n\`\`\``));
+  return { text: texts.join(""), ...picturesOf(files.filter(({ kind }) => kind === "image"), pieces) };
+}
 /** The pictures of a message that goes into a turn. */
 export function picturesOf(files: readonly Piece[], pieces: Pieces) {
   return {

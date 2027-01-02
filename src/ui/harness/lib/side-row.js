@@ -1,8 +1,9 @@
 // @ts-check
 // A thread's row in words, wherever it is listed: the Agents tab (lib/side.js), Now (lib/now.js) and the phone's app.
-// Whether it is a coding agent's own, whether it waits for you, its glyph, and its one line of facts. Without a document.
+// Whether it is a coding agent's own, whether it waits for you, its glyph, its one line of facts and who started it, and
+// the list by what each needs of you. Without a document.
 import { formatWorkedFor } from "./labels.js";
-import { askWords, machineWords, waitLine, whoOf, yourAsk } from "./agent-words.js";
+import { askWords, machineWords, teamWords, waitLine, whoOf, yourAsk } from "./agent-words.js";
 import { cardIcon } from "./card-look.js";
 
 /**
@@ -90,3 +91,49 @@ export function sideRow(r, now) {
  * was launched with. @param {Pick<SubagentRow, "exchanges" | "description">} r
  */
 export const taskOf = (r) => String(r.exchanges.at(-1)?.description || r.description || "");
+
+/**
+ * When an agent began its newest work: its newest exchange, else its start.
+ * @param {{ startedAt?: number, exchanges?: readonly { startedAt: number }[] }} r
+ */
+export const rowAt = (r) => Number(r.exchanges?.at(-1)?.startedAt ?? r.startedAt) || 0;
+
+/**
+ * Running first, then by when the newest exchange began, newest first.
+ * @template {{ status: string, startedAt: number, exchanges?: readonly { startedAt: number }[] }} T
+ * @param {readonly T[]} rows @returns {T[]}
+ */
+const ordered = (rows) => [...rows].sort((a, b) => Number(b.status === "running") - Number(a.status === "running") || rowAt(b) - rowAt(a));
+
+/**
+ * The session's agents by what they need of you (HarnessV4_Tasks U12-D3): Needs you, Working, Done — newest first in
+ * each. Every agent of the session stands in one: yours, the main agent's, a team's workers and the graph's (U12-D2),
+ * those that start by themselves, and the coding agents' own, which Filament did not launch (AG-158). Who started each
+ * is its row's tag (`whoTag`). A group with nobody in it is left out.
+ * @param {readonly SubagentRow[]} rows @param {readonly GuestRow[]} [own]  the coding agents' own agents
+ * @returns {{ id: "needs" | "works" | "done", title: string, rows: (SubagentRow | GuestRow)[] }[]}
+ */
+export function sideGroups(rows, own = []) {
+  /** @type {(SubagentRow | GuestRow)[]} */
+  const all = ordered([...rows, ...own]);
+  const needs = new Set(all.filter(needsYou));
+  return [
+    { id: /** @type {const} */ ("needs"), title: "Needs you", rows: all.filter((r) => needs.has(r)) },
+    { id: /** @type {const} */ ("works"), title: "Working", rows: all.filter((r) => r.status === "running" && !needs.has(r)) },
+    { id: /** @type {const} */ ("done"), title: "Done", rows: all.filter((r) => r.status !== "running" && !needs.has(r)) },
+  ].filter((g) => g.rows.length);
+}
+
+/**
+ * Who started a thread, as the small tag on its row says it (U12-D2): yours, the main agent, a team's worker by its
+ * team, a task of the graph, one that started by itself, a coding agent's own by whose it is.
+ * @param {SubagentRow | GuestRow} r
+ */
+export function whoTag(r) {
+  if (isGuest(r)) return `${r.of || "the coding agent"}'s own`;
+  const team = String(r.team?.name || "").trim();
+  if (team) return teamWords(team);
+  if (r.task) return `task ${r.task}`;
+  // (§10: "your agent", never "the main agent"; U13 revised: one your agent sent on a card you named says so)
+  return r.origin === "self" ? "by itself" : r.origin === "agent" ? (/** @type {any} */ (r).heard ? "your agent — you named it" : "your agent") : "yours";
+}

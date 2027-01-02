@@ -60,10 +60,10 @@ it("finds agents at once, then chats and files, neither waiting for the other", 
   expect(labels()).toEqual(expect.arrayContaining(["Landing page", "PLAN.md"]));
 });
 
-it("offers no agent where a tag would be whom the message is for", async () => {
+it("offers agents at the head of a message too, where one is whom it is for", async () => {
   await type("@q");
-  expect(labels()).toEqual([]);
-  expect(open()).toMatchObject({ title: "Chats and files" });
+  expect(labels()).toEqual(["Quality"]);
+  expect(open()).toMatchObject({ title: "Agents, chats and files" });
 });
 
 it("asks once the finger rests, and answers the last word alone", async () => {

@@ -68,14 +68,14 @@ export function createFresh({ said, send, machines, desk, view, box, written }: 
         held.set(({ flat }) => ({ flat: { ...Object.fromEntries(Object.entries(flat).filter(([path]) => !unset.includes(path))), ...Object.fromEntries(leaves(patch)) } }));
       },
     }),
-    /** Makes it and sends its first message. `model`: what it runs on, where the person chose none. Fails in words, and nothing of it is lost. */
-    async begin(text: string, beside: Beside, model: string, key: (at: Place) => string): Promise<string> {
+    /** Makes it and sends its first message, or has `first` do with it what comes first: then it is called by `text`. `model`: what it runs on, where the person chose none. Fails in words, and nothing of it is lost. */
+    async begin(text: string, beside: Beside, model: string, key: (at: Place) => string, first?: (chat: Place) => void): Promise<string> {
       const { machine, project, own } = now.get();
       chosen.set({ machine, busy: true });
       try {
         const cwd = project?.cwd || String((await send(machine, "/memory/projects/everything", { method: "POST", body: {}, again: {} })).said?.cwd ?? "");
         const { "model.name": name, ...flat } = held.get().flat;
-        const body = sessionStartBody({ held: flat, ...(own && project ? { worksIn: newWorktreeChoice(cwd, text) } : {}) }, cwd, String(name ?? (flat["model.meta"] ? "" : model)));
+        const body = sessionStartBody({ held: flat, ...(own && project ? { worksIn: newWorktreeChoice(cwd, text) } : {}) }, cwd, String(name ?? (flat["model.meta"] ? "" : model)), first ? text.split("\n")[0]!.trim() : "");
         // Its worktree is named for the message, whose words may be others by now.
         const as = JSON.stringify([machine, { ...body, worktree: !!body.worktree }]);
         const { sendId } = asked()?.as === as ? asked()! : { sendId: newSend() };
@@ -87,7 +87,8 @@ export function createFresh({ said, send, machines, desk, view, box, written }: 
         box.attach(DRAFT, []);
         held.set({ flat: {} });
         chosen.set({ own: false });
-        void box.post(chat, text, undefined, beside);
+        if (first) first(chat);
+        else void box.post(chat, text, undefined, beside);
         await listed(key(chat));
         return key(chat);
       } finally {

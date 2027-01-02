@@ -15,6 +15,7 @@ import { useMine } from "../machines/mine";
 import { useDeep } from "../move/Deep";
 import { usePages } from "../move/Pages";
 import { AgentPage } from "../panes/agents/AgentPage";
+import { AgentsPage } from "../panes/agents/AgentsPage";
 import { ArtifactPage } from "../panes/artifact/ArtifactPage";
 import { DrawingPage } from "../panes/artifact/DrawingPage";
 import { BrowserPage } from "../panes/browser/BrowserPage";
@@ -27,6 +28,7 @@ import { useSheet } from "../parts/Sheet";
 import { useStore } from "../store/store";
 import { useToast } from "../parts/Toast";
 import { Asks, Reviews, type Done, type MoveTo, type ProjectAt } from "./acts";
+import { withAsked } from "../composer/attach";
 import type { Place } from "./changes";
 import { ElsewhereSheet } from "./elsewhere";
 import { ChildSheet, ForkSheet } from "./made";
@@ -67,7 +69,7 @@ export function Asking() {
 const LATER: Record<string, string> = { space: "A Space's page", folders: "Folders and worktrees", watch: "A watcher", reload: "Reload", "load-into": "Load into a new chat" };
 
 export function Lists({ children }: { children: ReactNode }) {
-  const { box, desk, view, acts: doing, fresh, wire } = useMine();
+  const { box, desk, view, acts: doing, fresh, pieces, wire } = useMine();
   const say = useToast();
   const screen = useRef<Screen>(null);
   const acts = useMemo<Acts>(() => {
@@ -176,6 +178,24 @@ export function Lists({ children }: { children: ReactNode }) {
       clearDone: (chats) => run(doing.clear(chats)),
       seen: (chat, agent) => run(agent ? doing.seeAgent(chat, agent) : doing.clear([chat])),
       agent: (chat, agent) => screen.current?.deep(<AgentPage key={agent} place={chat} agent={agent} />),
+      agents: (chat) => screen.current?.deep(<AgentsPage place={chat} />),
+      async askSaved(chat, asked, files) {
+        const back = (words: string) => {
+          // What was written meanwhile stays, after it.
+          box.write(chat, [words, box.draft(chat).trim()].filter(Boolean).join("\n\n"));
+          box.attach(chat, [...files, ...box.files(chat)]);
+        };
+        try {
+          const { first, words, left } = await doing.askSaved(chat, asked, await withAsked(files, pieces));
+          if (left) back(left);
+          if (words) say(words);
+          if (first) screen.current?.deep(<AgentPage key={first} place={chat} agent={first} />);
+          else screen.current?.deep(<AgentsPage place={chat} />);
+        } catch (why) {
+          back([...asked.tags.map((tag) => `@${tag}`), asked.changes, asked.question].filter(Boolean).join(" "));
+          say((why as Error).message);
+        }
+      },
       artifact: (machine, name, made) => screen.current?.deep(<ArtifactPage machine={machine} name={name} made={made} />, true),
       browser: (chat) => screen.current?.deep(<BrowserPage place={chat} />, true),
       changes: (chat) => screen.current?.deep(<ChangesPage place={chat} />),
@@ -212,6 +232,6 @@ export function Lists({ children }: { children: ReactNode }) {
       },
       inProject: (what, at) => (Object.hasOwn(inProject, what) ? inProject[what]!(at) : later(what)),
     };
-  }, [box, desk, doing, fresh, say, view, wire]);
+  }, [box, desk, doing, fresh, pieces, say, view, wire]);
   return <Below value={screen}><ListsProvider desk={desk} view={view} acts={acts}>{children}</ListsProvider></Below>;
 }

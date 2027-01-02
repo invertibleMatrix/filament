@@ -90,8 +90,8 @@ it("waits for what is read for it, also where the person was in another chat mea
   expect(page.asked.at(-1)!.body.content).toMatchObject([{ type: "image" }, { text: "Look" }]);
 });
 
-it.each([["/compaction", /the ring in the box makes room/], ["/craft a skill", /opens a chat of its own there/], ["/full", /^\/full is for the computer's page$/], ["@qa Look", /your agent asks it\.$/]])("keeps %s, which only the computer's page does", async (text, why) => {
-  page = await open({ answers: { "GET /agents": { shipped: [], saved: [{ tag: "qa", name: "Quality" }] } } });
+it.each([["/compaction", /the ring in the box makes room/], ["/craft a skill", /opens a chat of its own there/], ["/full", /^\/full is for the computer's page$/]])("keeps %s, which only the computer's page does", async (text, why) => {
+  page = await open();
   await writes(text);
   await press(button("Send"));
   await settle();
@@ -160,4 +160,22 @@ it("listens no more once what was said is sent", async () => {
   await hears("Deploy it now");
   await settle();
   expect([phone.abort.mock.calls.length, words(), page.asked.at(-1)!.body.content]).toEqual([1, "", [{ type: "text", text: "Deploy it" }]]);
+});
+
+it("is for the agents it starts with alone, and says so over its words", async () => {
+  page = await open({ answers: { "GET /agents": { shipped: [{ tag: "product", name: "Product" }, { tag: "end-user", name: "End user" }], saved: [] } } });
+  await settle();
+  await writes("@product ");
+  expect(screen.getByText("Only Product gets this. Your agent hears nothing of it.")).toBeTruthy();
+  await press(button("Send"));
+  expect(toast()).toMatch(/^Ask Product something/);
+  await writes("@product @end-user Who is it for?");
+  expect(screen.getByText("Only Product and End user get this. Your agent hears nothing of it.")).toBeTruthy();
+  await press(button("Send"));
+  await settle();
+  expect(page.does.askSaved).toHaveBeenCalledWith(STORE, { tags: ["product", "end-user"], names: "Product and End user", question: "Who is it for?", changes: null }, []);
+  expect([page.did(), words()]).toEqual([[], ""]);
+  // Past its start a tag is for the chat's agent to use.
+  await writes("Ask @product who it is for");
+  expect(screen.queryByText(/^Only /)).toBeNull();
 });

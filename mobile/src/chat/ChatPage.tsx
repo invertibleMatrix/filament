@@ -7,6 +7,7 @@ import { chatKey } from "../../../src/ui/rules/family.js";
 import { AskDock } from "../asks/AskDock";
 import { ownAsk } from "../asks/waiting";
 import { useDesk, useLists, useView } from "../chats/desk";
+import type { Asked } from "../composer/agents";
 import { BOX, Strip, STRIP } from "../composer/Composer";
 import { EffortSheet } from "../composer/EffortSheet";
 import { ModelSheet } from "../composer/ModelSheet";
@@ -193,6 +194,7 @@ function Box({ input, live }: { input: RefObject<TextInputInstance | null>; live
   const { chat } = useHere();
   const { place } = chat;
   const { acts: does, box, waits } = useMine();
+  const { askSaved } = useLists().acts;
   const say = useToast();
   const { open } = useSheet();
   const setup = useTalks((now) => now.setup);
@@ -209,9 +211,14 @@ function Box({ input, live }: { input: RefObject<TextInputInstance | null>; live
         // The question that stands over the box is one they saw: these words are its answer, where no turn takes them.
         told(box.post(place, text, row, { ...beside, answers: ownAsk(waits(place).get()) }));
       },
+      ask(asked: Asked, { files = [] }: Written) {
+        box.write(place, "");
+        box.attach(place, []);
+        void askSaved(place, asked, files);
+      },
       stop: (force = false) => told(box.stop(place, force)),
     };
-  }, [box, place, say, waits]);
+  }, [askSaved, box, place, say, waits]);
   return (
     <Writing
       at={place}
@@ -223,6 +230,7 @@ function Box({ input, live }: { input: RefObject<TextInputInstance | null>; live
       stopping={stopping}
       hint={stopping ? "Stopping…" : live ? "Write to it while it works" : "Ask for follow-up changes"}
       onSend={acts.send}
+      onAsk={acts.ask}
       onWays={(said) => open(<SendSheet at={place} onSend={(row) => acts.send(said(), row)} onStop={acts.stop} />)}
       onStop={acts.stop}
       onOpen={useOpens()}

@@ -34,7 +34,7 @@ export function Well({ children }: { children: ReactNode }) {
 }
 
 type ItemProps = {
-  title: string; sub?: string; lead?: ReactNode; end?: ReactNode; onPress?: () => void; onHold?: () => void; label?: string;
+  title: string; /** One that is not words alone needs `label`. */ sub?: ReactNode; lead?: ReactNode; end?: ReactNode; onPress?: () => void; onHold?: () => void; label?: string;
   /** Chosen of several: a check. `on`: a switch. `goes`: it opens something. */
   picked?: boolean; on?: boolean; goes?: boolean; value?: string; code?: boolean;
   ref?: Ref<View>;
@@ -47,7 +47,7 @@ export function Item({ title, sub, lead, end, onPress, onHold, label, picked, on
       disabled={!onPress}
       onPress={onPress}
       onHold={onHold}
-      label={label ?? [title, sub, value].filter(Boolean).join(", ")}
+      label={label ?? [title, typeof sub === "string" ? sub : "", value].filter(Boolean).join(", ")}
       role={on !== undefined ? "switch" : undefined}
       state={on !== undefined ? { checked: on } : picked !== undefined ? { selected: picked } : undefined}
       style={styles.item}

@@ -5,6 +5,8 @@ import { comeBackInShort, type ComeBack } from "../../../src/ui/harness/lib/come
 import { sessionAge } from "../../../src/ui/harness/lib/labels.js";
 import type { About, ProjectAt } from "../acts/acts";
 import type { Place } from "../acts/changes";
+import type { Asked } from "../composer/agents";
+import type { Piece } from "../composer/attach";
 import type { Answer, Ask, Permission, Secret } from "../asks/ask";
 import type { WorkerPreview } from "../../../src/ui/harness/lib/worker-ways.js";
 import type { Offer, OfferAnswer } from "../asks/offer";
@@ -25,6 +27,10 @@ export type Acts = {
   seen: (chat: Place, agent: string | null) => void;
   /** One of a chat's agents, on a page of its own. */
   agent: (chat: Place, agent: string) => void;
+  /** All of its agents, those that are done too. */
+  agents: (chat: Place) => void;
+  /** Asks saved agents, each by itself, and shows them. What they were not asked is put back in the chat's box. */
+  askSaved: (chat: Place, asked: Asked, files: readonly Piece[]) => Promise<void>;
   /** An artifact of a machine's, whole; `made`: where in which chat. */
   artifact: (machine: string, name: string, made?: Where) => void;
   /** A chat's browser, live. */

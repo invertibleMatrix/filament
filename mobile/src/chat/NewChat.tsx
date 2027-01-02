@@ -4,6 +4,7 @@ import { StyleSheet, View, type TextInputInstance } from "react-native";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { greetingAt } from "../../../src/ui/harness/lib/labels.js";
 import { chatKey } from "../../../src/ui/rules/family.js";
+import type { Place } from "../acts/changes";
 import { useDesk, useLists, useNow } from "../chats/desk";
 import { BOX, Strip, STRIP } from "../composer/Composer";
 import { EffortSheet } from "../composer/EffortSheet";
@@ -35,8 +36,8 @@ export function NewChat() {
   const c = useColors();
   const { go } = usePages();
   const { open } = useSheet();
+  const { acts, view } = useLists();
   const say = useToast();
-  const { view } = useLists();
   const { fresh } = useMine();
   const input = useRef<TextInputInstance>(null);
   const { up, part } = useRide(STRIP);
@@ -55,10 +56,10 @@ export function NewChat() {
     else if (what === "effort") open(<EffortSheet />);
     else if (what === "mode") open(<ModeSheet />);
   };
-  const send = ({ text, ...beside }: Said) => {
+  const send = ({ text, ...beside }: Said, first?: (chat: Place) => void) => {
     if (fresh.now.get().busy) return;
     // The person may have gone to another chat meanwhile, and stays there.
-    fresh.begin(text, beside, model, ({ machine, chain }) => chatKey(machine, chain)).then((chat) => { if (view.get().chat === NEW) view.set({ chat }); }, (why: Error) => say(why.message));
+    fresh.begin(text, beside, model, ({ machine, chain }) => chatKey(machine, chain), first).then((chat) => { if (view.get().chat === NEW) view.set({ chat }); }, (why: Error) => say(why.message));
   };
   return (
     <View style={styles.whole}>
@@ -84,7 +85,8 @@ export function NewChat() {
         <Riding up={up} part={part} onHigh={NO_KEY} foot={<Strip facts={NOTHING} fresh={!start.project ? "In no project" : start.own ? "In a worktree of its own" : "In the project's folder"} onOpen={opens} />}>
           <Writing
             at={DRAFT} on={{ machine: start.machine, chain: "", folder: start.project?.cwd ?? "", run: "" }} input={input} facts={NOTHING} fresh busy={start.busy}
-            hint="Ask anything: @ for files, / for commands" onSend={send} onStop={NO_KEY} onOpen={opens}
+            hint="Ask anything: @ for files, / for commands" onSend={(what) => send(what)}
+            onAsk={(asked, { files = [] }) => send({ text: asked.question, files }, (chat) => void acts.askSaved(chat, asked, files))} onStop={NO_KEY} onOpen={opens}
           />
         </Riding>
       ) : null}

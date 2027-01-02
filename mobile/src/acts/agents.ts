@@ -4,11 +4,14 @@ import { toldWords } from "../../../src/ui/harness/lib/agent-words.js";
 import { sentWords } from "../../../src/ui/harness/lib/agent-facts.js";
 import type { Came, Choice, Conflict } from "../../../src/ui/harness/lib/apply-words.js";
 import type { Done } from "./acts";
+import type { Asked } from "../composer/agents";
 import type { Place } from "./changes";
 import type { Send } from "./send";
 
 /** What bringing its changes in would do. `yours`: the person's own version of each file that stops it, as it was read: one that is chosen for is not among them. */
 export type Trial = { repo?: string; folder: string | null; came: Came[]; conflicts: Conflict[]; yours: Record<string, string> };
+/** Saved agents that were asked. `first`: the page of the one there is, "" where several began. `words`: why some did not. `left`: the message that is still to be asked. */
+export type Began = { first: string; words: string; left: string };
 export type Choices = Readonly<Record<string, Choice>>;
 
 const at = encodeURIComponent;
@@ -18,6 +21,15 @@ export function createAgents({ send }: { send: Send }) {
   const pathOf = ({ chain }: Place, id: string, what: string) => `/sessions/${at(chain)}/subagents/${at(id)}/${what}`;
   const post = async (chat: Place, id: string, what: string, body: object = {}) => (await send(chat.machine, pathOf(chat, id, what), { method: "POST", body })).said;
   return {
+    /** Saved agents, each by itself: the chat's own agent hears nothing of it. `beside`: what goes with the question. */
+    async askSaved(chat: Place, { tags, question, changes }: Asked, { text, images, carries }: { text: string; images: object[]; carries: Record<string, string> }): Promise<Began> {
+      const body = { prompt: question + text, as: tags, ...(images.length ? { images } : {}), ...(changes ? { changes } : {}) };
+      const { subagents = [], refused = [] } = (await send(chat.machine, `/sessions/${at(chat.chain)}/subagents`, { method: "POST", body, carries })).said ?? {};
+      return {
+        first: subagents.length === 1 ? String(subagents[0].id) : "", words: refused.map(({ tag, error }: any) => `@${tag}: ${error}`).join(" · "),
+        left: refused.length ? [...refused.map(({ tag }: any) => `@${tag}`), changes, question].filter(Boolean).join(" ") : "",
+      };
+    },
     /** Words into its work: it reads them at its next step. */
     async tellAgent(chat: Place, row: any, text: string): Promise<Done> {
       return { words: toldWords(row, await post(chat, row.id, "message", { text })) };

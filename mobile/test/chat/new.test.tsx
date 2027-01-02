@@ -92,3 +92,15 @@ it("keeps what is written for none yet while the machines come and go", async ()
   expect(screen.getByText(/^No computer lets this phone start a chat/)).toBeTruthy();
   expect(page.box.draft(DRAFT)).toBe("Later");
 });
+
+it("is made for the agents its first message is for, named by it, and its own agent is sent nothing", async () => {
+  await open({ "POST /memory/projects/everything": { cwd: "C:/Everything" }, "GET /agents": { shipped: [{ tag: "product", name: "Product" }], saved: [] } });
+  await settle();
+  await writes("@product Who is it for?");
+  await press(button("Send"));
+  await settle();
+  expect(starts()).toEqual([["pc", { cwd: "C:/Everything", model: "claude-opus-5-6", title: "Who is it for?" }]]);
+  expect(page.does.askSaved).toHaveBeenCalledWith({ machine: "pc", chain: "c9" }, expect.objectContaining({ tags: ["product"], question: "Who is it for?" }), []);
+  expect(page.asked.some(({ ask }) => ask.endsWith("/turns"))).toBe(false);
+  expect([page.view.get().chat, page.box.draft(DRAFT)]).toEqual(["m:pc/chat:c9", ""]);
+});
