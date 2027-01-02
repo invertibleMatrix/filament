@@ -2,7 +2,7 @@
 // near the end you follow again. A finger that pulls up lets go at once, near the end too: words that come ten times a
 // second would else take the page back out of the hand.
 import { useMemo, useRef, type RefObject } from "react";
-import type { NativeScrollEvent, NativeSyntheticEvent, ScrollViewInstance } from "react-native";
+import { Platform, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollViewInstance } from "react-native";
 import type { FlashListRef } from "@shopify/flash-list";
 import { AT_END_PX, shouldFollow } from "../../../src/ui/harness/lib/labels.js";
 import { createStore, type Reads } from "../store/store";
@@ -73,14 +73,18 @@ export function useFollow<T>(list: RefObject<FlashListRef<T> | null>) {
       onContentInsetChange: ((room) => {
         const less = room.bottom < now.below;
         now.below = room.bottom;
-        if (!less || now.held || now.following) return;
+        if (!less || now.held) return;
+        const left = now.high + now.below - now.tall - now.y;
         // As the keyboard goes the page comes down with it, and Android tells of that first: it is at its end all the
-        // same, or under what was written on the way.
-        const near = now.high + now.below - now.tall - now.y <= AT_END_PX;
-        if (!near && Date.now() - now.lost > GOING) return;
-        now.following = true;
-        tell();
-        if (!near) toEnd(false);
+        // same, or over what was written on the way.
+        if (!now.following) {
+          if (left > AT_END_PX && Date.now() - now.lost > GOING) return;
+          now.following = true;
+          tell();
+          if (left > AT_END_PX) return toEnd(false);
+        }
+        // A keyboard let go of while it still came takes its room with it on Android, and leaves the page past its end.
+        if (Platform.OS === "android" && left < -1) toEnd(false);
       }) satisfies RiderProps["onContentInsetChange"],
       /** What the person unfolds, or folds, opens where they pressed it: at the chat's end too. `comes`: more of it is still being read. */
       hold: (comes: () => boolean = () => false) => { if (now.following) now.still = comes; },

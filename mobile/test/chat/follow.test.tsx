@@ -1,3 +1,4 @@
+import { Platform } from "react-native";
 import { renderHook } from "@testing-library/react-native";
 import { useFollow } from "../../src/chat/follow";
 
@@ -119,6 +120,19 @@ describe("a chat that is being written", () => {
     page.wait(3000);
     expect(page.room(0)).toBe("stayed");
     expect(page.grow()).toBe("stayed");
+  });
+
+  it("comes back from past its end, where a keyboard went before it had come", async () => {
+    const page = await chat();
+    page.room(300);
+    page.to(2500);
+    // An iPhone slides it down by itself.
+    expect(page.room(0)).toBe(Platform.OS === "android" ? "went" : "stayed");
+    page.to(2200);
+    page.room(40);
+    page.to(2240);
+    page.to(2200);
+    expect(page.room(0)).toBe("stayed");
   });
 
   it("follows again near the end, and not on the way there", async () => {
