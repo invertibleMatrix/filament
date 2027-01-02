@@ -7,7 +7,7 @@ export function lacking(took: Readonly<Record<string, Took>>, machines: readonly
   const of = (how: Took) => machines.filter(({ id }) => took[id] === how).map(({ name }) => name);
   const [key, old] = [of("key"), of("old")];
   return [
-    key.length && `${andList(key)} can’t notify this iPhone yet. Add your Apple push key on the computer, in Settings › Machines.`,
+    key.length && `${andList(key)} can’t notify this iPhone yet. Update Filament there, or add your own Apple push key in its Settings › Machines.`,
     old.length && `${andList(old)} ${old.length > 1 ? "need" : "needs"} a newer Filament for notifications.`,
   ].filter(Boolean).join(" ") || null;
 }

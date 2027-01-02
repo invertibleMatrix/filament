@@ -17,6 +17,7 @@ import { scaledMs, until } from "./helpers/wait.js";
 import { createPhoneNotes } from "../src/app/phone-notes.js";
 import { createApns } from "../src/services/push/apns.js";
 import { PUSH_FILE, createPush } from "../src/services/push/index.js";
+import { createRelay } from "../src/services/push/relay.js";
 import { openNote } from "../src/services/push/seal.js";
 import { notesOf } from "../src/ui/harness/lib/phone-notes.js";
 
@@ -374,6 +375,86 @@ describe("against the app", () => {
     assert.equal((await ask(`/api/remote/devices/${full.id}`, { method: "DELETE" })).status, 200);
     assert.deepEqual((await ask("/api/push")).json.phones, [], "one signed out, one let go");
   });
+});
+
+describe("Filament's relay", () => {
+  const OURS = "com.filamentdev.mobile";
+  /** The relay, as it answers in turn. @param {(Response | Error)[]} answers */
+  const relay = (...answers) => {
+    /** @type {{ url: string, body: any }[]} */
+    const got = [];
+    const fetchImpl = /** @type {any} */ (async (/** @type {string} */ url, /** @type {any} */ o) => {
+      got.push({ url, body: JSON.parse(o.body) });
+      const a = answers[Math.min(got.length, answers.length) - 1];
+      if (a instanceof Error) throw a;
+      return a.clone();
+    });
+    return { got, relay: createRelay({ fetchImpl, againMs: 1 }) };
+  };
+  const said = (/** @type {number} */ status, reason = "") => Response.json({ status, reason });
+  /** @type {any[]} */
+  const direct = [];
+  const apns = /** @type {any} */ ({ send: async (/** @type {any} */ key, /** @type {any} */ note) => (direct.push([key, note]), { ok: true, why: "" }), check: async () => "", stop() {} });
+  const note = { id: "ask:r1", title: "Fix the login", body: "npm test" };
+
+  // (fails before: false, and told nowhere)
+  test("a phone with Filament's own app is told by it where the machine has no key: sealed, and where Apple finds it, nothing more", async () => {
+    const r = relay(said(200));
+    const push = createPush({ dataDir: null, apns, relay: r.relay });
+    push.take("d1", phoneSays({ topic: OURS }));
+    assert.deepEqual([push.told(), push.state().phones[0].relayed], [["d1"], true]);
+    assert.equal(await push.note("d1", note), true);
+    assert.equal(await push.takeBack("d1", "ask:r1"), true);
+    const [first, back] = r.got;
+    assert.equal(first.url, "https://push.filamentdev.com/v1/note");
+    assert.deepEqual(Object.keys(first.body).sort(), ["collapse", "env", "k", "kind", "n", "token", "topic", "until"]);
+    assert.doesNotMatch(JSON.stringify(r.got), /login|npm|ask:/);
+    assert.equal(read(JSON.stringify(first.body)).body, "npm test");
+    assert.deepEqual([first.body.kind, back.body.kind], ["alert", "background"]);
+  });
+  test("one with the person's own key goes to Apple directly; an app of another's is told only by a key", async () => {
+    const r = relay(said(200));
+    const push = createPush({ dataDir: null, apns, relay: r.relay });
+    push.take("other", phoneSays({ token: "b2".repeat(32) }));
+    assert.deepEqual([push.told(), await push.note("other", note)], [[], false]);
+    push.take("d1", phoneSays({ topic: OURS }));
+    await push.setKey({ text: PEM, name: `AuthKey_${KEY_ID}.p8`, team: "ABCDE12345" });
+    await push.note("d1", note);
+    assert.deepEqual([r.got.length, direct.length], [1, 0], "a key of another team's is not the app's");
+    await push.setKey({ text: PEM, name: `AuthKey_${KEY_ID}.p8`, team: TEAM });
+    assert.equal(push.state().phones.some((p) => p.relayed), false);
+    await push.note("d1", note);
+    assert.deepEqual([r.got.length, direct.length, direct[0][0].team], [1, 1, TEAM]);
+  });
+  test("a phone that is gone is let go; a busy or broken relay is asked once more, then said; one that refuses is not", async () => {
+    const at = async (/** @type {(Response | Error)[]} */ ...answers) => {
+      const r = relay(...answers);
+      const push = createPush({ dataDir: null, apns, relay: r.relay });
+      push.take("d1", phoneSays({ topic: OURS }));
+      return { ok: await push.note("d1", note), asked: r.got.length, why: push.state().why, left: push.told().length };
+    };
+    assert.deepEqual(await at(said(410, "Unregistered")), { ok: false, asked: 1, why: "", left: 0 });
+    assert.deepEqual(await at(said(503, "ServiceUnavailable"), said(200)), { ok: true, asked: 2, why: "", left: 1 });
+    assert.deepEqual(await at(new TypeError("fetch failed"), said(200)), { ok: true, asked: 2, why: "", left: 1 });
+    assert.match((await at(new TypeError("fetch failed"))).why, /^Filament's notification relay was not reached/);
+    const slow = await at(Response.json({ why: "too many notes for one phone" }, { status: 429 }));
+    assert.deepEqual([slow.asked, slow.why], [1, "Filament's notification relay did not take it (too many notes for one phone)"]);
+    assert.match((await at(said(403, "InvalidProviderToken"))).why, /^Filament's notification relay can't reach Apple/);
+  });
+});
+
+test("Settings › Machines: a phone the relay tells asks for no key, and says what goes where", async () => {
+  const push = { key: null, why: "", phones: [{ device: "d1", team: TEAM, name: "My iPhone", wants: {}, at: 1, relayed: true }] };
+  const leaf = { type: "boolean", default: false, description: "" };
+  const api = async (/** @type {string} */ path) => (path === "/schema" ? { config: { server: { lan: { enabled: leaf } } } } : path === "/state" ? { machine: { name: "Workstation" }, viewer: "local", device: null, config: { server: {} } } : path === "/push" ? push : {});
+  const p = await openMachines({ api, app: null, now: () => 1, confirm: async () => true }, {});
+  await settle();
+  assert.equal(subOf(rowAt(detailOf(p.body), "Notifications")), "My iPhone hears what needs you and what finished");
+  assert.doesNotMatch(textOf(detailOf(p.body)), /Add the key/);
+  await unfold(p.body, "Notifications");
+  const more = textOf(byClass(detailOf(p.body), "mch-more")[0]);
+  assert.match(more, /Filament's relay/);
+  assert.doesNotMatch(more, /AuthKey_|push key/);
 });
 
 test("Settings › Machines: a phone that waits for a key, the file chosen, what Apple says of it, and the key removed", async () => {

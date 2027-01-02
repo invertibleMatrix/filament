@@ -347,13 +347,14 @@ panes and views. A tablet shows the list beside the chat where both fit.
   app runs, a browser let in so answers no ask until it is paired once ([Security](#15-security)).
 - **Your iPhone tells you.** The iPhone app isn't in the App Store yet; its code is in `mobile/`. With it on
   a phone paired here, a chat that needs you or has finished is told there with the app closed: turn **Notifications** on
-  in the app's Settings. No server of anyone's stands between: this computer tells Apple, which alone can wake an iPhone.
-  - *What it takes:* a push key of the Apple membership the app is signed by. Apple gives it at developer.apple.com ›
-    Certificates, Identifiers & Profiles › Keys: **+**, a name, **Apple Push Notifications service**, and under Configure
-    **Sandbox & Production**. Choose the file (`AuthKey_….p8`) in Settings › Machines › This computer › **Your phones**. It
+  in the app's Settings. Apple alone can wake an iPhone, and takes a word only from the app's maker, so this computer
+  hands the note to Filament's relay (`push.filamentdev.com`), which hands it to Apple.
+  - *An app you signed yourself* needs a push key of your own Apple membership instead, and with one your computer tells
+    Apple directly, with no relay between. Apple gives it at developer.apple.com › Certificates, Identifiers & Profiles ›
+    Keys: **+**, a name, **Apple Push Notifications service**, and under Configure **Sandbox & Production**. Choose the file (`AuthKey_….p8`) in Settings › Machines › This computer › **Your phones**. It
     is kept sealed, never shown again, and your other machines take it from here; removed on one, it goes from all.
-  - *What Apple sees:* that your phone is to be told something. The words are sealed with a key your phone made, and the
-    phone opens them.
+  - *What the relay and Apple see:* that your phone is to be told something, and when. The words are sealed with a key your
+    phone made, and only the phone opens them. The relay keeps nothing of a note and writes no log of who sent it.
   - *When:* once a thing stood a few seconds, and not while you have its chat before you on any device. What is answered or
     read elsewhere is taken off the phone; iOS may do that a little later. A thread's end is its lead's agent's to hear.
   - *Allow and Deny* stand on the notification, and ask for your face or your code first, where it shows the whole of a

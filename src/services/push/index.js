@@ -3,6 +3,7 @@
 // with. The key is of the person's own Apple membership, made by them at Apple and given to one of their machines: it is
 // kept on their own machines alone, sealed as every secret here (services/config/secrets.js), and handed from one to the
 // others over the calls they make each other (services/group/keeper.js). A phone is told that one is there, never shown it.
+// Filament's own app needs none: its notes go by way of Filament's relay (relay.js), sealed all the same.
 //
 // A phone gives its token, by which Apple finds it, and a key of its own making, which Apple never sees: a note goes
 // sealed with it (seal.js). What is told, and when, is app/phone-notes.js's.
@@ -13,6 +14,7 @@ import { tryRemoveFileSync } from "../../files/remove-tree.js";
 import { replaceFileSync } from "../../files/replace-file.js";
 import { isSealed, loadKey, open, seal } from "../config/secrets.js";
 import { createApns } from "./apns.js";
+import { createRelay } from "./relay.js";
 import { NOTE_KEY_BYTES, sealNote } from "./seal.js";
 
 export const PUSH_FILE = "push.json";
@@ -55,12 +57,12 @@ function pemOf(text) {
 }
 
 /**
- * @param {{ dataDir: string | null, encrypt?: () => boolean, apns?: import("./apns.js").Apns, log?: (level: string, msg: string) => void, now?: () => number,
+ * @param {{ dataDir: string | null, encrypt?: () => boolean, apns?: import("./apns.js").Apns, relay?: import("./relay.js").Relay, log?: (level: string, msg: string) => void, now?: () => number,
  *   ask?: (mark: string) => Promise<any>, tell?: () => void, onMoved?: () => void }} o
  *   `ask`: another of the person's own machines asked for its key; `tell`: they are told that this one's is another;
  *   `onMoved`: the phones, or whether there is a key, moved
  */
-export function createPush({ dataDir, encrypt = () => true, apns = createApns(), log = () => {}, now = Date.now, ask = async () => null, tell = () => {}, onMoved = () => {} }) {
+export function createPush({ dataDir, encrypt = () => true, apns = createApns(), relay = createRelay(), log = () => {}, now = Date.now, ask = async () => null, tell = () => {}, onMoved = () => {} }) {
   const file = dataDir ? join(dataDir, PUSH_FILE) : "";
   /** @type {KeptKey} */
   let key = { at: 0 };
@@ -127,14 +129,21 @@ export function createPush({ dataDir, encrypt = () => true, apns = createApns(),
   /** The key whole, or null. @returns {import("./apns.js").ApnsKey | null} */
   const whole = () => (key.pem && key.id && key.team ? { id: key.id, team: key.team, pem: key.pem } : null);
 
+  /** The way to a phone: the person's own key where it is of the phone's app, else the relay, else the key it has. @param {PushPhone} phone */
+  const wayTo = (phone) => {
+    const by = whole();
+    if (by && (by.team === phone.team || !relay.serves(phone))) return (/** @type {import("./apns.js").ApnsNote} */ note) => apns.send(by, note);
+    return relay.serves(phone) ? relay.send : null;
+  };
+
   /** @param {string} device @param {PushPhone} phone @param {string} payload @param {"alert" | "background"} kind @param {string} about */
   async function goes(device, phone, payload, kind, about) {
-    const by = whole();
-    if (!by) return false;
+    const send = wayTo(phone);
+    if (!send) return false;
     const { token, env, topic } = phone;
     // By what it is about, and by nothing Apple can read.
     const collapse = createHmac("sha256", Buffer.from(phone.key.bytes, "base64")).update(about).digest("base64url").slice(0, 32);
-    const said = await apns.send(by, { token, env, topic, payload, kind, collapse, until: now() + KEPT_MS });
+    const said = await send({ token, env, topic, payload, kind, collapse, until: now() + KEPT_MS });
     if (said.gone && phones.get(device)?.token === token) {
       log("info", `push: Apple knows a phone no more (${said.why}): it is told again once its app was opened`);
       phones.delete(device);
@@ -149,15 +158,16 @@ export function createPush({ dataDir, encrypt = () => true, apns = createApns(),
   }
 
   return {
-    /** What is kept, as the page shows it: of the key never more than its id. @returns {{ key: KeySaid | null, phones: { device: string, team: string, wants: Wants, at: number }[] }} */
+    /** What is kept, as the page shows it: of the key never more than its id. `relayed`: a phone told without the person's key. @returns {{ key: KeySaid | null, why: string, phones: { device: string, team: string, wants: Wants, at: number, relayed: boolean }[] }} */
     state: () => ({
       key: whole() ? { id: String(key.id), team: String(key.team), at: key.at, why } : null,
-      phones: [...phones].map(([device, { team, wants, at }]) => ({ device, team, wants, at })),
+      why,
+      phones: [...phones].map(([device, p]) => ({ device, team: p.team, wants: p.wants, at: p.at, relayed: relay.serves(p) && whole()?.team !== p.team })),
     }),
     /** A phone as it said itself, by its device; null for one that did not. @param {string} device */
     phone: (device) => phones.get(device) ?? null,
     /** The phones that can be told now. @returns {string[]} */
-    told: () => (whole() ? [...phones.keys()] : []),
+    told: () => [...phones].filter(([, p]) => wayTo(p)).map(([device]) => device),
     /** A phone says itself, as `phoneProblem` takes it. @param {string} device @param {Omit<PushPhone, "at">} b */
     take(device, { token, env, topic, team, key: { id, bytes }, wants }) {
       const said = { token, env, topic, team, key: { id, bytes }, wants: { needs: wants.needs, finished: wants.finished } };

@@ -31,6 +31,18 @@ const KEYS = new Map([
   ["BadCertificateEnvironment", "This push key is for Apple's other push address: make one for Sandbox & Production"],
   ["TopicDisallowed", "This push key may not reach the app: make one for the whole team"],
 ]);
+/**
+ * What Apple's answer to a note says. `again`: it was busy, and may take it in a moment.
+ * @param {number} status @param {string} reason @returns {ApnsSaid & { again?: true }}
+ */
+export function saidOf(status, reason) {
+  if (status === 200) return { ok: true, why: "" };
+  const why = reason || `Apple answered ${status}`;
+  const ofKey = KEYS.get(why);
+  if (ofKey) return { ok: false, key: true, why: ofKey };
+  if (GONE.has(why) || status === 410) return { ok: false, gone: true, why };
+  return { ok: false, why, ...(status === 429 || status >= 500 ? { again: true } : {}) };
+}
 const b64 = (/** @type {unknown} */ o) => Buffer.from(JSON.stringify(o)).toString("base64url");
 
 /**
@@ -90,21 +102,17 @@ export function createApns({ hosts = APNS_HOSTS, connect = (host) => http2.conne
   /** @param {ApnsKey} key @param {ApnsNote} note @returns {Promise<ApnsSaid>} */
   async function send(key, note) {
     for (let again = false; ; again = true) {
-      let status = 0, why = "";
+      /** @type {ReturnType<typeof saidOf>} */
+      let said;
       try {
-        const said = await once(key, note);
-        if (said.status === 200) return { ok: true, why: "" };
-        [status, why] = [said.status, said.reason || `Apple answered ${said.status}`];
+        const { status, reason } = await once(key, note);
+        said = saidOf(status, reason);
       } catch (/** @type {any} */ e) {
-        why = `Apple was not reached (${e?.code || e?.message || e})`;
+        said = { ok: false, why: `Apple was not reached (${e?.code || e?.message || e})`, again: true };
       }
-      const ofKey = KEYS.get(why);
-      if (ofKey) {
-        signed = null;
-        return { ok: false, key: true, why: ofKey };
-      }
-      if (GONE.has(why) || status === 410) return { ok: false, gone: true, why };
-      if (again || (status && status !== 429 && status < 500)) return { ok: false, why };
+      if (said.key) signed = null;
+      const { again: busy, ...is } = said;
+      if (again || !busy) return is;
       await new Promise((r) => setTimeout(r, againMs).unref());
     }
   }

@@ -23,13 +23,13 @@ export function pushRoutes(a) {
   const phones = (/** @type {any} */ r) => (r.who?.kind === "device" ? null : sendJson(r.res, 403, { error: "a phone says this of itself, once it is paired" }));
   const said = () => {
     const names = new Map((a.devices?.list?.() ?? []).map((/** @type {any} */ d) => [d.id, d.name]));
-    const { key, phones } = /** @type {import("../../services/push/index.js").Push} */ (push).state();
-    return { key, phones: phones.map((p) => ({ ...p, name: names.get(p.device) ?? "A phone" })) };
+    const { key, why, phones } = /** @type {import("../../services/push/index.js").Push} */ (push).state();
+    return { key, why, phones: phones.map((p) => ({ ...p, name: names.get(p.device) ?? "A phone" })) };
   };
   return [
     ["GET", "/push", guard((r) => (push ? managers(r) || sendJson(r.res, 200, said()) : none(r)))],
     [
-      // `{ token, env, topic, team, key: { id, bytes }, wants: { needs, finished } }` → whether a key is here to tell it with.
+      // `{ token, env, topic, team, key: { id, bytes }, wants: { needs, finished } }` → whether it can be told: with a key here, or by the relay.
       "POST",
       PHONE_ROW,
       guard(async (r) => {
@@ -40,7 +40,7 @@ export function pushRoutes(a) {
         const problem = phoneProblem(b);
         if (problem) return sendJson(r.res, 400, { error: problem });
         push.take(r.who.device.id, b);
-        return sendJson(r.res, 200, { ready: !!push.state().key });
+        return sendJson(r.res, 200, { ready: push.told().includes(r.who.device.id) });
       }),
     ],
     [

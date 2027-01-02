@@ -205,7 +205,7 @@ describe("Settings", () => {
     await press(needs);
     expect(ask).toHaveBeenCalledTimes(1);
     expect(mine.prefs.get()).toMatchObject({ notes: { needs: true, finished: false }, notesOffered: true });
-    says("MacBook Pro can’t notify this iPhone yet. Add your Apple push key on the computer, in Settings › Machines. build-1 server needs a newer Filament for notifications.");
+    says("MacBook Pro can’t notify this iPhone yet. Update Filament there, or add your own Apple push key in its Settings › Machines. build-1 server needs a newer Filament for notifications.");
   });
 
   it("leads to the phone's own settings where notifications are refused there", async () => {
