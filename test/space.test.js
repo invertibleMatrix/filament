@@ -4568,7 +4568,7 @@ describe("its address and the ways in", () => {
     // A project's Space row once it has a Space (the owner, 10-29: none until made; sidebar-made-spaces.test.js draws it).
     assert.match(sidebar, /if \(!g\.id \|\| g\.id === "none" \|\| !cb\.onSpace \|\| \(!own && !hasSpace\(g\.id\)\)\) return \[\];/, "the chats of no project, and a project with no Space: no row");
     assert.doesNotMatch(sidebar, /lanes\.(size|length) < 2/, "one lane and no open task still have their row");
-    assert.match(sidebar, /lanes\.length \? `\$\{lanes\.length\} lane\$\{lanes\.length === 1 \? "" : "s"\}` : ""/, "its lanes counted from one");
+    assert.match(sidebar, /lanes \? `\$\{lanes\} lane\$\{lanes === 1 \? "" : "s"\}` : ""/, "its lanes counted from one");
     // Its chats at home, the Space row first: one in Now, or pinned, stands there alone (the Designer's of 10-27); a
     // thread under the chat that started it (thread-ui.test.js).
     assert.match(sidebar, /const top = own \? \[\] : everyMachines\(nestThreads\(\[\.\.\.home, \.\.\.theirs\]\)\);\s+body\.replaceChildren\(\.\.\.keptSpaceRows\(g, own, "", !!own\), \.\.\.topRows\(String\(g\.id\), top\)/);

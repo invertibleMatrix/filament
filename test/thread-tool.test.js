@@ -835,13 +835,14 @@ describe("the thread tool", () => {
     assert.equal(r.threads.asks("s1", { brief: "x", machine: "Box", folder: elsewhere }), null, "a folder there is that machine's to judge");
     const ctx = { mode: () => "edit" };
     assert.equal(await r.threads.start("s1", { title: "Hello", brief: "Say hello.", machine: " Box ", folder: "/w", effort: "high" }, ctx), started);
-    const [o] = got;
+    const [{ ended, ...o }] = got;
     assert.deepEqual(
       { ...o, ctx: null, effective: null },
       { starter: { id: "s1", title: "Worker" }, brief: "Say hello.", title: "Hello", machine: "Box", model: null, models: ["claude-code/sonnet", "sonnet"], provider: null, effort: "high", effortAsked: true, folder: "/w", cwd: here, notify: false, depth: 1, mode: "edit", effective: null, ctx: null },
     );
     assert.equal(o.ctx, ctx, "what the turn gives a start: its card and its stop");
     assert.deepEqual(o.effective.privacy, { bashDeny: ["rm -rf"] }, "the chat's settings, which its runner narrows the thread by");
+    assert.equal(ended(), null, "the person's own chat: nothing ends the start midway");
     assert.deepEqual([r.made, r.posted], [[], []], "nothing made or posted here");
     // No turn's mode: the chat's own; a model named goes as named, that machine's to answer.
     await r.threads.start("s1", { brief: "Say hello.", machine: "Box", model: "Kimi K3", provider: "Moonshot" });

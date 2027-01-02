@@ -360,6 +360,9 @@ again.
    built for, Antigravity keeps the release the file named before, and the command says so. Any agent that fails keeps
    what the file named before, and the command says why. It ends without an error only where every agent was pinned and
    the file can go into a release; `npm run pin:agents -- --check` reads the file as the release will.
+   Where Claude Code's adapter or Codex moved, record what the new one does, or `test/parity-traits.test.js` fails: with
+   that version first on your `PATH`, `node scripts/parity-probe.mjs claude-code --only lifetime --offline --write` and
+   `node scripts/parity-probe.mjs codex --only retention --offline --write`. Neither calls a model.
 2. Say what the release brings in `CHANGELOG.md`: a part under `## 0.9.1`, above the version before, with **New**,
    **Better** and **Fixed** as they apply. Write for anyone who uses Filament, not for its developers: what they can
    do now, what works better and what was fixed, in short plain sentences, each with the name of the button or page
