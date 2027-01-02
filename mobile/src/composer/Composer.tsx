@@ -84,7 +84,7 @@ export function Composer({ setup, facts, live, stopping, hint, fresh, box, draft
           placeholderTextColor={c.l3}
           selectionColor={c.blue}
           keyboardAppearance={dark ? "dark" : "light"}
-          maxFontSizeMultiplier={1.4}
+          maxFontSizeMultiplier={2}
           style={[face(), styles.words, { color: c.l1 }]}
         />
       </GestureDetector>

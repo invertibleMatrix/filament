@@ -1,13 +1,14 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { act, render } from "@testing-library/react-native";
-import { AccessibilityInfo, Platform, Text } from "react-native";
+import { AccessibilityInfo, Platform, Text, unstable_TextAncestorContext as Inside } from "react-native";
 import { MARKS } from "../../../src/ui/harness/vendor/makers/marks.mjs";
 import { clearer, type Colors, dark, light, soft } from "../../src/look/colors";
 import { Icon } from "../../src/look/Icon";
 import { LookProvider, useColors } from "../../src/look/Look";
 import { makerOf, Mark, Tile } from "../../src/look/Mark";
 import { iconNames, shapesOf } from "../../src/look/shapes";
+import { grows, Words } from "../../src/look/Words";
 
 const css = (file: string) => readFileSync(join(__dirname, "../../../src/ui", file), "utf8");
 /** Every value a token is given, in the order the desktop's themes give it: dark first, then light. */
@@ -27,6 +28,18 @@ it("keeps the desktop's own hues", () => {
     same(token, aqua, name, dark, 0);
     same(token, aqua, name, light, 1);
   }
+});
+
+it("lets letters grow with the phone's text size, a title less, and words inside others as those do", async () => {
+  const sizes = [10, 12.5, 15.5, 19, 25, 31];
+  for (const size of sizes) expect(grows(size)).toBeGreaterThan(1.75);
+  const largest = sizes.map((size) => size * grows(size));
+  expect(largest).toEqual([...largest].sort((a, b) => a - b));
+  const shown = await render(<><Words size={31}>Settings</Words><Inside value={true}><Words size={12}>here</Words></Inside></>);
+  expect(shown.getByText("Settings").props.maxFontSizeMultiplier).toBe(grows(31));
+  expect(shown.getByText("here").props.maxFontSizeMultiplier).toBeUndefined();
+  await shown.rerender(<Words maxFontSizeMultiplier={1.2}>Short</Words>);
+  expect(shown.getByText("Short").props.maxFontSizeMultiplier).toBe(1.2);
 });
 
 it("weakens a color and refuses one that is weak already", () => {

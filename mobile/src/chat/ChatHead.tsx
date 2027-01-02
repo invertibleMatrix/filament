@@ -11,6 +11,9 @@ import { Round } from "../parts/Button";
 import { rectOf, useMenu } from "../parts/Menu";
 import { Press } from "../parts/Press";
 
+/** It stands over the chat: letters that grew any further would hide what is read under it. */
+const WIDEST = 1.6;
+
 /** Back to the lists, the chat's name with its menu and the machine it is on, and its panes. */
 export function ChatHead({ chat: key }: { chat: string }) {
   const c = useColors();
@@ -34,8 +37,8 @@ export function ChatHead({ chat: key }: { chat: string }) {
       >
         <Mark maker={makerOf(chat.on)} running={chat.running} badge={chat.badge} over={c.glass} />
         <View style={styles.title}>
-          <Words size={on ? 14.5 : 15} weight={600} line={on ? 18 : undefined} numberOfLines={1}>{chat.title}</Words>
-          {on ? <View style={styles.on}><Icon name={on.icon} size={12} color={color} /><Words size={12} line={15} weight={500} color={color} numberOfLines={1} style={styles.cuts}>{on.name}</Words></View> : null}
+          <Words size={on ? 14.5 : 15} weight={600} line={on ? 18 : undefined} numberOfLines={1} maxFontSizeMultiplier={WIDEST}>{chat.title}</Words>
+          {on ? <View style={styles.on}><Icon name={on.icon} size={12} color={color} /><Words size={12} line={15} weight={500} color={color} numberOfLines={1} maxFontSizeMultiplier={WIDEST} style={styles.cuts}>{on.name}</Words></View> : null}
         </View>
         <Icon name="chevronDown" size={14} color={c.l3} />
       </Press>

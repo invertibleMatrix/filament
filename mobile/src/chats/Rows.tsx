@@ -343,7 +343,7 @@ function Section({ line: { title, waiting, open, quiet } }: { line: Of<"section"
   const menu = useMenu();
   const filter = useRef<View>(null);
   const words = <Words accessibilityRole="header" size={11.5} weight={600} tone="l3" style={styles.caps}>{title}</Words>;
-  if (title === "Now" && quiet) return <View style={styles.section}>{words}<Words size={12.5} tone="l3" style={styles.quiet}>Nothing running</Words></View>;
+  if (title === "Now" && quiet) return <View style={styles.section}>{words}<Words size={12.5} tone="l3" numberOfLines={1} style={styles.quiet}>Nothing running</Words></View>;
   if (title === "Now")
     return (
       <Press label={`Now${waiting ? `, ${waiting} waiting for you` : ""}`} state={{ expanded: open }} onPress={() => foldNow(view)} lit="transparent" style={styles.section}>
@@ -530,7 +530,7 @@ const styles = StyleSheet.create({
   section: { flexDirection: "row", alignItems: "center", minHeight: 34, marginTop: 10, paddingLeft: 18, paddingRight: 10 },
   caps: { letterSpacing: 0.7, textTransform: "uppercase" },
   waiting: { marginLeft: 8 },
-  quiet: { marginLeft: 10 },
+  quiet: { flexShrink: 1, marginLeft: 10 },
   sectionEnd: { flexDirection: "row", marginLeft: "auto" },
   act: { width: 40, height: 36, borderRadius: 10, alignItems: "center", justifyContent: "center" },
   group: { flexDirection: "row", alignItems: "center", gap: 7, minHeight: 28, paddingTop: 8, paddingHorizontal: 20, paddingBottom: 2 },

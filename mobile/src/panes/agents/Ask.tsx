@@ -78,7 +78,7 @@ function Writes({ chat, row }: { chat: OpenAgent; row: any }) {
           <TextInput
             ref={input} testID="ask-agent" multiline value={text} onChangeText={(now) => chat.draft.set({ text: now })} editable={busy !== "send"}
             placeholder={running ? "Write to it while it works" : row.asked ? `Ask ${row.card.name} again` : "Ask it more"} accessibilityLabel="Message to this agent"
-            placeholderTextColor={c.l3} selectionColor={c.blue} keyboardAppearance={dark ? "dark" : "light"} maxFontSizeMultiplier={1.4} style={[face(), styles.words, { color: c.l1 }]}
+            placeholderTextColor={c.l3} selectionColor={c.blue} keyboardAppearance={dark ? "dark" : "light"} maxFontSizeMultiplier={2} style={[face(), styles.words, { color: c.l1 }]}
           />
           {running && !words ? <Stop stopping={busy === "stop" ? { late: false, forced: false } : undefined} onPress={() => void does("stop", () => acts.stopAgent(chat.place, chat.agent))} /> : <Send lit={!!words} busy={busy === "send"} onPress={() => void send()} />}
         </View>
