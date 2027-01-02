@@ -8,6 +8,7 @@ import { scheduleOnRN } from "react-native-worklets";
 import { useColors, useLook } from "../look/Look";
 import { useBack } from "./back";
 import { hiddenUnless } from "./covered";
+import { Front } from "./reader";
 import { backFrom, dragged, HOME, isFlat, restsOn, SLOP, SPRING } from "./settle";
 import { taken } from "./taken";
 
@@ -23,6 +24,8 @@ type Pages = {
   room: SharedValue<Room>;
   /** The page it rests on or is on its way to. */
   here: number;
+  /** It came there from a page that lies over it. */
+  back: boolean;
   last: number;
   go: (page: number) => void;
   /** The row is on its way to a page by itself: only `here` has to follow. */
@@ -44,9 +47,9 @@ export function PagesProvider({ last = 3, onLeaveChat, children }: { last?: numb
   const at = useSharedValue<number>(HOME);
   const under = useSharedValue(0);
   const room = useSharedValue(NO_ROOM);
-  const [here, setHere] = useState<number>(HOME);
+  const [{ here, back }, setHere] = useState({ here: HOME as number, back: false });
   const headed = useCallback((page: number) => {
-    setHere(page);
+    setHere((was) => (was.here === page ? was : { here: page, back: page < was.here }));
     if (page !== 2) onLeaveChat?.();
   }, [onLeaveChat]);
   const go = useCallback((page: number) => {
@@ -60,7 +63,7 @@ export function PagesProvider({ last = 3, onLeaveChat, children }: { last?: numb
     go(to);
     return true;
   });
-  const pages = useMemo(() => ({ at, under, room, here, last, go, headed }), [at, under, room, here, last, go, headed]);
+  const pages = useMemo(() => ({ at, under, room, here, back, last, go, headed }), [at, under, room, here, back, last, go, headed]);
   return <Current value={pages}>{children}</Current>;
 }
 
@@ -136,7 +139,7 @@ const SHADE = 0.42;
 
 function Page({ i, width, here, children }: { i: number; width: number; here: boolean; children: ReactNode }) {
   const c = useColors();
-  const { at, under } = usePages();
+  const { at, under, back } = usePages();
   const slide = useAnimatedStyle(() => {
     const d = i - at.value;
     const deep = i === HOME ? under.value : 0;
@@ -147,7 +150,7 @@ function Page({ i, width, here, children }: { i: number; width: number; here: bo
   return (
     <Animated.View style={[styles.page, { backgroundColor: i <= HOME ? c.bar : c.bg }, slide]} {...hiddenUnless(here)}>
       {i > 0 ? <Edge /> : null}
-      {children}
+      <Front here={here} again={back}>{children}</Front>
       <Animated.View style={[styles.shade, shade]} />
     </Animated.View>
   );

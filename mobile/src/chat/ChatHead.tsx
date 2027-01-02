@@ -26,6 +26,7 @@ export function ChatHead({ chat: key }: { chat: string }) {
       <Round icon="chevronLeft" label="Back" onPress={() => go(1)} />
       <Press
         ref={cap}
+        names
         sinks
         label={`${chat.title}${on ? `, on ${on.name}${on.away ? ", which does not answer" : ""}` : ""}. Show its menu`}
         onPress={() => open({ at: rectOf(cap.current), body: <ChatMenu chat={key} title /> })}

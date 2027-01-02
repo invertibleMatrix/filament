@@ -13,6 +13,7 @@ import type { IconName } from "../look/shapes";
 import { Words } from "../look/Words";
 import { useBack } from "../move/back";
 import { Under } from "../move/covered";
+import { Front } from "../move/reader";
 import { SPRING } from "../move/settle";
 import { LIP, MENU, menuRoom, placeMenu, type Place, type Rect } from "./place";
 import { Press } from "./Press";
@@ -124,7 +125,7 @@ function Over({ id, at, body, lift, going, onClose, onGone }: Asked & { id: numb
           transformOrigin: place ? [place.from.x, place.from.bottom ? "100%" : 0, 0] : undefined,
         }, grow]}
       >
-        <ScrollView bounces={false} showsVerticalScrollIndicator={false} style={styles.scroll} contentContainerStyle={styles.body}>{body}</ScrollView>
+        <ScrollView bounces={false} showsVerticalScrollIndicator={false} style={styles.scroll} contentContainerStyle={styles.body}><Front here={!going} passing>{body}</Front></ScrollView>
       </Animated.View>
     </View>
   );

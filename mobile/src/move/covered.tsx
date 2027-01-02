@@ -2,6 +2,7 @@
 // Android by this alone.
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
+import { useLeft } from "./reader";
 
 /** Out of a screen reader's way while it is not in front. */
 export const hiddenUnless = (here: boolean) =>
@@ -9,6 +10,7 @@ export const hiddenUnless = (here: boolean) =>
 
 /** What a page, a menu, a sheet or a picture comes to lie over. It stays one view, so that nothing in it is made anew. */
 export function Under({ covered, children }: { covered: boolean; children: ReactNode }) {
+  useLeft(covered);
   return <View style={styles.whole} collapsable={false} {...hiddenUnless(!covered)}>{children}</View>;
 }
 

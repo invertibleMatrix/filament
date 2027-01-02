@@ -10,6 +10,7 @@ import { Icon } from "../look/Icon";
 import { digits, Words } from "../look/Words";
 import { useBack } from "../move/back";
 import { Under } from "../move/covered";
+import { Front } from "../move/reader";
 import { dragged, isFlat, restsOn, SLOP, SPRING } from "../move/settle";
 import { Press } from "../parts/Press";
 import { GONE, type Behind } from "./behind";
@@ -148,7 +149,7 @@ function Viewer({ behind, pictures, at: first, onGone }: Seen & { onGone: () => 
         </Animated.View>
       </GestureDetector>
       <Animated.View pointerEvents="box-none" style={[styles.head, { paddingTop: top + 6 }, ground]}>
-        <Press sinks label="Close" onPress={leave} lit="rgba(255,255,255,0.18)" style={styles.close}><Icon name="x" size={20} color="#fff" /></Press>
+        <Front here><Press sinks label="Close" onPress={leave} lit="rgba(255,255,255,0.18)" style={styles.close}><Icon name="x" size={20} color="#fff" /></Press></Front>
         {last ? <Words size={14.5} weight={600} color="#fff" style={digits}>{`${here + 1} of ${pictures.length}`}</Words> : null}
         <View style={styles.close} />
       </Animated.View>

@@ -15,7 +15,7 @@ export type Badge = "needs" | "err" | "unread";
 export { makerOf, type Maker, type RanOn };
 
 function Glyph({ maker, size, color }: { maker: Maker; size: number; color: string }) {
-  if (!maker.paths) return <Words size={size * 0.72} weight={700} color={color}>{maker.letter}</Words>;
+  if (!maker.paths) return <Words size={size * 0.72} weight={700} color={color} maxFontSizeMultiplier={1}>{maker.letter}</Words>;
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill={color}>
       {maker.paths.map((d, i) => <Path key={i} d={d} fillRule="evenodd" clipRule="evenodd" />)}

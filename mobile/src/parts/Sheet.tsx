@@ -11,6 +11,7 @@ import { useColors } from "../look/Look";
 import { Words } from "../look/Words";
 import { useBack } from "../move/back";
 import { Under } from "../move/covered";
+import { Front } from "../move/reader";
 import { holdsSheet, sheetGoes, SLOP, SPRING } from "../move/settle";
 import { Press } from "./Press";
 
@@ -161,17 +162,19 @@ export function Sheet({ title, sub, lead, end, tall = false, children }: {
           }, tall ? { height: most } : null, slide]}
         >
           <View style={styles.grab}><View style={[styles.bar, { backgroundColor: c.l3 }]} /></View>
-          {title ? (
-            <View style={styles.head}>
-              {lead}
-              <View style={styles.fill}>
-                <Words accessibilityRole="header" size={19} weight={600}>{title}</Words>
-                {sub ? <Words size={13.5} tone="l2">{sub}</Words> : null}
+          <Front here={!going}>
+            {title ? (
+              <View style={styles.head}>
+                {lead}
+                <View style={styles.fill}>
+                  <Words accessibilityRole="header" size={19} weight={600}>{title}</Words>
+                  {sub ? <Words size={13.5} tone="l2">{sub}</Words> : null}
+                </View>
+                {end}
               </View>
-              {end}
-            </View>
-          ) : null}
-          <Within value={inside}>{children}</Within>
+            ) : null}
+            <Within value={inside}>{children}</Within>
+          </Front>
         </Animated.View>
       </View>
     </GestureDetector>
