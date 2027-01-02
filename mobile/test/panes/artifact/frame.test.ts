@@ -7,14 +7,14 @@ const looks = { dark: true, still: false };
 const says = (says: unknown, by = true) => heard(JSON.stringify({ by, says }));
 
 /** The wrapper's own script, run beside a frame: what it hands on of each message. */
-function wrapper(html: string, grows = false) {
+function wrapper(html: string, grows = false, more: object = {}) {
   const inside = { postMessage: jest.fn() };
   const frame = { contentWindow: inside, dataset: (grows ? { grows: "1" } : {}) as Record<string, string>, style: {} as Record<string, string> };
   let hear = (_e: { data: unknown; source: unknown }) => {};
   const out: any[] = [];
   const document = { querySelector: () => frame, activeElement: null as unknown };
   const navigator = { userActivation: { isActive: false } };
-  const world: Record<string, any> = { document, navigator, addEventListener: (_: string, f: typeof hear) => (hear = f), webkit: { messageHandlers: { filament: { postMessage: (words: string) => out.push(JSON.parse(words)) } } } };
+  const world: Record<string, any> = { document, navigator, addEventListener: (_: string, f: typeof hear) => (hear = f), webkit: { messageHandlers: { filament: { postMessage: (words: string) => out.push(JSON.parse(words)) } } }, ...more };
   runInNewContext(/<script>([\s\S]*)<\/script><\/body>/.exec(html)![1]!, world);
   return { inside, frame, out, document, navigator, hear: (data: unknown, source: unknown = inside) => hear({ data, source }), world };
 }
@@ -42,6 +42,28 @@ it("hands on what the frame says and nobody else, with whether the person touche
   expect(out.map(({ by }) => by)).toEqual([false, false, true]);
   world.tell({ filament: "look" });
   expect(inside.postMessage).toHaveBeenCalledWith({ filament: "look" }, "*");
+});
+
+it("hands Android a file's name and then its bytes, one file after another", async () => {
+  const heard: unknown[] = [];
+  const fetch = jest.fn(async (url: string) => (url.endsWith("/gone") ? { ok: false } : { ok: true, blob: async () => new Blob(["of the page"]) }));
+  const { hear, document, frame, navigator } = wrapper(artifactIn(AT, "Launch", looks).html, false, {
+    filamentPhone: { postMessage: (said: unknown) => heard.push(typeof said === "string" ? JSON.parse(said) : Buffer.from(said as ArrayBuffer).toString()) },
+    Blob, fetch, location: { origin: "https://192.168.1.20:20344" },
+  });
+  const save = async (what: object) => {
+    hear({ kind: "save", ...what });
+    await new Promise((done) => setTimeout(done, 20));
+    return heard.splice(0);
+  };
+  expect(await save({ name: "a.csv", file: new Blob(["1,2"]) })).toEqual([]);
+  navigator.userActivation.isActive = true;
+  document.activeElement = frame;
+  expect(await save({ name: "a.csv", file: new Blob(["1,2"]) })).toEqual([{ file: "a.csv" }, "1,2"]);
+  expect(await save({ name: "", url: AT + "b.zip" })).toEqual([{ file: "file" }, "of the page"]);
+  expect(await save({ name: "c", url: AT + "gone" })).toEqual([{ file: "" }]);
+  expect(await save({ name: "c", url: "https://elsewhere.example/c" })).toEqual([]);
+  expect(fetch).toHaveBeenCalledTimes(2);
 });
 
 /** What runs in an artifact's own page before its code, in a page that has links, and what it hands to the page around it. */

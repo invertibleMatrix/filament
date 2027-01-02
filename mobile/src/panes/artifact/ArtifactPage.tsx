@@ -70,7 +70,7 @@ export function ArtifactPage({ machine, name, made }: { machine: string; name: s
   const [keeps, setKeeps] = useState(false);
   const keep = async () => {
     setKeeps(true);
-    await asks.file(machine, name, old?.v).then(share).catch((why: Error) => say(why.message));
+    await asks.file(machine, name, old?.v).then((file) => share(file, say)).catch((why: Error) => say(why.message));
     setKeeps(false);
   };
   const items = (): MenuItem[] => [

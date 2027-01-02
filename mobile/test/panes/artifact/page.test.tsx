@@ -221,13 +221,13 @@ it("hands over a file of it, or says why there is none", async () => {
   await show();
   await opens("pc", "launch-week");
   await press(screen, "Save or share");
-  expect(share).toHaveBeenCalledWith({ uri: "file:///cache/1", name: "launch-week.html" });
+  expect(share).toHaveBeenCalledWith({ uri: "file:///cache/1", name: "launch-week.html" }, expect.any(Function));
   made.file.mockRejectedValueOnce(new Error("The phone has no room for it."));
   await press(screen, "Save or share");
   expect(toast()!.getByText("The phone has no room for it.")).toBeTruthy();
   // And one its own page made.
   await does("onFile", { file: "file:///cache/table.csv" });
-  expect(share).toHaveBeenLastCalledWith({ uri: "file:///cache/table.csv" });
+  expect(share).toHaveBeenLastCalledWith({ uri: "file:///cache/table.csv" }, expect.any(Function));
 });
 
 it("asks for a change in the chat that made it, before what stood in its box", async () => {
@@ -307,9 +307,9 @@ describe("a drawing", () => {
     expect(screen.getByRole("header", { name: "Difficulty curve" })).toBeTruthy();
     expect(has("Drawing · Touch controls")).toBe(true);
     await press(screen, "Save or share");
-    expect(share).toHaveBeenLastCalledWith({ text: expect.stringMatching(/^<!doctype html>/i), name: "difficulty_curve.html" });
+    expect(share).toHaveBeenLastCalledWith({ text: expect.stringMatching(/^<!doctype html>/i), name: "difficulty_curve.html" }, expect.any(Function));
     await press(await more(), /^Save or share as SVG/);
-    expect(share).toHaveBeenLastCalledWith({ text: expect.stringMatching(/^(<\?xml[^>]*>\s*)?<svg/), name: "difficulty_curve.svg" });
+    expect(share).toHaveBeenLastCalledWith({ text: expect.stringMatching(/^(<\?xml[^>]*>\s*)?<svg/), name: "difficulty_curve.svg" }, expect.any(Function));
   });
 
   it("is drawn again where the phone let it go, and not one that ends as soon as it is drawn", async () => {

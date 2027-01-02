@@ -42,7 +42,7 @@ export function DrawingPage({ made: { place, turn, piece }, title }: { made: Whe
   };
   const keep = (as: "html" | "svg") => {
     const text = as === "svg" ? svgFile(now.code!, drawingLook(looks)) : drawingFile(now.code!, name, looks);
-    if (text) void share({ text, name: fileNameOf(title, as) }).catch(() => say("It could not be handed over"));
+    if (text) void share({ text, name: fileNameOf(title, as) }, say).catch(() => say("It could not be handed over"));
   };
   const svg = now.code !== null && !!svgFile(now.code, drawingLook(looks));
   return (

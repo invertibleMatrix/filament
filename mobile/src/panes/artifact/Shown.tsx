@@ -78,7 +78,7 @@ export function Shown({ thing, machine, title, sub, icon, tone, page, why, items
     else if (onAsk) onAsk(one.ask);
     else say("This phone only looks here");
   };
-  const handed = (file: string) => void (file ? share({ uri: file }) : Promise.reject(new Error())).catch(() => say("The file it made could not be handed over"));
+  const handed = (file: string) => void (file ? share({ uri: file }, say) : Promise.reject(new Error())).catch(() => say("The file it made could not be handed over"));
   const not = why || (now.late && !now.here ? "It did not open." : "");
   const failed = failureLine(title, now.failed, { thing, own: page?.from });
   return (

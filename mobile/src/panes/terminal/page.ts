@@ -3,6 +3,7 @@
 // `PageSaid` from it. Nobody types in the page: the phone's keyboard is over it (../keyboard/Typing.tsx).
 import type { Page } from "../../../modules/filament-transport";
 import type { Line } from "../../wire/line";
+import { EARS } from "../ears";
 import { dark as darkColors, light as lightColors } from "../../look/colors";
 
 export type Told =
@@ -64,9 +65,9 @@ const LEAST = { cols: 20, rows: 4 };
 const REST_MS = 140;
 const HOLD_MS = 450;
 
-const SCRIPT = `(function(){
+const SCRIPT = `(function(){${EARS}
 var box=document.getElementById("box"),pick=document.getElementById("pick"),letters=${LETTERS.first},mine=false,theirs=null,sent="",mute=0,modes="",ends=false;
-function say(m){webkit.messageHandlers.filament.postMessage(JSON.stringify(m))}
+function say(m){ears.postMessage(JSON.stringify(m))}
 var term=new Terminal({fontFamily:"ui-monospace, Menlo, monospace",fontSize:letters,scrollback:4000,theme:LOOK,cursorBlink:false,cursorInactiveStyle:"block"});
 term.open(box);
 // The phone's own keyboard is over the page: nothing in here may call up the web view's.

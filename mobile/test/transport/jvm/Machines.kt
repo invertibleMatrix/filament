@@ -17,6 +17,9 @@ internal class Host(script: String) : AutoCloseable {
   private val process = ProcessBuilder("node", "test/transport/$script").redirectError(ProcessBuilder.Redirect.INHERIT).start()
   val said = JSONObject(process.inputStream.bufferedReader().readLine() ?: throw AssertionError("$script did not start"))
   val origin: String = said.getString("origin")
+  /** Its home's door, and where it shows what its agents made. */
+  val line: String get() = said.getString("line")
+  val pages: String get() = said.getString("pages")
   fun tell(what: String): String = URI(said.getString("told") + what).toURL().readText()
   fun count(what: String) = JSONObject(tell("/counts")).optInt(what)
   override fun close() {
@@ -61,6 +64,7 @@ internal class Phone(private val files: File) {
   fun get(machine: Machine, path: String, file: Boolean = false) = ask(machine, Ask(machine.origins[0], "GET", path, file = file))
   fun post(machine: Machine, path: String, body: String? = null, headers: Map<String, String> = emptyMap()) =
     ask(machine, Ask(machine.origins[0], "POST", path, headers, body))
+  fun page(machine: Machine, page: String, from: String = machine.origins[0]) = wait<Shown> { id, done -> transport.page(id, machine.id, from, page, done) }
   fun next(): Map<String, Any?> = heard.poll(20, TimeUnit.SECONDS) ?: throw AssertionError("Nothing was heard")
 }
 

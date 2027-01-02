@@ -5,6 +5,7 @@ import type { Page } from "../../../modules/filament-transport";
 import { ART_DOMAIN, isArtifactName, lookName, passless } from "../../../../src/ui/harness/lib/artifacts.js";
 import { askText } from "../../../../src/ui/harness/lib/frame-ask.js";
 import { failureOf, frameDoc, HEIGHT_MAX, htmlFile, linkOf, lookFrom, type Failure, type Look } from "../../../../src/ui/harness/lib/visuals.js";
+import { EARS } from "../ears";
 import { dark as darkColors, light as lightColors } from "../../look/colors";
 
 /** How the app looks: a page an agent made is drawn so too. */
@@ -12,10 +13,13 @@ export type Looks = { dark: boolean; still: boolean };
 
 const attr = (words: string) => words.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 /** It hands on what its frame says, with whether the person touched it just now, and says to it what the app does. A link the web view stopped comes by it too: a page can press one of its own. */
-const SCRIPT = `var f=document.querySelector("iframe");
+const SCRIPT = `${EARS}var f=document.querySelector("iframe");
 function by(){return document.activeElement===f&&!!(navigator.userActivation&&navigator.userActivation.isActive)}
-function say(m){try{webkit.messageHandlers.filament.postMessage(JSON.stringify({by:by(),says:m}))}catch(x){}}
+function say(m){try{ears.postMessage(JSON.stringify({by:by(),says:m}))}catch(x){}}
+function bring(u,n){fetch(u).then(function(r){if(!r.ok)throw 0;return r.blob()}).then(function(b){return give(b,n)}).catch(function(){give(null,"")})}
+function give(b,n){if(!b)return ears.postMessage(JSON.stringify({file:""}));return b.arrayBuffer().then(function(a){ears.postMessage(JSON.stringify({file:n}));ears.postMessage(a)})}
 function save(m){var made=m.file instanceof Blob;if(!by()||!(made||String(m.url).indexOf(location.origin+"/")===0))return;
+var n=String(m.name||"")||"file";if(typeof filamentPhone!=="undefined")return made?give(m.file,n):bring(m.url,n);
 var a=document.createElement("a");a.href=made?URL.createObjectURL(m.file):m.url;a.download=String(m.name||"");document.body.appendChild(a);a.click();a.remove();
 if(made)setTimeout(function(){URL.revokeObjectURL(a.href)},60000)}
 addEventListener("message",function(e){var m=e.data;if(e.source!==f.contentWindow||!m||typeof m!=="object")return;if(m.kind==="save")return save(m);

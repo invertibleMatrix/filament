@@ -45,6 +45,75 @@ class TransportTest {
     assertEquals("invalid", why { phone.transport.keep(machine.id, emptyList(), null) })
   }
 
+  @Test fun `a machine is reached from anywhere at its home's door`() {
+    for (wrong in listOf("line://81.2.69.1", "line://81.2.69.1:0", "line://81.2.69.1:70000", "line://81.2.69.1:443/path", "line:")) {
+      assertEquals(wrong, "invalid", why { phone.transport.keep(machine.id, listOf(wrong), null) })
+    }
+    assertEquals(3, phone.transport.keep(machine.id, listOf(host.origin, host.line, "line://home.example:20350"), null).origins.size)
+    fun far(path: String, body: String? = null, file: Boolean = false) = phone.ask(machine, Ask(host.line, if (body == null) "GET" else "POST", path, body = body, file = file))
+    repeat(5) { assertEquals(200, far("/api/echo").status) }
+    assertEquals("One connection, kept", 1, host.count("lines"))
+    assertEquals(6_000_000, far("/api/large?bytes=12000000").body.length)
+    assertEquals(70_000L, far("/api/picture", file = true).file!!.length())
+    val long = "x".repeat(3_000_000)
+    assertTrue(long in far("/api/echo", "\"$long\"").body)
+    phone.transport.connect("far", machine.id, host.line, "/api/runs/socket")
+    assertEquals(true, phone.next()["open"])
+    phone.transport.send("far", "hello from away")
+    assertEquals("hello from away", phone.next()["text"])
+    // The phone slept: the ports here are others, and what was open goes on.
+    phone.transport.refresh()
+    assertEquals(200, far("/api/echo").status)
+    phone.transport.send("far", "still there")
+    assertEquals("still there", phone.next()["text"])
+  }
+
+  @Test fun `a home that knows the phone no more, or is not there, answers nothing`() {
+    phone.transport.keep(machine.id, listOf(host.line, "line://127.0.0.1:9"), null)
+    assertEquals("unreachable", why { phone.ask(machine, Ask("line://127.0.0.1:9", "GET", "/api/echo")) })
+    host.tell("/revoke")
+    assertEquals("unreachable", why { phone.ask(machine, Ask(host.line, "GET", "/api/echo")) })
+    assertEquals(0, host.count("/api/echo"))
+  }
+
+  @Test fun `a page is shown at its own address, with a pass and no token`() {
+    for (path in listOf("/launch-week/", "/launch-week/_filament/v/2/")) {
+      val (url, status) = phone.page(machine, host.pages + path)
+      assertEquals(302, status)
+      assertEquals(host.pages + path.replace("/launch-week", "/launch-week/~cGFzcw.c2lnbmVk"), url.toString())
+    }
+    val port = java.net.URI(host.pages).port
+    assertEquals("The web view holds it to the machine's pin", phone.transport.machines()[0].first.pin, Pages.pin("127.0.0.1", port))
+    assertNull(Pages.pin("127.0.0.1", port + 1))
+    val asked = host.count("pages")
+    for (wrong in listOf("https://localhost:$port/launch-week/", "https://elsewhere.example/launch-week/", "http://127.0.0.1:$port/launch-week/", "https://me:pass@127.0.0.1:$port/x/", "line://127.0.0.1:$port/x/", "")) {
+      assertEquals(wrong, "invalid", why { phone.page(machine, wrong) })
+    }
+    assertEquals("The token went nowhere else", asked, host.count("pages"))
+  }
+
+  @Test fun `a page is shown from anywhere at a port of its own`() {
+    phone.transport.keep(machine.id, listOf(host.line), null)
+    val first = phone.page(machine, "https://127.0.0.1:1/launch-week/", host.line).url!!
+    assertEquals("https://127.0.0.1:${first.port}/launch-week/~cGFzcw.c2lnbmVk/", first.toString())
+    assertEquals(phone.transport.machines()[0].first.pin, Pages.pin("127.0.0.1", first.port))
+    // Asked for again after the phone slept, it is still shown there: what it shows goes on asking at that port.
+    phone.transport.refresh()
+    assertEquals(first.port, phone.page(machine, "https://127.0.0.1:1/other/", host.line).url!!.port)
+    assertEquals(200, phone.ask(machine, Ask(host.line, "GET", "/api/echo")).status)
+  }
+
+  @Test fun `a machine that is another, or knows the phone no more, shows no page`() {
+    phone.page(machine, host.pages + "/launch-week/")
+    host.tell("/revoke")
+    assertEquals(Shown(null, 403), phone.page(machine, host.pages + "/launch-week/"))
+    val asked = host.count("pages")
+    host.tell("/new-key")
+    phone.transport.refresh()
+    assertEquals("trust", why { phone.page(machine, host.pages + "/launch-week/") })
+    assertEquals(asked, host.count("pages"))
+  }
+
   @Test fun `no answer takes a pairing away`() {
     for (path in listOf("/api/say?status=200&body=garbage", "/api/say?status=200&body=%FF%FE", "/api/say?status=401", "/api/say?status=403", "/api/say?status=500")) phone.get(machine, path)
     assertEquals("cut", why { phone.get(machine, "/api/half") })

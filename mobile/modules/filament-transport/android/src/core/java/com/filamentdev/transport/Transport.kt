@@ -20,6 +20,7 @@ import okhttp3.Dispatcher
 import okhttp3.EventListener
 import okhttp3.Headers.Companion.toHeaders
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -49,6 +50,8 @@ private const val KEPT_S = 55L
 private const val CONNECT_S = 8L
 private const val UPGRADE_S = 12L
 private const val PAIR_MS = 20_000L
+/** What the name of a port here ends with that leads to where a machine shows what its agents made. */
+private const val PAGES = " pages"
 
 /** Where a machine is met for the first time: `print` is its certificate's, which an address on the tailnet does without. */
 internal data class Target(val origin: String, val print: String?)
@@ -63,6 +66,8 @@ internal data class Ask(
 internal data class Reply(val status: Int, val headers: Map<String, String>, val body: String, val file: File? = null)
 /** A pairing's end: the machine, or the refusal in the machine's own words. */
 internal data class Paired(val machine: Machine?, val refused: Reply?)
+/** Where a page is shown from; `url` null where the machine gave it no address, and answered with `status`. */
+internal data class Shown(val url: HttpUrl?, val status: Int)
 
 /** Whether a request may have been heard: from its first byte on. One tried again over a new connection was one that changes nothing. */
 private class Sent { @Volatile var any = false }
@@ -189,6 +194,8 @@ internal class Transport(private val book: Book, private val files: File, privat
   /** The pinned connections, by the certificate each was paired with. */
   private val lines = HashMap<String, Line>()
   private val going = ConcurrentHashMap<String, Going>()
+  /** The ports here that lead to machines from anywhere, by the pairing and the address each is for. */
+  private val gates = HashMap<String, Gate>()
   @Volatile private var closed = false
 
   private fun line(pin: Pin) = synchronized(lines) {
@@ -215,13 +222,37 @@ internal class Transport(private val book: Book, private val files: File, privat
   private fun client(origin: HttpUrl, pin: Pin?) =
     if (origin.vouched) open else line(pin ?: throw Fault("invalid", "That address needs a certificate's fingerprint")).client
 
-  /** What is asked of a machine, with its token on it. */
-  private fun signed(machine: Machine, at: String, path: String, headers: Map<String, String>): Pair<OkHttpClient, Request.Builder> {
-    val origin = originOf(at)
+  /**
+   * Where a machine's address is asked: there, or at a port here where that is its home's, from anywhere. `pages`: where
+   * it shows what its agents made, which has a port of its own.
+   */
+  private fun reached(machine: Machine, at: String, token: String, pages: Boolean = false): HttpUrl {
+    val home = lineTo(at) ?: return originOf(at)
+    val name = "${machine.device} $at${if (pages) PAGES else ""}"
+    return synchronized(gates) { gates[name]?.takeIf { it.stands } ?: Gate(home, token, pages).also { gates[name] = it } }.origin
+  }
+
+  private fun shutGates(which: (String) -> Boolean = { true }) = synchronized(gates) {
+    gates.keys.filter(which).forEach { gates.remove(it)!!.close() }
+  }
+
+  /** A machine's token, to be sent to one of its own addresses. */
+  private fun tokenFor(machine: Machine, at: String): String {
     if (at !in machine.origins) throw Fault("invalid", "That is not where the machine answers")
+    return book.token(machine) ?: throw Fault("locked", "The phone cannot open this machine's token")
+  }
+
+  private fun urlOf(origin: HttpUrl, path: String): HttpUrl {
     val url = if (path.startsWith("/")) origin.newBuilder(path)?.build() else null
     if (url == null || url.host != origin.host || url.port != origin.port || !url.isHttps) throw Fault("invalid", "That is no path")
-    val token = book.token(machine) ?: throw Fault("locked", "The phone cannot open this machine's token")
+    return url
+  }
+
+  /** What is asked of a machine, with its token on it. */
+  private fun signed(machine: Machine, at: String, path: String, headers: Map<String, String>): Pair<OkHttpClient, Request.Builder> {
+    val token = tokenFor(machine, at)
+    val origin = reached(machine, at, token)
+    val url = urlOf(origin, path)
     val request = try {
       Request.Builder().url(url).headers(headers.toHeaders()).header("Authorization", "Bearer $token")
     } catch (e: IllegalArgumentException) {
@@ -380,7 +411,7 @@ internal class Transport(private val book: Book, private val files: File, privat
   fun keep(id: String, origins: List<String>, print: String?): Machine {
     val said = print?.let(::pinOf)
     if (origins.isEmpty()) throw Fault("invalid", "A machine answers somewhere")
-    val named = origins.all { originOf(it).vouched }
+    val named = origins.all { lineTo(it) == null && originOf(it).vouched }
     return book.change(id) {
       val pin = said?.takeIf { new -> new.cert != it.pin?.cert } ?: it.pin
       if (!named && pin == null) throw Fault("invalid", "An address on a network needs a certificate's fingerprint")
@@ -394,6 +425,7 @@ internal class Transport(private val book: Book, private val files: File, privat
     book.drop(id)
     going.values.filter { it.machine == id }.forEach { it.stop() }
     synchronized(lines) { machine.pin?.let { lines.remove(it.cert) } }
+    shutGates { it.startsWith("${machine.device} ") }
     folder(id).deleteRecursively()
   }
 
@@ -407,6 +439,30 @@ internal class Transport(private val book: Book, private val files: File, privat
     go(id, machine, client, request, ask.limit, done) { response ->
       if (ask.head && response.isSuccessful) Reply(response.code, said(response), "")
       else if (ask.file && response.isSuccessful) saved(response, File(folder(machine), ask.path.encodeUtf8().sha256().hex())) else text(response)
+    }
+  }
+
+  /**
+   * Where a page its agents made is shown from: `page`, its address as the machine gives it on that way, with a pass in
+   * it that opens it alone for some hours. Who answers there is held to the machine's pin from then on.
+   */
+  fun page(id: String, machine: String, at: String, page: String, done: (Result<Shown>) -> Unit) = asked(done) {
+    val its = book.get(machine)
+    val token = tokenFor(its, at)
+    val said = page.toHttpUrlOrNull() ?: throw Fault("invalid", "That is no page's address")
+    val far = lineTo(at) != null
+    val from = if (far) reached(its, at, token, pages = true) else originOf(said.newBuilder("/")!!.username("").password("").build().toString())
+    if (!far && (from.host != originOf(at).host || said.username != "" || said.password != "")) throw Fault("invalid", "That page is another machine's")
+    val request = Request.Builder().url(urlOf(from, said.encodedPath)).header("Authorization", "Bearer $token")
+    go(id, machine, client(from, its.pin), request, PAIR_MS, { end: Result<Shown> ->
+      // A port here that leads nowhere any more is made anew the next time.
+      if ((end.exceptionOrNull() as? Fault)?.reason == "unreachable") shutGates { it == "${its.device} $at$PAGES" }
+      done(end)
+    }) { response ->
+      if (response.code != 302) return@go Shown(null, response.code)
+      val led = response.header("location")?.takeIf { "/~" in it }?.let { urlOf(from, it) } ?: throw Fault("cut", "The answer could not be read")
+      Pages.expect(from, if (from.vouched) null else its.pin?.let { pinOf(it.cert) })
+      Shown(led, response.code)
     }
   }
 
@@ -426,7 +482,16 @@ internal class Transport(private val book: Book, private val files: File, privat
           mine.opened = true
           if (going[id] === mine) heard(mapOf("id" to id, "open" to true))
         }
-        override fun onMessage(webSocket: WebSocket, text: String) { if (going[id] === mine) heard(mapOf("id" to id, "text" to text)) }
+        private var framed = 0L
+        override fun onMessage(webSocket: WebSocket, text: String) {
+          if (going[id] !== mine) return
+          if (!Casts.shared.take(text)) return heard(mapOf("id" to id, "text" to text))
+          // The line is there, though the app is shown none of it.
+          val now = System.nanoTime()
+          if (framed != 0L && now - framed < 1_000_000_000) return
+          framed = now
+          heard(mapOf("id" to id, "frames" to true))
+        }
         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(1000, null) }
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = end("closed")
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = when {
@@ -449,12 +514,20 @@ internal class Transport(private val book: Book, private val files: File, privat
   /** Stops a call, or closes a socket. */
   fun cancel(id: String) { going[id]?.stop() }
 
-  /** Lets go of the connections kept for the next call: the phone slept or went to another network, and they may lead nowhere. */
-  fun refresh() = open.connectionPool.evictAll()
+  /**
+   * Lets go of the connections kept for the next call, and of the ports here: the phone slept or went to another network,
+   * and they may lead nowhere. A port a page is shown from stays: it goes on asking there, by connections anew.
+   */
+  fun refresh() {
+    shutGates { !it.endsWith(PAGES) }
+    synchronized(gates) { gates.values.forEach { it.cut() } }
+    open.connectionPool.evictAll()
+  }
 
   fun close() {
     closed = true
     going.values.forEach { it.stop() }
+    shutGates()
   }
 
   private inline fun <T> asked(noinline done: (Result<T>) -> Unit, start: () -> Unit) = try {

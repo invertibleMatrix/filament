@@ -113,6 +113,13 @@ export type Notes = {
   addListener(name: "note", listener: () => void): { remove(): void };
 };
 
+export type Hands = {
+  /** A copy of it in the phone's Downloads, by its address there; null where an older phone lets no app put one. */
+  keepFile(file: string): Promise<string | null>;
+  /** Opens the phone's own choice of who is given it. `content`: its address as another app may read it. */
+  sendFile(content: string, name: string): Promise<void>;
+};
+
 /**
  * What is shown in the web view: a page of the app's own, `html`, with one frame in it for what an agent made. `from`:
  * the origin that is shown from, "" where the page holds it itself; `own`: its path there with no pass; `inside`: what runs
@@ -145,7 +152,9 @@ export type CastProps = Omit<ViewProps, "ref"> & {
   onLost: Heard<{ why: "broke" | "cut" }>;
 };
 
-const native = requireOptionalNativeModule<Transport & Notes & { folder: string | null; notes?: boolean }>("FilamentTransport");
+const native = requireOptionalNativeModule<Transport & Notes & Hands & { folder: string | null; notes?: boolean }>("FilamentTransport");
+/** A file of the app's given to the person, on Android: there the phone's own sheet keeps none. */
+export const hands: Hands | null = native?.keepFile ? native : null;
 /** Null in a browser, which has no such connection. */
 export const transport: Transport | null = native;
 /** Null where the phone cannot be told so. */

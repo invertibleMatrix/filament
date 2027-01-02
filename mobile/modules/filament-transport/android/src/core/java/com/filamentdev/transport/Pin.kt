@@ -6,7 +6,13 @@ import javax.net.ssl.X509TrustManager
 import okio.ByteString.Companion.toByteString
 
 /** Who a machine is on a network: the certificate it said it has as it was paired, and that certificate's own key. SHA-256 each, in hex. */
-internal data class Pin(val cert: String, val key: String?)
+internal data class Pin(val cert: String, val key: String?) {
+  /** The pin with the key of a certificate that is the machine's; null where it is another's. */
+  fun seen(leaf: X509Certificate): Pin? {
+    val its = leaf.publicKey.encoded.toByteString().sha256().hex()
+    return Pin(cert, its).takeIf { if (key != null) its == key else leaf.encoded.toByteString().sha256().hex() == cert }
+  }
+}
 
 /** A fingerprint as a person or a machine writes it: with colons or spaces, in either case. */
 internal fun printOf(text: String): String {
@@ -27,10 +33,7 @@ internal class PinnedTrust(pin: Pin, private val learned: (Pin) -> Unit) : X509T
 
   override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
     val leaf = chain.firstOrNull() ?: throw CertificateException("No certificate")
-    val key = leaf.publicKey.encoded.toByteString().sha256().hex()
-    val known = pin
-    if (if (known.key != null) key != known.key else leaf.encoded.toByteString().sha256().hex() != known.cert) throw CertificateException("Another machine's certificate")
-    pin = Pin(known.cert, key)
+    pin = pin.seen(leaf) ?: throw CertificateException("Another machine's certificate")
     learned(pin)
   }
 
