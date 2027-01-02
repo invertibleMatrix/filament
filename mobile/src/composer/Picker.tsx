@@ -1,7 +1,7 @@
 // The desktop's model picker (composer/model.js): who offers models on the left, what they offer on the right, one line to
 // search it all. What is offered, in which order and by which words it is found are the shared rules' (lib/model-picks.js).
 import { useMemo, useState, type ReactNode } from "react";
-import { StyleSheet, View } from "react-native";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { glanceOf } from "../../../src/ui/lib/accounts.js";
 import { familyName, prettyModel } from "../../../src/ui/harness/lib/families.js";
 import { CUSTOM_SOURCE, ORCH_SOURCE, familyFacts, familyOn, orchestratorFacts, type PickTab } from "../../../src/ui/harness/lib/model-picks.js";
@@ -33,6 +33,7 @@ export function Picker({ words: first = "", picks, book, family, card = null, mi
   onModel: (family: Family) => void; onCard?: (card: Card) => void; onDefault?: () => void; onDone?: () => void;
 }) {
   const c = useColors();
+  const letters = Math.max(1, Math.min(useWindowDimensions().fontScale, LARGEST));
   const { close } = useSheet();
   const [picked, setPicked] = useState("");
   const [asked, setAsked] = useState(first);
@@ -70,9 +71,9 @@ export function Picker({ words: first = "", picks, book, family, card = null, mi
           <Rows key={`? ${words}`} lines={lines} row={row} style={styles.found} empty={`No model matches “${words}”.`} />
         ) : (
           <>
-            <SheetScroll key="sources" pad={false} style={[styles.sources, { borderRightColor: c.hair }]} inside={styles.side}>
+            <SheetScroll key="sources" pad={false} style={[styles.sources, { width: 152 * letters, borderRightColor: c.hair }]} inside={styles.side}>
               {tabs.map((one) => <From key={one.key} tab={one} account={book.accounts.find(({ upstream }) => upstream === one.key)?.account} on={one === tab} onPress={() => setPicked(one.key)} />)}
-              {tabs.length && onDefault ? <Press onPress={done(onDefault)} style={styles.from}><Icon name="rotateCcw" size={16} color={c.l2} /><Words size={13.5} weight={500} tone="l2" line={17} style={styles.fill}>Use the default</Words></Press> : null}
+              {tabs.length && onDefault ? <Press onPress={done(onDefault)} style={styles.from}><Icon name="rotateCcw" size={16} color={c.l2} /><Words size={13.5} weight={500} tone="l2" line={17} maxFontSizeMultiplier={LARGEST} style={styles.fill}>Use the default</Words></Press> : null}
             </SheetScroll>
             <Rows
               key={tab?.key} lines={lines} row={row} style={styles.offers} at={lines.findIndex((line) => "item" in line && (line.item.id ? line.item.id === family?.id && line.tab.key === family?.upstream : line.item.tag === card?.tag))}
@@ -99,6 +100,8 @@ function Rows({ lines, row, style, at = -1, over = "", empty }: { lines: readonl
   );
 }
 
+/** How large the letters of its sources grow, and their column with them: a word of it breaks nowhere, and the models keep their half. */
+const LARGEST = 1.25;
 const FADED = "rgba(255,255,255,0.82)";
 
 /** One who offers models, with how its plan stands where it has one. */
@@ -111,8 +114,8 @@ function From({ tab: { name, kind, on: runs, chip, machine }, account, on, onPre
     <Press label={sub ? `${name}, ${sub}` : name} state={{ selected: on }} onPress={onPress} style={[styles.from, on ? { backgroundColor: c.blue } : null]}>
       {runs ? <Tile maker={makerOf(runs)} size={18} /> : <Icon name={kind === "orchestrators" ? "crown" : kind === "custom" ? "bot" : kind === "machine" ? "laptop" : "cable"} size={17} color={on ? "#fff" : c.purple} />}
       <View style={styles.fill}>
-        <Words size={14} weight={500} line={17} numberOfLines={2} color={on ? "#fff" : undefined}>{name}</Words>
-        {sub ? <Words size={11.5} weight={500} tone={tone} numberOfLines={1} color={on ? FADED : undefined}>{sub}</Words> : null}
+        <Words size={14} weight={500} line={17} numberOfLines={2} maxFontSizeMultiplier={LARGEST} color={on ? "#fff" : undefined}>{name}</Words>
+        {sub ? <Words size={11.5} weight={500} tone={tone} numberOfLines={1} maxFontSizeMultiplier={LARGEST} color={on ? FADED : undefined}>{sub}</Words> : null}
       </View>
     </Press>
   );
@@ -138,7 +141,7 @@ const styles = StyleSheet.create({
   rows: { flexGrow: 1, flexBasis: 0, minWidth: 0 },
   pick: { flex: 1, minHeight: 0, flexDirection: "row", borderTopWidth: 1 },
   none: { padding: 14 },
-  sources: { width: 152, flexGrow: 0, flexShrink: 0, borderRightWidth: 1 },
+  sources: { flexGrow: 0, flexShrink: 0, borderRightWidth: 1 },
   side: { paddingVertical: 8, paddingHorizontal: 6 },
   offers: { paddingVertical: 8, paddingHorizontal: 7 },
   found: { paddingVertical: 10, paddingHorizontal: 9 },

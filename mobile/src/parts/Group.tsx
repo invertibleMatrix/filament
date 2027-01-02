@@ -80,7 +80,7 @@ export function Segments<T extends string | number>({ options, value, onPick, la
         const on = option.id === value;
         return (
           <Press key={option.id} state={{ selected: on }} disabled={option.disabled} onPress={() => onPick(option.id)} lit="transparent" style={[styles.segment, option.disabled ? styles.off : null, on ? { backgroundColor: dark ? c.ctl2 : "#fff", boxShadow: "0 1px 3px rgba(0,0,0,0.2)" } : null]}>
-            <Words size={14.5} weight={600} tone={on ? "l1" : "l2"}>{option.label}</Words>
+            <Words size={14.5} weight={600} numberOfLines={1} maxFontSizeMultiplier={1.25} adjustsFontSizeToFit minimumFontScale={0.75} tone={on ? "l1" : "l2"}>{option.label}</Words>
           </Press>
         );
       })}
@@ -108,6 +108,7 @@ export function Field({ icon = "search", value, onChange, placeholder, autoFocus
         autoCorrect={false}
         autoCapitalize="none"
         returnKeyType="search"
+        maxFontSizeMultiplier={1.4}
         onSubmitEditing={onDone}
         style={[face(), styles.input, { color: c.l1 }]}
       />

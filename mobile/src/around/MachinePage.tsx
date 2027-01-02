@@ -263,7 +263,7 @@ function Remote({ machine }: { machine: Machine }) {
           <Well>
             {devices.map((one) => {
               const age = one.lastSeenAt ? sessionAge(new Date(one.lastSeenAt).toISOString()) : "";
-              return <Item key={one.id} lead={<Tile icon={one.kind === "app" ? "smartphone" : "monitor"} tone="gray" size={30} />} title={one.id === machine.device ? `${one.name} (this phone)` : String(one.name)} sub={may(one.scope)} value={age} />;
+              return <Item key={one.id} lead={<Tile icon={one.kind === "app" || one.id === machine.device ? "smartphone" : "monitor"} tone="gray" size={30} />} title={one.id === machine.device ? `${one.name} (this phone)` : String(one.name)} sub={may(one.scope)} value={age} />;
             })}
           </Well>
         </>

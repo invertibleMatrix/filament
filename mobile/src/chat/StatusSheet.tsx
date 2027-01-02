@@ -75,7 +75,7 @@ function Its({ chat }: { chat: OpenChat }) {
   const parts = partsOf(runs, now);
   return (
     <Sheet
-      title={lead || (elsewhere === null ? "Nothing runs now" : "Working")} sub={live && turn.startedAt ? `This turn, ${elapsed(now - turn.startedAt)} so far` : more || undefined}
+      title={lead || (elsewhere === null ? "Nothing runs now" : "Working")} sub={live && turn.startedAt ? `This turn, ${elapsed(now - turn.startedAt)} so far` : /\D/.test(more) ? more : undefined}
       end={live || alone ? <Button small icon="square" disabled={stopping} onPress={stop}>{stopping ? "Stopping…" : "Stop"}</Button> : undefined}
     >
       <SheetScroll>{parts.length ? parts : <Note>{!elsewhere ? "Nothing else runs for this chat now." : `Its turn runs in ${elsewhere}: what it does is shown there.`}</Note>}</SheetScroll>
