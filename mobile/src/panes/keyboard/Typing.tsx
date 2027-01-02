@@ -3,7 +3,7 @@
 // it has not.
 import * as Clipboard from "expo-clipboard";
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
-import { ScrollView, StyleSheet, TextInput, type TextInputInstance } from "react-native";
+import { Platform, ScrollView, StyleSheet, TextInput, type TextInputInstance } from "react-native";
 import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { Icon } from "../../look/Icon";
@@ -78,6 +78,8 @@ export function Typing({ writes, keys, field, kind, label, testID, always, onUp,
   return (
     <>
       <TextInput
+        // Android's keeps what an email or an address made of it, and a keyboard would take the password after one for plain words.
+        key={Platform.OS === "android" ? kind : "one"}
         ref={input}
         testID={testID}
         accessibilityLabel={label}

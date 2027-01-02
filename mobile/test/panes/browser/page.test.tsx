@@ -1,7 +1,7 @@
 // A chat's browser as the person works it from the phone: where it is, the page under the fingers, who has it, and the
 // keys they write with.
 import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
-import { StyleSheet } from "react-native";
+import { Platform, StyleSheet } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { createGestureController } from "react-native-gesture-handler/jest-utils";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -142,6 +142,15 @@ it("presses the page where the finger is, and writes what its field is given", a
   expect(told.filter(({ type }) => type !== "keyUp").map(({ key }) => key)).toEqual(["Backspace", "Tab"]);
   await field("password");
   expect(written().props.secureTextEntry).toBe(true);
+});
+
+it("writes a password in a field that was never an email's, where the phone would remember it", async () => {
+  await open();
+  await field("email");
+  const was = written();
+  await field("password");
+  expect(written().props.secureTextEntry).toBe(true);
+  expect(written() === was).toBe(Platform.OS !== "android");
 });
 
 it("writes on from what the page was told, whatever the keyboard keeps", async () => {
