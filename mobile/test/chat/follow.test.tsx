@@ -39,6 +39,12 @@ const chat = async ({ opens = true } = {}) => {
       return scrollToEnd.mock.calls.length ? "went" : "stayed";
     },
     wait: (ms: number) => { clock += ms; },
+    /** Nothing comes for a while; answers whether it went to its end then. For fake timers. */
+    still: () => {
+      scrollToEnd.mockClear();
+      jest.advanceTimersByTime(600);
+      return scrollToEnd.mock.calls.length ? "went" : "stayed";
+    },
     hold,
     take,
     away: () => away.get().on,
@@ -116,10 +122,35 @@ describe("a chat that is being written", () => {
     expect(page.grow()).toBe("went");
     // Where the person let go of it long before, it stays with them.
     page.room(300);
+    page.wait(3000);
     page.to(1200);
     page.wait(3000);
     expect(page.room(0)).toBe("stayed");
     expect(page.grow()).toBe("stayed");
+  });
+
+  it("stays with a card that comes over the composer, whatever the list makes of it", async () => {
+    jest.useFakeTimers({ doNotFake: ["Date"] });
+    const page = await chat();
+    page.room(300);
+    page.to(2100);
+    expect(page.away()).toBe(false);
+    expect(page.still()).toBe("went");
+    page.to(2500);
+    expect(page.grow(20)).toBe("went");
+    page.to(2520);
+    expect(page.still()).toBe("stayed");
+    // The list first, then the room.
+    page.wait(3000);
+    page.to(2000);
+    page.room(500);
+    expect(page.still()).toBe("went");
+    // Never under a finger.
+    page.to(2720);
+    page.room(600);
+    page.pull(-300);
+    expect(page.still()).toBe("stayed");
+    jest.useRealTimers();
   });
 
   it("comes back from past its end, where a keyboard went before it had come", async () => {
