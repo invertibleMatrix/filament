@@ -195,13 +195,13 @@
  * agent's own instructions where it takes some), whether to fork the session first (`fork`), and `record`, which lists
  * the compaction once the agent says it compacted and answers the row's id — the chat's compaction the session stands on
  * from then on. `onEvent` takes the compaction's events as the agent says them.
- * @typedef {AgentChat & { keep: string, fork: boolean, record: (facts: AgentOwnCompaction) => number,
+ * @typedef {AgentChat & { keep: string, fork: boolean, holdsRules?: boolean, record: (facts: AgentOwnCompaction) => number,
  *   signal?: AbortSignal | null, onEvent?: ((ev: any) => void) | null }} AgentOwnAsk
  */
 /**
  * How the agent's own compaction went, as it said it: its context's tokens before and after where it named them (0
  * where it did not), the time it took, what it spent, whether a fork keeps the session from before, whether it was
- * given what to keep (`instructed`: Codex's compaction takes no instructions), and the summary its context goes on
+ * given what to keep (`instructed`: Codex's compaction takes no instructions) and asked for a size (`sized`), and the summary its context goes on
  * from (`summary`), where it hands one over and its session held the whole chat: Filament's copy of the chat starts
  * from it then. Codex and Cursor hand none over. `kept`: the messages it kept whole outside that summary, by the ids
  * its own conversation gives them, in order, where it says it kept any (Claude keeps its newest answer): the newest
@@ -211,7 +211,7 @@
  * figure after counts its messages alone, its prompt and tools beside them (Claude's). `session`: the agent's session it
  * compacted, whose next turn alone counts what it held after it.
  * @typedef {{ tokensBefore: number, tokensAfter: number, ms: number, usage: AgentSummary["usage"], forked: boolean, instructed: boolean, summary?: string,
- *   kept?: string[], owes?: boolean, compactionId?: string, bare?: boolean, session?: string }} AgentOwnCompaction
+ *   kept?: string[], owes?: boolean, compactionId?: string, bare?: boolean, session?: string, sized?: boolean }} AgentOwnCompaction
  */
 /**
  * Where a coding agent's call to Filament's own tools stands (HarnessV3-ACP AC4-2, AC4-5): the agent's folder and

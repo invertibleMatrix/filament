@@ -19,8 +19,28 @@ export const CHAT_KEEPS = [
   "Filament keeps every message the user wrote too: list only those after the earlier summary, if there is one.",
   "The task graph, what is still open and where the work was in its files come back after the summary by themselves: name them where you need to, and do not list them.",
 ].join(" ");
+/**
+ * What a summary adds to the rules, so that a chat's record of them holds no spent request. Of new ones alone: asked to
+ * clear the old ones out too, a model dropped standing rules with them (tried on a real list of 177 on 01-02).
+ */
+const RULES_NEW = "A new rule is the user's word on how to work from then on. A request for one piece of work, an approval of it, a question, news or praise is none, so leave it out. Where you are not sure, write it.";
+/**
+ * How long a coding agent's own summary of a chat runs (the owner's of 01-02: "not exceed the summary over 15K tokens",
+ * "preferably around 10K"). Each summary is written from the one before it, and with no size named they grew to 60,000
+ * tokens, paid for again in every request after them.
+ */
+const SUMMARY_SIZE = [
+  "Write a summary of about 10,000 tokens in a long chat, and never more than 15,000, however long it has run.",
+  "An earlier summary is a source, not a text to copy: carry on what still holds and the work ahead may need — decisions with their reasons, limits that bind, figures measured, what took effort to find out — each said once and briefly, and let go of what finished work no longer needs, past its outcome.",
+  "Where the files or their history hold the detail, keep the point in a line and name where the rest is.",
+  "Use the room up to that size: a fact the next steps would have to find out again is worth more than a shorter summary.",
+].join(" ");
 /** Claude Code's added requests in a chat of Filament's. */
-export const SUMMARY_KEEPS_CHAT = `${SUMMARY_KEEPS} ${CHAT_KEEPS}`;
+export const SUMMARY_KEEPS_CHAT = `${SUMMARY_KEEPS} ${CHAT_KEEPS} ${RULES_NEW} ${SUMMARY_SIZE}`;
+/** A summary past this many tokens is too long, whatever it was asked: `SUMMARY_SIZE`, and room for a count that is an estimate. */
+export const LONG_SUMMARY_TOKENS = 20_000;
+/** So many too long in a row, and the agent's session gives way to a fresh one (app/sessions/instant-fold.js `outgrown`). */
+export const LONG_SUMMARIES = 3;
 
 /** Filament's full summaries return just the record a later model needs. */
 const sections = [

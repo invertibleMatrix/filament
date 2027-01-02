@@ -34,7 +34,7 @@ import { CHAT_SHAPE, HISTORY_SHAPE } from "../../core/summary.js";
 import { SummaryRefusal } from "../../core/failure.js";
 import { ASSUMED_WINDOW, POINTER_ACK, SUMMARY_ACK, compactionModelOf, compactionHead, heldStart, isPointer, turnsWeight, ownStart, ownStill, pendingRow, pointerLine, summaryGone, summaryStart, copyWindow, earlierOf, isInstantFold, earlierSummaries, summarize, summaryOfReply, summaryRequest, readMessages, summaryPieces, transcriptOf, transcriptTokens, transcriptWithin, summaryHead, usableWindow, spanWords, SUMMARY_SHAPE, SUMMARY_ESTIMATE_CEILING } from "./compaction.js";
 import { methodName } from "../../core/context-words.js";
-import { foldBudget, instantFold, summaryWindow } from "./instant-fold.js";
+import { foldBudget, instantFold, longInARow, summaryWindow } from "./instant-fold.js";
 import { backAfterSummary, fitAttachments, workedIn } from "./reattach.js";
 import { placeKeptIn } from "../../core/kept-marks.js";
 import { ownCompactionKey } from "../../core/pointer.js";
@@ -1192,10 +1192,11 @@ export function createCompactor({ memory, config, ops, log, subagents = null, ag
       // The turns its session held: a thread started from the copy after another's pointer holds that one's line alone.
       const start = ownStart(head, turns[0].n, upstream, facts.session);
       const about = ownAfter({ rows: compactions, upstream, said: facts.tokensAfter, share, bare: !!facts.bare });
+      const long = facts.summary ? longInARow({ rows: compactions, upstream, session: facts.session ?? null, summaries: [String(facts.summary)], asked: facts.sized === true }) : 0;
       const detail = {
         ...triggerKept(trigger), ...(facts.tokensBefore ? { before: facts.tokensBefore } : {}), ...(about ? { ...about, exact: false } : { exact: true }), model, ...(by ? { by } : {}), ...(upstream ? { upstream } : {}), how: "agent-own", ms: facts.ms,
         ...(facts.forked ? { forked: true } : {}), ...(keep && !facts.instructed ? { untold: true } : {}), ...(kept ? { kept } : {}), ...(pointer ? { pointer: true } : {}), ...(facts.compactionId ? { compactionId: facts.compactionId } : {}), ...(facts.session ? { session: facts.session } : {}),
-        ...(start.pointed ? { pointed: start.pointed } : {}), ...(facts.summary && short ? { short: true } : {}),
+        ...(start.pointed ? { pointed: start.pointed } : {}), ...(facts.summary && short ? { short: true } : {}), ...(long ? { long } : {}),
       };
       // One compaction is one row: the chat's row of it already, by the agent's own id for it, stands.
       const key = facts.compactionId ? ownCompactionKey({ method: "own", detail }) : null;

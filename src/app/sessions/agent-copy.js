@@ -21,7 +21,7 @@ import { rolloutOf } from "../../files/codex-home.js";
 import { readLines } from "../../services/memory/import/sink.js";
 import { ownAfter, sessionSince } from "./agent-line.js";
 import { activeCompactions, afterOwnCompaction, compactionHead, ofCopyAlone, ownStart, pointerLine, turnTranscript, windowFrom } from "./compaction.js";
-import { standsShort } from "./instant-fold.js";
+import { longInARow, standsShort } from "./instant-fold.js";
 import { personBlocksOf } from "./shapes.js";
 import { modelTurnsOf } from "./shapes.js";
 
@@ -116,15 +116,15 @@ export async function takeIn({ archive, at, upstream, ...source }) {
  * share of its context, for what its session held after it where no request in the turn counted that (`ownAfter`, where
  * its figure is `bare`). `session`: the agent's session it compacted, kept on the row: its next turn alone counts what
  * it held after it (`ownCounted`).
- * @param {{ archive: any, chainId: string, turnId: number, by: string, upstream?: string | null, model?: string | null, pointer?: boolean, share?: number | null, session?: string | null,
+ * @param {{ archive: any, chainId: string, turnId: number, by: string, upstream?: string | null, model?: string | null, pointer?: boolean, share?: number | null, session?: string | null, sized?: boolean,
  *   compacted: { summary: string, summaries?: readonly string[], cutAfter: string | null, earlier?: readonly string[], manual?: boolean, before?: number, after?: number, ms?: number, compactionId?: string, bare?: boolean, next?: { held: number, read: number } },
  *   blockAfter?: ((toTurn: number, cut: { during: number, cutAfter: string | null, by: string, pointer?: boolean, summaries?: readonly string[] }) => { text: string, files: readonly { shown: boolean }[], plan: boolean, graph?: boolean, tokens: number } | null) | null }} o
  * @returns {{ id: number, kept?: number } | null}
  */
-export function followOwnCompaction({ archive, chainId, turnId, by, upstream = null, model = null, pointer = false, share = null, session = null, compacted, blockAfter = null }) {
+export function followOwnCompaction({ archive, chainId, turnId, by, upstream = null, model = null, pointer = false, share = null, session = null, sized = false, compacted, blockAfter = null }) {
   const text = String(compacted?.summary || "").trim();
   const turn = text || pointer ? archive?.getTurn?.(turnId) : null;
-  const row = ownCompactionRow({ archive, chainId, during: Number(turn?.n) || 0, by, upstream, model, pointer, share, session, compacted, blockAfter });
+  const row = ownCompactionRow({ archive, chainId, during: Number(turn?.n) || 0, by, upstream, model, pointer, share, session, sized, compacted, blockAfter });
   if (!row) return null;
   const { kept, ...fields } = row;
   const key = fields.detail.compactionId ? ownCompactionKey({ method: "own", detail: fields.detail }) : null;
@@ -141,10 +141,11 @@ export function followOwnCompaction({ archive, chainId, turnId, by, upstream = n
  * What its session held after it (`detail.after`) is what the first request after it counted where one came in the turn
  * (`compacted.next`), the agent's own figure kept beside it (`agentAfter`); else about that figure (`exact` false,
  * `ownAfter`) until the next turn's first request counts it (`ownCounted`).
- * @param {{ archive: any, chainId: string, during: number, by: string, upstream?: string | null, model?: string | null, pointer?: boolean, share?: number | null, session?: string | null,
+ * `sized`: the agent was asked to keep its summary to a size (`longInARow`).
+ * @param {{ archive: any, chainId: string, during: number, by: string, upstream?: string | null, model?: string | null, pointer?: boolean, share?: number | null, session?: string | null, sized?: boolean,
  *   compacted: Parameters<typeof followOwnCompaction>[0]["compacted"], blockAfter?: Parameters<typeof followOwnCompaction>[0]["blockAfter"] }} o
  */
-export function ownCompactionRow({ archive, chainId, during, by, upstream = null, model = null, pointer = false, share = null, session = null, compacted, blockAfter = null }) {
+export function ownCompactionRow({ archive, chainId, during, by, upstream = null, model = null, pointer = false, share = null, session = null, sized = false, compacted, blockAfter = null }) {
   const summary = String(compacted?.summary || "").trim();
   if ((!summary && !pointer) || !(during >= 1)) return null;
   // Where the copy started: the head it stood on, of the compactions in force (`activeCompactions`: a preview no window
@@ -169,6 +170,7 @@ export function ownCompactionRow({ archive, chainId, during, by, upstream = null
   // The turns its session held: a thread started from the copy after another's pointer holds that one's line alone.
   const start = ownStart(head, 1, upstream, session);
   const text = summary || pointerLine({ by, from: start.pointed?.from ?? start.fromTurn, to: cut.during - 1, during: cut.during, cutKnown: cut.cutAfter != null });
+  const long = summary ? longInARow({ rows, upstream, session, summaries: compacted.summaries ?? [summary], asked: sized }) : 0;
   const next = Number(compacted.next?.held) > 0 ? /** @type {{ held: number, read: number }} */ (compacted.next) : null;
   const about = next ? null : ownAfter({ rows, upstream, said: after, share, bare: !!compacted.bare });
   const figure = next
@@ -181,6 +183,7 @@ export function ownCompactionRow({ archive, chainId, during, by, upstream = null
     ...(compacted.compactionId ? { compactionId: String(compacted.compactionId) } : {}), ...(session ? { session: String(session) } : {}),
     ...(start.pointed ? { pointed: start.pointed } : {}),
     ...(summary && standsShort(head, archive.metaOf?.(chainId, ["foldShort"])?.foldShort, upstream, session) ? { short: true } : {}),
+    ...(long ? { long } : {}),
   };
   return {
     fromTurn: start.fromTurn,

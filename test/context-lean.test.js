@@ -276,7 +276,7 @@ describe("after a coding agent's own compaction, through the app", () => {
       configure: (cfg, { dataDir }) => {
         laptop = pairedAgents(dataDir);
         cfg.upstreams = [
-          { id: "own", name: "own", type: "acp", acp: { command: NODE, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CALLS: join(root, "own-calls.jsonl"), FAKE_ACP_LOG: join(root, "own-prompts.jsonl"), FAKE_ACP_CLAUDE: "1", FAKE_ACP_COMPACT_HOOK: "1", FAKE_ACP_COMPACT_FORM: "update", FAKE_ACP_SUMMARY: summaryFile }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
+          { id: "own", name: "own", type: "acp", acp: { command: NODE, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CALLS: join(root, "own-calls.jsonl"), FAKE_ACP_LOG: join(root, "own-prompts.jsonl"), FAKE_ACP_CLAUDE: "1", FAKE_ACP_COMPACT_HOOK: "1", FAKE_ACP_COMPACT_FORM: "update", FAKE_ACP_SUMMARY: summaryFile, FAKE_ACP_OWN_COMPACT: "1" }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
           { id: "cx", name: "Codex", type: "codex", acp: { command: NODE, args: [join(FIXTURES, "fake-codex-app-server.mjs")], env: { FAKE_CODEX_CALLS: join(root, "cx.jsonl"), FAKE_CODEX_SEEN: join(root, "cx-seen.jsonl") }, cwdDefault: projDir, permissions: "allow-all" } },
           { id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true, pricing: { "m-1": { input: 1, output: 1, contextTokens: 200000 } } },
         ];
@@ -365,7 +365,73 @@ describe("after a coding agent's own compaction, through the app", () => {
     assert.ok(said[0].includes(JSON.stringify(WORK).slice(1, -1)), said[0]);
   });
 
-  test("a chat's summary is asked for the new rules alone; a side agent's, which nothing follows, for every one", () => {
+  // (the owner's of 01-02: a chat run for weeks began at 122,000 tokens after each compaction, its summary 60,000 of them)
+  test("Claude Code's summaries too long three times in a row: its next turn starts a fresh session that holds a part of the last, once", async () => {
+    const id = await open("own/fake-a");
+    const long = `1. Request: build the parser\n2. Key concepts: ${"what was found out and kept. ".repeat(4_000)}\n3. Next step: run the tests\n\n`;
+    const opened = () => callsIn(join(root, "own-calls.jsonl")).filter((c) => c.method === "session/new").length;
+    writeFileSync(summaryFile, long + summary(["Use tabs everywhere."]));
+    await say(id, "~compact one");
+    writeFileSync(summaryFile, long + summary([]));
+    await say(id, "~compact two");
+    const before = opened();
+    await say(id, "~compact three");
+    assert.equal(opened(), before, "the third is written in the same session");
+    rmSync(summaryFile, { force: true });
+    await say(id, "four, please");
+    assert.equal(opened(), before + 1, "a fresh session");
+    const prompt = callsIn(join(root, "own-prompts.jsonl")).map((p) => JSON.stringify(p)).findLast((p) => p.includes("four, please")) || "";
+    for (const part of ["1. Request: build the parser", "a part of this summary is left out", "3. Next step: run the tests", "Use tabs everywhere."]) assert.ok(prompt.includes(part), part);
+    assert.ok(prompt.length < 90_000, String(prompt.length));
+    await say(id, "five, please");
+    assert.equal(opened(), before + 1, "which goes on");
+  });
+
+  // (the review of 01-02: the turn sent again goes on in its own row, so each message after it started afresh once more)
+  test("the turn that wrote the third one fails and is sent again: one fresh session, which the next message goes on in", async () => {
+    const id = await open("own/fake-a");
+    const opened = () => callsIn(join(root, "own-calls.jsonl")).filter((c) => c.method === "session/new").length;
+    writeFileSync(summaryFile, `1. Request: build the parser\n2. Key concepts: ${"what was found out and kept. ".repeat(4_000)}`);
+    await say(id, "~compact one");
+    await say(id, "~compact two");
+    const send = (/** @type {string} */ content) => shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { content, stream: false } });
+    const before = opened();
+    assert.notEqual((await send("~compact ~failonce three")).status, 200);
+    rmSync(summaryFile, { force: true });
+    assert.equal(opened(), before, "it failed in the same session");
+    await say(id, "~compact ~failonce three");
+    assert.equal(opened(), before + 1, "sent again: a fresh one");
+    await say(id, "four, please");
+    await say(id, "five, please");
+    assert.equal(opened(), before + 1, "once");
+  });
+
+  // (the review of 01-02: a session opened again after an update, for Compact now alone, was asked for no size)
+  test("Compact now in a session no turn of this Filament ran: asked for a size too, and counted", async () => {
+    const id = await open("own/fake-a");
+    const opened = () => callsIn(join(root, "own-calls.jsonl")).filter((c) => c.method === "session/new").length;
+    await say(id, "one");
+    const before = opened();
+    for (const word of ["two", "three", "four"]) {
+      // As a restart leaves it.
+      for (const c of /** @type {any} */ (shim.app).acp.convs.values()) delete c.holdsRules;
+      writeFileSync(summaryFile, "what was found out and kept. ".repeat(4_000));
+      const res = await shim.api(`/api/sessions/${encodeURIComponent(id)}/compact`, { method: "POST", body: { way: "own" } });
+      assert.equal(res.status, 200, await res.clone().text());
+      assert.ok(calls().filter((c) => c.method === "hook" && c.event === "PreCompact").at(-1)?.answer.includes("never more than 15,000"));
+      assert.equal(opened(), before, word);
+      rmSync(summaryFile, { force: true });
+      await say(id, word);
+    }
+    await say(id, "five");
+    assert.equal(opened(), before + 1, "a fresh session, once there is a turn since to start it from");
+    await say(id, "six");
+    assert.equal(opened(), before + 1, "once");
+  });
+
+  test("a chat's summary is asked for the new rules alone and a size; a side agent's, which nothing follows, for every rule", () => {
     assert.ok(SUMMARY_KEEPS_CHAT.startsWith(SUMMARY_KEEPS) && !SUMMARY_KEEPS.includes("new_rules"));
+    assert.match(SUMMARY_KEEPS_CHAT, /about 10,000 tokens in a long chat, and never more than 15,000/);
+    assert.doesNotMatch(SUMMARY_KEEPS, /15,000/);
   });
 });

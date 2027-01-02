@@ -674,7 +674,9 @@ export function createAcpTurn(deps) {
       const blockAfter = deps.sessions?.blockAfterOwn ? (/** @type {number} */ toTurn, /** @type {any} */ cut) => /** @type {any} */ (deps.sessions).blockAfterOwn(at.chain, toTurn, cut) : null;
       // The agent's own share of its context, for what its session held after a compaction no request in the turn counted.
       const share = agentOwn(upstream.id, cwdHint, windowName)?.own ?? null;
-      const row = own.compacted ? followOwnCompaction({ archive: memory.archive, chainId: at.chain, turnId: at.turn, by: agentName, upstream: upstream.id, model: modelId, share, session, compacted: own.compacted, blockAfter }) : null;
+      // Asked for a size where its hook before the compaction came (http/agent-hooks.js `PRE_COMPACT_CHAT`).
+      const sized = holdsRules && hooksHeard.has("PreCompact");
+      const row = own.compacted ? followOwnCompaction({ archive: memory.archive, chainId: at.chain, turnId: at.turn, by: agentName, upstream: upstream.id, model: modelId, share, session, sized, compacted: own.compacted, blockAfter }) : null;
       const cut = own.cut || null;
       const pointer = own.left === "unsaid" && cut && !cut.inferred
         ? followOwnCompaction({ archive: memory.archive, chainId: at.chain, turnId: at.turn, by: agentName, upstream: upstream.id, model: modelId, pointer: true, share, session, compacted: pointedOf(cut), blockAfter })

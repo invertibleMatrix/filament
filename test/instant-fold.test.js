@@ -3,7 +3,7 @@
 // words up to so many tokens counted back from the chat's end, and a line for each older turn since that summary.
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { FOLD_BACK_TURNS, FOLD_LINES_TOKENS, foldedStart, instantFold, isShortHead, standsShort, summaryWindow, writtenHead } from "../src/app/sessions/instant-fold.js";
+import { FOLD_BACK_TURNS, FOLD_LINES_TOKENS, foldedStart, instantFold, isShortHead, longInARow, outgrown, standsShort, summaryWindow, writtenHead } from "../src/app/sessions/instant-fold.js";
 import { compactionHead } from "../src/app/sessions/compaction.js";
 import { rulesKept, withoutRules } from "../src/core/kept-rules.js";
 import { estimateTokens } from "../src/core/tokens.js";
@@ -27,6 +27,40 @@ const fold = (o) => {
   assert.ok(f);
   return f;
 };
+
+describe("an agent's summaries that run too long, one after the other", () => {
+  const long = "what was found out and kept. ".repeat(4_000), short = "a summary to size";
+  const own = (/** @type {number} */ count, /** @type {any} */ more = {}) => summary(10, { method: "own", detail: { upstream: "cl", session: "s1", during: 11, ...(count ? { long: count } : {}), ...more } });
+  const o = { upstream: "cl", session: "s1", asked: true };
+
+  test("counted on while its session goes on, from one it was asked a size for; one to size starts the count again", () => {
+    assert.ok(estimateTokens(long) > 20_000);
+    assert.equal(longInARow({ ...o, rows: [], summaries: [long] }), 1);
+    assert.equal(longInARow({ ...o, rows: [own(1)], summaries: [long] }), 2);
+    assert.equal(longInARow({ ...o, rows: [own(1)], summaries: [long, long] }), 3, "two in one turn");
+    assert.equal(longInARow({ ...o, rows: [own(2)], summaries: [short] }), 0);
+    assert.equal(longInARow({ ...o, rows: [own(2)], summaries: [long, short, long] }), 1);
+    assert.equal(longInARow({ ...o, rows: [own(2)], session: "s2", summaries: [long] }), 1, "a fresh session's first");
+    assert.equal(longInARow({ ...o, rows: [own(0)], summaries: [long], asked: false }), 0, "an agent never told of a size");
+    assert.equal(longInARow({ ...o, rows: [own(1)], summaries: [long], asked: false }), 2, "one asked for between turns");
+    assert.equal(longInARow({ ...o, rows: [own(2), own(0, { pointer: true })], summaries: [long] }), 3, "one that handed no summary over says nothing");
+    assert.deepEqual([own(0), own(2), own(3), summary(3, { detail: { long: 3 } }), null].map(outgrown), [false, false, true, false, false]);
+  });
+
+  test("the fold over one keeps a part of it: its short sections whole, its long ones cut; any other stays as it was written", () => {
+    const text = `The session goes on.\n\n1. Request: build the parser\n2. Key concepts: ${long}\n3. Files: ${long}\n4. Next step: run the tests`;
+    const f = fold({ turns: turns(14), compactions: [{ ...own(3), text }] });
+    for (const part of ["1. Request: build the parser", "2. Key concepts: what", "3. Files: what", "4. Next step: run the tests", "answer 14:"]) assert.ok(f.text.includes(part), part);
+    assert.equal(f.text.split("a part of this summary is left out").length, 3);
+    assert.ok(estimateTokens(f.text) < 32_000, String(estimateTokens(f.text)));
+    assert.equal(f.whole, false, "the next summary of Filament's reads the turns, not this");
+    assert.ok(fold({ turns: turns(14), compactions: [{ ...own(2), text }] }).text.includes(text));
+    // Beside a hand-over, which says none of that summary's own rules, the fold does, whatever was cut around them.
+    const ruled = { ...own(3), text: `1. Request: build it\n2. Key concepts: ${long}\n<new_rules>\n- "keep the footer"\n</new_rules>\n${long}` };
+    assert.match(foldedStart(turns(14), [ruled], 20_000)?.fold.text || "", /<new_rules>\n- "keep the footer"\n<\/new_rules>/);
+    assert.ok(!foldedStart(turns(14), [ruled], 20_000, () => "ALL THE RULES")?.fold.text.includes("keep the footer"), "said by the block, once");
+  });
+});
 
 describe("what an instant fold holds", () => {
   test("the newest turns whole, their calls a line each with no result; a line for each older one; the summary before them", () => {

@@ -2,12 +2,14 @@
 // The instant fold of a chat (the owner's of 12-27: "we want 20K latest tokens in the instant fold"): room made with no
 // model call, of one size whatever the chat holds. It counts back from the chat's newest turn: each turn's words, a line
 // for each tool call and no result, up to `context.compaction.instantTokens`, on past the last summary where that leaves
-// room. Each older turn since that summary is a line, and the summary stands as it was written. It is kept as a summary
-// is, a row with its text, so whatever reads a chat's head reads it: a fresh agent session, the next summary, an undo.
+// room. Each older turn since that summary is a line, and the summary stands as it was written, but for one an agent's
+// session gives way for (`outgrown`), which is cut. It is kept as a summary is, a row with its text, so whatever reads a
+// chat's head reads it: a fresh agent session, the next summary, an undo.
 import { textOfMessage, withoutAskLine } from "../../core/messages.js";
 import { clip } from "../../core/text.js";
 import { estimateTokens, tailWithinTokens } from "../../core/tokens.js";
-import { withoutRules } from "../../core/kept-rules.js";
+import { rulesOnly, withoutRules } from "../../core/kept-rules.js";
+import { LONG_SUMMARIES, LONG_SUMMARY_TOKENS } from "../../core/summary.js";
 import { lazyOver } from "../../core/lazy.js";
 import { ASSUMED_WINDOW, compactionHead, copyWindow, earlierWords, isInstantFold, isPointer, leadOf, madeIn, pendingRow, spanWords, usableWindow, windowFrom, workNote } from "./compaction.js";
 import { renderTurn, sharedTurn } from "./shapes.js";
@@ -20,6 +22,12 @@ export const FOLD_BACK_TURNS = 40;
 const FOLD_SHARE = 4;
 /** The least room worth a part of a turn: under it the turn is a line. */
 const PART_TOKENS = 1_000;
+/** The most a fold keeps of a summary its agent's session gives way for (`outgrown`), in tokens. */
+const SUMMARY_PART_TOKENS = 10_000;
+/** The sections a summary has (core/summary.js): a longer numbered list in it is no more of them. */
+const SUMMARY_SECTIONS = 9;
+/** What stands where part of such a summary is left out. */
+const SUMMARY_CUT = "[Filament: a part of this summary is left out here, as it had grown too long.]";
 /** What stands where the middle of a turn's words is left out. */
 const LEFT_OUT = "[Filament: a part of this turn is left out here, to keep the fold small.]";
 /** The line a folded turn opens with (core/fold.js `foldGroup`): the fold's own first line says it once for them all. */
@@ -102,15 +110,52 @@ function turnWords(t) {
   return [`## Turn ${t.n}`, ...said].join("\n");
 }
 
-/** A text cut to `room` tokens, its middle left out: how it opens, and more of how it ends. @param {string} text @param {number} room */
-function cutMiddle(text, room) {
-  const left = Math.max(0, room - estimateTokens(LEFT_OUT) - 2), opens = Math.floor(left / 4);
+/** A text cut to `room` tokens, its middle left out: how it opens, and more of how it ends. @param {string} text @param {number} room @param {string} [leftOut] */
+function cutMiddle(text, room, leftOut = LEFT_OUT) {
+  const left = Math.max(0, room - estimateTokens(leftOut) - 2), opens = Math.floor(left / 4);
   let head = text.slice(0, opens * 4);
   while (head && estimateTokens(head) > opens) head = head.slice(0, Math.floor(head.length * 0.9));
   // Whole lines on both sides where a line ends near the cut, so no call or sentence is read in half.
   const headEnd = head.lastIndexOf("\n");
   const tail = tailWithinTokens(text.slice(head.length), left - opens), tailStart = tail.indexOf("\n");
-  return [headEnd > head.length / 2 ? head.slice(0, headEnd) : head, LEFT_OUT, tailStart >= 0 && tailStart < tail.length / 2 ? tail.slice(tailStart + 1) : tail].join("\n");
+  return [headEnd > head.length / 2 ? head.slice(0, headEnd) : head, leftOut, tailStart >= 0 && tailStart < tail.length / 2 ? tail.slice(tailStart + 1) : tail].join("\n");
+}
+
+/**
+ * How many of an agent's summaries in a row ran too long, the one being written last: counted on in its row
+ * (`detail.long`) while its session goes on. Counted from one it was asked a size for (`asked`): an agent never told
+ * of it is held to none.
+ * @param {{ rows: readonly any[], upstream: string | null, session: string | null, summaries: readonly string[], asked?: boolean }} o
+ *   `rows`: the chat's compactions in force, oldest first; `summaries`: those written since, oldest first
+ */
+export function longInARow({ rows, upstream, session, summaries, asked = false }) {
+  const last = session ? rows.findLast((c) => c.method === "own" && c.detail?.upstream === upstream && c.detail?.session === session && !c.detail.pointer) : null;
+  const before = Number(last?.detail?.long) || 0;
+  if (!asked && !before) return 0;
+  const fits = summaries.findLastIndex((s) => estimateTokens(s) <= LONG_SUMMARY_TOKENS);
+  return fits >= 0 ? summaries.length - 1 - fits : before + summaries.length;
+}
+
+/**
+ * Whether the agent's session gives way to a fresh one, its summaries too long however often it was asked (the owner's of
+ * 01-02): each is read again in every request, so the chat costs more the longer it runs. A fresh session starts from the
+ * fold, which keeps a part of that summary. @param {any} head  the copy's
+ */
+export const outgrown = (head) => head?.method === "own" && Number(head.detail?.long) >= LONG_SUMMARIES;
+
+/** A summary within `SUMMARY_PART_TOKENS`: its short sections whole, its long ones cut in their middle to an even share of the room left. @param {string} text */
+function summaryPart(text) {
+  const starts = [0];
+  for (const m of text.matchAll(/^(?:#+ |\*\*)?(\d+)\. [^\n:]{2,60}:/gm)) if (Number(m[1]) === starts.length && m.index && starts.length <= SUMMARY_SECTIONS) starts.push(m.index);
+  const parts = starts.map((at, i) => text.slice(at, starts[i + 1]).trimEnd());
+  const weights = parts.map((p) => estimateTokens(p));
+  let room = SUMMARY_PART_TOKENS, left = parts.length;
+  for (const i of weights.map((_, n) => n).sort((a, b) => weights[a] - weights[b])) {
+    const share = Math.floor(room / left--);
+    if (weights[i] > share) parts[i] = cutMiddle(parts[i], share, SUMMARY_CUT);
+    room -= Math.min(weights[i], share);
+  }
+  return parts.join("\n\n");
 }
 
 /** An older turn in a line: how what was asked begins, and how the answer does. @param {any} t */
@@ -167,6 +212,10 @@ export function instantFold({ turns, compactions, budget, held = Infinity, ruled
     const before = compactionHead(compactions), folded = isInstantFold(before) ? Math.max(0, estimateTokens(String(before?.text ?? "")) - estimateTokens(earlierWords(base))) : 0;
     take(back, Math.min(budget, Math.max(folded, tokens + Math.max(0, Math.floor((held + folded - tokens) / 2)))));
   }
+  const tooLong = outgrown(base);
+  const words = base && earlierWords(base);
+  // Cut, it says the rules it alone holds after what is left of it.
+  const lead = words && (tooLong ? [summaryPart(withoutRules(words)), ruled ? "" : rulesOnly(words)].filter(Boolean).join("\n\n") : ruled ? withoutRules(words) : words);
   /** @type {string[]} */
   const lines = [];
   const older = since.filter((t) => t.n < from);
@@ -182,7 +231,7 @@ export function instantFold({ turns, compactions, budget, held = Infinity, ruled
   if (unlisted) lines.unshift(`- ${spanWords(unlisted.from, unlisted.to).replace(/^t/, "T")}: not listed here.`);
   const under = base && from < first ? ` ${spanWords(from, first - 1).replace(/^t/, "T")} ${from === first - 1 ? "is" : "are"} in the summary above too.` : "";
   const parts = [
-    ...(base ? [ruled ? withoutRules(earlierWords(base)) : earlierWords(base)] : []),
+    ...(lead ? [lead] : []),
     ...(lines.length ? [`[The older turns, a line each: how the message began, and how its answer did]\n${lines.join("\n")}`] : []),
     `[The newest turns, as they were said, each tool call in a line without its result.${under}]\n${newest.join("\n\n")}`,
   ];
@@ -192,7 +241,7 @@ export function instantFold({ turns, compactions, budget, held = Infinity, ruled
     toTurn: last.n,
     turns: since.length,
     tokens: tokens + FOLD_LINES_TOKENS - room,
-    whole: whole && !isShortHead(base),
+    whole: whole && !isShortHead(base) && !tooLong,
     kept: { from, to: last.n },
     lines: rangeOf(older.filter((t) => t.n >= listed)),
     unlisted,

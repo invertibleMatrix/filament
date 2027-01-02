@@ -7404,6 +7404,12 @@ What differs is how an agent takes your words while it works, and what it does n
   hands no summary over (Codex, Cursor) has none to show, and its row says the copy starts there all the same. A turn
   whose run is no longer kept shows the row under the turn instead.
 
+  Each summary is written from the one before it, so in a chat that runs for weeks they can grow, and every message
+  pays to read them again. Filament asks Claude Code for about 10,000 tokens and never more than 15,000. Where three in
+  a row come back over 20,000 all the same, the next message starts a fresh Claude Code session, from your newest turns
+  (up to the instant fold's size), a shortened summary, your rules, the tasks and what is still open. The chat and
+  everything in it stay as they are. With the instant fold off, the session goes on.
+
 The agent's own slash commands open the composer's `/` menu, under the agent's name; one picked goes to the agent as
 you send it. The composer reserves `/workflow` and its alias `/flow` for Filament, even if the agent
 offers a command with the same name. Other commands such as `/workflow-status` still reach the agent.

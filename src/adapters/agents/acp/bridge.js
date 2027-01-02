@@ -4782,11 +4782,14 @@ export class AcpBridge extends TurnBridge {
    * @param {import("../../../core/ports.js").AgentOwnAsk} o @param {string} convKey
    * @returns {Promise<import("../../../core/ports.js").AgentOwnCompaction>}
    */
-  async #compactOwn({ upstream, keep, fork, record, base = null, signal = null, onEvent = null }, convKey) {
+  async #compactOwn({ upstream, keep, fork, holdsRules = false, record, base = null, signal = null, onEvent = null }, convKey) {
     const conv = this.convs.get(convKey);
     if (!conv || !this.#ownCan(conv)) throw new Error(`${agentTitle(upstream)} holds no open session of this chat to compact`);
     if (moveFor(conv, base).move !== "stay") throw new Error("the chat's next message leaves this session (a compaction was undone, or made since): nothing to compact in it");
     const proc = (!conv.lost && this.#liveProc(conv)) || (await this.#openAgain(upstream, conv, convKey, signal));
+    // Its hook before the compaction is answered by them (http/agent-hooks.js), which says if it was (`sizeAsked`).
+    if (holdsRules) conv.holdsRules = true;
+    conv.sizeAsked = false;
     // Opened again, it says for itself whether it still has a compaction of its own.
     if (!sessionCan(proc).reportsCompaction) throw new Error(`${agentTitle(upstream)} has no compaction of its own that Filament can ask for now`);
     const can = readProfile(proc.initResult).sessions;
@@ -4836,7 +4839,7 @@ export class AcpBridge extends TurnBridge {
       const summary = owes(conv) ? "" : String(said.summary || "").trim();
       const kept = summary && Array.isArray(said.kept) && said.kept.length ? said.kept.map(String) : null;
       /** @type {import("../../../core/ports.js").AgentOwnCompaction} */
-      const facts = { tokensBefore: Number(said.tokensBefore) || 0, tokensAfter: Number(said.tokensAfter) || 0, ms: Number(said.ms) || Date.now() - started, usage: turnUsage([res], [], readProfile(proc.initResult, confirmedOf(upstream))).usage, forked: !!forkId, instructed: !!keep, ...(said.id ? { compactionId: String(said.id) } : {}), ...(said.bare ? { bare: true } : {}), session: sid, ...(summary ? { summary } : {}), ...(kept ? { kept } : {}), ...(owes(conv) ? { owes: true } : {}) };
+      const facts = { tokensBefore: Number(said.tokensBefore) || 0, tokensAfter: Number(said.tokensAfter) || 0, ms: Number(said.ms) || Date.now() - started, usage: turnUsage([res], [], readProfile(proc.initResult, confirmedOf(upstream))).usage, forked: !!forkId, instructed: !!keep, ...(conv.sizeAsked ? { sized: true } : {}), ...(said.id ? { compactionId: String(said.id) } : {}), ...(said.bare ? { bare: true } : {}), session: sid, ...(summary ? { summary } : {}), ...(kept ? { kept } : {}), ...(owes(conv) ? { owes: true } : {}) };
       // The session as it stood before, with what it had of Filament's context then.
       const was = forkId ? { ...conv, sessionId: forkId, procKey: null, given: conv.given ? stateOf(conv.given) : conv.given, before: conv.before ?? null, made: true } : null;
       // What Filament said ahead of its prompts may be summarised away: the next prompt says it again

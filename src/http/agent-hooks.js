@@ -157,6 +157,7 @@ export function createAgentHookDoor({ contextFor, server, redactOf = null, log =
     const rewrite = event === "PostToolUse" ? owedRewrite(ctx, payload) : null;
     const { answer: said, own } = await answerOf(ctx, event, payload, signal, sent, !!rewrite);
     const s = /** @type {any} */ (said);
+    if (event === "PreCompact" && ctx?.holdsRules === true && ctx.conv) ctx.conv.sizeAsked = true;
     return { body: { ...carryOn(event, ctx?.holdsRules === true), ...s, ...(rewrite ? { hookSpecificOutput: { ...s.hookSpecificOutput, ...rewrite } } : {}) }, own };
   };
   return Object.assign(agentHookDoor, { answer });

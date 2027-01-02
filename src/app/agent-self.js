@@ -148,10 +148,10 @@ export function createAgentSelf({ config, destination }) {
      *   signal?: AbortSignal | null, onEvent?: ((ev: any) => void) | null }} o
      * @returns {Promise<import("../core/ports.js").AgentOwnCompaction>}
      */
-    async compact({ keep, fork, record, signal = null, onEvent = null, ...ref }) {
+    async compact({ keep, fork, holdsRules, record, signal = null, onEvent = null, ...ref }) {
       const c = chatOf(ref);
       if (!c?.bridge.compactOwn) throw new Error("its agent has no compaction of its own that Filament can ask for");
-      return c.bridge.compactOwn({ ...c.where, keep, fork, record, signal, onEvent });
+      return c.bridge.compactOwn({ ...c.where, keep, fork, holdsRules, record, signal, onEvent });
     },
   };
 }

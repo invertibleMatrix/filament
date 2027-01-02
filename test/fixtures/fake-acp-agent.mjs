@@ -1610,8 +1610,10 @@ async function handle(m) {
       raw({ type: "assistant", parent_tool_use_id: null, error: "rate_limit", message: { id: "msg_ref", model: "<synthetic>", role: "assistant", content: [{ type: "text", text: words }] } });
       return write({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: `Internal error: ${words}`, data: { errorKind: "rate_limit" } } });
     };
-    // Claude compacting its own context mid-turn, as its adapter says it (`compacting`); then the turn goes on.
-    if (/~compact\b/i.test(text)) {
+    // Claude compacting its own context mid-turn, as its adapter says it (`compacting`); then the turn goes on. With
+    // `~failonce <word>` it fails after that (below), and sent again it compacts no more.
+    const fails = /~failonce (\w+)/i.exec(text);
+    if (/~compact\b/i.test(text) && !(fails && failedOnce.has(fails[1]))) {
       say(sessionId, "agent_message_chunk", "Reading.", "m1");
       asst("m1", [{ type: "text", text: "Reading." }]);
       if (claude) await preCompactHook(s, sessionId, "auto");
@@ -1621,7 +1623,7 @@ async function handle(m) {
       say(sessionId, "agent_message_chunk", "Going on.", "m2");
       asst("m2", [{ type: "text", text: "Going on." }]);
       if (claude && /~refused\b/i.test(text)) return refused();
-      return reply({ stopReason: "end_turn" });
+      if (!fails) return reply({ stopReason: "end_turn" });
     }
     // Two model calls, each counted on its raw message as Claude's SDK counts it — every block of a call repeats its
     // usage — and the turn's usage their sum, as Claude's adapter says it (the Cache follows each call).

@@ -135,7 +135,7 @@ import { specKey } from "../../adapters/tools/mcp-client.js";
 import { chatsAbove, leadLists } from "../lead-lists.js";
 import { agentsHere, agentsSent } from "../lead-agents.js";
 import { DEFAULT_POOL, poolProblem } from "../../core/pool.js";
-import { foldBudget, foldedStart, isShortHead, standsShort, summaryWindow } from "./instant-fold.js";
+import { foldBudget, foldedStart, isShortHead, outgrown, standsShort, summaryWindow } from "./instant-fold.js";
 
 /** The estimator's learned factor for a model's routed upstream, when its replies ever stated real usage. */
 const calibFactorFor = (cfg, model) => {
@@ -2727,7 +2727,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
           progress?.onAgent(ev);
           o.onEvent?.(ev);
         },
-        agent: (ask) => agent.compact({ ...ref, ...ask }),
+        // Said with it: a session opened again for this alone, after a restart, had no turn to say so.
+        agent: (ask) => agent.compact({ ...ref, ...ask, holdsRules: !o.chain.meta?.agentWorker && !o.chain.meta?.agentDevice }),
       });
     } finally {
       progress?.end();
@@ -5661,7 +5662,16 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       const resetMark = chain.meta?.reset;
       // So is the session of an agent that lost what the turn cut short for a switch did (`goesOn`).
       const cutShort = !!ref && owedMove?.goesOn === "fresh" && owedMove.side.upstream === agentUp;
-      const resetAsked = cutShort || (!!ref && !typedCommand && resetMark?.upstream === agentUp &&
+      // And one whose own summaries ran too long time after time (`outgrown`): while the session that wrote them is the one
+      // there, or none is and no turn ran since, so a fresh one is never let go for it, whatever became of the turn that
+      // started it. It starts from the instant fold, which keeps a part of the last. Not where the message answers the session's question, nor
+      // while work of its own runs in it, which would end with it: the next message takes it then. Nor on a login given no
+      // history, whose fresh session would know nothing of the chat.
+      const ownHead = compactionHead(compactions), ownSaid = ownHead?.detail || {}, sessionNow = ref ? agentSelf?.session(ref) ?? null : null;
+      const tooLong = !!ref && !typedCommand && !answering && !owedMove && outgrown(ownHead) && ownSaid.upstream === agentUp &&
+        (sessionNow ? sessionNow === ownSaid.session : !seen.some((t) => !t.meta?.command && t.n > Number(ownHead?.to_turn) + 1 && t.meta?.facts?.upstream === agentUp)) &&
+        findUpstream(cfg, agentUp)?.acp?.seedHistory !== false && compactionSettingsOf(eff).instantTokens > 0 && copyWindow(viewed, compactions).inWindow.length > 0 && !(agentTasks?.(chain.id) || []).length;
+      const resetAsked = cutShort || tooLong || (!!ref && !typedCommand && resetMark?.upstream === agentUp &&
         !seen.some((t) => !t.meta?.command && t.meta?.facts?.upstream === agentUp && endedAtOf(t) > Number(resetMark.at)));
       // A switch into the agent: another engine answered last (HarnessV3-ACP AC-R1). Not where a turn of this agent's that
       // failed after doing work, or that a restart cut off, came since (`madeAlready`): that turn was the switch, and the
@@ -5736,6 +5746,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         ? "another model answered last"
         : cutShort
           ? `you switched what the chat runs on while ${agentName}'s turn ran, and its session may not hold what that turn did`
+        : tooLong
+          ? `${agentName}'s last ${ownSaid.long} summaries of its own context were too long, which every message would pay for again`
         : resetAsked
           ? `you reset ${agentName}'s session`
         : rewoundAway
@@ -5798,7 +5810,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       const switchSmall = !!first?.fits;
       // Any other fresh start — after Filament's compaction among them, which a lost session's Compact and send makes
       // first — carries the card's answer where one came, else the session's own (the review of 8bcb358fc).
-      let form = startsNew ? chosenForm || switchStartOf(eff, settings, switchSmall || (resumes && back === "within")) : lost || lostTo ? chosenForm || lostForm : resetAsked ? chosenForm || "plain" : seeds ? chosenForm : null;
+      let form = startsNew ? chosenForm || switchStartOf(eff, settings, switchSmall || (resumes && back === "within")) : lost || lostTo ? chosenForm || lostForm : resetAsked ? chosenForm || (tooLong ? "fold" : "plain") : seeds ? chosenForm : null;
       // A switch into a model Filament calls (the owner's of 11-08: the card should offer a handoff, and a switch into
       // the loop asked nothing): the chat's last turn was a coding agent's, or another model's — by its name and by the
       // model its route sent, so an effort, an alias or another provider of the same model is none. Its instructions
@@ -6407,6 +6419,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
           : resumes && back === "within" && settings.sources["context.carry"] === "default" ? "what a session missed within the instant line goes whole"
           : switchedIn && settings.sources["context.carry"] === "default" ? "a switch starts from Folded where no form was chosen"
           : cutShort ? "the same agent goes on from the copy whole"
+          : tooLong ? "a fresh start that keeps a part of that summary"
           : resetAsked ? "a reset starts from the copy whole"
           : "context.carry";
         const carried = `${nameIn(CARRY_WORDS, c.report.form)} (${whence})`;
