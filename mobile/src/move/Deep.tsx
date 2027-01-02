@@ -1,10 +1,12 @@
 // Pages that lie over all the others: a machine's settings, the whole of one agent's card. Each slides in from the
 // right over the one before it, and goes with Back or a swipe.
 import { createContext, use, useCallback, useMemo, useRef, useState, type ReactNode } from "react";
-import { Keyboard, StyleSheet, useWindowDimensions } from "react-native";
+import { Keyboard, StyleSheet, useWindowDimensions, View } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, { cancelAnimation, useAnimatedReaction, useAnimatedStyle, useSharedValue, withSpring, type SharedValue } from "react-native-reanimated";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
+import { soft } from "../look/colors";
 import { useColors } from "../look/Look";
 import { useBack } from "./back";
 import { hiddenUnless, Under } from "./covered";
@@ -71,11 +73,15 @@ export function DeepPages({ children }: { children: ReactNode }) {
   );
 }
 
+/** From this height on the phone's own edge at the foot is Android's bar of three buttons: what scrolls fades out before it. */
+const BUTTONS = 40;
+
 function Over({ i, edge, depth, here, onRest, children }: {
   i: number; edge: boolean; depth: SharedValue<number>; here: boolean; onRest: (left: number, speed: number) => void; children: ReactNode;
 }) {
   const c = useColors();
   const { width } = useWindowDimensions();
+  const { bottom } = useSafeAreaInsets();
   const base = useSharedValue(0);
   const slide = useAnimatedStyle(() => {
     const over = depth.value - i;
@@ -104,9 +110,13 @@ function Over({ i, edge, depth, here, onRest, children }: {
       <Animated.View style={[styles.over, { backgroundColor: c.bar }, slide]} {...hiddenUnless(here)}>
         <Edge />
         {children}
+        {bottom >= BUTTONS ? <View testID="foot" pointerEvents="none" style={[styles.foot, { height: bottom + 14, backgroundImage: `linear-gradient(0deg, ${c.bar} 62%, ${soft(c.bar, 0)})` }]} /> : null}
       </Animated.View>
     </GestureDetector>
   );
 }
 
-const styles = StyleSheet.create({ over: { ...StyleSheet.absoluteFill } });
+const styles = StyleSheet.create({
+  over: { ...StyleSheet.absoluteFill },
+  foot: { position: "absolute", left: 0, right: 0, bottom: 0 },
+});

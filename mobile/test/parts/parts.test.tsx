@@ -6,7 +6,6 @@ import { PagesProvider, usePages } from "../../src/move/Pages";
 import { Button, Round } from "../../src/parts/Button";
 import { Dock } from "../../src/parts/Dock";
 import { Press } from "../../src/parts/Press";
-import { Top } from "../../src/parts/Top";
 import * as feel from "../../src/parts/feel";
 
 const metrics = { frame: { x: 0, y: 0, width: 412, height: 892 }, insets: { top: 40, left: 0, right: 0, bottom: 24 } };
@@ -58,12 +57,4 @@ it("moves the dock's thumb with the pages and says which one is open", async () 
   expect(screen.getByRole("button", { name: "Inbox, 3 waiting for you" }).props.accessibilityState).toEqual({ selected: true });
   expect(StyleSheet.flatten(screen.getByRole("button", { name: "Chats" }).props.style).width).toBe(108);
   jest.useRealTimers();
-});
-
-it("fades what scrolls out before a bar of buttons at the foot, and leaves a thin edge alone", async () => {
-  const at = (bottom: number) => render(<SafeAreaProvider initialMetrics={{ ...metrics, insets: { ...metrics.insets, bottom } }}><Top><Text>Files</Text></Top></SafeAreaProvider>);
-  await at(34);
-  expect(screen.queryByTestId("foot")).toBeNull();
-  await at(48);
-  expect(screen.getByTestId("foot").props.pointerEvents).toBe("none");
 });

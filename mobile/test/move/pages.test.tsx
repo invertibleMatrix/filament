@@ -2,6 +2,7 @@ import { act, render, screen } from "@testing-library/react-native";
 import { BackHandler, Text } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { createGestureController } from "react-native-gesture-handler/jest-utils";
+import { SafeAreaProvider } from "react-native-safe-area-context";
 import { DeepPages, useDeep } from "../../src/move/Deep";
 import { PageRow, PagesProvider, usePages, useShown } from "../../src/move/Pages";
 
@@ -19,13 +20,13 @@ function Reach() {
   deep = useDeep();
   return null;
 }
-const phone = (last = 3) => (
-  <GestureHandlerRootView><PagesProvider last={last} onLeaveChat={left}>
+const phone = (last = 3, bottom = 24) => (
+  <GestureHandlerRootView><SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 412, height: 892 }, insets: { top: 40, left: 0, right: 0, bottom } }}><PagesProvider last={last} onLeaveChat={left}>
     <DeepPages>
       <PageRow pages={["Inbox", "Chats", "Chat", "Panes"].map((name) => <Named key={name} name={name} />)} dock={<Text>Dock</Text>} />
       <Reach />
     </DeepPages>
-  </PagesProvider></GestureHandlerRootView>
+  </PagesProvider></SafeAreaProvider></GestureHandlerRootView>
 );
 const settle = () => act(async () => { jest.advanceTimersByTime(1500); });
 /** What a screen reader can reach. */
@@ -147,4 +148,14 @@ it("lays deeper pages over the rest and takes them away one by one", async () =>
   expect(screen.queryByText("Settings", { includeHiddenElements: true })).toBeNull();
   // The next Back is the pages' own again.
   expect(await back()).toBe(false);
+});
+
+it("fades a deeper page out before a bar of buttons at the foot, and leaves a thin edge alone", async () => {
+  for (const [bottom, feet] of [[34, 0], [48, 1]]) {
+    const it = await render(phone(3, bottom));
+    await act(async () => deep.open(<Text>Settings</Text>));
+    await settle();
+    expect(screen.queryAllByTestId("foot")).toHaveLength(feet);
+    await it.unmount();
+  }
 });
