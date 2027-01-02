@@ -106,6 +106,8 @@ with their links. The tailnet name, address and QR code stay hidden until **Show
 yet, the code's sheet says so and turns the network, the tailnet or Windows Firewall on in place.
 
 A phone or tablet's browser shows the chats list, then one chat (**←** back, **⋮** for the panes).
+The Filament app for a phone has the Inbox, the chats of every paired machine and the chat with its composer side by side,
+and the chat's plan, agents, changes, files, browser and terminal behind its top right button. Its own **Settings** pair it.
 
 The round arrow asks the paired machines now. Pick one to switch what it may do here and what this one may do there, or
 to unlink it.

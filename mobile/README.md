@@ -1,8 +1,8 @@
 # Filament on a phone
 
 The Android and iPhone app: React Native and Expo in TypeScript, with a Kotlin
-and Swift module for the connection. It is being rebuilt to the design in
-[`design/`](design/index.html), Android first.
+and Swift module for the connection. It follows the design in
+[`design/`](design/index.html).
 
 Keep this folder in a full checkout. The app reads the desktop's own rules and
 words out of `../src/ui`, a plain helper out of `../src/core`, and its tests use
@@ -16,6 +16,11 @@ words out of `../src/ui`, a plain helper out of `../src/core`, and its tests use
 | `src/store/` | What the phone knows between one start and the next: every machine's chats as its feed says them, the newest pages of the chats opened last, and in a file of its own what the person wrote. `opened.ts` has the open chat where a feed leaves it out, and `said.ts` what a page asked of a machine, while the app runs |
 | `src/machines/` | Pairing with a computer by the code it shows, and the machines this phone is paired with: where each answers, how it stands, how loaded it is, forgetting it |
 | `src/chats/` | The left bar: every machine's chats as one list, by the desktop's own rules. `gather.ts` makes its facts of the feeds, `lines.ts` its lines of those, `Rows.tsx` draws a line. What did not move stays the same object through all three, so a chat's next step draws one row |
+| `src/chat/` | The open chat: what was said, from its end up, what is written now, and a new chat's first page |
+| `src/composer/` | The desktop's composer: the box, its bar and strip, and the sheets that pick a model, an effort, a mode |
+| `src/panes/` | What stands beside the chat: its plan, agents and threads, changes, files, browser, terminal, and the artifacts |
+| `src/notes/` | The phone told of a chat while the app is out of sight. The connection's own side shows and answers it |
+| `src/move/`, `src/parts/` | The row of pages and how it slides, where a screen reader goes; and the buttons, lists, sheets and menus every page is made of |
 | `src/acts/` | What the person does to a chat or a project from a list. `acts.ts` does it on the machine that has it, `changes.ts` shows it at once and puts it back where it came to nothing, `doing.tsx` and the sheets ask what must be asked first. A call whose answer was lost is made again only where doing it twice is the same as once |
 | `src/asks/` | What waits on the person, as they see and answer it: a yes to a command or a change, questions, a plan, a link, a secret, sub-agents held for a yes, tasks to run side by side. `ask.ts` and `offer.ts` read it, `waiting.ts` says what waits in a chat. The chat shows it over its composer (`AskDock.tsx`) and the Inbox in its cards, and a card gives no yes to what it could not show whole |
 | `src/inbox/` | What waits for the person on every machine, and what is done and not read. `gather.ts` makes its cards of what `src/chats/` gathered, and `Inbox.tsx` keeps them still under a finger |

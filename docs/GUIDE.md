@@ -2744,6 +2744,26 @@ Disk; `verifyPlugin` runs JetBrains' Plugin Verifier, and the **JetBrains plugin
   Development Filament** (a checkout's, on its Filament-dev data folder). With the IDE closed its chats show no warning:
   the connector reads *Closed*, and a call of its tools says to open the app.
 
+### The app on your phone
+
+The Filament app for a phone shows the chats of every computer it is paired with, and works in them over your own
+connections: no server of anyone's stands between. It is in no store yet and is built from `mobile/` (*mobile/docs*).
+
+- **Pair it** in its Settings, **Pair another machine**: scan the code a computer shows at Settings › Machines › **Add** ›
+  **A phone or a browser**. Paired with full access it then offers your other machines. How it reaches them on your
+  network, over Tailscale or from anywhere, and how it is told of a chat while closed, is in *Remote access: this Filament from another machine* above.
+- **Three places, side by side:** the Inbox, with what waits for you and what is done; the chats, as the desktop's left bar
+  has them, of one machine or all; and the open chat. Swipe between them. Hold a chat for its menu.
+- **The chat and its composer** are the desktop's: pick the provider, model and effort, the mode and where a new chat works;
+  add pictures and files, speak a message, tag with `@`, run a command with `/`; steer, queue or stop a turn; answer a
+  question, allow a command or approve a plan. What is written stays on the phone until it is sent.
+- **The panes** open from the chat's top right: the plan and its tasks, the agents and threads, what changed, the chat's
+  files, its browser, live, and a terminal. Artifacts open full screen and are saved or shared as files.
+- **A phone that only looks** reads the chats and changes nothing.
+- **Settings there** are the phone's own, and of each machine's those a phone may change; the others say they are set on the
+  computer. A machine is let go of in its row there. A lost phone is signed out on any of your computers, which ends it on
+  all those its pairing let it in at.
+
 ---
 
 ## 14. Endpoints and admin API
