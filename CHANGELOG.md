@@ -3,6 +3,27 @@
 Each release, in plain words: what you can do now, what works better, and what was fixed. The newest comes first.
 Every release's notes on GitHub start with its part of this page.
 
+## 0.9.101
+
+Two fixes for chats that run long. Changing the account, provider, model or effort while an agent works takes effect at its
+next step again, in every chat. And chats that run for weeks stop getting heavier and slower to compact.
+
+### Better
+
+- **Long chats stay light.** Claude Code writes a summary each time it compacts, and in a chat that ran for weeks the
+  summaries could grow until every message paid for them again and a compaction took many minutes. Filament now asks for a
+  short one each time. Chats you already have get it at their first compaction after you update. If three in a row still come
+  back too long, your next message starts Claude Code afresh, from your newest turns, a shortened summary, your rules and
+  your tasks. The chat itself stays as it is.
+- **Claude's plans by their new names,** Max and Ultra.
+
+### Fixed
+
+- **A change made while a turn runs is taken at the agent's next step,** not at the end of the turn. Chats on your **Fallback
+  order** waited, and so did a change to a model with another context window. The chat goes on by itself from where it was.
+- **Picking an account that has no room left** moves the chat to the next one in your order, and says so.
+- **A restart just as a chat moves to another account** no longer loses the move.
+
 ## 0.9.100
 
 Your agents can now start threads on any machine of yours, on the model, provider and effort you name. Update every machine
