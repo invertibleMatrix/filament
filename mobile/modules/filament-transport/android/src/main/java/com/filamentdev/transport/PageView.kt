@@ -134,7 +134,8 @@ class PageView(context: Context, appContext: AppContext) : ExpoView(context, app
     naming = null
     val web = web ?: made().also {
       web = it
-      addView(it)
+      // One as high as what it holds gives its page no height to lay itself out in.
+      addView(it, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
       lay()
     }
     inside?.remove()
