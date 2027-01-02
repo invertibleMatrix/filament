@@ -40,13 +40,13 @@ npm ci --no-audit --no-fund
 derived=$(mktemp -d)
 export NODE_BINARY="$(command -v node)" NODE_ENV=production RCT_NO_LAUNCH_PACKAGER=1
 export EXTRA_PACKAGER_ARGS="--max-workers 1"
-xcodebuild -workspace ios/FilamentDev.xcworkspace -scheme FilamentDev \
+xcodebuild -workspace ios/Filament.xcworkspace -scheme Filament \
   -configuration Release -destination "generic/platform=iOS" \
   -derivedDataPath "$derived" -jobs 2 -disableAutomaticPackageResolution \
   CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= \
   COMPILER_INDEX_STORE_ENABLE=NO SWIFT_COMPILATION_MODE=singlefile build
-app="$derived/Build/Products/Release-iphoneos/FilamentDev.app"
-file "$app/FilamentDev"
+app="$derived/Build/Products/Release-iphoneos/Filament.app"
+file "$app/Filament"
 plutil -p "$app/Info.plist"
 test -s "$app/main.jsbundle"
 ```
@@ -55,7 +55,7 @@ Expect an arm64 executable, the iPhoneOS platform, camera and local network
 usage descriptions, and a bundled Hermes application. A signed device build
 and a physical iPhone are required to test launch, pairing and touch input.
 
-## Build Filament Dev for the simulator
+## Build Filament for the simulator
 
 Start at the repository root with a fresh `mobile/` directory. Choose a shut-down simulator from the list
 above and substitute its UDID below. Keep this terminal open for the launch steps. The UTF-8 locale
@@ -70,7 +70,7 @@ npm ci --no-audit --no-fund
 ./node_modules/.bin/expo prebuild --platform ios --no-install
 (cd ios && pod install)
 EXPO_OFFLINE=1 RCT_NO_LAUNCH_PACKAGER=1 xcodebuild \
-  -workspace ios/FilamentDev.xcworkspace -scheme FilamentDev -configuration Debug \
+  -workspace ios/Filament.xcworkspace -scheme Filament -configuration Debug \
   -destination "platform=iOS Simulator,id=$sim" -derivedDataPath "$derived" -jobs 3 CODE_SIGN_IDENTITY=- build
 ```
 
