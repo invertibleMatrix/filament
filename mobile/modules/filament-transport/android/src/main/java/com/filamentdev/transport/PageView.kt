@@ -184,7 +184,8 @@ class PageView(context: Context, appContext: AppContext) : ExpoView(context, app
   private inner class Ways : WebViewClient() {
     /** The web view asks of an address in the frame here alone, and off the main thread. What is refused leaves the frame as it was. */
     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-      if (!request.leads || !request.isForMainFrame && page.passes(request.url)) return null
+      // The app's own page is asked for so too, by an address of data.
+      if (!request.leads || if (request.isForMainFrame) request.url.scheme == "data" || request.url.scheme == "about" else page.passes(request.url)) return null
       post { left(request) }
       return WebResourceResponse("text/plain", "utf-8", 204, "No Content", emptyMap(), ByteArray(0).inputStream())
     }
