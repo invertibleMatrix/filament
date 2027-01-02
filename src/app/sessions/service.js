@@ -5351,7 +5351,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const kept = () => void (send.name && archive().sentAs(chain.id, send.name) && send.tell?.());
     // The move's turn holds the chat: what waited for it goes on, and meets this turn.
     if (owedMove && movesOwed.get(chain.id) === owedMove) {
-      forgetMove(chain.id, owedMove);
+      // Kept on the chat until this turn ends (below): a restart before its row is written owes it still (`goOnMoves`).
+      movesOwed.delete(chain.id);
       live.receivesFrom = owedMove.sourceTurn;
       owedMove.settle();
     }
@@ -5661,7 +5662,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // pipeline turns away before it reaches the agent leaves it for the next.
       const resetMark = chain.meta?.reset;
       // So is the session of an agent that lost what the turn cut short for a switch did (`goesOn`).
-      const cutShort = !!ref && owedMove?.goesOn === "fresh" && owedMove.side.upstream === agentUp;
+      // And of one the chat left and comes back to, the account picked having no room.
+      const cutShort = !!ref && (owedMove?.goesOn === "fresh" ? owedMove.side.upstream === agentUp
+        : !!owedMove?.question && !owedMove.sameEngine && !!selected && owedMove.side.upstream !== agentUp && lastUp === agentUp && !agentFollowsInTurn(findUpstream(cfg, ref.upstream), agentProfile?.(ref.upstream)).length);
       // And one whose own summaries ran too long time after time (`outgrown`): while the session that wrote them is the one
       // there, or none is and no turn ran since, so a fresh one is never let go for it, whatever became of the turn that
       // started it. It starts from the instant fold, which keeps a part of the last. Not where the message answers the session's question, nor
@@ -7250,6 +7253,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // cancelled.
       /** @type {MoveOwed | null} */
       let owes = null;
+      if (owedMove) forgetMove(chain.id, owedMove);
       goingOn.delete(chain.id);
       if (follow && !live.cancel.signal.aborted) goingOn.set(chain.id, follow);
       try {
@@ -7324,13 +7328,15 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     /** @type {() => void} */
     let settle = () => {};
     const claimed = new Promise((r) => (settle = () => r(undefined)));
+    // A turn that ended by itself cut nothing short: the agent's next one takes the change as any turn does.
+    const goesOn = sw.interrupted ? p.goesOn : undefined;
     /** @type {MoveOwed} */
-    const owed = { id: p.id, name: p.name, side: p.to, from: sideName(cfg, sw.on, sw.name), to: sideName(cfg, p.to, p.name), carry: p.carry, sideModel: p.sideModel ?? null, at: now(), claimed: /** @type {Promise<void>} */ (claimed), settle, fellThrough, turn: archive().newestTurnN(chain.id), ...(p.goesOn ? { goesOn: p.goesOn } : {}), ...(sw.home ? { home: sw.home } : {}) };
+    const owed = { id: p.id, name: p.name, side: p.to, from: sideName(cfg, sw.on, sw.name), to: sideName(cfg, p.to, p.name), carry: p.carry, sideModel: p.sideModel ?? null, at: now(), claimed: /** @type {Promise<void>} */ (claimed), settle, fellThrough, turn: archive().newestTurnN(chain.id), ...(goesOn ? { goesOn } : {}), ...(sw.home ? { home: sw.home } : {}) };
     if (sw.interrupted) {
       const turn = archive().turnBodies(chain.id, { last: 1 })[0];
       if (turn?.turnId !== sw.sourceTurn) throw refusal(409, "The interrupted turn changed before its message could move.");
       // The agent's own session holds the message: sent again, it would be paid for twice.
-      owed.question = p.goesOn === "session" ? null : openQuestion(turn);
+      owed.question = goesOn === "session" ? null : openQuestion(turn);
       if (owed.question) {
         owed.heldBy = sw.heldBy;
         if (sw.agentPrompt) (owed.heldBy ??= new WeakMap()).set(sw.agentPrompt, owed.question.blocks.length);
@@ -7339,7 +7345,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     if (sw.carrying?.length) {
       owed.carrying = sw.carrying;
       owed.sourceTurn = sw.sourceTurn;
-      owed.sameEngine = p.kind !== "engine";
+      owed.sameEngine = p.kind !== "engine" || (!!p.goesOn && !goesOn);
     }
     movesOwed.set(chain.id, owed);
     keepMove(chain.id, owed);
@@ -8300,6 +8306,13 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const backingModel = String(eff?.model?.name || chain.model || "").trim() || null;
     const cfg = config.get();
     const named = knobs === sw.knobs ? null : runsOnOf(cfg, eff, chain.model);
+    // Picked by name, the login that serves the turn is the chat's own from then on.
+    const picked = !!named && !!sw.home && sw.home !== sw.on.upstream && named.runsOn.upstream === sw.on.upstream;
+    if (picked) {
+      sw.home = null;
+      // The same model of its is no change, whichever login's name says it.
+      if (placeOfName(cfg, sw.name)?.sent === placeOfName(cfg, named.name)?.sent) sw.on = { ...sw.on, base: named.runsOn.base };
+    }
     // Where the Fallback order has the turn on another login than the chat's own (`home`), a change that leaves the chat's
     // own as it is moves no account: the login that serves the turn takes it.
     const read = named && sw.home && named.runsOn.upstream === sw.home && orderFor(cfg, eff, named.name) ? { ...named, runsOn: { ...named.runsOn, upstream: sw.on.upstream } } : named;
@@ -8332,6 +8345,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       const written = Object.keys(set).some((path) => sw.nextPaths?.has(path));
       const takenNow = written ? false : cfg.experimental?.askHandoff !== true && !read.problem && !stays ? own : null;
       next = { ...k, id: same ? before.id : ++switchIds, name: read.name, backingModel, problem: read.problem, follows: same && before.follows != null ? before.follows : takenNow, carry: same ? before.carry : null, sideModel: same ? before.sideModel ?? null : null, cannot: same ? before.cannot : null, stays, ...(goesOn ? { goesOn } : {}), ...(ends ? { ends } : {}), to: read.runsOn, knobs, set, at: same ? before.at : now(), ...(before?.waited && written ? { waited: true } : {}) };
+    }
+    if (picked && change?.kind === "none") {
+      sw.knobs = knobs;
+      sw.name = named.name;
     }
     const moved = JSON.stringify(switchView({ ...sw, pending: before })) !== JSON.stringify(switchView({ ...sw, pending: next }));
     sw.pending = next;

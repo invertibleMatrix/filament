@@ -4937,7 +4937,7 @@ export function createAcpTurn(deps) {
       rec.upstreamModel = modelId;
       // The order holds to the model the turn goes on on, as do the workers it starts.
       if (accountRoute && s.changed.includes("model")) {
-        accountRoute.switched(s.to.base);
+        accountRoute.switched(readModelName(config(), s.name).base);
         if (promptReached && mem?.prep?.turn) memory.archive?.mergeTurnMeta?.(mem.prep.turn, { accountChoice: accountRoute.receipt() });
       }
       const moved = switchWords(s.changed, s.from, s.to);
@@ -5643,6 +5643,8 @@ export function createAcpTurn(deps) {
      * @returns {Promise<string | MixedPrompt | null>}
      */
     const owed = async (r) => {
+      // A move to another engine the person chose while this prompt was cancelled for a smaller change takes its place.
+      if (switchOwed?.cancelled && r?.stopReason === "cancelled" && switching?.now()?.kind === "engine") moveIfAsked();
       // Nor one that ended for a move to another engine (`movedAway`): what it owes goes on there.
       if (forced || stopCtl.signal.aborted || clientAbort.signal.aborted || movedAway || r?.planBack) return null;
       // A prompt cancelled to follow a change of the chat's model or effort (`followInTurn`) goes on at once, on it, in
@@ -6456,7 +6458,7 @@ export function createAcpTurn(deps) {
           const authored = follow || authoredParts(sent.messages?.at(-1)?.content, !!beganBy, personBlocks);
           if (authored && !follow && agentDelivery?.ids) Object.assign(authored, { ids: agentDelivery.ids });
           /** @type {import("../adapters/agents/context.js").AgentContext} */
-          const told = { ...(firstContext || laterContext), authored, ...(firstContext && switching?.agentPrompt && { agentPrompt: switching.agentPrompt, personBlocks }) };
+          const told = { ...(firstContext || laterContext), authored, ...((firstContext || !compactions.size) && switching?.agentPrompt && { agentPrompt: switching.agentPrompt, ...(firstContext && { personBlocks }) }) };
           // The copy composed again for a new session has its hand-over made again with it: what that copy holds now, the
           // block of a summary written meanwhile, is not said beside it.
           const remade = (/** @type {any} */ made) => {

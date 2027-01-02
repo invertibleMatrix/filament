@@ -202,6 +202,36 @@ describe("every change of what a chat runs on, made while its turn runs", () => 
       for (const u of cfg.upstreams) if (u.type === "acp") u.pricing.sonnet.contextTokens = 200_000;
     });
 
+  // (the review of 01-02: the login that served the turn, picked by name, read as another model; the first one picked
+  // after it was taken for the login that served)
+  test("the Fallback order's second account picked by name while it serves the turn changes nothing; the first one picked then is moved to", async () => {
+    const cfg = /** @type {any} */ (shim.app.config);
+    cfg.experimental.askHandoff = false;
+    cfg.sessions.fallbackOrder = { ...cfg.sessions.fallbackOrder, goBack: false, rows: ["one", "two"].map((upstream) => ({ upstream, model: null })) };
+    rmSync(gate(), { force: true });
+    const word = `amber-${++n}`;
+    read("one");
+    const { id } = await (await shim.api("/api/sessions", { method: "POST", body: { cwd: project, model: "one/sonnet", preset: "plain", settings: { model: { effort: "low", fallbackOrder: true } } } })).json();
+    const at = `/api/sessions/${encodeURIComponent(id)}`;
+    const since = given("one").length;
+    const pick = async (/** @type {string} */ name) => {
+      await shim.api(`${at}/settings`, { method: "PATCH", body: { patch: { model: { name } } } });
+      return (await switchOf(at)).pending ?? null;
+    };
+    const reply = (await shim.api(`${at}/turns`, { method: "POST", body: { content: `~steps ${word}`, stream: true } })).text();
+    try {
+      await until(() => given("two").some((p) => p.includes(word)), "the second account's turn");
+      read();
+      assert.equal(await pick("two/sonnet"), null);
+      const moved = await pick("one/sonnet");
+      assert.deepEqual([moved?.kind, moved?.to.upstream, moved?.follows], ["engine", "one", true]);
+    } finally {
+      writeFileSync(gate(), "");
+      await reply;
+    }
+    await until(() => given("one").slice(since).some((p) => p.includes(word)) && !shim.app.sessions.running().includes(id), "the first account goes on", { timeoutMs: 15_000 });
+  });
+
   // An agent not seen to keep what a cut turn did: the same agent goes on in a fresh session from Filament's copy.
   for (const asks of [false, true]) for (const [what, patch] of /** @type {const} */ ([["the effort", { effort: "high" }], ["the model", { name: "old/opus[1m]" }]]))
     test(`an agent that may lose a cut turn's work, ${what}, Ask before a handoff ${asks ? "on" : "off"}: it goes on in a fresh session from Filament's copy`, async () => {

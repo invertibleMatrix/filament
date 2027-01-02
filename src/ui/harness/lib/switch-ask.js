@@ -530,7 +530,7 @@ function switchNowWords(sw, p) {
   const what = switchedWhat(sw.on, p);
   if (p.follows === true) return p.kind === "engine" && !p.goesOn ? `Moving to ${to} at its next step` : `Switching ${what} at its next step`;
   const why = p.problem ? `this turn cannot run on ${to} (${unstopped(p.problem)})` : p.cannot ? `this turn could not switch (${unstopped(p.cannot)})` : p.stays ? unstopped(p.stays)
-    : p.waited ? `the ${p.kind === "engine" ? "move" : "switch"} at its next step answered before waits for that turn too` : "";
+    : p.waited ? `the ${p.kind === "engine" && !p.goesOn ? "move" : "switch"} at its next step answered before waits for that turn too` : "";
   return `${what.replace(/^./, (c) => c.toUpperCase())} at the next turn${why ? `: ${why}` : ""}`;
 }
 

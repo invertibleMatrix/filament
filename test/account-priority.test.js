@@ -1021,6 +1021,7 @@ test("an account picked while a turn runs on the order that has no room: the ord
     await until(() => turn.prompts(0).length === 2, "the order's next goes on");
     assert.match(turn.beside(0), /moved this chat to Codex · Work[\s\S]*has no room now, so it goes on with you \(Codex · Personal\)/);
     assert.equal(turn.prompts(1).length, 0);
+    assert.doesNotMatch(turn.prompts(0)[1].text, /paint it amber/, "its session holds the message: it is not sent twice");
   } finally {
     await turn.end();
   }

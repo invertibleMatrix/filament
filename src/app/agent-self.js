@@ -144,7 +144,7 @@ export function createAgentSelf({ config, destination }) {
     /**
      * The agent compacts its session its own way (AC5-5): with what to keep, forked first where `fork` asks and it can;
      * `record` lists the compaction once the agent says it compacted. Ended by `signal`, never by a clock.
-     * @param {AgentSessionRef & { keep: string, fork: boolean, record: (facts: import("../core/ports.js").AgentOwnCompaction) => number,
+     * @param {AgentSessionRef & { keep: string, fork: boolean, holdsRules?: boolean, record: (facts: import("../core/ports.js").AgentOwnCompaction) => number,
      *   signal?: AbortSignal | null, onEvent?: ((ev: any) => void) | null }} o
      * @returns {Promise<import("../core/ports.js").AgentOwnCompaction>}
      */

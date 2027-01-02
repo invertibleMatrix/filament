@@ -531,7 +531,7 @@ test("nobody signed in: the agents whose plans report limits, each with what sig
   for (const cls of ["acl-acts", "acl-btn"]) assert.match(css, new RegExp(`\\.${cls}\\[hidden\\][^{]*\\{ display: none; \\}`), `.${cls}[hidden] is hidden`);
   const text = textOf(body);
   assert.match(text, /No coding agent is signed in/);
-  assert.match(text, /Claude Code\|Claude Pro, Max or Team, or an API key\|Sign in/);
+  assert.match(text, /Claude Code\|Claude Pro, Max, Ultra or Team, or an API key\|Sign in/);
   assert.match(text, /Codex\|ChatGPT Plus, Pro or Business · Installed, not connected\|Connect/);
   assert.match(text, /Antigravity\|A Google account · Not installed\|Install…/);
   assert.match(text, /What they cost is in \|Settings › Usage stats/);
