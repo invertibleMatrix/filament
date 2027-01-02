@@ -82,6 +82,22 @@ describe("a chat that is being written", () => {
     expect(page.grow()).toBe("stayed");
   });
 
+  it("stays at its end as the keyboard goes, whichever is heard first", async () => {
+    const page = await chat();
+    page.room(300);
+    page.to(2500);
+    page.to(2200);
+    page.room(0);
+    expect(page.grow()).toBe("went");
+    // One that is read further up is left where it is.
+    page.to(2560);
+    page.room(300);
+    page.pull(-900);
+    page.release();
+    page.room(0);
+    expect(page.grow()).toBe("stayed");
+  });
+
   it("follows again near the end, and not on the way there", async () => {
     const page = await chat();
     page.pull(-900);

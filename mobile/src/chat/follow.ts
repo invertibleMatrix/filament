@@ -14,7 +14,7 @@ const SLIDE = 400;
 const AWAY = 250;
 
 export function useFollow<T>(list: RefObject<FlashListRef<T> | null>) {
-  const now = useRef({ following: true, held: false, still: null as (() => boolean) | null, y: 0, tall: 0, below: 0, slides: 0, own: Infinity }).current;
+  const now = useRef({ following: true, held: false, still: null as (() => boolean) | null, y: 0, tall: 0, high: 0, below: 0, slides: 0, own: Infinity }).current;
   return useMemo(() => {
     const away = createStore({ on: false });
     let soon: ReturnType<typeof setTimeout> | undefined;
@@ -27,6 +27,7 @@ export function useFollow<T>(list: RefObject<FlashListRef<T> | null>) {
       const up = contentOffset.y < now.y;
       now.y = contentOffset.y;
       now.tall = layoutMeasurement.height;
+      now.high = contentSize.height;
       // The list finds its end in a few steps, up and down: none of them is the person's.
       if (!now.held && Date.now() < now.own) return;
       // The composer and the keyboard take room under the end that the page does not count.
@@ -54,6 +55,7 @@ export function useFollow<T>(list: RefObject<FlashListRef<T> | null>) {
         onMomentumScrollBegin: held,
         onMomentumScrollEnd: letGo,
         onContentSizeChange: (_width: number, height: number) => {
+          now.high = height;
           if (now.still) {
             const comes = now.still();
             now.following = !comes && height + now.below - now.tall - now.y <= AT_END_PX;
@@ -64,7 +66,14 @@ export function useFollow<T>(list: RefObject<FlashListRef<T> | null>) {
       },
       /** It was scrolled up from its end. */
       away: away as Reads<{ on: boolean }>,
-      onContentInsetChange: ((room) => { now.below = room.bottom; }) satisfies RiderProps["onContentInsetChange"],
+      onContentInsetChange: ((room) => {
+        const less = room.bottom < now.below;
+        now.below = room.bottom;
+        // As the keyboard goes the page comes down with it, and Android tells of that first: it is at its end all the same.
+        if (!less || now.held || now.following || now.high + now.below - now.tall - now.y > AT_END_PX) return;
+        now.following = true;
+        tell();
+      }) satisfies RiderProps["onContentInsetChange"],
       /** What the person unfolds, or folds, opens where they pressed it: at the chat's end too. `comes`: more of it is still being read. */
       hold: (comes: () => boolean = () => false) => { if (now.following) now.still = comes; },
       /** The chat stands: it opens at its end, and follows it. */
