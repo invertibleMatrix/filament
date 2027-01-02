@@ -345,9 +345,9 @@ panes and views. A tablet shows the list beside the chat where both fit.
   on to Filament over https, at `https://<machine>.<tailnet>.ts.net`, while Filament keeps listening on this machine
   alone. **My own login**, under it, lets in your own machines on the tailnet without pairing; while the desktop
   app runs, a browser let in so answers no ask until it is paired once ([Security](#15-security)).
-- **Your iPhone tells you.** With the Filament app on a phone paired here, a chat that needs you or has finished is told
-  there with the app closed: turn **Notifications** on in the app's Settings. No server of anyone's stands between: this
-  computer tells Apple, which alone can wake an iPhone.
+- **Your iPhone tells you.** The iPhone app isn't in the App Store yet; its code is in `mobile/`. With it on
+  a phone paired here, a chat that needs you or has finished is told there with the app closed: turn **Notifications** on
+  in the app's Settings. No server of anyone's stands between: this computer tells Apple, which alone can wake an iPhone.
   - *What it takes:* a push key of the Apple membership the app is signed by. Apple gives it at developer.apple.com ›
     Certificates, Identifiers & Profiles › Keys: **+**, a name, **Apple Push Notifications service**, and under Configure
     **Sandbox & Production**. Choose the file (`AuthKey_….p8`) in Settings › Machines › This computer › **Your phones**. It

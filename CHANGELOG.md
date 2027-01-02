@@ -6,7 +6,8 @@ Every release's notes on GitHub start with its part of this page.
 ## 0.9.100
 
 Your agents can now start threads on any machine of yours, on the model, provider and effort you name. Update every machine
-you use Filament on: a thread can name its provider only where both are up to date.
+you use Filament on: a thread can name its provider only where both are up to date. It also closes seven security reports,
+so update soon.
 
 ### New
 
@@ -20,33 +21,12 @@ you use Filament on: a thread can name its provider only where both are up to da
   them in the chat that started it. Where that machine doesn't have the model or its provider, the agent runs as that
   machine sets it, and says so.
 
-- **Your iPhone tells you** when a chat needs you or has finished, with the Filament app closed. Allow or Deny a command on
-  the notification itself, once the phone is unlocked. Your computers tell Apple directly, sealed so Apple can't read it:
-  give one of them your push key in Settings › Machines.
-
-- **A chat's browser, live on your phone.** Watch what your agent does in it, take it over, and work the page yourself: tap,
-  scroll, pinch to look closer, and type with the phone's keyboard. Make the page any size, your phone's own among them.
-
-- **The plan and the threads, on your phone.** See the task graph move, open a task to read it whole, approve or change a
-  plan, and start failed work again. Threads show what each asks and the last it wrote.
-- **All of a chat's agents, on your phone.** See who needs you, who works and who is done, and open any of them. Ask a saved
-  agent by itself: start the message with its tag, or press + on the Agents page.
-- **A terminal, on your phone.** Open one in the chat's folder, or go on in one you left open on your computer, with the
-  phone's keyboard and a row of the keys it lacks. Scroll back, copy and paste.
-- **Pair once, and your phone has all your machines.** Scan one computer's code, and the phone offers your others: one yes
-  pairs them too. Sign the phone out on one, and it is out on all.
-- **Changes and files, on your phone.** Read what your agents changed line by line, browse and search the chat's folder, and
-  open code, notes and pictures. A picture an agent made shows in the chat.
-- **What your agents made, on your phone.** Open their artifacts and drawings full screen, try them, ask for a change, and
-  save or share them as files.
-
 ### Better
 
 - **One notification when you come back.** While your computer is locked or left alone, Filament holds its notifications, and
-  then tells you once what still needs you and what finished. What you already read on your phone isn't in it.
+  then tells you once what still needs you and what finished. What you already read on another device isn't in it.
 - **Another machine's Browser pane takes your clicks and keys at once.** **Take over** is there only while an agent drives
   the page.
-- **From anywhere** also lets in the phones you paired with full access, each by its own pairing.
 
 ### Fixed
 
@@ -54,6 +34,20 @@ you use Filament on: a thread can name its provider only where both are up to da
   their own threads.
 - **Presses on another machine's Browser pane** no longer miss while the same chat is open there too.
 - **An artifact that keeps data** now shows it in Safari, and on another computer's browser.
+- **Numbered lists with code between the steps** count on, 1, 2, 3, where each step said 1. A code block that starts on a
+  step's own line shows as one, and copies without the step's indent. Thanks to aenemo.
+
+### Security
+
+- **A folder from someone else can't start programs as Filament shows its changes.** A project's own git settings may name
+  one. Filament's diffs no longer run it, and an agent's `git` command in such a project asks you first. If you use tools
+  that set themselves up that way in a project, such as git-crypt, its `git` commands ask too.
+- **Your memory folder and its backups** open for your own account alone on macOS and Linux. The guide now says what in them
+  is plain text.
+- **Agents' web reads** can't reach your own network by unusual spellings of its addresses.
+- **Applying a sub-agent's changes** never writes through a link put in its way while it runs.
+- **A connected device or program** can't fill Filament's memory with endless pieces of a message or an endless list of
+  requests. Thanks to siweina for all seven reports.
 
 ### Gone
 
