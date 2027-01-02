@@ -9,6 +9,7 @@ import { scheduleOnRN } from "react-native-worklets";
 import { Icon } from "../look/Icon";
 import { digits, Words } from "../look/Words";
 import { useBack } from "../move/back";
+import { Under } from "../move/covered";
 import { dragged, isFlat, restsOn, SLOP, SPRING } from "../move/settle";
 import { Press } from "../parts/Press";
 import { GONE, type Behind } from "./behind";
@@ -36,7 +37,7 @@ export function ViewerProvider({ children }: { children: ReactNode }) {
   const gone = useCallback(() => setSeen(null), []);
   return (
     <Current value={viewer}>
-      {children}
+      <Under covered={!!seen}>{children}</Under>
       {seen ? <Viewer key={seen.id} {...seen} onGone={gone} /> : null}
     </Current>
   );

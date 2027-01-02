@@ -7,7 +7,8 @@ import Animated, { cancelAnimation, useAnimatedReaction, useAnimatedStyle, useSh
 import { scheduleOnRN } from "react-native-worklets";
 import { useColors } from "../look/Look";
 import { useBack } from "./back";
-import { Edge, hiddenUnless, usePages } from "./Pages";
+import { hiddenUnless, Under } from "./covered";
+import { Edge, usePages } from "./Pages";
 import { deepGoes, SLOP, SPRING } from "./settle";
 
 /** How much of a page's side a swipe back begins on, where the rest of it is its own. */
@@ -62,7 +63,7 @@ export function DeepPages({ children }: { children: ReactNode }) {
   const deep = useMemo(() => ({ open, close, clear }), [open, close, clear]);
   return (
     <Current value={deep}>
-      {children}
+      <Under covered={staying > 0}>{children}</Under>
       {layers.map(({ id, page, edge }, i) => (
         <Over key={id} i={i} edge={edge} depth={depth} here={i === staying - 1} onRest={rest}>{page}</Over>
       ))}

@@ -12,6 +12,7 @@ import { soft, type Tone } from "../look/colors";
 import type { IconName } from "../look/shapes";
 import { Words } from "../look/Words";
 import { useBack } from "../move/back";
+import { Under } from "../move/covered";
 import { SPRING } from "../move/settle";
 import { LIP, MENU, menuRoom, placeMenu, type Place, type Rect } from "./place";
 import { Press } from "./Press";
@@ -62,7 +63,7 @@ export function MenuProvider({ children }: { children: ReactNode }) {
   const menus = useMemo(() => ({ open, close }), [open, close]);
   return (
     <Current value={menus}>
-      <Open value={isOpen}>{children}</Open>
+      <Open value={isOpen}><Under covered={isOpen}>{children}</Under></Open>
       {menu ? <Over key={menu.id} {...menu} going={going} onClose={close} onGone={gone} /> : null}
     </Current>
   );

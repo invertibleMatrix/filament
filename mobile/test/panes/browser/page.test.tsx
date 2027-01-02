@@ -1,6 +1,7 @@
 // A chat's browser as the person works it from the phone: where it is, the page under the fingers, who has it, and the
 // keys they write with.
 import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
+import { StyleSheet } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { createGestureController } from "react-native-gesture-handler/jest-utils";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -110,6 +111,15 @@ it("says where the page is, and goes where the person writes", async () => {
   await press(screen, "The page before");
   await press(screen, "The page after");
   expect(acted().slice(1)).toEqual([{ act: "reload" }, { act: "back" }, { act: "forward" }]);
+});
+
+it("has room for the first picture before the page's shape is known, and then that shape", async () => {
+  await open({ live: false });
+  await act(async () => { fireEvent(screen.getByTestId("browser-room"), "layout", { nativeEvent: { layout: { x: 0, y: 0, width: 400, height: 600 } } }); });
+  const room = () => StyleSheet.flatten(screen.getByTestId("browser-cast", { includeHiddenElements: true }).parent!.props.style);
+  expect(room()).toMatchObject({ width: 400, height: 600 });
+  await draws("t1");
+  expect(room()).toMatchObject({ width: 400, height: 250 });
 });
 
 it("presses the page where the finger is, and writes what its field is given", async () => {

@@ -160,7 +160,8 @@ export function Screen({ browser, covered, label, onRoom, children }: { browser:
 
   const lies = useAnimatedStyle(() => ({ transform: [{ translateX: look.value.x }, { translateY: look.value.y }, { scale: look.value.near }] }));
   const spot = useAnimatedStyle(() => ({ opacity: dotted.value * 0.45, transform: [{ translateX: dot.value.x - DOT / 2 }, { translateY: dot.value.y - DOT / 2 }, { scale: 0.7 + dotted.value * 0.3 }] }));
-  const size = { width: room.width, height: width ? (height * room.width) / width : 0 };
+  // Until the page's shape is known it fills its room: Android draws nothing on what has no height.
+  const size = { width: room.width, height: width ? (height * room.width) / width : room.height };
   return (
     <View
       testID="browser-room"

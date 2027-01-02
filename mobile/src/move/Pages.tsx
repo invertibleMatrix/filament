@@ -7,6 +7,7 @@ import Animated, { cancelAnimation, useAnimatedReaction, useAnimatedStyle, useSh
 import { scheduleOnRN } from "react-native-worklets";
 import { useColors, useLook } from "../look/Look";
 import { useBack } from "./back";
+import { hiddenUnless } from "./covered";
 import { backFrom, dragged, HOME, isFlat, restsOn, SLOP, SPRING } from "./settle";
 import { taken } from "./taken";
 
@@ -172,10 +173,6 @@ export function Edge() {
     </>
   );
 }
-
-/** Out of a screen reader's way while it is not the page in front. */
-export const hiddenUnless = (here: boolean) =>
-  ({ "aria-hidden": !here, accessibilityElementsHidden: !here, importantForAccessibility: here ? "auto" : "no-hide-descendants" }) as const;
 
 const styles = StyleSheet.create({
   row: { flex: 1, overflow: "hidden" },

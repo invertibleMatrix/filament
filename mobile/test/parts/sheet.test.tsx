@@ -101,6 +101,15 @@ it("lets the list scroll back to its top first, then takes the same pull over", 
   expect(down()).toBeCloseTo(0);
 });
 
+it("keeps a screen reader in it: what it lies over is hidden until it goes", async () => {
+  expect(screen.queryByText("Under")).not.toBeNull();
+  await open();
+  expect(screen.queryByText("Under")).toBeNull();
+  expect(screen.queryByText("In Mode")).not.toBeNull();
+  await act(async () => sheets.close());
+  expect(screen.queryByText("Under")).not.toBeNull();
+});
+
 it("has one sheet at a time, and a late close shuts only the sheet it was said to", async () => {
   await open();
   await act(async () => sheets.close("seen"));

@@ -10,6 +10,7 @@ import { scheduleOnRN } from "react-native-worklets";
 import { useColors } from "../look/Look";
 import { Words } from "../look/Words";
 import { useBack } from "../move/back";
+import { Under } from "../move/covered";
 import { holdsSheet, sheetGoes, SLOP, SPRING } from "../move/settle";
 import { Press } from "./Press";
 
@@ -69,7 +70,7 @@ export function SheetProvider({ children }: { children: ReactNode }) {
   }), [going, id, leave]);
   return (
     <Current value={sheets}>
-      {children}
+      <Under covered={isOpen}>{children}</Under>
       {sheet ? <Held key={sheet.id} value={holder}>{sheet.node}</Held> : null}
     </Current>
   );
