@@ -4,6 +4,7 @@
 // the tools of the session's other servers.
 import { randomBytes } from "node:crypto";
 import { writeHeld } from "./events.js";
+import { batchRefused } from "./guards.js";
 import { shortHash } from "../core/hash.js";
 import { toolsRead } from "../core/tools-read.js";
 import { limitsNamed } from "../core/tool-limits.js";
@@ -287,6 +288,8 @@ export class McpToolServer {
     if (req.method === "DELETE") { res.writeHead(200); return res.end(); }
     if (req.method !== "POST") { res.writeHead(405, { allow: "POST, DELETE" }); return res.end("MCP: POST JSON-RPC only"); }
     let msg; try { msg = typeof body === "string" ? JSON.parse(body) : body; } catch { return this.#json(res, 400, { jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } }); }
+    const long = batchRefused(msg);
+    if (long) return this.#json(res, 400, long);
     const ctx = this.contextFor(token);
     if (!ctx) return this.#gone(res, token, msg);
     // The agent let go of its request (Stop cancels its prompt, and its client drops the call): what runs for it stops.

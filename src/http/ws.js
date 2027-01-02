@@ -85,6 +85,8 @@ export function wsPongFrame(data = Buffer.alloc(0)) {
 
 /** The most one message may hold where its socket names no cap: server.maxBodyBytes's own default. */
 const MESSAGE_MAX = 64 * 1024 * 1024;
+/** The most pieces one message may come in: that much in pieces of 1 KB, where browsers send them of 100 KB and more. */
+const PIECES_MAX = 65_536;
 
 /**
  * @typedef {{ opcode: number, text: string, data?: Buffer }} WsMessage  a whole message: `text`, a text message's payload
@@ -96,8 +98,9 @@ const MESSAGE_MAX = 64 * 1024 * 1024;
  * unmasked here; text payloads decode as UTF-8, binary ones come as their bytes. The bytes read are held in the chunks
  * they came in and joined once a frame is whole, so a big message costs its own size in copies, never its square.
  * Control frames (close, ping, pong) may interleave with a fragmented message; each lands in its own event. A frame
- * whose header says more than `maxBytes`, or a fragmented message whose pieces come to more, throws before its bytes
- * are held: the socket's reader ends the stream, as it ends one it cannot read.
+ * whose header says more than `maxBytes`, or a fragmented message whose pieces come to more or are too many, throws
+ * before its bytes are held: the socket's reader ends the stream, as it ends one it cannot read. So do frames the RFC
+ * forbids: a control frame in pieces or past 125 bytes, a continuation of nothing, a message begun inside another.
  */
 export class WsDecoder {
   /** @param {number} [maxBytes]  the most one message may hold, whole or in fragments (the socket's server.maxBodyBytes) */
@@ -171,7 +174,9 @@ export class WsDecoder {
       }
       // A control frame is a message of its own; a data frame adds to the fragments a message holds so far.
       const control = opcode === 8 || opcode === 9 || opcode === 10;
-      if (len + (control ? 0 : this.fragmentBytes) > this.maxBytes) throw new Error("websocket message too large");
+      if (control && (!fin || len > 125)) throw new Error("websocket control frame malformed");
+      if (!control && (opcode === 0) !== (this.fragmentOpcode !== 0)) throw new Error("websocket message out of order");
+      if (len + (control ? 0 : this.fragmentBytes) > this.maxBytes || this.fragments.length >= PIECES_MAX) throw new Error("websocket message too large");
       if (this.held < headerLen + len) break;
       const frame = this.take(headerLen + len);
       let payload = frame.subarray(headerLen);

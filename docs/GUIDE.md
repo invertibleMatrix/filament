@@ -3738,9 +3738,11 @@ left unread. One
 import runs at a time, whichever page started it.
 
 **Privacy.** Memory and archive content never enters request records, logs or the events stream; records carry
-counts and ids. Secrets filters run before anything is learned. The archive is encrypted with Filament's own key
-(`memory.privacy.encryptArchive`); the capped search index of your inputs is the one plaintext copy and can be turned
-off. Folders, clients and models can be excluded (`memory.capture.exclude*`); `@mem off` mutes a chat. Housekeeping
+counts and ids. Secrets filters run before anything is learned. The archive encrypts your messages with Filament's own
+key (`memory.privacy.encryptArchive`). Plain text in it: the capped search index of your inputs, which can be turned
+off, and what Filament lists and searches by: chat titles, turn summaries, memories and the pages written from them, folder
+names. On macOS and Linux only your own account may open the memory folder and its backups; a backup in a folder a cloud
+service copies goes there with that plain text. Folders, clients and models can be excluded (`memory.capture.exclude*`); `@mem off` mutes a chat. Housekeeping
 requests, pings and Filament's own calls are never captured.
 
 **Seeing what memory did.** Every request carries a **memory timeline**: press the request in

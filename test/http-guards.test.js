@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PassThrough } from "node:stream";
 import * as guards from "../src/http/guards.js";
-import { adminAllowed, checkInboundAuth, hostAllowed, readBody, safeEq } from "../src/http/guards.js";
+import { adminAllowed, checkInboundAuth, hostAllowed, isIpLiteral, readBody, safeEq } from "../src/http/guards.js";
 
 /** @param {Record<string, string>} headers @param {string} [remoteAddress] */
 const request = (headers, remoteAddress = "203.0.113.9") =>
@@ -109,6 +109,12 @@ test("readsEverySession: the admin API's own answer — this machine named, over
   assert.equal(reads(request({ host: "10.0.0.5:20300" }), withToken), false, "another machine without the token");
   assert.equal(reads(request({ host: "10.0.0.5:20300", "x-filament-admin": "tok-1234" }), withToken), true, "another machine with it");
   assert.equal(reads(request({ host: "evil.example:20300" }, "127.0.0.1"), legacy), false, "a page that rebound its name to this machine");
+});
+
+// (fails before: yes — issue #44: a name of the letters a to f alone passed for an address)
+test("isIpLiteral: an address, never a name that is spelled with an address's letters", () => {
+  for (const h of ["127.0.0.1", "192.168.0.9", "::1", "fe80::1"]) assert.ok(isIpLiteral(h), h);
+  for (const h of ["cafe", "deadbeef", "a1", "999.999.999.999", ":", ""]) assert.ok(!isIpLiteral(h), h);
 });
 
 test("hostAllowed: this machine's names pass, a hostname a page controls does not", () => {

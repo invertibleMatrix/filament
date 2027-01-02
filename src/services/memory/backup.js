@@ -4,6 +4,7 @@
 // gzipped with SHA-256 checksums, into `<destination>/filament-memory-<timestamp>/`. Daily at the configured hour,
 // rotation keeps the newest N. Restore stops the engine, replaces the two databases and restarts it.
 import { removeFileSync, tryRemoveTree } from "../../files/remove-tree.js";
+import { makeOwnerOnly } from "../../files/owner-only.js";
 import { createHash } from "node:crypto";
 import {
   createReadStream,
@@ -265,7 +266,7 @@ export class BackupManager {
       let name = stamped;
       for (let n = 2; existsSync(join(folder, name)); n++) name = `${stamped}-${n}`;
       const dir = join(folder, name);
-      mkdirSync(dir, { recursive: true });
+      makeOwnerOnly(dir);
       const tmp = join(dir, ".tmp");
       mkdirSync(tmp, { recursive: true });
       const files = {};

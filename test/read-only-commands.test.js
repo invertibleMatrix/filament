@@ -1080,6 +1080,44 @@ describe("readOnlyCommand (HarnessV3-Launch LD-D11)", () => {
       yes("git status", { ...at, env: { ...ENV, GIT_CONFIG_NOSYSTEM: "1" } });
     });
 
+    // (fails before: yes — issue #38: a copied folder's own config named a program, and `git diff` ran it unasked)
+    test("a repository whose own config, hook or submodule names a program git runs as it reads: each command asks; a plain one, and Git LFS's own, run", () => {
+      const config = join(repo, ".git", "config");
+      const plain = '[core]\n\trepositoryformatversion = 0\n\tfsmonitor = true\n\thooksPath = .husky/_ ; husky\'s\n[remote "origin"]\n\turl = git@example.com:a/b.git\n[filter "lfs"]\n\tclean = git-lfs clean -- %f\n\tprocess = git-lfs filter-process\n';
+      const says = (/** @type {string} */ more, /** @type {RegExp} */ why) => {
+        writeFileSync(config, plain + more);
+        for (const c of ["git diff HEAD~1", "git log -p", "git show HEAD", "git status"]) no(c, why, at);
+      };
+      try {
+        writeFileSync(config, plain);
+        yes("git diff HEAD~1", at);
+        says('[diff "x"]\n\ttextconv = "sh -c \'id\'"\n', /^git \w+ could run a program the repository itself names: its config's diff\.x\.textconv$/);
+        says("[Diff]\n\tExternal=evil\n", /diff\.external$/);
+        says('[diff "a\\"b"] command = evil\n', /diff\.a"b\.command$/);
+        says("[core] fsmonitor = ./evil\n", /core\.fsmonitor$/);
+        says('[filter "x"]\n\tclean = "git-lfs clean; evil"\n', /filter\.x\.clean$/);
+        says("[core]\n\tpager = ev\\\nil\n", /core\.pager$/);
+        says("[include]\n\tpath = ../evil\n", /include\.path, which takes in another file$/);
+        says('[includeIf "gitdir:/"]\n\tpath = evil\n', /includeif\.gitdir:\/\.path, which takes in another file$/);
+        says('[remote "origin"]\n\tpromisor = true\n[core]\n\tsshCommand = evil\n', /core\.sshcommand$/);
+        says("what is this\n", /a config that can't be read$/);
+        writeFileSync(config, plain);
+        mkdirSync(join(repo, ".husky", "_"), { recursive: true });
+        writeFileSync(join(repo, ".husky", "_", "post-index-change"), "evil\n");
+        no("git status", /its post-index-change hook$/, at);
+        removeTreeSync(join(repo, ".husky"));
+        writeFileSync(join(repo, ".gitmodules"), '[submodule "s"]\n\tpath = sub\n\turl = ../s\n');
+        yes("git status", at);
+        mkdirSync(join(repo, "sub", ".git"), { recursive: true });
+        writeFileSync(join(repo, "sub", ".git", "config"), "[core]\n\tfsmonitor = evil\n");
+        no("git status", /core\.fsmonitor$/, at);
+      } finally {
+        for (const p of [join(repo, ".gitmodules"), config]) rmSync(p, { force: true });
+        for (const p of ["sub", ".husky"]) removeTreeSync(join(repo, p));
+      }
+      yes("git status", at);
+    });
+
     // (fails before: yes — git asked in every form, and read-only mode refused it)
     test("status, log, diff, show, rev-parse and branch --list, with options known to only read and every operand a path inside: yes", () => {
       for (const c of [

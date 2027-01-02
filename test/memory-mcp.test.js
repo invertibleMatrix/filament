@@ -215,6 +215,11 @@ test("M7-D38: POST speaks JSON-RPC — one message or a batch, notifications 202
       [[7, "ok"], [8, -32600], [9, -32601], [null, -32600]],
       "each request answered, the notification not, the invalid said",
     );
+    // (fails before: 200 — issue #42: every message of a batch of any length was worked at once)
+    const pings = (/** @type {number} */ n) => Array.from({ length: n }, (_, i) => ({ jsonrpc: "2.0", id: i, method: "ping" }));
+    assert.equal((await c.post(pings(100))).json.length, 100);
+    const long = await c.post(pings(101));
+    assert.deepEqual([long.status, long.json.error.message], [400, "a batch holds 100 messages at most, and this one 101"]);
     const unknown = await c.post({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "rm", arguments: {} } });
     assert.equal(unknown.json.error.code, -32602);
     const empties = await c.post([{ jsonrpc: "2.0", id: 10, method: "resources/list" }, { jsonrpc: "2.0", id: 11, method: "resources/templates/list" }, { jsonrpc: "2.0", id: 12, method: "prompts/list" }]);

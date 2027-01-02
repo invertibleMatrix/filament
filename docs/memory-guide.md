@@ -2361,7 +2361,7 @@ SQLite in WAL mode (readers never block the writer). Tables:
 | `pages` | each topic's page, versioned (chapter 9.3, step 13) | `project_id`, `topic` (`about:<subject>`, `dir:<folder>`), `slug` (its name), `title`, `version`, `sections_json`, `cites_json`, `sources_json` (the memories it was written from, each with a hash of its words), `basis`, `model`, `run_id`, `undone_at` |
 | `withheld` | memory's exchange the client never saw | `anchor` (a tool call's id or a thinking signature's hash, primary key), `entry` (the exchange's fingerprints and its withheld messages' hashes), `created_at`; the `withheld` stage puts the exchange back on the wire |
 | `engine_outbox` | engine write about an item | `item_id`, `op` (mirror, invalidate, restore), `args_json`, `attempts`, `last_error`, `next_at`, `done_at`, `dead`: written with the archive change it follows, sent in order per item, retried with backoff |
-| `fts_text` | searchable copy | FTS5 over `text` with `chain_id`, `turn_id`, `role`; user inputs and final answers, capped at `inputCapChars`; the one plaintext copy |
+| `fts_text` | searchable copy | FTS5 over `text` with `chain_id`, `turn_id`, `role`; user inputs and final answers, capped at `inputCapChars`; the one plaintext copy of the messages |
 
 Everything is written inside one transaction per public call (`BEGIN IMMEDIATE`), so a crash never leaves half a turn.
 
@@ -2401,8 +2401,11 @@ chain }` on memory's own model calls. `rec.changes` holds the `memory: …` note
    ids, scores, durations and reasons. The only text from your side that reaches a record is the search query built
    from your own message, and only after every token that looks like a key (`sk-…`, `ghp_…`, `AKIA…`, `eyJ…`, any
    32-plus-character run) is removed.
-2. **The archive is encrypted at rest** (AES-256-GCM, per-message random IV, authentication tag) with a key that never
-   leaves your data folder. The search index is the one plaintext copy, capped per message, and can be turned off.
+2. **Your messages are encrypted at rest** (AES-256-GCM, per-message random IV, authentication tag) with a key that
+   never leaves your data folder. Plain text beside them: the search index, capped per message, which can be turned off,
+   and what Filament lists and searches by — titles, turn summaries, memories, their pages, folder names, the engine's
+   own database. On macOS and Linux the memory folder and each backup open for your own account alone. A backup in a
+   folder a cloud service copies takes that plain text with it.
 3. **Secrets are filtered before anything is learned**: the learner drops items matching key and password patterns;
    imports run Filament's secret redaction over every message before archiving; the engine's `config.yaml` never holds
    the API key.

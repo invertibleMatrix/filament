@@ -17,6 +17,7 @@ import { sha256 } from "../../core/hash.js";
 import { lazy } from "../../core/lazy.js";
 import { forkPrompt } from "./fork-prompt.js";
 import { listOf } from "../../core/lists.js";
+import { soundGraph } from "../../core/task-graph.js";
 import { pinHashOf } from "../../core/fold.js";
 import { RESULT_PREVIEW_CHARS, tallyOfWork } from "../../core/tool-vocab.js";
 import { tokensForChars } from "../../core/tokens.js";
@@ -2540,7 +2541,11 @@ export class Archive {
     const bulk = this.#q("SELECT key FROM chain_bulk WHERE chain_id = ?").all(id).map((r) => String(r.key));
     if (!bulk.length) return meta;
     const out = meta && typeof meta === "object" && !Array.isArray(meta) ? meta : {};
-    for (const key of bulk) lazy(out, key, () => parseJson(this.#bulkTexts(id, [key]).get(key), undefined));
+    for (const key of bulk)
+      lazy(out, key, () => {
+        const value = parseJson(this.#bulkTexts(id, [key]).get(key), undefined);
+        return key === "graph" ? soundGraph(value) : value;
+      });
     return out;
   }
   /** A chain's meta written whole, its bulky keys beside its row. @param {string} id @param {Record<string, any> | null} meta */
@@ -4106,7 +4111,7 @@ export class Archive {
   openGraphs() {
     return this.#q("SELECT chain_id AS id, value AS graph FROM chain_bulk WHERE key = 'graph' AND json_type(value) = 'object' AND json_extract(value, '$.closed') IS NULL")
       .all()
-      .map((r) => ({ id: String(r.id), graph: JSON.parse(String(r.graph)) }));
+      .map((r) => ({ id: String(r.id), graph: soundGraph(JSON.parse(String(r.graph))) }));
   }
   projectMovesWaiting() {
     return this.#q("SELECT id FROM chains WHERE instr(meta_json, 'pendingProjectMove') AND CASE WHEN json_valid(meta_json) THEN json_type(meta_json, '$.pendingProjectMove') END = 'object'")

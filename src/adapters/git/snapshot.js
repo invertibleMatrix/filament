@@ -328,6 +328,12 @@ export async function pastOthers(args, once, saidBy) {
 export const OWN_CONFIG = Object.freeze(["-c", "core.fsmonitor=false", "-c", "safe.bareRepository=explicit"]);
 
 /**
+ * What every diff Filament makes as text says: no colours, and none of the programs a repository's config may name for
+ * it — a diff driver's, or one that turns a file into text (`textconv`), which git starts for a patch by itself.
+ */
+export const PLAIN_PATCH = Object.freeze(["--no-color", "--no-ext-diff", "--no-textconv"]);
+
+/**
  * Why a git could not start (ENOENT): the folder it was to work in is gone, else no git is on PATH — a process asked
  * to start in a folder that does not exist fails as a missing program does.
  * @param {string} cwd

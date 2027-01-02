@@ -24,17 +24,17 @@ import { cleanupWarning, removeEmptyDirSync, removeFileSync, removeTree, removeT
 import { createHash, randomUUID } from "node:crypto";
 import { isUtf8 } from "node:buffer";
 import { setImmediate as yieldTurn } from "node:timers/promises";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, constants, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { lstat, readFile, readdir, realpath, rm, stat, unlink } from "node:fs/promises";
 import { availableParallelism, homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { buildCaches, cowSupport, makeClone } from "./cow.js";
-import { OWN_CONFIG, baseEnv, firstLine, git, gitProgramUnless, pastOthers, repoOf, repoPlaceOf, snapshotTree } from "./snapshot.js";
+import { OWN_CONFIG, PLAIN_PATCH, baseEnv, firstLine, git, gitProgramUnless, pastOthers, repoOf, repoPlaceOf, snapshotTree } from "./snapshot.js";
 import { SPARSE_CONFIG, bigRepo, checkoutSparse, coneOf, coneTooWide, narrowest, readCone, repoPath, typesIn, widenCone, writeCone } from "./sparse.js";
 import { execFileOffThread } from "./spawn-pool.js";
 import { keepOrphanPatches, letGoPatch } from "./patch.js";
 import { CHECKOUT_RESET, namesCopy, worktreeRecords, worktreeRecordsUnless } from "./worktree-records.js";
-import { writeInside } from "../tools/fs-fence.js";
+import { opensGit, writeInside } from "../tools/fs-fence.js";
 import { ownGitEnv } from "../tools/git-login-env.js";
 import { replaceFileSync } from "../../files/replace-file.js";
 
@@ -2586,6 +2586,7 @@ const linkOrSubmodule = (m) => m === "120000" || m === "160000";
  */
 function stopOnTheWay(repo, f, abs, look) {
   if (linkOrSubmodule(f.srcMode) || linkOrSubmodule(f.dstMode)) return stopsAt(f, "place", "a link or a submodule: apply it by hand");
+  if (f.path.split("/").some(opensGit)) return stopsAt(f, "place", "it lies in the repository's own .git folder");
   const linked = linkOnTheWay(repo, abs, look);
   if (linked) return stopsAt(f, "place", linked);
   const onTheWay = f.status === "D" ? "" : look.fileAbove(dirname(abs));
@@ -3135,7 +3136,7 @@ async function startsIn(mine, merged, overlaps) {
   try {
     writeFileSync(join(tmp, "yours"), linesOf(mine).join("\n"));
     writeFileSync(join(tmp, "merged"), theirs.join("\n"));
-    const d = await gitBytes(["diff", "--no-index", "--no-color", "--no-ext-diff", "-U0", "--", "yours", "merged"], { cwd: tmp });
+    const d = await gitBytes(["diff", "--no-index", ...PLAIN_PATCH, "-U0", "--", "yours", "merged"], { cwd: tmp });
     if (d.code !== 0 && d.code !== 1) return null;
     const hunks = [...d.out.toString("utf8").matchAll(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm)].map((h) => ({ b: h[2] == null ? 1 : Number(h[2]), c: Number(h[3]), d: h[4] == null ? 1 : Number(h[4]) }));
     return overlaps.map((v) => {
@@ -3469,7 +3470,7 @@ export async function prepareTaskWork(repo, { base, head }, { choices = {}, over
       const had = !p.fresh && existsSync(abs);
       const mode = had ? statSync(abs).mode & 0o777 : null;
       const exec = had && p.f.srcMode === p.f.dstMode ? null : p.f.dstMode === "100755";
-      steps.push({ f: p.f, abs, bytes, before: had ? readFileSync(abs) : null, mode, exec, yours: p.yours, ...(p.emptied?.length ? { emptied: p.emptied.map((dir) => join(repo, dir)) } : {}) });
+      steps.push({ repo, f: p.f, abs, bytes, before: had ? readFileSync(abs) : null, mode, exec, yours: p.yours, ...(p.emptied?.length ? { emptied: p.emptied.map((dir) => join(repo, dir)) } : {}) });
     } catch (/** @type {any} */ e) {
       return { ok: false, conflicts: [{ path: p.f.path, why: `your folder would not let it be read (${e.code || e.message})` }] };
     }
@@ -3510,7 +3511,7 @@ function writeTaskWork({ files, came, steps }) {
         mkdirSync(dirname(s.abs), { recursive: true });
         // Another name on disk for the same file keeps what it holds, as git's own checkout leaves it.
         if (s.before != null && !oneName(lstatSync(s.abs))) removeFileSync(s.abs);
-        writeFileSync(s.abs, s.bytes);
+        writeFileSync(s.abs, s.bytes, { flag: s.before == null ? "wx" : OVER });
         if (process.platform !== "win32") {
           const mode = lstatSync(s.abs).mode & 0o777;
           const wanted = s.exec == null ? (s.mode ?? mode) : gitMode(s.mode ?? mode, s.exec);
@@ -3519,8 +3520,9 @@ function writeTaskWork({ files, came, steps }) {
       }
       written.push(s);
     } catch (/** @type {any} */ e) {
-      // The failed one too: a write can fail half-way through the file.
-      const stuck = [s, ...written.reverse()].filter((w) => !putBack(w)).map((w) => w.f.path);
+      // The failed one too: a write can fail half-way through the file. But not where a file had come to stand there
+      // (`wx`): nothing was written, and that file is not this apply's to take away.
+      const stuck = [...(e?.code === "EEXIST" ? [] : [s]), ...written.reverse()].filter((w) => !putBack(w)).map((w) => w.f.path);
       return { ok: false, conflicts: [{ path: s.f.path, why: `your folder would not take it (${e.code || e.message})` }], ...(stuck.length ? { stuck } : {}) };
     }
   }
@@ -3562,15 +3564,22 @@ function linkOnTheWay(repo, abs, look) {
 }
 const LINK_OUT = "a folder on its way in yours is a link out of the project: apply it by hand";
 
-/** `exec`: whether the change makes the file executable, null where it leaves that as it is. @typedef {{ f: ChangedFile, abs: string, bytes: Buffer | null, before: Buffer | null, mode: number | null, exec: boolean | null, yours: string | null, emptied?: string[] }} Step */
+/** `exec`: whether the change makes the file executable, null where it leaves that as it is. @typedef {{ repo: string, f: ChangedFile, abs: string, bytes: Buffer | null, before: Buffer | null, mode: number | null, exec: boolean | null, yours: string | null, emptied?: string[] }} Step */
 /** Why a file the developer changed as an apply came in stops it (`applyTaskWork`). */
 const CHANGED_AS_IT_CAME = "it changed in your folder as this came in, and stays as you have it: try again to bring it in as your folder stands now";
 /**
+ * How a file that is there is written over: never through a link put in its place (Windows has no such flag).
+ * @type {any}  flags by number, which Node's own types leave out here
+ */
+const OVER = constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | (constants.O_NOFOLLOW ?? 0);
+/**
  * Why a file of an apply is not as its step read it before anything was written (`before`: its bytes, none there), in
- * words; "" where it is.
+ * words; "" where it is. A link put there since, or on its way, stops it too: a write would land where that points.
  * @param {Step} s
  */
 function movedSince(s) {
+  const linked = linkOnTheWay(s.repo, s.abs, folderLook(s.repo));
+  if (linked) return linked;
   /** @type {Buffer | null} */
   let now;
   try {
@@ -3584,10 +3593,11 @@ function movedSince(s) {
 }
 /**
  * A file of an apply as it was before it (its bytes and mode); false when it cannot be. One that already is — the
- * write that failed before touching it — is left alone.
+ * write that failed before touching it — is left alone, and so is one a link stands in the way of.
  * @param {Step} s
  */
 function putBack(s) {
+  if (linkInTheWay(s.repo, s.abs)) return false;
   try {
     const now = existsSync(s.abs) ? readFileSync(s.abs) : null;
     if (s.before == null) {
@@ -3596,7 +3606,7 @@ function putBack(s) {
       return true;
     }
     if (now == null) mkdirSync(dirname(s.abs), { recursive: true });
-    if (now == null || !now.equals(s.before)) writeFileSync(s.abs, s.before);
+    if (now == null || !now.equals(s.before)) writeFileSync(s.abs, s.before, { flag: now == null ? "wx" : OVER });
     if (s.mode != null && process.platform !== "win32" && (statSync(s.abs).mode & 0o777) !== s.mode) chmodSync(s.abs, s.mode);
     return true;
   } catch {
@@ -3629,7 +3639,7 @@ export async function diffTaskWork(repo, base, head, { leave = [], prefix = "", 
   if (!base || !head || base === head) return "";
   const names = prefix ? ["--src-prefix=a/" + prefix, "--dst-prefix=b/" + prefix] : [];
   const paths = leave.length || path !== null ? ["--", path === null ? "." : ":(literal)" + path, ...leave.map((p) => `:(exclude,literal)${p}`)] : [];
-  const d = await gitBytes(["diff", "--no-renames", "--no-color", "--no-ext-diff", ...names, base, head, ...paths], { cwd: repo });
+  const d = await gitBytes(["diff", "--no-renames", ...PLAIN_PATCH, ...names, base, head, ...paths], { cwd: repo });
   if (d.code !== 0) return `[Filament: git could not show the diff (${firstLine(d.err) || `exit ${d.code}`})]`;
   return d.out.length > limit ? `${d.out.subarray(0, limit).toString("utf8")}\n…[Filament: the diff is cut here; the work itself is whole]` : d.out.toString("utf8");
 }

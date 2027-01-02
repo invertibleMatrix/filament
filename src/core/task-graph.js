@@ -734,6 +734,20 @@ const sentence = (s) => s.replace(/[.\s]+$/, "");
 /** @param {Graph} graph */
 const indexOf = (graph) => new Map(graph.tasks.map((t) => [t.id, t]));
 /**
+ * A stored graph as everything here reads it: each need, and the step a task is under, is a task of it. Filament writes
+ * no other; one changed by hand, or damaged, is read without the ids that name nothing. What is no graph comes back
+ * as it is. @param {any} graph
+ */
+export function soundGraph(graph) {
+  if (!Array.isArray(graph?.tasks)) return graph;
+  const ids = new Set(graph.tasks.map((/** @type {any} */ t) => t?.id));
+  for (const t of graph.tasks) {
+    if (Array.isArray(t?.needs) && t.needs.some((/** @type {any} */ n) => !ids.has(n))) t.needs = t.needs.filter((/** @type {any} */ n) => ids.has(n));
+    if (t?.under && !ids.has(t.under)) delete t.under;
+  }
+  return graph;
+}
+/**
  * The steps of a graph (the owner's plan mode of 11-06): each task some sub-task not dropped is under, by its id, with
  * those sub-tasks in the order they were added. @param {Graph} graph @returns {Map<string, Task[]>}
  */

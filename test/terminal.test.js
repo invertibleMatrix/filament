@@ -87,6 +87,22 @@ test("WsDecoder: a message past its cap ends the stream before its bytes are hel
   assert.equal(new WsDecoder(8).feed(Buffer.from([0x89, 0x80, 1, 2, 3, 4]))[0].opcode, 9, "a control frame stands alone");
 });
 
+// (fails before: no throw — issue #41: pieces of no bytes were held without end, as they came to no more bytes)
+test("WsDecoder: a message in more pieces than any client sends, a control frame in pieces or past 125 bytes, a continuation of nothing and a message begun inside another end the stream", () => {
+  const dec = new WsDecoder(64);
+  dec.feed(clientFrame("", { fin: false }));
+  const empty = Buffer.concat(Array(1000).fill(clientFrame("", { fin: false, opcode: 0 })));
+  assert.throws(() => { for (let i = 0; i < 70; i++) dec.feed(empty); }, /websocket message too large/);
+  assert.ok(dec.fragments.length <= 65_536);
+  assert.throws(() => new WsDecoder().feed(clientFrame("x", { fin: false, opcode: 9 })), /control frame malformed/);
+  assert.throws(() => new WsDecoder().feed(clientFrame("x".repeat(126), { opcode: 9 })), /control frame malformed/);
+  assert.throws(() => new WsDecoder().feed(clientFrame("x", { opcode: 0 })), /out of order/);
+  const open = new WsDecoder();
+  open.feed(clientFrame("ab", { fin: false }));
+  assert.equal(open.feed(clientFrame("", { opcode: 9 }))[0].opcode, 9, "a ping between two pieces");
+  assert.throws(() => open.feed(clientFrame("cd")), /out of order/);
+});
+
 // --- the registry over a fake spawn ------------------------------------------------------------------------------
 
 /**

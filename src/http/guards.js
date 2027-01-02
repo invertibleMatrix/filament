@@ -3,6 +3,7 @@
 // the Host-header check for everything browser-reachable, and the admin check for /api. Each takes the `server`
 // config section as a parameter (call sites read `config.get().server` per call), so a guard never holds a stale copy.
 import { timingSafeEqual } from "node:crypto";
+import { isIP } from "node:net";
 import { lowerHeaders } from "../core/headers.js";
 import { credentialOf, isHouseCall } from "../services/house.js";
 import { modelsLentTo } from "../services/devices.js";
@@ -30,7 +31,7 @@ export const hostNameOf = (req) => {
   }
 };
 /** @param {string} h */
-export const isIpLiteral = (h) => /^\d{1,3}(\.\d{1,3}){3}$/.test(h) || /^[0-9a-f:]+$/i.test(h);
+export const isIpLiteral = (h) => isIP(h) !== 0;
 /**
  * Whether a page's Origin is this server: the same host, or localhost and 127.0.0.1 on the same port. A browser sends
  * Origin on every cross-site write and on every WebSocket, so loopback trust never extends to another site's page — the
@@ -173,6 +174,12 @@ export function checkInboundAuth(req, server) {
   const key = credentialOf(h);
   return !!key && (server.inboundKeys || []).some((k) => safeEq(k, key));
 }
+
+/** The most messages one JSON-RPC batch may hold at Filament's MCP doors: a client sends a handful, and each is work. */
+const BATCH_MOST = 100;
+/** The answer to a batch past it, null where a body holds no more. @param {unknown} msg */
+export const batchRefused = (msg) =>
+  Array.isArray(msg) && msg.length > BATCH_MOST ? { jsonrpc: "2.0", id: null, error: { code: -32600, message: `a batch holds ${BATCH_MOST} messages at most, and this one ${msg.length}` } } : null;
 
 /**
  * The DNS-rebinding guard for the app and the admin API: no Host header (a non-browser client) passes; an

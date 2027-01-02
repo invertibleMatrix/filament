@@ -41,7 +41,8 @@
 // - git's reading forms (§8 item 4; `GIT_FORM_NAMES`), each with the options known to only read — never `--output`,
 //   `--no-index`, `--ext-diff`, grep's `-O` (it runs a pager), nor `-c` or `--git-dir` before the form — and
 //   every operand read as a path inside. git runs the commands its config names (core.fsmonitor, a filter, a diff
-//   driver), so it runs only in the working folder itself, which holds its own `.git`: a write into `.git` asks in every
+//   driver): a repository whose own config names one is asked for, since it came with the folder (repo-programs.js).
+//   And git runs only in the working folder itself, which holds its own `.git`: a write into `.git` asks in every
 //   mode (agent/tools.js `intoGit`), and in any other folder files the agent wrote could pass for a repository — a
 //   bare one is a few files. Or at the top of a worktree of that same repository that the run reads — named by one `-C`
 //   before the form, or a `cd` — which a run that only reads is handed (the owner's of 11-09: a Reviewer could not size
@@ -70,6 +71,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PAST_KEPT_WORDS, holdsKept, keptPast, keptWords, landsAt, resolveInside, walksIntoPast } from "./fs-fence.js";
 import { RUNTIME } from "../../core/runtime.js";
+import { programNamed } from "./repo-programs.js";
 import { readShell, setBy, setsFirst, stepsOf } from "./shell-words.js";
 
 /** @typedef {{ ok: true } | { ok: false, why: string }} Verdict */
@@ -1381,6 +1383,8 @@ const PROGRAMS = {
     if (!Object.hasOwn(GIT_FORMS, form)) return no(form ? `git ${form} is not one of git's reading forms: ${GIT_FORM_NAMES}` : "git with no form");
     const repo = repository(there);
     if (!repo.ok) return repo;
+    const program = programNamed(resolve(there.cwd));
+    if (program) return no(`git ${form} could run a program the repository itself names: ${program}`);
     const rest = args.slice(i + 1);
     const p = parse(`git ${form}`, rest, GIT_FORMS[form]);
     if (!("operands" in p)) return p;

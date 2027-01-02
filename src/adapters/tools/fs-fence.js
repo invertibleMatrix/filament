@@ -54,6 +54,8 @@ export const fileKey = (root, p) => normCase(landing(resolve(root), p));
  * trailing dots or spaces, by its short name (`GIT~1`), or as a stream of the folder.
  */
 const GIT_NAME = /^(?:\.git|git~\d+)[. ]*(?::.*)?$/i;
+/** Whether one name of a path opens a repository's `.git`, by any name Windows opens it by. @param {string} name */
+export const opensGit = (name) => GIT_NAME.test(name);
 
 /** Windows' `\\?\` before a long path: the fence compares paths without it. */
 const LONG_PREFIX = /^\\\\\?\\(?=[A-Za-z]:)/;

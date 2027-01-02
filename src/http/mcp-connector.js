@@ -13,6 +13,7 @@
 // any case (its servers are kept on no disk).
 import { createHmac, randomBytes } from "node:crypto";
 import { writeHeld } from "./events.js";
+import { batchRefused } from "./guards.js";
 import { sendJson } from "../app/pipeline/respond.js";
 import { createMcpPool, MCP_FAILED_WAIT_MS, MCP_PROTOCOL_VERSION, reachKey, specKey } from "../adapters/tools/mcp-client.js";
 import { CONNECTOR_PATH } from "../adapters/agents/turn-bridge.js";
@@ -1029,6 +1030,8 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
       } catch {
         return sendJson(res, 400, { jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } });
       }
+      const long = batchRefused(msg);
+      if (long) return sendJson(res, 400, long);
       const list = Array.isArray(msg) ? msg : [msg];
       const initializing = list.some((m) => m?.method === "initialize");
       /** @type {DoorSession | null} */

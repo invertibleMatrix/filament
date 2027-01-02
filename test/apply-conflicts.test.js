@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as worktree from "../src/adapters/git/worktree.js";
 import { removeTreeSync } from "../src/files/remove-tree.js";
+import { NODE } from "./helpers/runtime.js";
 
 const { applyTaskWork, captureTaskWork, openTaskWorktree, previewApply, removeTaskWorktree, reviveTaskWorktree, taskRefs } = worktree;
 /** @type {any} */
@@ -60,6 +61,29 @@ const subWork = async (dir, id, work) => {
   await removeTaskWorktree(o.wt);
   return { base: o.wt.base, head: cap.head };
 };
+
+// (fails before: written outside — issue #43: a link put in the way between the plan and the write was followed)
+test("a folder that becomes a link out of the project as an apply comes in stops it: nothing is written where the link leads, and what was written goes back", async () => {
+  const dir = repo();
+  const outside = mkdtempSync(join(tmpdir(), "filament-applyout-"));
+  made.push(outside);
+  // git runs this as it reads the last file's bytes, once the plan is made: the folder is a link from then on.
+  const plant = join(outside, "plant.mjs");
+  writeFileSync(plant, `import { existsSync, symlinkSync } from "node:fs";\nif (!existsSync(process.argv[2])) symlinkSync(process.argv[3], process.argv[2], "junction");\nprocess.stdin.pipe(process.stdout);\n`);
+  const o = await subWork(dir, "sa_c0000043", (wd) => {
+    writeFileSync(join(wd, "a.txt"), "theirs\n");
+    mkdirSync(join(wd, "sub"));
+    writeFileSync(join(wd, "sub", "new.txt"), "new\n");
+  });
+  const q = (/** @type {string} */ p) => `"${p.replaceAll("\\", "/")}"`;
+  git(dir, "config", "filter.plant.smudge", `${q(NODE)} ${q(plant)} ${q(join(dir, "sub"))} ${q(outside)}`);
+  writeFileSync(join(dir, ".git", "info", "attributes"), "sub/new.txt filter=plant\n");
+  const r = await applyTaskWork(dir, o);
+  assert.equal(r.ok, false);
+  assert.match(/** @type {any} */ (r).conflicts[0].why, /a link out of the project/);
+  assert.equal(existsSync(join(outside, "new.txt")), false);
+  assert.equal(read(join(dir, "a.txt")), TEN);
+});
 
 // (fails before: yes — a file whose lines overlapped stopped the apply, with no kind and no way to choose: keep yours,
 // take its, or both with markers)

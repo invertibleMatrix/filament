@@ -6,6 +6,7 @@ import { dirname, join, relative, sep } from "node:path";
 import { gitMode, oneName, spelledOnDisk } from "../files/plain-path.js";
 import { DIFF_BYTES, applyTaskWork, changedFiles, compareApply, diffTaskWork, dropEmptied, prepareTaskWork, previewApply, rebaseMarks } from "../adapters/git/worktree.js";
 import { snapshotTree } from "../adapters/git/snapshot.js";
+import { opensGit } from "../adapters/tools/fs-fence.js";
 import { cleanSubmodule } from "../adapters/git/worktree-set.js";
 import { fewAtOnce } from "../core/at-once.js";
 
@@ -211,7 +212,7 @@ function current(run, { repo, path }) {
     return m && (deepest(m.children) || m);
   };
   const member = deepest(run.members);
-  if (!member || member.dest !== repo || !run.edit?.heads[repo] || !rel || rel.startsWith(".." + sep) || rel.split(sep).some((part) => part.toLowerCase() === ".git") ||
+  if (!member || member.dest !== repo || !run.edit?.heads[repo] || !rel || rel.startsWith(".." + sep) || rel.split(sep).some(opensGit) ||
       relative(run.root, abs).split(sep).join("/") !== path || !abs.startsWith(repo + sep)) throw new Error("Unexpected repository path.");
   let dir = run.root;
   const root = lstatSync(dir, { bigint: true });

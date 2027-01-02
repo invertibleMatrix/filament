@@ -8,7 +8,7 @@
 import { statSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fewAtOnce } from "../../core/at-once.js";
-import { firstLine, git, repoOf, snapshotTree } from "./snapshot.js";
+import { PLAIN_PATCH, firstLine, git, repoOf, snapshotTree } from "./snapshot.js";
 import { folderThere } from "./folder-there.js";
 
 /** git's well-known empty tree: the base for a snapshot that has no parent (a repository that had no HEAD yet). */
@@ -329,7 +329,7 @@ export function batchNames(z, pairs) {
  */
 export async function diffPatch(repo, base, head, paths, { maxLines = MAX_PATCH_LINES } = {}) {
   const list = (Array.isArray(paths) ? paths : [paths]).filter(Boolean);
-  const r = await git([...diffArgs(base, head, ["-p", "-M", "--no-color", "--no-ext-diff"]), "--", ...list], { cwd: repo });
+  const r = await git([...diffArgs(base, head, ["-p", "-M", ...PLAIN_PATCH]), "--", ...list], { cwd: repo });
   if (r.code !== 0 && !r.cut) return { patch: "", truncated: false, lines: 0 };
   const lines = r.out.split("\n");
   // Where git was stopped may be within a line: that line goes.
@@ -1060,7 +1060,7 @@ async function patchesOf(repo, base, head, paths, maxLines) {
   /** @type {Map<string, { patch: string, truncated: boolean, lines: number }>} */
   const found = new Map();
   for (const part of chunks(paths, PATHS_PER_CALL)) {
-    const r = await git([...diffArgs(base, head, ["-p", "--no-renames", "--no-color", "--no-ext-diff"]), "--", ...part], { cwd: repo });
+    const r = await git([...diffArgs(base, head, ["-p", "--no-renames", ...PLAIN_PATCH]), "--", ...part], { cwd: repo });
     if (r.code !== 0 || !r.out.startsWith("diff --git ")) continue;
     const asked = new Set(part);
     /** Each file's sections of the answer, in order. @type {Map<string, string[]>} */

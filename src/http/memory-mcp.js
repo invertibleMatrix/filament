@@ -8,7 +8,8 @@ import { randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { lowerHeaders } from "../core/headers.js";
 import { credentialOf, isHouseCall } from "../services/house.js";
-import { isLocalCaller, loopbackTrusted, ownerOf, readBody, readsEverySession, safeEq } from "./guards.js";
+import { fewAtOnce } from "../core/at-once.js";
+import { batchRefused, isLocalCaller, loopbackTrusted, ownerOf, readBody, readsEverySession, safeEq } from "./guards.js";
 import { MEMORY_MCP_TOOLS, memoryMcpCall, memoryMcpOpening } from "../app/memory-mcp.js";
 
 const VERSION = "1";
@@ -154,6 +155,8 @@ export class MemoryMcp {
     } catch {
       return sendJson(res, 400, { jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } });
     }
+    const long = batchRefused(msg);
+    if (long) return sendJson(res, 400, long);
     const list = Array.isArray(msg) ? msg : [msg];
     const init = list.find((m) => m?.method === "initialize");
     const sid = String(h["mcp-session-id"] || "");
@@ -187,7 +190,7 @@ export class MemoryMcp {
     // A caller with an inbound key that could not read every session anyway (another machine without the admin token)
     // reaches its own project's sessions alone: the project of the folder it stands in (port.js `confined`).
     const at = { h, url, confined: !isHouseCall(h) && !readsEverySession(req, server) };
-    const answer = async () => [...(await Promise.all(asks.map((m) => this.#one(m, s, at)))), ...bad.map(() => ({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "invalid request" } }))];
+    const answer = async () => [...(await fewAtOnce(asks, (m) => this.#one(m, s, at))), ...bad.map(() => ({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "invalid request" } }))];
     if (s && this.#mayAsk(s, h)) {
       // The folder first (M7-D42): the client is asked on this answer's stream, and its answer comes as a POST.
       res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", ...head });

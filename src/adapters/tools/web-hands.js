@@ -128,17 +128,27 @@ export function isPrivateAddress(ip) {
     return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224;
   }
   if (v === 6) {
-    const s = ip.toLowerCase();
-    if (s === "::1" || s === "::") return true;
-    if (s.startsWith("::ffff:")) return isPrivateAddress(s.slice(7));
-    if (/^fe[89ab]/.test(s) || /^f[cd]/.test(s) || s.startsWith("ff")) return true;
-    if (/^fe[cdef]/.test(s)) return true; // fec0::/10, the old site-local range
+    // Judged by its groups, whatever way it is spelled; one that is none (a zone after `%`) names this network.
+    const g = ipv6Groups(ip.toLowerCase());
+    if (!g) return true;
+    /** The IPv4 the address carries from group `i`. @param {number} i */
+    const carried = (i) => isPrivateAddress(`${g[i] >> 8}.${g[i] & 255}.${g[i + 1] >> 8}.${g[i + 1] & 255}`);
+    /** @param {number} from @param {number} to */
+    const zeros = (from, to) => g.slice(from, to).every((n) => n === 0);
+    // IPv4 as IPv6: mapped (::ffff:0:0/96) and translated (::ffff:0:0:0/96), judged as the IPv4. The rest of ::/96 is
+    // this machine (::1), none (::) and the old way to write an IPv4, which nothing public is reached by.
+    if (zeros(0, 5) && g[5] === 0xffff) return carried(6);
+    if (zeros(0, 4) && g[4] === 0xffff && g[5] === 0) return carried(6);
+    if (zeros(0, 6)) return true;
+    // Unique local (fc00::/7), link-local (fe80::/10), the old site-local range (fec0::/10) and multicast (ff00::/8).
+    if ((g[0] & 0xfe00) === 0xfc00 || (g[0] & 0xff80) === 0xfe80 || (g[0] & 0xff00) === 0xff00) return true;
     // NAT64 (64:ff9b::/96): an IPv4 in disguise, judged as the IPv4 it carries — an IPv6-only network reaches every
-    // IPv4-only site this way, so a wholesale refusal would cut it off.
-    const g = ipv6Groups(s);
-    if (g && g[0] === 0x64 && g[1] === 0xff9b && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0)
-      return isPrivateAddress(`${g[6] >> 8}.${g[6] & 255}.${g[7] >> 8}.${g[7] & 255}`);
-    return false;
+    // IPv4-only site this way, so a wholesale refusal would cut it off. A network's own prefix (64:ff9b:1::/48) says
+    // not where its IPv4 stands, and is the network's to route: refused.
+    if (g[0] === 0x64 && g[1] === 0xff9b) return zeros(2, 6) ? carried(6) : g[2] === 1;
+    // 6to4 (2002::/16) carries its IPv4 after the prefix; Teredo (2001::/32) hides its own; 100::/64 leads nowhere.
+    if (g[0] === 0x2002) return carried(1);
+    return (g[0] === 0x2001 && g[1] === 0) || (g[0] === 0x100 && zeros(1, 4));
   }
   return true;
 }

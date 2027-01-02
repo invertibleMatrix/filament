@@ -13,7 +13,7 @@ import { stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { truncateMarked } from "../../core/text.js";
 import { NO_LOCKS } from "./inspect.js";
-import { firstLine, git as run } from "./snapshot.js";
+import { PLAIN_PATCH, firstLine, git as run } from "./snapshot.js";
 
 /** How often a branch's refs are looked at, on a disk of this machine. */
 export const POLL_MS = 1000;
@@ -193,7 +193,7 @@ export async function commitsShown(place, from, to, { chars = SHOWN_CHARS, most 
     gone = has.code !== 0;
   }
   const range = from && !gone ? [`${from}..${to}`] : gone ? [to] : ["-n1", to];
-  const log = await git([...NO_LOCKS, "log", "--no-color", "--no-ext-diff", "--stat", "--patch", `-n${most}`, "--format=commit %H%nAuthor: %an <%ae>%nDate:   %aI%n%n%w(0,4,4)%B", ...range], { cwd: place });
+  const log = await git([...NO_LOCKS, "log", ...PLAIN_PATCH, "--stat", "--patch", `-n${most}`, "--format=commit %H%nAuthor: %an <%ae>%nDate:   %aI%n%n%w(0,4,4)%B", ...range], { cwd: place });
   if (log.code !== 0 && !log.cut) return { ok: false, error: firstLine(log.error || log.err || `git log exited ${log.code}`) };
   if (gone) return { ok: true, text: `(the commit it moved from, ${from?.slice(0, 7)}, is in this repository no more, so which of these are new is unknown: the newest ${most} at its tip)\n${truncateMarked(log.out, chars)}` };
   const all = from ? Number((await git([...NO_LOCKS, "rev-list", "--count", `${from}..${to}`], { cwd: place })).out) || 0 : 1;

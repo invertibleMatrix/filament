@@ -4,8 +4,9 @@
 // It owns the memory folder (archive.db, mnemosyne/, memory.json), runs the Mnemosyne engine as a child process,
 // runs the brain on every request, and serves the app's /api/memory/* endpoints. The chat commands (`@mem`
 // and the rest) and the tool-loop glue live in the app layer (app/commands/*, app/memory-tools.js).
-import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { closeToOthers, makeOwnerOnly } from "../../files/owner-only.js";
 import { homedir } from "node:os";
 import { randomBytes, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
@@ -808,7 +809,11 @@ export class MemoryService {
     const folder = this.folderPath();
     this.folder = folder;
     try {
-      mkdirSync(folder, { recursive: true });
+      makeOwnerOnly(folder);
+      // The archive's columns beside the sealed bodies, its search copy and the engine's databases are plain text. A
+      // folder the person named may hold more than Filament's: only what is Filament's in it is closed.
+      const engine = join(folder, "mnemosyne");
+      closeToOthers({ folders: this.cfg().folder ? [engine] : [folder, engine], files: ["", "-wal", "-shm"].map((end) => join(folder, `archive.db${end}`)) });
     } catch (/** @type {any} */ e) {
       this.archiveError = `cannot create the memory folder ${folder}: ${e.message}`;
       this.log("error", `memory: ${this.archiveError}`);
