@@ -35,7 +35,7 @@ import { projectFolderOf } from "../project-folder.js";
 import { currentUndo } from "../project-move-state.js";
 // For normalizing the in-flight-turn comparison below. acp.js does not import this module, so there is no cycle.
 import { stripReminders } from "../../core/wire/flatten.js";
-import { MemoryLearner, learningOptOut, OPT_OUT_KEYS, unreadWhy } from "./learn.js";
+import { MemoryLearner, learningOptOut, OPT_OUT_KEYS, unreadWhy, WORKER_WAITS } from "./learn.js";
 import { MemoryCurator } from "./curator.js";
 import { ObservationBus, PitfallMiner } from "./observe.js";
 import { BackupManager } from "./backup.js";
@@ -1773,6 +1773,7 @@ export class MemoryService {
     if (off) return off;
     const model = this.modelFor({ chainId }).model;
     if (skipWriter?.(model)) return { learning: false, why: `${model} declined a summary in this chat` };
+    if (/** @type {MemoryLearner} */ (this.learner).agentsOwn(chainId)) return { learning: false, why: WORKER_WAITS };
     /** @type {MemoryLearner} */ (this.learner).learnChain(chainId, { reason: "compaction", door, ...(skipWriter ? { skipWriter } : {}) }).catch(() => {});
     return { learning: true, model };
   }

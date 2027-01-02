@@ -29,6 +29,15 @@ const FINDING_KINDS = new Set(["fact", "convention", "procedure"]);
 // sessions shown it as a learned claim or the agent's own note, and findings were most of memory), and how much of its
 // exchange the model reads (M7-D18).
 export const FINDINGS_MAX = 3;
+/** The most a pass files beside the person's own rules, preferences and decisions, which are filed whatever their number. */
+export const ITEMS_MAX = 4;
+/** The most unfinished work one session lists (`state.open`), the list each pass writes anew. */
+export const OPEN_MAX = 5;
+/** Kinds that hold the person's word: never counted, nor held back by the day's cap. */
+const PERSONS = new Set(["rule", "preference", "decision"]);
+const ALL_TURNS = 1e9;
+/** Why a compaction teaches nothing in a chat another chat's agent started. */
+export const WORKER_WAITS = "a worker chat is read once it is quiet";
 const FINDINGS_TASK_CHARS = 4000;
 const FINDINGS_REPORT_CHARS = 16000;
 const FINDINGS_CALLS = 40;
@@ -49,6 +58,8 @@ const dayKey = (t) => new Date(t).toISOString().slice(0, 10);
  * id, so it can say which the session finished or worked on. "" for none.
  * @param {{ id: string, text: string }[]} shown
  */
+/** A session's own list of open work as last read, as its next pass's model reads it. "" for none. @param {string[]} own */
+const ownList = (own) => (own.length ? `\n\nThis session's own list of open work, as last read:\n${own.map((t) => `- ${t}`).join("\n")}` : "");
 const threadList = (shown) =>
   shown.length ? `\n\nThe project's open threads, said in earlier sessions or earlier in this one (by id):\n${shown.map((t) => `- ${t.id}: ${clip(t.text, 200)}`).join("\n")}` : "";
 /**
@@ -110,21 +121,29 @@ export function passesOf(turns, group) {
 
 export const LEARN_PROMPT = `You extract durable knowledge from a coding session between a user and an AI assistant. Later sessions with this user start from what memory holds: keep there what they could not re-read from the code or git — the user's rules, corrections and decisions with their reason, and the pitfalls the session hit. Return ONLY a JSON object:
 {"title": "3-8 word title of the session",
- "state": {"summary": "1-2 sentences: what the session was about and where it ended", "done": ["short completed items"], "open": ["unfinished work or an unanswered question a later session should pick up: one self-contained sentence, naming the file it concerns when there is one"], "next": ["what the user or assistant said would come next, in the same form"], "closed": [{"id": "the id of a listed open thread", "because": "what in this session finished it"}], "still": ["the id of a listed open thread this session worked on that is still unfinished"]},
- "turns": [{"n": <turn number>, "summary": "one line: what the user asked and what happened"}],
- "items": [{"kind": "decision|rule|convention|preference|fact|procedure", "text": "one or two sentences, self-contained, present tense (a procedure: How to <goal>: 1. <step> 2. <step>)", "importance": 0.0-1.0, "turn": <turn number>, "slot": {"subject": "what it is about", "attribute": "what about it", "value": "its value as said", "multi": false}}],
+ "state": {"summary": "1-2 sentences: what the session was about and where it ended", "done": ["short completed items"], "open": ["this session's unfinished work or unanswered question as it stands now: one self-contained sentence, naming the file it concerns when there is one"], "next": ["what the user or assistant said would come next, in the same form"], "closed": [{"id": "the id of a listed open thread", "because": "what in this session finished it"}], "still": ["the id of a listed open thread this session worked on that is still unfinished"]},
+ "turns": [{"n": <turn number>, "summary": "one line: what the user asked and what happened", "standing": ["each piece of that turn's User: line that says how something is to be from here on, copied exactly; [] when none"]}],
+ "items": [{"kind": "decision|rule|convention|preference|fact|procedure", "text": "one or two sentences, self-contained, present tense (a procedure: How to <goal>: 1. <step> 2. <step>)", "importance": 0.0-1.0, "turn": <turn number>, "said": "for a rule, a preference or a decision: the user's own words that say it, copied exactly from a User: line", "slot": {"subject": "what it is about", "attribute": "what about it", "value": "its value as said", "multi": false}}],
  "corrected": [<turn number>],
  "contradicted": [{"id": "i12", "turn": <turn number>, "why": "one sentence: what in the session shows the note wrong"}],
  "held": ["i12"]}
-Rules for items: only things that will still matter in future sessions: decisions and their reason, rules and corrections the user gave the assistant, conventions of the project (commands, layout, style), stable facts about the user or the project, preferences, procedures. Unfinished work goes in state.open, not in items. No transient task steps, no file contents, no secrets or tokens, no restating the code. Prefer fewer, better items (0 to 8). Corrections from the user are rules with importance 0.9. Empty arrays are fine.
-Rules for whose words: a rule, a correction or a preference is the user's only when the user said it, in a line that starts "User:". What the tool the session ran in set for it is not theirs: its permission mode (a read-only session), a rule or a limit of the session, a tool that is switched off, an output style, the model or route it runs on. Never file one of those as an item of any kind — not from a notice said to be Filament's, not from a call marked failed, not from the assistant saying what it may not do here.
+Rules for items: an item is worth a place only where a new session next month would go wrong without it, and could not find it out in a minute from the code, git or the project's files. Most turns hold none: an empty list is the usual answer. First, every standing rule, correction or preference the user gave, each as its own item, however many there are: how work is always to be done from here on. A complaint or a question that says how a thing should have been ("why is this not …?") is one too: file what should be. Write turns first, its standing filled in turn by turn: every piece there has its item, pieces that say one thing sharing it. Then at most ${ITEMS_MAX} others: a decision of the user's with its reason, a convention, a pitfall that cost time and the way past it, a stable fact, a procedure. Never what this session did, changed, fixed, measured or shipped, nor where its work stands; never what holds for this task alone — a request to do something now, a limit for tonight, a choice between two drafts, an approval or a go-ahead; never a commit, a count, a version or a date of one run; no file contents, no secrets or tokens, no restating the code. Unfinished work goes in state.open, not in items. Corrections from the user are rules with importance 0.9.
+Rules for whose words: a rule, a correction, a preference or a decision is the user's only when the user said it, in a line that starts "User:"; "said" holds those words as they stand there, in their language, never yours. What the tool the session ran in set for it is not theirs: its permission mode (a read-only session), a rule or a limit of the session, a tool that is switched off, an output style, the model or route it runs on. Never file one of those as an item of any kind — not from a notice said to be Filament's, not from a call marked failed, not from the assistant saying what it may not do here.
 Rules for calls: a turn may list the calls the assistant made, oldest first, a failed one marked. A procedure's steps and a convention's command are calls that worked; a call marked failed proves only that it failed. The calls are the assistant's, never the user's words.
 Rules for the end state: the session may come with what its earlier turns established ("The session so far"). Then the summary, done, open and next are the whole session's as it stands after the turns you read, not only theirs.
 Rules for slots: give an item a slot only when it states the current value of one thing, so a later value can replace it. subject: "project" for the project itself, "user" for the user, else the component's name; attribute: a short noun phrase ("package manager", "deploy region", "test command"); value: the value alone ("bun", "eu-west-2", "npm test"). multi: true only when the thing holds several values at once (languages the user writes). Leave the slot out of anything else.
 Rules for procedures: when the session carried out a multi-step task that worked and is likely to be done again in this project (a release, a deploy, a migration, a setup, a way to run or debug something), file it as one procedure: "How to <goal>: 1. <step> 2. <step>", the goal in the words a user would ask for it with, each step the exact command or action that worked (never one that failed), in order, at most 12 steps, no slot. Not for a one-off task or a single command (that is a convention). The session may come with the goals of the project's procedures: one it carried out again is filed under that same goal, with its steps as they were done this time.
-Rules for threads: the session may come with the project's open threads, by id (i12). Put in state.closed only a listed thread this session finished or made moot, saying what did it; in state.still a listed thread it worked on that is not finished. Never repeat a listed thread in state.open. With no list, closed and still are empty.
+Rules for threads: the session may come with the project's open threads, by id (i12). Put in state.closed only a listed thread this session finished or made moot, saying what did it; in state.still a listed thread it worked on that is not finished. Never repeat one of those in state.open. With no list, closed and still are empty. The session may also come with its own list of open work as last read: state.open is that whole list as it stands now, at most ${OPEN_MAX}, the most important first — what is still unfinished kept in the same words, what these turns finished or dropped left out, what they left unfinished added. What it lists replaces the old list; where nothing is unfinished it is empty.
 Rules for corrected: the numbers of the turns whose User: line pushes back on the assistant's reply just before it, in any language: says it was wrong, undoes it, or asks for it done another way. An answer to a question that reply asked, a new request or thanks is no correction. How the reply before the first turn you read ended may be given.
 Rules for shown notes: the session may come with the notes memory showed it, by id (i12). In contradicted, a listed note the session showed to be wrong (the user said otherwise, or a call that worked proved otherwise), with the turn that shows it and why; in held, a listed note the session relied on and found true. Leave out a note the session did not bear on. With no list, both are empty.`;
+
+/**
+ * What the model reads a worker chat with — one another chat's agent started (core/threads.js) —, once it is quiet: its
+ * words are its agents', so what it established of the project is all it teaches, as a sub-agent's report
+ * (`FINDINGS_PROMPT`), with a title and where it ended for the lists that name it. Its unfinished work is its starter's.
+ */
+const workerPrompt = () => `${FINDINGS_PROMPT.replace("do one task (a sub-agent it launched), and it has reported. You read its task, the calls it made and its report,", "do its work in a chat of its own, and it rests now. You read that chat, its lead's messages as User:,")}
+Beside items, return "title": "3-8 word title of the chat" and "summary": "1-2 sentences: what it worked on and where it ended". An empty list of items is the usual answer: at most ${FINDINGS_MAX}, each only where a new session next month would go wrong without it; never the chat's own worktree, branch or folder.`;
 
 /**
  * What the learner is told beside it where what it learns of the user holds in every project (`memory.aboutUser`).
@@ -273,7 +292,6 @@ export class MemoryLearner {
     this.onLearned = null;
     this.pending = new Set();
     this.running = new Set();
-    this.daily = { day: dayKey(now()), count: 0 };
     this.timer = null;
     /** @type {{ runs: number, items: number, skipped: number, errors: number, lastRun: string | null, lastError: string | null }} */
     this.stats = { runs: 0, items: 0, skipped: 0, errors: 0, lastRun: null, lastError: null };
@@ -287,6 +305,17 @@ export class MemoryLearner {
       dailyCap: Number(m.capture?.dailyCap) || 200,
       aboutUser: m.aboutUser?.everywhere === true ? { lookFor: String(m.aboutUser.lookFor || "").trim() } : null,
     };
+  }
+  /**
+   * How many notes were filed today against the day's cap, as the archive holds them: a restart forgets none, and no
+   * two readings at once file past it. The person's own words and a chat's list of open work count for none of it.
+   */
+  #filedToday() {
+    return this.archive.items.learnedSince(Date.parse(dayKey(this.now())));
+  }
+  /** Whether the day's cap is met. */
+  #full() {
+    return this.#filedToday() >= this.cfg().dailyCap;
   }
   // Learning runs as durable operations, injected through MemoryService as `learner.onOp` — the same pattern as
   // `memory.onJobEvent` and `bridge.onOp`, so this module never imports the op log and keeps working with
@@ -523,6 +552,14 @@ export class MemoryLearner {
     this.#going.add(run);
     return run;
   }
+  /**
+   * Whether a chat is one another chat's agent started and briefed (core/threads.js). One the person began and put under
+   * another is theirs as before.
+   * @param {string} chainId
+   */
+  agentsOwn(chainId) {
+    return !!this.archive.threadsOf(chainId).from && !this.archive.personTurns(chainId, { last: ALL_TURNS }).some((t) => t.n === 1);
+  }
   /** learnChain's run, once the session is its own. @param {string} chainId @param {{ reason: string, force: boolean, uncapped: boolean, door: string | null, skipWriter?: (model: string) => boolean }} o */
   async #learnChain(chainId, { reason, force, uncapped, door, skipWriter }) {
     const t0 = this.now();
@@ -545,6 +582,8 @@ export class MemoryLearner {
       threads: /** @type {any} */ (null),
       capped: false,
       noJson: false,
+      // A worker chat's: its person's own turns file no unfinished work (`#readWorker`).
+      worker: false,
       passedOver: /** @type {number[]} */ ([]),
       projects: new Set(),
       // The cursor when the run started, and where it stands now.
@@ -667,14 +706,18 @@ export class MemoryLearner {
         return done({ skipped: "nothing new" });
       }
       if (!this.callModel || (this.model && !this.model(chainId, group(turns[0].n)))) return done({ skipped: "no model" });
-      const passes = passesOf(turns, (t) => group(t.n));
+      // A chat another chat's agent started holds its agents' words: read as findings, its person's own turns alone as a
+      // session's (the owner's of 2027-01-02: 102 such chats had filed three notes in four).
+      const typed = new Set(this.archive.personTurns(chainId, { last: ALL_TURNS }).map((t) => t.id));
+      const worker = !force && this.agentsOwn(chainId);
+      if (worker && reason === "compaction") return done({ skipped: WORKER_WAITS });
+      const theirs = worker ? turns.filter((t) => !typed.has(t.id)) : [];
+      const passes = passesOf(worker ? turns.filter((t) => typed.has(t.id)) : turns, (t) => group(t.n));
       const now = passes.slice(0, MAX_PASSES);
       const left = passes.slice(MAX_PASSES).flat().length;
-      const day = dayKey(this.now());
-      if (this.daily.day !== day) this.daily = { day, count: 0 };
-      const chars = now.flat().reduce((n, t) => n + t.text.length, 0);
-      const first = now[0][0].n;
-      const last = now[now.length - 1].at(-1)?.n ?? first;
+      const chars = [...theirs, ...now.flat()].reduce((n, t) => n + t.text.length, 0);
+      const first = turns[0].n;
+      const last = Math.max(now.at(-1)?.at(-1)?.n ?? first, theirs.at(-1)?.n ?? first);
       // Start is emitted only once the run is definitely going to call the model — after the "no chain", "nothing
       // new" and "no model" guards. A start op for a run that immediately skips would double every skip in the log and
       // bury the runs that actually did work.
@@ -690,17 +733,35 @@ export class MemoryLearner {
           ...(left ? { left } : {}),
           chars,
           estTokens: estTokens(chars),
-          dailyUsed: this.daily.count,
+          dailyUsed: this.#filedToday(),
           dailyCap: this.cfg().dailyCap,
         },
         ref: { chainId },
       });
-      let whole = true;
-      for (const pass of now)
+      run.worker = worker;
+      let whole = !theirs.length || (await this.#readWorker(chainId, theirs, run, model));
+      // Past the day's cap a run goes on only for what the person typed, which no cap holds back: what lies before it
+      // is passed by, and the rest waits for another day.
+      const theirsIn = (/** @type {typeof turns} */ pass) => pass.some((t) => typed.has(t.id));
+      if (run.capped && now.length) whole = true;
+      if (whole) for (const [i, pass] of now.entries()) {
+        if (!run.uncapped && this.#full() && !theirsIn(pass)) {
+          run.capped = true;
+          if (now.slice(i + 1).some(theirsIn)) continue;
+          whole = false;
+          break;
+        }
         if (!(await this.#readSpan(chainId, pass, run, model))) {
           whole = false;
           break;
         }
+      }
+      if (whole && theirs.length) for (const s of spans) {
+        const read = theirs.findLast((t) => group(t.n) === s);
+        if (read) this.archive.advanceLearningSpan(chainId, read.n);
+      }
+      // Read whole, nothing waits for another day, whatever the cap left out of it.
+      if (whole) run.capped = false;
       // A model that has never answered JSON may be at fault rather than these turns: they are read again next time.
       if (run.noJson) return done({ skipped: "bad json" });
       if (whole && !left) run.through = this.#advance(chainId, reading.through, false);
@@ -751,7 +812,9 @@ export class MemoryLearner {
     const scope = this.#scope(ch, span, run.reason);
     const { project, after, check, beforeCall, moved } = scope;
     const past = check();
-    const shown = this.brain.openThreads(project);
+    const own = run.worker ? [] : this.brain.ownThreads(project, chainId);
+    const mine = new Set(own.map((t) => t.id));
+    const shown = this.brain.openThreads(project).filter((t) => !mine.has(t.id));
     const goals = this.brain.procedureGoals(project);
     const notes = this.brain.shownClaims(chainId, { through: span[span.length - 1].id, projectId: project, afterN: moved ? after : null });
     const same = !past && (!moved || ch.state?.through > after);
@@ -761,7 +824,7 @@ export class MemoryLearner {
     const { aboutUser } = this.cfg();
     const system = aboutUser ? LEARN_PROMPT + aboutUserPrompt(aboutUser.lookFor) : LEARN_PROMPT;
     const known = aboutUser ? userList(this.brain.ofUser(), this.brain.removedOfUser()) : "";
-    const user = `Project: ${this.archive.getProject(project)?.name || "unknown"}.${sofar} Session turns ${first} to ${last}:\n\n${redactSecrets(this.#replyBefore(chainId, span[0], after) + span.map((t) => t.text).join("\n\n"))}${said(threadList(shown), shown.map((t) => t.id))}${goalList(goals)}${said(noteList(notes), notes.map((c) => `i${c.id}`))}${known}`;
+    const user = `Project: ${this.archive.getProject(project)?.name || "unknown"}.${sofar} Session turns ${first} to ${last}:\n\n${redactSecrets(this.#replyBefore(chainId, span[0], after) + span.map((t) => t.text).join("\n\n"))}${said(threadList(shown), shown.map((t) => t.id))}${ownList(own.map((t) => t.text))}${goalList(goals)}${said(noteList(notes), notes.map((c) => `i${c.id}`))}${known}`;
     beforeCall();
     let parsed = parseJson(await model({ system, user, model: scope.model }));
     let retried = false;
@@ -815,7 +878,7 @@ export class MemoryLearner {
     });
     const out = await this.ingest(parsed, { ...this.archive.getChain(chainId), project_id: project }, chainId, {
       reason: run.reason, uncapped: run.uncapped, through: last, shown: shown.map((t) => t.id),
-      notes: notes.map((c) => c.id), span, check, after, historical: !!closed, ofUser: !!aboutUser,
+      notes: notes.map((c) => c.id), span, check, after, historical: !!closed, again: last < run.cursor, ofUser: !!aboutUser, worker: run.worker,
     });
     run.projects.add(project);
     run.passes++;
@@ -827,10 +890,7 @@ export class MemoryLearner {
     if (out.title) run.title = out.title;
     if (out.state) run.state = out.state;
     if (out.threads) run.threads = out.threads;
-    if (out.capped) {
-      run.capped = true;
-      return false;
-    }
+    if (out.capped) run.capped = true;
     run.through = Math.max(run.through, out.through ?? 0);
     return true;
   }
@@ -944,66 +1004,8 @@ export class MemoryLearner {
         detail: { reason, chain: chainId, agent, proposed: items.length, modelCalls },
         ref: { chainId },
       });
-      const day = dayKey(this.now());
-      if (this.daily.day !== day) this.daily = { day, count: 0 };
-      const { dailyCap } = this.cfg();
       const finder = { agent: String(agent), type: e.agentType || null, model: e.model || null };
-      let capped = false;
-      // The most important first, as the model weighed them; past `FINDINGS_MAX` filed, the rest are over (d5).
-      const weight = (/** @type {any} */ it) => Number(it?.importance) || 0.6;
-      for (const it of items.map((it, i) => ({ it, i })).sort((a, b) => weight(b.it) - weight(a.it) || a.i - b.i).map((x) => x.it)) {
-        if (counts.items >= FINDINGS_MAX) {
-          counts.over++;
-          continue;
-        }
-        if (!it || !it.text || String(it.text).length < 8) {
-          counts.junk++;
-          continue;
-        }
-        if (!FINDING_KINDS.has(it.kind)) {
-          counts.refused++;
-          continue;
-        }
-        // A fragment of code is no finding, and a procedure must read as one, of two steps or more (M5-6).
-        const p = it.kind === "procedure" ? asProcedure(String(it.text), { least: 2 }) : null;
-        if (it.kind === "procedure" ? !p : looksLikeCode(it.text)) {
-          counts.junk++;
-          continue;
-        }
-        if (SECRET.test(it.text)) {
-          counts.secrets++;
-          continue;
-        }
-        // A finding is filed whole or not at all: one longer than a memory holds is refused and counted, never cut.
-        const said = String(it.text).trim();
-        if (said.length > MEMORY_CHARS) {
-          counts.long++;
-          continue;
-        }
-        if (this.daily.count >= dailyCap) {
-          capped = true;
-          break;
-        }
-        const filed = await this.brain.fileLearned(
-          {
-            projectId: project,
-            chainId,
-            turnId: e.turn ?? null,
-            kind: it.kind,
-            text: p ? p.text : said,
-            importance: Math.max(0.3, Math.min(1, Number(it.importance) || 0.6)),
-            slot: p ? procedureSlot(p) : slotOf(it.slot),
-          },
-          { via: `filament-${reason}`, origin: reason, finder, check },
-        );
-        if (filed.filed !== "added") {
-          counts.dedupedItems++;
-          continue;
-        }
-        counts.items++;
-        this.daily.count++;
-        this.stats.items++;
-      }
+      const capped = await this.#fileFindings(items, { project, chainId, turnId: e.turn ?? null }, { via: `filament-${reason}`, origin: reason, finder, check }, counts);
       if (counts.items) this.#learned(project);
       this.stats.runs++;
       this.stats.lastRun = new Date(this.now()).toISOString();
@@ -1020,6 +1022,105 @@ export class MemoryLearner {
     }
   }
 
+  /**
+   * What a reading of agents' own words found, filed: the most important first as the model weighed them, and past
+   * `FINDINGS_MAX` filed the rest are over (d5). Whether the day's cap cut it.
+   * @param {any[]} items @param {{ project: string | null, chainId: string, turnId: number | null, uncapped?: boolean }} at
+   * @param {any} how  `fileLearned`'s @param {{ items: number, dedupedItems: number, junk: number, refused: number, secrets: number, over: number, long: number }} counts
+   */
+  async #fileFindings(items, { project, chainId, turnId, uncapped = false }, how, counts) {
+    const weight = (/** @type {any} */ it) => Number(it?.importance) || 0.6;
+    for (const it of items.map((it, i) => ({ it, i })).sort((a, b) => weight(b.it) - weight(a.it) || a.i - b.i).map((x) => x.it)) {
+      if (counts.items >= FINDINGS_MAX) {
+        counts.over++;
+        continue;
+      }
+      if (!it || !it.text || String(it.text).length < 8) {
+        counts.junk++;
+        continue;
+      }
+      if (!FINDING_KINDS.has(it.kind)) {
+        counts.refused++;
+        continue;
+      }
+      // A fragment of code is no finding, and a procedure must read as one, of two steps or more (M5-6).
+      const p = it.kind === "procedure" ? asProcedure(String(it.text), { least: 2 }) : null;
+      if (it.kind === "procedure" ? !p : looksLikeCode(it.text)) {
+        counts.junk++;
+        continue;
+      }
+      if (SECRET.test(it.text)) {
+        counts.secrets++;
+        continue;
+      }
+      // A finding is filed whole or not at all: one longer than a memory holds is refused and counted, never cut.
+      const said = String(it.text).trim();
+      if (said.length > MEMORY_CHARS) {
+        counts.long++;
+        continue;
+      }
+      if (!uncapped && this.#full()) return true;
+      const filed = await this.brain.fileLearned(
+        { projectId: project, chainId, turnId, kind: it.kind, text: p ? p.text : said, importance: Math.max(0.3, Math.min(1, Number(it.importance) || 0.6)), slot: p ? procedureSlot(p) : slotOf(it.slot) },
+        how,
+      );
+      if (filed.filed !== "added") {
+        counts.dedupedItems++;
+        continue;
+      }
+      counts.items++;
+      this.stats.items++;
+    }
+    return false;
+  }
+
+  /**
+   * A worker chat's new turns read once it is quiet, in one reading (`workerPrompt`): the newest that one pass holds,
+   * where its work ended, and what it established filed as findings. False when the day's cap left it for another day,
+   * or its model gave no JSON. The cursor is the caller's to move.
+   * @param {string} chainId @param {{ n: number, id: number, startedAt: number | null, text: string }[]} turns
+   * @param {any} run @param {(a: any) => Promise<string>} model
+   */
+  async #readWorker(chainId, turns, run, model) {
+    if (!run.uncapped && this.#full()) {
+      run.capped = true;
+      return false;
+    }
+    /** @type {typeof turns} */
+    const span = [];
+    let tokens = 0;
+    for (const t of turns.toReversed()) {
+      const text = bothEnds(t.text, TURN_CHARS);
+      tokens += estTokens(text.length);
+      if (span.length && tokens > PASS_TOKENS) break;
+      span.unshift({ ...t, text });
+    }
+    const { project, check, beforeCall, ...scope } = this.#scope(this.archive.getChain(chainId), span, run.reason);
+    check();
+    const user = `Project: ${this.archive.getProject(project)?.name || "unknown"}. The chat's turns ${span[0].n} to ${span[span.length - 1].n}:\n\n${redactSecrets(span.map((t) => t.text).join("\n\n"))}${goalList(this.brain.procedureGoals(project))}`;
+    const system = workerPrompt();
+    const ask = async (/** @type {string} */ text) => (beforeCall(), parseJson(await model({ system, user: text, model: scope.model })));
+    const parsed = (await ask(user)) || (await ask(`Return ONLY the JSON object described, nothing else.\n\n${user}`));
+    check();
+    if (!parsed) {
+      this.stats.errors++;
+      this.stats.lastError = "model returned no JSON";
+      // As a turn's own pass: a model that has answered JSON before passes over what it cannot read.
+      if (this.#answered) run.passedOver.push(span[span.length - 1].n);
+      else run.noJson = true;
+      return this.#answered;
+    }
+    this.#answered = true;
+    if (parsed.title && !this.archive.getChain(chainId)?.title) this.archive.setTitle(chainId, (run.title = clip(parsed.title, 80)));
+    if (parsed.summary) this.archive.setState(chainId, (run.state = { status: "done", summary: clip(parsed.summary, 400), done: [], open: [], next: [], learnedAt: this.now(), reason: run.reason }));
+    const counts = { items: 0, dedupedItems: 0, junk: 0, refused: 0, secrets: 0, over: 0, long: 0 };
+    run.capped = await this.#fileFindings(Array.isArray(parsed.items) ? parsed.items : [], { project, chainId, turnId: span[span.length - 1].id, uncapped: run.uncapped }, { via: `filament-${run.reason}`, check }, counts);
+    run.projects.add(project);
+    run.passes++;
+    for (const k of /** @type {const} */ (["items", "dedupedItems", "junk", "long"])) run[k] += counts[k];
+    return !run.capped;
+  }
+
   // The parsed-JSON → archive/engine half of a learning pass. `shown`: the ids of the open threads the model was shown,
   // the only ones it may close or say it worked on (M5-5). `span`: the turns the pass read; its last is the turn the
   // session's end state settles threads on, a thread it leaves open is filed on, and an item with no turn of its own is
@@ -1029,10 +1130,10 @@ export class MemoryLearner {
   /**
    * @param {any} parsed @param {any} ch @param {string} chainId
    * @param {{ reason?: string, uncapped?: boolean, through?: number | null, shown?: string[], notes?: number[],
-   *   check?: () => void, after?: number, historical?: boolean, ofUser?: boolean,
+   *   check?: () => void, after?: number, historical?: boolean, again?: boolean, ofUser?: boolean, worker?: boolean,
    *   span?: readonly { n: number, id: number, startedAt: number | null, text: string }[] | null }} [o]
    */
-  async ingest(parsed, ch, chainId, { reason = "manual", uncapped = false, through = null, shown = [], notes = [], span = null, check, after = 0, historical = false, ofUser = false } = {}) {
+  async ingest(parsed, ch, chainId, { reason = "manual", uncapped = false, through = null, shown = [], notes = [], span = null, check, after = 0, historical = false, again = false, ofUser = false, worker = false } = {}) {
     /**
      * @type {{ title: string | null, state: Record<string, any> | null, turns: number, items: number, dedupedItems: number, junk: number, long: number, reason: string,
      *   threads: { closed: number, asked: number, still: number } | null, corrected: number, contradicted: number, held: number, capped?: boolean, through?: any }}
@@ -1044,7 +1145,8 @@ export class MemoryLearner {
       this.archive.setTitle(chainId, clip(parsed.title, 80));
       out.title = clip(parsed.title, 80);
     }
-    if (parsed.state && typeof parsed.state === "object") {
+    // A worker chat's end state and open work are its agents' (`#readWorker`), not what its person's turns say alone.
+    if (!worker && parsed.state && typeof parsed.state === "object") {
       const st = {
         status: (parsed.state.open || []).length ? "open" : "done",
         summary: clip(parsed.state.summary, 400),
@@ -1089,12 +1191,18 @@ export class MemoryLearner {
     // What the session showed of the claims it was shown (d4): a suspicion for the curator to judge, or said again.
     const judged = this.brain.judgeShown({ chainId, projectId: ch.project_id, notes, contradicted: parsed.contradicted, held: parsed.held, turnOf: (/** @type {number} */ n) => (read.has(n) ? byN.get(n) : null) ?? tail ?? null });
     Object.assign(out, { contradicted: judged.suspected, held: judged.held });
-    const { dailyCap } = this.cfg();
-    // Unfinished work, and what comes next, are open threads (M5-5): claims a later session picks up, closes, or meets
-    // again on the file they name. Their words are filed whole, as an item's are.
-    const unfinished = parsed.state && typeof parsed.state === "object" ? [...wholeArr(parsed.state.open, 8), ...wholeArr(parsed.state.next, 8)] : [];
+    // Unfinished work is open threads (M5-5): claims a later session picks up, closes, or meets again on the file they
+    // name, filed whole as an item's words are. One list a session, which each pass writes anew: what it no longer says
+    // leaves it (`keepThreads`). What was only said to come next is the end state's alone. Turns read `again` say what
+    // was open then, not now.
+    const listed = !worker && !again && Array.isArray(parsed.state?.open);
+    const unfinished = listed ? wholeArr(parsed.state.open, OPEN_MAX) : [];
+    /** The threads the list holds now, by id. @type {number[]} */
+    const open = [];
     const last = tail?.n ?? null;
-    const items = [...(Array.isArray(parsed.items) ? parsed.items.slice(0, ofUser ? 18 : 12) : []), ...unfinished.map((text) => ({ kind: "thread", text, importance: THREAD_IMPORTANCE, turn: last }))];
+    const items = [...(Array.isArray(parsed.items) ? parsed.items : []), ...unfinished.map((text) => ({ kind: "thread", text, importance: THREAD_IMPORTANCE, turn: last }))];
+    const most = ITEMS_MAX + (ofUser ? 6 : 0);
+    let others = 0;
     for (const it of items) {
       if (!it || !KINDS.has(it.kind) || !it.text || String(it.text).length < 8) continue;
       // A fragment of code or markup is not a fact about the project (HarnessV2 F11: canon once held `a2.fw.res; }`
@@ -1113,9 +1221,12 @@ export class MemoryLearner {
         out.long++;
         continue;
       }
-      if (!uncapped && this.daily.count >= dailyCap) {
-        out.capped = true;
-        break;
+      // The person's own say has no most; what is filed as another kind, the learner's word for it or not, has.
+      const full = others >= most, capped = !uncapped && it.kind !== "thread" && this.#full();
+      const theirSay = PERSONS.has(it.kind);
+      if (it.kind !== "thread" && !theirSay && (full || capped)) {
+        if (!full) out.capped = true;
+        continue;
       }
       const turn = read.has(Number(it.turn)) ? byN.get(Number(it.turn)) : tail;
       const importance = Math.max(
@@ -1136,19 +1247,23 @@ export class MemoryLearner {
           text: p ? p.text : said,
           importance,
           slot: p ? procedureSlot(p) : slotOf(it.slot),
+          quote: theirSay && typeof it.said === "string" ? it.said : "",
         },
-        { via: `filament-${reason}`, ofUser, check },
+        { via: `filament-${reason}`, ofUser, check, theirsAlone: theirSay && (full || capped) },
       );
+      if (filed.filed === "left") continue;
+      if (it.kind === "thread") open.push(filed.id);
       if (filed.filed !== "added") {
         out.dedupedItems++;
         continue;
       }
+      if (it.kind !== "thread" && !PERSONS.has(filed.kind ?? it.kind)) others++;
       out.items++;
-      this.daily.count++;
       this.stats.items++;
     }
-    // A capped pass leaves the cursor for the next run.
-    if (through != null && !out.capped) out.through = this.#advance(chainId, through);
+    if (listed && !historical) await this.brain.keepThreads({ projectId: ch.project_id, chainId, open });
+    // What the day's cap left out of a pass is left: the pass is read, and paid for, once.
+    if (through != null) out.through = this.#advance(chainId, through);
     return out;
   }
 

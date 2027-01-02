@@ -38,7 +38,7 @@ test("a session's unfinished work becomes open threads; one that names its file 
   threadsWorld(async (w, { dir, answer }) => {
     const { prep, sit } = await w.session("a").send("write the migration guide");
     const projectId = sit.project.id;
-    answer({ title: "Migration guide", state: { summary: "s", done: ["wrote the intro"], open: ["docs/migration.md still needs a plugins section", "the docs/ folder needs an index page"], next: ["ask the user which plugins to cover"] }, items: [] });
+    answer({ title: "Migration guide", state: { summary: "s", done: ["wrote the intro"], open: ["docs/migration.md still needs a plugins section", "the docs/ folder needs an index page", "ask the user which plugins to cover"], next: ["write the plugins section"] }, items: [] });
     const out = await w.svc.learner.learnChain(prep.chain, { reason: "manual", force: true });
     assert.equal(out.items, 3);
     const threads = w.svc.archive.items.standing(projectId).filter((/** @type {any} */ it) => it.kind === "thread");

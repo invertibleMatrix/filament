@@ -1705,6 +1705,8 @@ const originOf = (by, users, finder = null) => (speaksForUser(by) ? users : find
  * that standing (M2-6, MEMR-7). What a session established that they did not say is a fact.
  */
 const AUTHORITY_KINDS = new Set(["rule", "preference", "decision"]);
+/** Why a thread left its session's list of unfinished work (`keepThreads`). */
+const LEFT_LIST = "its session's newest list of open work does not hold it";
 /** What a session shows of the user that holds in every project (`memory.aboutUser.everywhere`). */
 const HINT_KINDS = new Set(["fact", "preference", "rule"]);
 /** One erratum line: the retired memory and, when one replaced it, the replacement. */
@@ -2188,6 +2190,34 @@ export class MemoryBrain {
       .sort((a, b) => said(b) - said(a) || b.id - a.id)
       .slice(0, limit)
       .map((it) => ({ id: itemRef(it.id), text: it.text }));
+  }
+  /**
+   * A session's own list of unfinished work as the learner last read it: the standing threads it filed from that
+   * session, oldest first. One the person or an agent noted is none of it: theirs to close.
+   * @param {string | null} projectId @param {string} chainId @returns {{ id: string, text: string }[]}
+   */
+  ownThreads(projectId, chainId) {
+    return this.archive.items.standing(projectId)
+      .filter((it) => it.kind === "thread" && it.origin === "learner" && it.chain_id === chainId && it.status === "inferred")
+      .map((it) => ({ id: itemRef(it.id), text: it.text }));
+  }
+  /**
+   * A session's list of unfinished work written anew: the threads of its old list the new one does not hold leave it,
+   * dismissed, and one that left a list before and is listed again stands again. One another session works on too stays.
+   * @param {{ projectId: string | null, chainId: string, open: readonly number[] }} s  `open`: what the new list holds
+   */
+  async keepThreads({ projectId, chainId, open }) {
+    const held = new Set(open);
+    const others = (/** @type {number} */ id) => this.archive.items.events(id).some((e) => e.action === "evidence" && !e.undone_at && e.detail?.chain && e.detail.chain !== chainId);
+    for (const t of this.ownThreads(projectId, chainId)) {
+      const id = Number(t.id.slice(1));
+      if (!held.has(id) && !others(id)) await this.setItemStatus(id, "dismissed", { by: "learner", chainId, reason: LEFT_LIST, errata: false });
+    }
+    for (const id of held) {
+      const it = this.archive.items.get(id);
+      const left = it?.status === "dismissed" && this.archive.items.events(id).findLast((e) => e.action === "status" && !e.undone_at);
+      if (left && left.reason === LEFT_LIST) await this.setItemStatus(id, "inferred", { by: "learner", chainId, reason: "its session lists it again" });
+    }
   }
   /**
    * The goals of a project's standing procedures as the learner is shown them (M5-6), so a session that did one again
@@ -6609,21 +6639,28 @@ export class MemoryBrain {
    *   naming it (M2-6).
    * A rule, a preference or a decision the person's own words of its turn do not say is filed as a fact (M2-6, MEMR-7):
    * text they pasted or quoted, a tool's output and the assistant's words give no authority over how to work, and are
-   * no decision of theirs.
+   * no decision of theirs. `quote`: the person's words the learner read it in, looked for in every turn they typed in the
+   * chat (`#heard`): found, they say it, whichever turn the learner named, and the claim keeps them and that turn.
    * `ofUser` (`memory.aboutUser.everywhere`): a fact, a preference or a rule a session shows of the user is of no
    * project, a hint (`#hintOfUser`); a value the person had memory forget there comes back by their own words alone.
    * `saidAt`: when the session said it (its turn's start), so a session learned late does not overrule a newer one.
    * `origin`: the learner's reading of a session (`learner`) or of a sub-agent's report (`subagent`, with its `finder`,
    * M7-D19). Its words are a model's, read from other agents' and given back to agents: they open no notice of
    * Filament's (core/notices.js `unnoticed`).
-   * @param {{ projectId: string | null, chainId: string, turnId?: number | null, saidAt?: number | null, kind: string, text: string, importance: number, slot?: { slot: string, value: string, multi: boolean } | null }} c
-   * @param {{ via?: string, alike?: (claim: any) => boolean, origin?: "learner" | "subagent", finder?: Finder | null, ofUser?: boolean, check?: () => void }} [o]
-   * @returns {Promise<{ id: number, filed: "added" | "evidence" | "known" | "dismissed" | "superseded" }>}
+   * @param {{ projectId: string | null, chainId: string, turnId?: number | null, saidAt?: number | null, kind: string, text: string, importance: number, slot?: { slot: string, value: string, multi: boolean } | null, quote?: string }} c
+   * @param {{ via?: string, alike?: (claim: any) => boolean, origin?: "learner" | "subagent", finder?: Finder | null, ofUser?: boolean, theirsAlone?: boolean, check?: () => void }} [o]
+   * `theirsAlone`: one the person's words do not say is left unfiled ("left"). `kind`: what a new one was filed as.
+   * @returns {Promise<{ id: number, filed: "added" | "evidence" | "known" | "dismissed" | "superseded" | "left", kind?: string }>}
    */
-  async fileLearned({ projectId: from, chainId, turnId = null, saidAt = null, kind: asLearned, text: given, importance, slot = null }, { via = "filament-learn", alike = () => true, origin = "learner", finder = null, ofUser = false, check } = {}) {
+  async fileLearned({ projectId: from, chainId, turnId: learnedAt = null, saidAt: learnedSaid = null, kind: asLearned, text: given, importance, slot = null, quote = "" }, { via = "filament-learn", alike = () => true, origin = "learner", finder = null, ofUser = false, theirsAlone = false, check } = {}) {
     check?.();
     const text = unnoticed(given);
-    const kind = AUTHORITY_KINDS.has(asLearned) && !this.#saidByPerson(turnId, text) ? "fact" : asLearned;
+    const found = quote && AUTHORITY_KINDS.has(asLearned) ? this.#heard(quote, { text, chainId, turnId: learnedAt, finder: null, helper: false, learned: true }) : null;
+    const heard = found && "turn" in found && (quoteSays(quote, text) || this.#saidByPerson(found.turn, text)) ? found : null;
+    const turnId = heard ? heard.turn : learnedAt;
+    const saidAt = heard ? heard.startedAt : learnedSaid;
+    const kind = AUTHORITY_KINDS.has(asLearned) && !heard && !this.#saidByPerson(turnId, text) ? "fact" : asLearned;
+    if (theirsAlone && !AUTHORITY_KINDS.has(kind)) return { id: 0, filed: "left" };
     const hint = ofUser && origin === "learner" && !!slot && aboutUser(slot.slot) && HINT_KINDS.has(kind);
     const projectId = hint ? null : from;
     const said = { chainId, turnId, text };
@@ -6655,7 +6692,7 @@ export class MemoryBrain {
     const later = rivals.filter((c) => this.#saidAt(c) > at).sort((a, b) => this.#saidAt(b) - this.#saidAt(a))[0] || null;
     const users = later ? null : rivals.find(userBacked) || (slot && !slot.multi ? everywhere.find((c) => !c.slot_multi && userBacked(c)) : null) || null;
     const r = this.archive.transaction(() => {
-      const r = this.archive.items.add({ projectId, chainId, turnId, kind, text, status: "inferred", importance, origin, slot, finder });
+      const r = this.archive.items.add({ projectId, chainId, turnId, kind, text, status: "inferred", importance, origin, slot, finder, ...(heard ? { quoted: { quote: heard.quote, turn: heard.n, by: "learner" } } : {}) });
       if (hint) this.archive.items.note(r.id, "everywhere", { by: "learner" });
       else this.#arm(r.id, { kind, text });
       if (kind !== asLearned)
@@ -6674,7 +6711,7 @@ export class MemoryBrain {
     this.#anchor(r.id, { projectId, text, kind, saidAt: at });
     for (const old of rivals)
       await this.setItemStatus(old.id, "superseded", { by: "learner", replacement: r.id, chainId, reason: `a newer value in its slot (${slot?.slot}): ${clip(slot?.value, 80)}` });
-    return { id: r.id, filed: "added" };
+    return { id: r.id, filed: "added", kind };
   }
 
   /**
@@ -6782,10 +6819,11 @@ export class MemoryBrain {
    * words are compared as they stand. → the turn it was said in and the quote as kept, or why it stays a note.
    * The quote must say the claim (`quoteSays`), and the call stand on a turn of the chat. A message that cannot be read
    * is passed over.
-   * @param {string} quote @param {{ text: string, chainId: string | null, turnId: number | null, finder: Finder | null, helper: boolean }} o
+   * @param {string} quote @param {{ text: string, chainId: string | null, turnId: number | null, finder: Finder | null, helper: boolean, learned?: boolean }} o  `learned`: the
+   *   learner read it there, and weighs the claim against the whole turn found (`fileLearned`)
    * @returns {{ turn: number, n: number, startedAt: number, quote: string } | { why: string }}
    */
-  #heard(quote, { text, chainId, turnId, finder, helper }) {
+  #heard(quote, { text, chainId, turnId, finder, helper, learned = false }) {
     const q = foldQuote(quote);
     const chars = q.replace(/ /g, "").length;
     if (finder || helper) return { why: "a sub-agent's quote is not heard: the user spoke to the agent that launched it, which quotes them itself" };
@@ -6794,7 +6832,7 @@ export class MemoryBrain {
     const head = chainId ? this.archive.chainHead(String(chainId)) : null;
     if (!head || !LISTED_KINDS.includes(head.kind) || turnId == null) return { why: "this call stands on no turn of a chat of the user's, so no words of theirs to quote" };
     if (this.#agentsChat(head.id)) return { why: "this chat is another machine's agents': its words are theirs, not the user's, so it holds none of the user's to quote" };
-    if (!quoteSays(quote, text)) return { why: "the quote does not say what the memory says: quote the user's words that say it, or leave the quote out" };
+    if (!learned && !quoteSays(quote, text)) return { why: "the quote does not say what the memory says: quote the user's words that say it, or leave the quote out" };
     const read = new Set();
     for (const t of this.archive.personTurns(head.id, { last: QUOTE_TURNS })) {
       if (read.has(t.userHash)) continue;

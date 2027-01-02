@@ -103,7 +103,7 @@ test("a learning run files an item or an open thread past 500 characters whole a
   const answers = {
     session: {
       title: "Staging notes",
-      state: { summary: "Looked at the staging host.", done: [], open: [thread], next: [prose(MEMORY_CHARS + 50, "The search index is rebuilt from scratch whenever its schema version changes.")] },
+      state: { summary: "Looked at the staging host.", done: [], open: [thread, prose(MEMORY_CHARS + 50, "The search index is rebuilt from scratch whenever its schema version changes.")], next: [] },
       turns: [],
       items: [
         { kind: "fact", text: fact, importance: 0.7, turn: 1 },

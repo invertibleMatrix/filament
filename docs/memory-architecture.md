@@ -885,14 +885,14 @@ item that states the current value of one thing. Each item is filed against the 
      claim, a quote of a past session and what an ability held are not duplicates. For a keyed claim the near one
      must hold the same value: "uses pnpm" and "uses bun" share every other word. A thread is near only to a thread
      (M7-D65): open work and a fact in the same words are two claims.
-   - **Otherwise a new claim,** `inferred`, mirrored to the engine with turn metadata, capped at `capture.dailyCap`
-     (200). In a single-valued slot the newer word wins, by when it was said (the turn's start), not when it was
+   - **Otherwise a new claim,** `inferred`, mirrored to the engine with turn metadata, facts, conventions and procedures
+     capped at `capture.dailyCap` (200, `items.learnedSince`). In a single-valued slot the newer word wins, by when it was said (the turn's start), not when it was
      learned. The values said before it are superseded by it, with history and errata. When one was said after it, it
      is filed superseded by that one.
    - **The user's word holds its slot.** A learned value never supersedes a claim the user said, corrected or
      confirmed: it is filed dismissed, naming that claim.
    - **Authority needs the person's own words.** A learned `rule`, `preference` or `decision` is filed as a `fact` unless the
-     person's own words of its turn say it: a third of its key words among theirs, with pasted, quoted and
+     person's own words say it: the quote the learner gives, found in any turn they typed (`#heard`), or, of its turn, a third of its key words among theirs, with pasted, quoted and
      filament-written text left out. The claim's history says why. Compaction summaries become a `compactions` row. The engine is never asked to `sleep`:
 what it would write by itself is fenced off on every start and never served (HarnessV3-Memory MD-0). Memory's model is called through
 Filament's own front door with `user-agent: filament-memory/0.1`, `x-filament-memory: off`, `x-session-id: memory-<id>`,

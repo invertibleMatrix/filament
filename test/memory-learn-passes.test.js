@@ -250,10 +250,14 @@ test("an idle chat whose reading failed is read again later, longer each time, t
   fails = false;
   learner.note(ch.id);
   at += 3_600_000;
-  learner.daily = { day: new Date(at).toISOString().slice(0, 10), count: 1e9 };
+  const { learnedSince: filed } = a.items, { personTurns } = a;
+  a.items.learnedSince = () => 1e9;
+  a.personTurns = () => []; // turns nobody typed: what the person typed waits for no cap
   await learner.tick();
   assert.equal(a.getChain(ch.id).meta.learnedThrough, undefined);
   assert.deepEqual(a.pendingLearning(), [ch.id]);
+  a.items.learnedSince = filed;
+  a.personTurns = personTurns;
   at += 24 * 3_600_000;
   await learner.tick();
   assert.equal(a.getChain(ch.id).meta.learnedThrough, 1);
@@ -424,7 +428,7 @@ test("a session longer than a pass is read in passes, oldest first: the cursor m
     assert.equal(learned(), 20);
     // The second pass knows what the session established before it, and the thread the first one opened.
     assert.ok(r.prompts[1].startsWith(`Project: filament. The session so far, as learned from its earlier turns: ${SO_FAR} Session turns 17 to 20:`), r.prompts[1].slice(0, 300));
-    assert.match(r.prompts[1], /\n- i\d+: wire the deploy step into ci\.yml/);
+    assert.match(r.prompts[1], /This session's own list of open work, as last read:\n- wire the deploy step into ci\.yml/);
     assert.ok(!r.prompts[0].includes("The session so far"), "the first pass starts at turn 1");
     // The user's rule is filed as a rule, on the turn they said it.
     const items = r.a.items.list({ projectId: ch.project_id });
@@ -724,14 +728,16 @@ test("a turn Filament answered itself is left out of the reading, and new turns 
   }
 });
 
-test("a pass the daily cap cuts ends the run there: the turns after it wait, and its own are read again next time (M7-D28)", async () => {
+for (const typed of [false, true]) test(`a pass the daily cap cuts is read once, and ${typed ? "what the person typed after it is read all the same" : "the turns after it, which nobody typed, wait"} (M7-D28)`, async () => {
   const r = rig(() => ({ items: [{ kind: "fact", text: "The staging service listens on port 8080.", importance: 0.6, turn: 1 }, { kind: "fact", text: "Deploys go out from the release branch every Friday.", importance: 0.6, turn: 2 }] }), { dailyCap: 1 });
   try {
     const { ch } = session(r.a, PASS_TURNS + 4);
+    if (!typed) r.a.personTurns = () => [];
     const out = await r.learner.learnChain(ch.id, { reason: "idle" });
-    assert.equal(out.capped, true);
-    assert.deepEqual(r.prompts.map(spanOf), [[1, PASS_TURNS]], "the second pass is not read");
-    assert.equal(r.a.getChain(ch.id).meta.learnedThrough, undefined, "the capped pass did not move the cursor");
+    assert.equal(out.capped, typed ? undefined : true);
+    assert.deepEqual(r.prompts.map(spanOf), typed ? [[1, PASS_TURNS], [PASS_TURNS + 1, PASS_TURNS + 4]] : [[1, PASS_TURNS]]);
+    assert.equal(r.a.getChain(ch.id).meta.learnedThrough, typed ? PASS_TURNS + 4 : PASS_TURNS);
+    assert.equal(r.a.items.standing(ch.project_id).length, 1, "the cap's one note");
   } finally {
     r.close();
   }

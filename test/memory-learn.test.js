@@ -172,7 +172,7 @@ test("the learner reads the person's own words as theirs and Filament's notices 
     await learner.learnChain(ch.id, { reason: "idle" });
 
     const read = calls[0].user;
-    assert.match(LEARN_PROMPT, /Rules for whose words: a rule, a correction or a preference is the user's only when the user said it, in a line that starts "User:"/);
+    assert.match(LEARN_PROMPT, /Rules for whose words: a rule, a correction, a preference or a decision is the user's only when the user said it, in a line that starts "User:"/);
     assert.match(LEARN_PROMPT, /its permission mode \(a read-only session\), a rule or a limit of the session, a tool that is switched off, an output style, the model or route it runs on\. Never file one of those as an item of any kind/);
     assert.ok(read.includes(`User: why did the build fail?\nWith the message, a notice Filament wrote — not the user's words: ${NOTICE}\nAssistant: This session is read-only`), read.slice(0, 600));
     assert.ok(!read.includes("Never write to files in this session"), "a client's reminder to its own model is no part of what the learner reads");

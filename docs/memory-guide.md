@@ -1580,17 +1580,22 @@ request's is. A compaction's summary is the chat's work and keeps the model's ow
    - `state`: `summary`, `done[]`, `open[]` (unfinished work or an unanswered question, one self-contained sentence
      naming its file when there is one), `next[]` (in the same form), `closed[]` (a listed thread this session finished
      or made moot, `{ id, because }`) and `still[]` (the id of a listed thread it worked on that is not finished);
-   - `turns[]` (one-line summary per turn number);
+   - `turns[]`: per turn number a one-line summary, and `standing[]`, each piece of your words there that says how
+     something is to be from here on, copied. It is written before the items, each piece has its item, and so a rule
+     said in passing is not missed;
    - `items[]`: kind ∈ decision, rule, convention, preference, fact, procedure; one or two sentences; importance 0 to
-     1; the turn it came from; and, for an item that states the current value of one thing, its `slot`: subject,
+     1; the turn it came from; for a rule, a preference or a decision `said`, your own words that say it; and, for an item that states the current value of one thing, its `slot`: subject,
      attribute, value, and `multi` when the thing holds several values at once;
    - `corrected[]`: the turns whose words push back on the reply just before them, in any language (an answer to a
      question that reply asked, a new request or thanks is none);
    - `contradicted[]` (`{ id, turn, why }`) and `held[]`: a listed claim the session showed wrong — you said otherwise,
      or a call that worked proved otherwise — and one it relied on and found true.
 
-   Its rules: only things that matter in future sessions, no transient steps, no file contents, no secrets, fewer
-   better items (0 to 8), corrections are rules with importance 0.9, unfinished work in `state.open`, not in items. A
+   Its rules: an item only where a new session next month would go wrong without it, so most turns hold none and an
+   empty list is the usual answer; every standing rule, correction or preference you gave, however many; then at most 4
+   others; never what the session did, measured or shipped, no file contents, no secrets; corrections are rules with
+   importance 0.9; unfinished work in `state.open`, not in items: at most 5, the session's whole list as it stands now,
+   written anew by each pass from the one before, which it is shown. A
    multi-step task that worked and is likely to be done again (a release, a deploy, a migration, a setup) is one
    procedure, "How to <goal>: 1. <step> 2. <step>": the goal in the words a user would ask for it with, each step the
    exact command or action that worked (never one that failed), at most 12. A goal on the list that the session
@@ -1615,8 +1620,11 @@ request's is. A compaction's summary is the chat's work and keeps the model's ow
      `suspected` event with the turn and why, once a session, for the curator to judge (chapter 9.3, step 7); each in
      `held`, and not contradicted, is said again (evidence, once a session, never by the session it came from). An id
      that was not listed is passed over.
-   - **Unfinished work becomes threads:** each line of `state.open` and `state.next` is filed as a `thread` item, its
-     words whole, importance 0.6, of the pass's last turn. A thread that names a file is anchored to it (chapter 5.13
+   - **Unfinished work becomes threads:** each line of `state.open` is filed as a `thread` item, its words whole,
+     importance 0.6, of the pass's last turn. It is one list a session: a thread the learner filed from the session
+     that the new list leaves out is dismissed (*its session's newest list of open work does not hold it*), and one
+     listed again stands again. A thread you or an agent noted, one you confirmed, and one another session works on too
+     stay. Turns read again by a forced run change no list. A thread that names a file is anchored to it (chapter 5.13
      says when it comes back).
    - **Items:** kind must be one of the seven, text at least 8 characters, anything matching a key or token pattern
      (`sk-…`, `Bearer …`, `api_key=…`, `password:`) is discarded, importance clamped to [0.3, 1] with defaults 0.9
@@ -1627,8 +1635,9 @@ request's is. A compaction's summary is the chat's work and keeps the model's ow
      reads, at most 12 steps within 1,200 characters, in its goal's slot.
 
    Each item is then filed against what is on record (`brain.fileLearned`):
-   - **A rule, preference or decision needs your own words.** It is kept as one only when your own words of
-     its turn say it: a third of its key words are among them. Text you pasted or quoted, Filament's notices and the
+   - **A rule, preference or decision needs your own words.** The words the learner quotes are looked for in every turn
+     you typed in the chat: found, and saying the item, they are kept with it, and that turn is its turn. Else it is
+     kept as one only when your own words of its turn say it: a third of its key words are among them. Text you pasted or quoted, Filament's notices and the
      assistant's words do not count. Otherwise it is stored as a *fact*, and its history says why.
    - **The same words, or the same value in its slot, already on record:** an *evidence* event on that item ("said
      again in session …"), once per session, not a second item. The same words retired stay retired: the learner
@@ -1645,12 +1654,20 @@ request's is. A compaction's summary is the chat's work and keeps the model's ow
      procedure's slot is its goal, single-valued: a session that did a thing another way replaces the older way.
    - **Triggers:** a rule, convention, preference, fact or decision filed new is read for triggers (chapter 5.13).
 5. **The cursor.** Each pass that lands moves `learnedThrough` to its last turn, never back. The daily cap
-   [`memory.capture.dailyCap`] (200 items) stops item storage: a capped pass does not move the cursor, and the run
-   stops there, so those turns are read again on the next run. A backfill is not capped.
+   [`memory.capture.dailyCap`] (200 items, counted in the archive, so a restart forgets none) holds facts, conventions
+   and procedures; your rules, preferences and decisions and a session's open work are never held by it. Past it, a
+   pass already read leaves its surplus out and is not read again; after it only passes that hold turns you typed are
+   read, and the rest wait for the next day. A backfill is not capped.
 6. The project's curator pass is queued (9.3), and the chain's `meta.lastLearn` is updated.
 
 Cost: one call per pass, two with a retry; a session read at its first compaction is usually a few passes. The prompt
 is the session text, which is new each time, so prompt caching does not help here.
+
+**A chat another chat's agent started** (a thread it briefed) holds its agents' words, not yours. A compaction there
+teaches nothing. Once it is quiet, its new turns are read in one request, the newest 12,000 tokens of them, with a
+prompt of its own: a title, where it ended, and at most 3 facts, conventions or procedures; no rules and no open work.
+What you typed in it yourself is read as any session of yours, without open work. A chat you began and put under
+another is read as yours.
 
 **What a sub-agent found.** A sub-agent works in its session's project: it reads the files and runs the commands, and
 what it establishes there would be lost with its window. When one of its exchanges (its launch or a follow-up) ends

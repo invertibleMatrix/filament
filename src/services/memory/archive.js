@@ -814,6 +814,15 @@ export class Archive {
       /** The item with this text in the project and kind (the dedupe key), or null. @param {string | null} projectId @param {string} kind @param {string} text */
       withText: (projectId, kind, text) =>
         plain(this.#q(`SELECT i.* FROM items i WHERE ${SAYS}`).get(projectId, kind, normItem(text))) || null,
+      /**
+       * How many notes the learner filed since `since`, from sessions and from sub-agents' reports, whatever became of
+       * them: what its day's cap counts. Never the person's rules, preferences and decisions, nor a session's open work,
+       * nor what came from another machine, which its own cap counted.
+       * @param {number} since @returns {number}
+       */
+      learnedSince: (since) =>
+        this.#q(`SELECT COUNT(*) AS n FROM items WHERE created_at >= ? AND origin IN ('learner', 'subagent') AND kind IN ('fact', 'convention', 'procedure')
+          AND NOT EXISTS (SELECT 1 FROM claim_sync s WHERE s.item_id = items.id AND s.arrived IS NOT NULL)`).get(since).n,
       /** The standing claims in a slot of a project, oldest first. @param {string | null} projectId @param {string} slot */
       inSlot: (projectId, slot) =>
         this.#q("SELECT * FROM items WHERE project_id IS ? AND slot = ? AND status NOT IN ('dismissed', 'superseded') ORDER BY id").all(projectId, slot).map(plain),
