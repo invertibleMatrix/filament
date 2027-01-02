@@ -25,6 +25,7 @@ import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.EditText
@@ -106,6 +107,9 @@ class PageView(context: Context, appContext: AppContext) : ExpoView(context, app
       displayZoomControls = false
       allowFileAccess = false
       allowContentAccess = false
+      // A link to a site without TLS is the app's to open too: refused here, no one would hear of it. None is loaded: what leads
+      // there is stopped below, and Android lets the app send nothing in the clear.
+      mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
       setSupportMultipleWindows(true)
     }
     webViewClient = Ways()
