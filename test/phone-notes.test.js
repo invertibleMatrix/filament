@@ -338,7 +338,7 @@ describe("against the app", () => {
   });
   after(async () => {
     await t?.stop();
-    await up?.stop?.();
+    await up?.close?.();
     its.stop();
   });
 
