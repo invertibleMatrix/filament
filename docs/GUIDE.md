@@ -10509,7 +10509,9 @@ a change made on the chat itself (its model menu, its effort chip, `/set`, `fila
 step, and one quiet line over the box says so: *Switching the effort from High
 to Low at its next step*, or *Moving to Claude Code at its next step*. A move to another engine carries what the
 switch's card would recommend, picked as the turn that goes on there starts (see *A switch asks first, where you let
-it*), a summary that fails giving way to the next way that calls no model. A change no turn could run on, or one its engine takes only at
+it*), a summary that fails giving way to the next way that calls no model. A chat on the Fallback order switches the
+same way: an account you pick takes the turn at its next step, and where that account has no room, the order's next
+does. A change no turn could run on, or one its engine takes only at
 its next turn, waits for that turn, the line saying why; so does one from your defaults or a project's settings, which
 every chat on them takes at its next turn. An answer given from the CLI or the API stands.
 
@@ -10582,22 +10584,23 @@ it:
   and goes on. A level the new model does not take counts as not taken where the model moved, though the level's
   name did not change; a model with no level setting at all takes the move, the level said not applied. Where the session does not go back (it answers that it is still on the change, or on another
   model or level), the turn ends there and says why, and the chat's next turn sets the session on its model and level
-  as they stand. On Claude Code a model of another window size (`opus` to `opus[1m]`) waits for the next turn: its
-  session keeps the compaction line it was opened with until it opens again, and the card names both windows. A model
-  Claude Code runs in a process of its own (one added by name that its list lacks) is offered the step, and the turn
-  says at that step that it cannot follow it: its next turn runs on it. An adapter older than 0.93.0, as it said at its
-  start, keeps no cancelled turn's work: the card says so from the change ("its adapter 0.92.0 is older than 0.93.0,
-  the first seen to keep a turn's work when paused at a step") and offers its next turn alone. Codex sizes its
+  as they stand. Some changes need the turn to end at that step, and Filament starts the next one on them by itself, in the same session:
+  on Claude Code a model of another window size (`opus` to `opus[1m]`), as its session keeps the compaction line it was
+  opened with until it opens again, and a model it runs in a process of its own (one added by name that its list lacks).
+  The session holds the chat already, so the next turn gets one line and nothing of the chat again. An adapter older
+  than 0.93.0 goes the way of every other coding agent, below. Codex sizes its
   context to each model, so it follows a model of another window size. Claude Code takes a model set while
   its turn runs from its next request, with no cancel (seen live on its adapter 0.114.0); Filament still cuts at the
   step, since the reply already on its way when the set lands goes on the old model, past the line that says the
   switch.
-- **Every other coding agent** (Antigravity, Grok Build, Qoder, Cursor's SDK, any other ACP agent) takes a change of
-  its own model or level at its next turn; the card says so, and why (*Filament has not seen it keep a turn's work
-  when paused at a step*), and asks nothing (*It switches at the next turn*).
+- **Every other coding agent** (Antigravity, Grok Build before 2.0, Qoder, Cursor's SDK, any other ACP agent) ends its turn
+  at its next step for a change of its own model or level, and Filament starts the next one by itself. Filament has not
+  seen such an agent keep a turn's work when paused at a step, so it goes on in a fresh session that reads the chat,
+  that work included, from Filament's copy. An agent whose settings keep history out of a new session (`seedHistory`
+  off) takes the change at its next turn instead, and the card says so.
 
 `filament agents` says it for each agent on this computer: its MID-TURN column names what of a change it follows
-inside a running turn (*model, effort*), as the agent said at its last start, or *next turn*.
+inside a running turn (*model, effort*), as the agent said at its last start, or *new session*.
 
 **Another engine or account: the turn moves.** From Filament's loop to a coding agent, from one coding agent to another
 or back to the loop, to another account of the same agent, or another window set for a coding agent's chat
@@ -10625,7 +10628,7 @@ message starts the next turn automatically.
 not the picker: the context ring, the meter, the coding agent named, the plan notice over the box, the Account
 widget and the Cache card's *next request goes where*. Hovering the model or effort chip says *This turn runs on …*
 and, before you change anything, whether a change can reach it at its next step (Filament's loop, Codex, Claude Code,
-Grok Build / Cursor: the card asks) or reaches only its next turn (every other coding agent); once you have changed it, when
+Grok Build / Cursor) or ends it there for the next to go on (every other coding agent); once you have changed it, when
 the turn takes the change. Where the turn switched, the conversation has a quiet
 line between the two steps' work, *Switched to Claude Sonnet 5.5* or *Switched the effort from high to low*, folded
 under *Worked for* with the rest of the work. The settings row over the next turn says neither that switch again nor

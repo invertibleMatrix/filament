@@ -52,7 +52,7 @@ const TICK_MS = 2_000;
 
 /** The agents an empty page offers to sign in to — the ones whose plans report limits —, with the plans each takes. */
 const SIGN_INS = Object.freeze([
-  { id: "claude-code", words: "Claude Pro, Max or Team, or an API key" },
+  { id: "claude-code", words: "Claude Pro, Max, Ultra or Team, or an API key" },
   { id: "codex", words: "ChatGPT Plus, Pro or Business" },
   { id: "grok-build", words: "A Cursor or Grok account" },
   { id: "antigravity-acp", words: "A Google account" },

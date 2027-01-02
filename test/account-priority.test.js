@@ -137,6 +137,7 @@ async function chat(t, scenario) {
           ...(scenario.edit && !i ? { FAKE_CODEX_WRITE_ONCE: join(project, "amber.txt") } : {}),
           ...(scenario.changeOnOpen && i === 1 ? { FAKE_CODEX_TIERS: "change-on-open" } : {}),
           ...(scenario.holdBackup && i === 1 ? { FAKE_CODEX_START_GATE: gate, FAKE_CODEX_CALLS: calls } : {}),
+          ...(scenario.ticks ? { FAKE_CODEX_TICK_DIR: root } : {}),
           ...(scenario.holdHistory && i === 1 ? { FAKE_CODEX_TICK_DIR: root, FAKE_CODEX_CALLS: calls } : {}),
           FAKE_CODEX_FAIL_QUIET: i === 0 ? scenario.failure || (scenario.text === "before" ? "1" : "0") : "0",
           ...(scenario.holdLimits ? { FAKE_CODEX_LIMITS_HOLD: join(root, "hold-limits") } : {}),
@@ -943,28 +944,86 @@ test("a first turn interrupted after a tool still needs confirmation to hand off
   assert.deepEqual(promptCounts(logs), [1, 0]);
 });
 
-for (const handoff of [false, true]) test("effort changes during an automatic turn wait for account selection on the next turn" + (handoff ? " after a quota refusal" : ""), async (t) => {
-  const { app, id, logs } = await chat(t, { order: priority, ...(!handoff && { spent: [priority[0]] }), failure: handoff ? "1" : "0", backup: true, failover: true, confirm: true });
+/** A turn of `model` running on the order, its next step at `tick()`. @param {any} t @param {any} scenario */
+async function runningOnOrder(t, scenario) {
+  const made = await chat(t, { order: priority, backup: true, failover: true, confirm: false, ticks: true, ...scenario });
+  const { app, id, logs, root } = made;
   await (await app.api("/api/models?all=1&refresh=1")).text();
   const at = "/api/sessions/" + id;
   const response = await app.api(at + "/turns", { method: "POST", body: {
-    content: "~slow", stream: true, runEvents: true, settingsPatch: { model: { fallbackOrder: true } },
+    content: "~steer paint it amber", stream: true, runEvents: true, settingsPatch: { model: { fallbackOrder: true } },
   } });
   const read = response.text();
+  const serves = scenario.serves ?? 0;
+  await until(() => promptCounts(logs)[serves] === 1, "the chosen account takes the message");
+  const switching = async () => (await (await app.api(at + "/switch")).json()).switch;
+  return {
+    ...made, switching,
+    change: async (model) => {
+      const res = await app.api(at + "/settings", { method: "PATCH", body: { patch: { model } } });
+      assert.equal(res.status, 200, await res.clone().text());
+      return (await switching())?.pending;
+    },
+    tick: () => writeFileSync(join(root, "tick"), ""),
+    prompts: (i) => !existsSync(logs[i]) ? [] : readFileSync(logs[i], "utf8").trim().split("\n").map((line) => JSON.parse(line)).filter((row) => row.what === "prompt"),
+    beside: (i) => readFileSync(logs[i], "utf8").trim().split("\n").map((line) => JSON.parse(line)).filter((row) => row.what === "beside").map((row) => row.text).join("\n"),
+    end: async () => {
+      await app.api(at + "/stop", { method: "POST", body: { force: true } });
+      await read;
+      await until(() => !app.app.sessions.running().includes(id), "the turn to finish");
+    },
+  };
+}
+
+// (fails before: yes — the owner's of 01-02: a chat on the Fallback order held every change of its account, model and
+// effort until its turn ended, where a change is taken at the turn's next step)
+for (const handoff of [false, true]) test("an effort changed while a turn runs on the order is taken at its next step, on the account that serves it" + (handoff ? " after a quota refusal" : ""), async (t) => {
+  const turn = await runningOnOrder(t, { serves: 1, ...(handoff ? { failure: "1" } : { spent: [priority[0]] }) });
   try {
-    await until(() => promptCounts(logs)[1] === 1, "the chosen account takes the message");
-    assert.equal((await (await app.api(at + "/switch")).json()).switch?.on?.upstream, "codex-work");
-    const tuned = await app.api(at + "/settings", { method: "PATCH", body: { patch: { model: { effort: "high" } } } });
-    assert.equal(tuned.status, 200, await tuned.clone().text());
-    const pending = (await (await app.api(at + "/switch")).json()).switch?.pending;
-    assert.ok(pending);
-    assert.match(pending.stays || "", /account/i);
-    assert.equal((await app.api(at + "/switch", { method: "POST", body: { when: "step", id: pending.id } })).status, 409);
+    assert.equal((await turn.switching())?.on?.upstream, "codex-work");
+    const before = turn.prompts(0).length;
+    const pending = await turn.change({ effort: "high" });
+    assert.deepEqual([pending?.kind, pending?.changed, pending?.follows, pending?.stays, pending?.to?.upstream], ["effort", ["effort"], true, null, "codex-work"]);
+    turn.tick();
+    await until(() => turn.prompts(1).length === 2, "the turn goes on at the new effort");
+    const after = await turn.switching();
+    assert.deepEqual([after?.pending, after?.on?.upstream, after?.on?.effort], [null, "codex-work", "high"]);
+    assert.equal(turn.prompts(0).length, before, "the other account is asked nothing");
   } finally {
-    await app.api(at + "/stop", { method: "POST", body: { force: true } });
-    await read;
+    await turn.end();
   }
-  assert.deepEqual(promptCounts(logs), handoff ? [1, 1] : [0, 1]);
+});
+
+// (fails before: yes — as above; and the turn that goes on there was refused)
+test("an account picked while a turn runs on the order takes the turn at its next step, with the message it was on", async (t) => {
+  const turn = await runningOnOrder(t, {});
+  try {
+    const pending = await turn.change({ name: "codex-work/gpt-6-astra" });
+    assert.deepEqual([pending?.kind, pending?.account, pending?.follows, pending?.stays], ["engine", true, true, null]);
+    turn.tick();
+    await until(() => turn.prompts(1).length === 1, "the account picked goes on");
+    assert.match(turn.beside(1), /moved this chat to you \(Codex · Work\) from Codex · Personal/);
+    assert.match(turn.prompts(1)[0].text, /paint it amber/);
+    const on = await turn.switching();
+    assert.deepEqual([on?.on?.upstream, on?.pending], ["codex-work", null]);
+    assert.equal(turn.prompts(0).length, 1);
+  } finally {
+    await turn.end();
+  }
+});
+
+// (fails before: yes — as above)
+test("an account picked while a turn runs on the order that has no room: the order's next goes on, told so", async (t) => {
+  const turn = await runningOnOrder(t, { spent: [priority[1]] });
+  try {
+    await turn.change({ name: "codex-work/gpt-6-astra" });
+    turn.tick();
+    await until(() => turn.prompts(0).length === 2, "the order's next goes on");
+    assert.match(turn.beside(0), /moved this chat to Codex · Work[\s\S]*has no room now, so it goes on with you \(Codex · Personal\)/);
+    assert.equal(turn.prompts(1).length, 0);
+  } finally {
+    await turn.end();
+  }
 });
 
 test("a login change while opening Codex stops the handoff before history or a prompt goes out", async (t) => {

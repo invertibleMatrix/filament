@@ -51,7 +51,7 @@ export async function route(ctx, { config, usage, health, liveAborts, agentAccou
   // A selected account is already ordered and checked. A health fallback
   // outside the approved set would bypass both the chat and its payment choice.
   const rawCandidates = automatic
-    ? (reserved || ownCycle || lent || theirs || marked || ctx.agent ? [] : [{ upstream: automatic.upstream, upstreamModel: route.upstreamModel }])
+    ? ((reserved && reserved !== automatic.upstream) || ownCycle || lent || theirs || marked || ctx.agent ? [] : [{ upstream: automatic.upstream, upstreamModel: route.upstreamModel }])
     : ownCycle ? eligible.filter((c) => c.upstream === ownCycle.upstream).slice(0, 1) : failover ? eligible : eligible.slice(0, 1);
   const modelFor = (/** @type {{ upstreamModel?: string }} */ c) =>
     renderUpstreamModel(c.upstreamModel ?? route.upstreamModel, requested.base, route.captures || []);

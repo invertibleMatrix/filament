@@ -7252,8 +7252,8 @@ export class AcpBridge extends TurnBridge {
      * another model by a name no session is set to (`default`: configure.js `setsModel`), one the agent takes only as
      * its process starts (`modelSelection` "arg", its session offering no model option), or runs in a process of its own
      * (Claude Code's that its variable names, `#customModel`), and a change back to the model's default level where the
-     * session names no such level to set, are said it cannot (`follow.cannot`): its next turn runs on them. Null where
-     * none waits.
+     * session names no such level to set, are said it cannot (`follow.cannot`): its next turn runs on them, so the
+     * turn may end here for it. Null where none waits.
      * @returns {import("../turn-bridge.js").FollowAsk | null}
      */
     const followAsk = () => {
@@ -7273,7 +7273,7 @@ export class AcpBridge extends TurnBridge {
                 : null;
       const level = !why && ask.effort == null && setOn.effort != null && !ownLevel() ? `${who}'s session names no default level to go back to inside the turn` : null;
       if (!why && !level) return ask;
-      follow?.cannot(ask.id, /** @type {string} */ (why || level));
+      follow?.cannot(ask.id, /** @type {string} */ (why || level), true);
       return null;
     };
     /**

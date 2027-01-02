@@ -484,17 +484,18 @@ describe("the switch on the server", () => {
     }
   });
 
-  // (fails before: yes — a change a coding agent follows only at its next turn was offered at its next step, recommended,
-  // the step taken, and the turn refused it there)
-  test("a coding agent's turn follows a move alone inside the turn: another model or level of its own stays, said from its weighing, its step refused", async () => {
+  // (fails before: yes — the owner's of 01-02: "it should change and not wait for the turn to end"; it waited for the turn's
+  // end, its step refused)
+  test("a coding agent that may lose a cut turn's work takes another model or level of its own at its next step by ending the turn, to go on in a fresh session", async () => {
     // An ACP agent whose cancel no probe found keeping its turn's work (core/catalogues.js `agentFollowsInTurn`).
     const t = await held("g/grok-4");
     try {
       t.s.patchSettings(t.id, { patch: { model: { name: "g/grok-code" } } });
       const p = t.s.switchOf(t.id)?.pending;
-      assert.deepEqual([p?.kind, p?.stays], ["model", "gk takes a change of its model or effort at its next turn, not inside the one running: Filament has not seen it keep a turn's work when paused at a step"]);
-      assert.throws(() => t.s.answerSwitch(t.id, { when: "step" }), refused(409, /^gk takes a change of its model or effort at its next turn, not inside the one running: Filament has not seen it keep a turn's work when paused at a step: the change waits for the next turn$/));
-      assert.equal(t.hook.now(), null, "never handed");
+      assert.deepEqual([p?.kind, p?.goesOn, p?.stays], ["engine", "fresh", null]);
+      assert.throws(() => t.s.answerSwitch(t.id, { when: "step", carry: "plain" }), refused(400, /^only a move to another engine/));
+      assert.equal(t.s.answerSwitch(t.id, { when: "step" }).pending?.follows, true);
+      assert.equal(t.hook.now()?.kind, "engine");
       assert.equal(t.s.answerSwitch(t.id, { when: "next" }).pending?.follows, false, "next is taken");
       t.s.patchSettings(t.id, { patch: { model: { name: "opus" } } });
       const move = t.s.switchOf(t.id)?.pending;
@@ -538,16 +539,16 @@ describe("the switch on the server", () => {
     }
   });
 
-  // (fails before: yes — Claude Code's own model was never followed inside its turn; and the review of 12-05: the first cut
-  // of this change followed a model of another window, under the compaction line its session holds for the turn's)
-  test("a coding agent's model of another window than its turn's stays for its next turn, said with both windows", async () => {
+  // (fails before: yes — the owner's of 01-02: it waited for the turn's end; and the review of 12-05: a first cut followed
+  // it inside the turn, under the compaction line its session holds for the turn's)
+  test("a coding agent's model of another window than its turn's ends the turn at its next step, to go on in the same session", async () => {
     const t = await held("a/opus");
     try {
       t.s.patchSettings(t.id, { patch: { model: { name: "a/opus[1m]" } } });
       const p = t.s.switchOf(t.id)?.pending;
-      assert.deepEqual([p?.kind, p?.stays], ["model", "cc-a keeps the compaction line of the window its turn began in (a window nobody named yet) for this turn, so a/opus[1m] (1,000,000 tokens) goes in at its next turn"]);
-      assert.throws(() => t.s.answerSwitch(t.id, { when: "step" }), refused(409, /goes in at its next turn: the change waits for the next turn$/));
-      assert.equal(t.hook.now(), null, "never handed");
+      assert.deepEqual([p?.kind, p?.goesOn, p?.stays], ["engine", "session", null]);
+      assert.equal(t.s.answerSwitch(t.id, { when: "step" }).pending?.follows, true);
+      assert.equal(t.hook.now()?.kind, "engine");
     } finally {
       await t.end();
     }
@@ -576,7 +577,7 @@ describe("the switch on the server", () => {
 
   // (fails before: yes — the owner's of 12-07: a change while the turn ran waited on a card's answer, "it should be
   // automatic and seamless")
-  test("Ask before a handoff off: a change is taken at the turn's next step unasked, a move too; one no turn could run on, or its engine takes at its next turn, waits for it; an answer given stands", async () => {
+  test("Ask before a handoff off: a change is taken at the turn's next step unasked, a move too; one no turn could run on waits for its next turn; an answer given stands", async () => {
     cfg.experimental.askHandoff = false;
     try {
       const t = await held("opus");
@@ -608,8 +609,8 @@ describe("the switch on the server", () => {
       try {
         g.s.patchSettings(g.id, { patch: { model: { name: "g/grok-code" } } });
         const p = g.s.switchOf(g.id)?.pending;
-        assert.deepEqual([!!p?.stays, p?.follows], [true, null], "its engine takes it at its next turn: it waits");
-        assert.equal(g.hook.now(), null);
+        assert.deepEqual([p?.stays, p?.follows], [null, true], "an agent's own model too");
+        assert.equal(g.hook.now()?.kind, "engine");
       } finally {
         await g.end();
       }

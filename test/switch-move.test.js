@@ -847,12 +847,11 @@ describe("a move to another engine, provider or account while the turn runs", ()
     assert.ok(carriedBy.struck[0].why, "why it was struck");
   });
 
-  // (fails before: yes — the agent's turn said nothing of a change it does not take inside a turn: the step was taken,
-  // the switch stood as followed at its next step until the turn ended, and the page's card said it was switching)
-  test("a coding agent asked for another model of its own inside its turn says from the change that its next turn takes it, and the step is refused", async () => {
+  // (fails before: yes — the owner's of 01-02: "it should change and not wait for the turn to end": it waited for the
+  // agent's next turn, the step refused)
+  test("a coding agent asked for another model of its own, which it does not take inside its turn, ends the turn at its next step and goes on on it", async () => {
     rmSync(gate, { force: true });
     const { at, id } = await newChat("ag/fake-big");
-    const why = "ag takes a change of its model or effort at its next turn, not inside the one running: Filament has not seen it keep a turn's work when paused at a step";
     const feed = readEvents(await shim.api("/api/events"));
     try {
       await until(() => feed.events.some((e) => e.data?.type === "hello"), "the feed to open");
@@ -861,18 +860,18 @@ describe("a move to another engine, provider or account while the turn runs", ()
         await until(async () => (await (await shim.api(`${at}/switch`)).json()).switch?.on?.upstream === "ag", "the agent's turn running");
         await setModel(at, "ag/fake-small");
         const now = (await (await shim.api(`${at}/switch`)).json()).switch;
-        assert.deepEqual([now?.pending?.kind, now?.pending?.stays], ["model", why]);
+        assert.deepEqual([now?.pending?.kind, now?.pending?.goesOn, now?.pending?.stays], ["engine", "fresh", null]);
         const r = await shim.api(`${at}/switch`, { method: "POST", body: { when: "step", id: now.pending.id } });
-        assert.equal(r.status, 409, await r.clone().text());
-        assert.equal((await r.json()).error, `${why}: the change waits for the next turn`);
+        assert.equal(r.status, 200, await r.clone().text());
       } finally {
         writeFileSync(gate, "");
       }
       assert.equal((await going).status, 200);
       const told = feed.events.map((e) => e.data).find((d) => d?.type === "switch" && d.chainId === id && d.pending);
-      assert.equal(told?.pending?.stays, why, "said on the feed as the change was weighed");
-      assert.equal(feed.events.some((e) => e.data?.type === "switch" && e.data.pending?.cannot), false, "never handed it at a step");
-      assert.equal(turns(id).length, 1, "nothing moved: the next turn takes it");
+      assert.equal(told?.pending?.goesOn, "fresh", "said on the feed as the change was weighed");
+      assert.equal(feed.events.some((e) => e.data?.type === "switch" && e.data.pending?.cannot), false, "nothing it cannot take");
+      await until(() => turns(id).filter((/** @type {any} */ t) => t.finished).length === 2, "the turn that goes on");
+      assert.deepEqual([turns(id)[1].meta?.by, turns(id)[1].meta?.facts?.upstream], ["switch", "ag"]);
     } finally {
       await feed.stop();
     }

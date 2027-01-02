@@ -89,8 +89,10 @@ export function movedOnWords(said) {
   const text = String(said || "");
   const m = MOVED_ON.exec(text);
   const read = text.replace(/^\[Filament: /, "").replace(/\]$/, "");
+  // The same agent went on, on what the person switched to (`SWITCHED_ON_LINE`).
+  const here = /^\[Filament: the person changed what this chat runs on while /.test(text);
   return {
-    words: m ? `Filament went on by itself on ${sideNamed(m[1])} — you moved this chat there from ${sideNamed(m[2])} while the turn above ran` : "Filament went on by itself where you moved this chat while the turn above ran",
+    words: here ? "Filament went on by itself on what you switched to while the turn above ran" : m ? `Filament went on by itself on ${sideNamed(m[1])} — you moved this chat there from ${sideNamed(m[2])} while the turn above ran` : "Filament went on by itself where you moved this chat while the turn above ran",
     title: `No message of yours began this turn.${read ? ` What the agent read: ${read.charAt(0).toUpperCase()}${read.slice(1)}` : ""}`,
   };
 }

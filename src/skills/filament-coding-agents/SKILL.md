@@ -42,7 +42,7 @@ Use the `filament` command from your Environment or connection instructions.
   pay-as-you-go spend and plan. When due after a turn or at **Check now**, `grok usage --json` uses
   that account’s `GROK_HOME` and starts and stops Grok’s service. The card explains missing meters
   for signed-out, team-managed, xAI key, custom endpoint or 1.x accounts.
-- A subscription (Claude Pro/Max, ChatGPT Plus/Pro/Team) works only through its own agent: sign the agent in and use
+- A subscription (Claude Pro/Max/Ultra, ChatGPT Plus/Pro/Team) works only through its own agent: sign the agent in and use
   `claude-code/…` or `codex/…`. A pay-per-token API key goes on a provider instead (skill **filament-proxy**).
 - Effort: Claude Code's effort option, Codex's `-<effort>` suffix (`codex/<model>-high`), Grok Build's session option
   where its models offer one (1.x on an xAI account); on a Cursor plan each model runs at its one effort, without fast,
@@ -176,10 +176,11 @@ The default is **At its next step**, once the agent's calls and hooks finish. Wi
   Mode and tier changes wait for next turn.
 - **Claude Code** (adapter 0.93.0+) and **Grok Build / Cursor** (2.0+) continue in the same session and mode.
   If setting the model or effort fails, Filament restores the prior selection. If that fails too, it explains
-  and stops. The next turn uses the chat's settings. Claude Code window changes (`opus` to `opus[1m]`) wait
-  for a new turn because the session keeps its compaction line. A separate process can decline at the step.
-- **Antigravity, Grok Build 1.x, Qoder, Cursor's SDK, older Claude adapters and other ACP agents** change
-  model or effort next turn. See the card for why and `filament agents` for MID-TURN (`inTurn` in `--json`).
+  and stops. The next turn uses the chat's settings. A Claude Code window change (`opus` to `opus[1m]`),
+  or a model it runs in a separate process, ends the turn at the step. The next goes on by itself in the same session.
+- **Antigravity, Grok Build 1.x, Qoder, Cursor's SDK, older Claude adapters and other ACP agents** end the
+  turn at the step too. The next goes on by itself in a fresh session from Filament's copy. `filament agents`
+  shows MID-TURN (`inTurn` in `--json`).
 - **Another engine, account or `model.window`** moves at a safe step, outside plan proposals, after background
   agents finish. The new turn gets the unanswered message and pictures, with the selected history or the recommended
   form that fits at launch. Only earlier turns can be summarized (`handoff` or `side`, with an optional one-time

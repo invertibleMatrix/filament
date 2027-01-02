@@ -73,6 +73,9 @@ export function createAccountRoutes({ read, fresh, refresh, payments }) {
     let interrupted = null;
     /** @type {{ completed: string[], commands: number, files: string[], reason: string } | null} */
     let work = null;
+    // Another of its models the turn went on on, in the same session: what the order holds to and what its workers inherit.
+    /** @type {{ model: string, destination: string, sent: string } | null} */
+    let ran = null;
     const selection = () => ({ ...request, tried });
     const problem = () => request.signal?.aborted ? stopped : !request.current() || read().cfg !== cfg ? changed : null;
     if (problem()) return { route: null, error: problem() };
@@ -183,16 +186,22 @@ export function createAccountRoutes({ read, fresh, refresh, payments }) {
           at > first.rows.indexOf(picked) ? (request.previous ? "The preferred plan has room again." : "Selected by account order.") :
           first.rows[at].reason === "The plan is used up for this model." ? "Plan limit reached." :
           "The earlier account was ineligible for this model. Check the account preview.";
-        return { agent: request.automatic, model: request.model, destination: picked.model, upstream, at: read().now, billing: picked.billing,
+        return { agent: request.automatic, model: ran?.model ?? request.model, destination: ran?.destination ?? picked.model, upstream, at: read().now, billing: picked.billing,
           ...(plan ? { plan } : {}),
           ...(from !== upstream && !own ? { from, reason } : {}) };
+      },
+      /** The turn went on on another model of the same account's. @param {string} model */
+      switched(model) {
+        const book = read();
+        const row = accountChoices({ ...request, model, previous: null, tried: [] }, book)?.rows.find((r) => r.upstream === picked.upstream);
+        ran = { model, destination: row?.model || "", sent: placeOfName(book.cfg, model)?.sent || place.sent };
       },
       get interrupted() { return interrupted; },
       get work() { return work; },
       prepareInterruption(e, evidence) {
         const book = read();
         const active = book.account(picked.upstream);
-        if (!prompts || !sameIdentity(identity, active?.identity) || !quotaRefusal(e, active, place.sent, book.now)) return null;
+        if (!prompts || !sameIdentity(identity, active?.identity) || !quotaRefusal(e, active, ran?.sent ?? place.sent, book.now)) return null;
         const proof = evidence();
         return {
           work: proof,
@@ -206,7 +215,7 @@ export function createAccountRoutes({ read, fresh, refresh, payments }) {
       spentUnworked(e) {
         const book = read();
         const active = book.account(picked.upstream);
-        if (prompts && sameIdentity(identity, active?.identity) && quotaRefusal(e, active, place.sent, book.now))
+        if (prompts && sameIdentity(identity, active?.identity) && quotaRefusal(e, active, ran?.sent ?? place.sent, book.now))
           interrupted = [...tried, { upstream: picked.upstream, identity }];
       },
       async handOn(e) {

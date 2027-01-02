@@ -199,6 +199,22 @@ export const movedOnLine = (from, to) =>
   `[Filament: the person moved this chat to you (${to}) from ${from} while ${from}'s turn ran. That turn ended at its last step, where the conversation above ends: go on from there with what the person asked.]`;
 
 /**
+ * `movedOnLine` where the account the person picked has no room and the Fallback order's next takes the chat, which may be
+ * the one it left. @param {string} from @param {string} picked @param {string} to
+ */
+export const movedPastLine = (from, picked, to) =>
+  `[Filament: the person moved this chat to ${picked} while ${from}'s turn ran. ${picked} has no room now, so it goes on with you (${to}), the next in their Fallback order. That turn ended at its last step, where the conversation above ends: go on from there with what the person asked.]`;
+
+/**
+ * `movedLine` and `movedOnLine` where the next turn goes on on the same agent. In the same session, which holds the chat
+ * and the person's message, the second is the whole message that starts it.
+ * @param {string} what  what moved (core/switch-kind.js `switchWords`)
+ */
+export const switchedHereLine = (what) => `(Filament: the chat switched ${what} here, while this turn ran: it goes on from this point in the next turn.)`;
+export const SWITCHED_ON_LINE =
+  "[Filament: the person changed what this chat runs on while its turn ran. That turn ended at its last step, where the conversation above ends: go on from there with what the person asked.]";
+
+/**
  * What a coding agent is told of a change of the chat's model or effort its running turn follows in the same session
  * (app/acp-turn.js `followSwitch`): what moved (core/switch-kind.js `switchWords`), with the next prompt's words; or,
  * where Filament interrupted its turn after its last step to follow it (`interrupted`), in their place: nothing it did

@@ -337,13 +337,14 @@ export function switchSends(form, q, sideModel = null) {
  * turn sends on it, `to` what it runs on, `problem` why no turn could run on it now, `follows` the person's answer (true:
  * at the turn's next step; false: at its next turn; null: none yet, which is the next turn), `carry` what a move
  * carries, `cannot` why the turn said it could not follow it, `stays` why the turn's engine follows no such change
- * inside a turn, as it said at the turn's start (its next turn runs on it); `asks`, whether a card asks the person
+ * inside a turn, as it said at the turn's start (its next turn runs on it); `goesOn`, an `engine` change the same agent goes on
+ * on, in its same `session` or a `fresh` one, so nobody picks what is carried; `asks`, whether a card asks the person
  * (Settings › Experimental › Ask before a handoff, the owner's of 12-07): where none does, Filament answered it as the
  * card recommends, and a line says what the turn does; `waited`, a step it was answered that a write without --now made
  * wait for the next turn (the lead's X2), said, with the step offered again.
  * @typedef {{ id: number, kind: "effort" | "model" | "engine", changed: string[], cache: "keeps" | "rewrites" | "cold",
  *   account: boolean, name: string, to: RunsOnView, problem: string | null, follows: boolean | null, carry: string | null, sideModel?: string | null,
- *   cannot: string | null, stays?: string | null, asks?: boolean, waited?: boolean }} PendingSwitchView
+ *   cannot: string | null, stays?: string | null, goesOn?: "session" | "fresh", asks?: boolean, waited?: boolean }} PendingSwitchView
  */
 
 /**
@@ -414,7 +415,7 @@ export function switchSides(sw, w) {
   const p = sw.pending;
   return {
     from: sw.on?.agent && q?.from?.name ? q.from.name : prettyModel(sw.on?.name),
-    to: q?.to?.name && !q.loop ? q.to.name : !p ? movesTo(sw.move) : (p.kind === "engine" && p.to?.title) || (p.account && p.to?.upstream ? `${prettyModel(p.name)} on ${p.to.title || p.to.upstream}` : prettyModel(p.name)),
+    to: q?.to?.name && !q.loop ? q.to.name : !p ? movesTo(sw.move) : (p.kind === "engine" && !p.goesOn && p.to?.title) || (p.account && p.to?.upstream ? `${prettyModel(p.name)} on ${p.to.title || p.to.upstream}` : prettyModel(p.name)),
   };
 }
 
@@ -458,8 +459,9 @@ export function whenChoices(sw, w) {
       ? `The turn goes on with it from its next step, ${p.cache === "keeps" ? "its cache kept" : `its cache written once more${held ? ` (${held})` : ""}`}.`
       : p.kind === "model"
         ? [`${to} takes the turn from its next step${sw.on?.agent ? ", in the same session" : ""}, reading it${held ? ` (${held})` : ""}: nothing of it is cached there yet.`, past].filter(Boolean).join(" ")
+        : p.goesOn ? `The turn ends at its next step, and the next turn goes on from there on the change, in ${p.goesOn === "fresh" ? "a fresh session that reads the chat from Filament's copy" : "the same session"}.`
         : `The turn ends at its next step, and ${to} starts the next turn from there, carrying the chat as chosen below.`;
-  const next = p.kind === "engine" ? `This turn finishes on ${from}, and your next message asks how ${to} starts.` : "This turn finishes as it runs now, and your next message runs on the change.";
+  const next = p.kind === "engine" && !p.goesOn ? `This turn finishes on ${from}, and your next message asks how ${to} starts.` : "This turn finishes as it runs now, and your next message runs on the change.";
   return [
     { id: "step", label: "At its next step", line: step, recommended: !p.problem, disabled: !!p.problem },
     { id: "next", label: "From its next turn", line: next, recommended: false, disabled: false },
@@ -526,7 +528,7 @@ const unstopped = (s) => s.replace(/\.$/, "");
 function switchNowWords(sw, p) {
   const { to } = switchSides(sw, null);
   const what = switchedWhat(sw.on, p);
-  if (p.follows === true) return p.kind === "engine" ? `Moving to ${to} at its next step` : `Switching ${what} at its next step`;
+  if (p.follows === true) return p.kind === "engine" && !p.goesOn ? `Moving to ${to} at its next step` : `Switching ${what} at its next step`;
   const why = p.problem ? `this turn cannot run on ${to} (${unstopped(p.problem)})` : p.cannot ? `this turn could not switch (${unstopped(p.cannot)})` : p.stays ? unstopped(p.stays)
     : p.waited ? `the ${p.kind === "engine" ? "move" : "switch"} at its next step answered before waits for that turn too` : "";
   return `${what.replace(/^./, (c) => c.toUpperCase())} at the next turn${why ? `: ${why}` : ""}`;
@@ -553,7 +555,7 @@ export function switchNow(sw, kept = {}, { told = false } = {}) {
     return { line: `${movesTo(sw.on || sw.move)} is taking over your message from turn ${sw.switchFrom}.`, label: "", card: null };
   }
   if (!move && p && p.asks === false) return { line: switchNowWords(sw, p), label: WHILE, card: null };
-  const engine = p?.kind === "engine";
+  const engine = p?.kind === "engine" && !p.goesOn;
   /** Whether the card asks now: an unanswered change, or an answered one opened to change. */
   const asking = () => !!p && !move && (p.follows == null || !!kept.open) && !p.cannot && !p.stays;
   /** The answer chosen on the asked face: the person's pick, else the step where a turn could run on it. */
@@ -614,7 +616,7 @@ export function switchNow(sw, kept = {}, { told = false } = {}) {
     },
     /** When the next step comes, where the card says it: read again as the turn goes. @param {SwitchWeightsView | null} w
      *  @param {SwitchWaits | null} now */
-    waits: (w, now) => (p && !move && !p.problem && !p.cannot && !p.stays && (asking() ? when() === "step" : p.follows === true) ? switchWaitsWords(now, p.kind, switchSides(sw, w).to) : null),
+    waits: (w, now) => (p && !move && !p.problem && !p.cannot && !p.stays && (asking() ? when() === "step" : p.follows === true) ? switchWaitsWords(now, p.goesOn ? "model" : p.kind, switchSides(sw, w).to) : null),
     /** What the card shows now. @param {SwitchWeightsView | null} w */
     face(w) {
       const { from, to } = switchSides(sw, w);

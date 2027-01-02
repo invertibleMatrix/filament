@@ -694,7 +694,7 @@ export const COMMANDS = [
       "filament agents               the coding agents on this computer: who each is signed in as, the version it runs",
       "                              and the one this Filament was tested with, and Filament's updates of it under way;",
       "                              MID-TURN, what of a change of a chat's model or effort its running turn follows at",
-      "                              its next step, as it declared at its last start (else its next turn takes it)",
+      "                              its next step, as it declared at its last start (else the turn ends there, and the next goes on in a new session)",
       "filament agents running       the programs Filament runs for them now, since when, and how many turns run in them;",
       "                              running stop <pid> ends one (its chats go on in a new one at their next message)",
       "filament agents limits        every account on and its plan: its fullest window, spent and until when, signed",
@@ -756,7 +756,7 @@ export const COMMANDS = [
         /** The VERSION column: what runs, and the version this Filament was tested with where that is another. @param {typeof rows[number]} x */
         const ver = (x) => [x.version || "", x.tested && x.tested !== x.version ? `(tested: ${x.tested})` : ""].filter(Boolean).join(" ");
         /** The MID-TURN column: what of a change of a chat's model or effort its running turn follows. @param {typeof rows[number]} x */
-        const mid = (x) => (x.inTurn.length ? x.inTurn.join(", ") : "next turn");
+        const mid = (x) => (x.inTurn.length ? x.inTurn.join(", ") : "new session");
         if (here.length) r.out(table([["ID", "AGENT", "STATE", "VERSION", "MID-TURN", "SIGNED IN"], ...here.map((x) => [x.id, x.name, x.state, ver(x), mid(x), x.state === "connected" ? who(x) : x.state === "ready" ? `(filament agents connect ${x.id})` : ""])]));
         else r.out("No coding agent is installed on this computer.");
         // Filament's own updates of each, where one is under way or waits; the Claude Code CLI Claude Code's adapter runs.

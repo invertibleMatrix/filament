@@ -1655,7 +1655,8 @@ async function handle(m) {
       s.hung = null;
       auto.end({ pre: 180000, post: 31000, ms: 42000, summary: "Kept: the reading so far, again." });
       say(sessionId, "agent_message_chunk", "Going on after a long compaction.", "m1");
-      return reply({ stopReason: "end_turn" });
+      // With `~steps`, the turn's work comes after it.
+      if (!/~steps\b/i.test(text)) return reply({ stopReason: "end_turn" });
     }
     // A compaction whose end is never said, the prompt ending with it open (`~compacthang`); a prompt that runs until a
     // file exists (`~waitfor <file>`); a compaction that fails, the prompt running on after it until a file exists

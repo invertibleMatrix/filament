@@ -1208,7 +1208,7 @@ describe("the review of 9fc83b83a, against a Filament that answers as told", () 
       assert.equal(list.code, EXIT.ok);
       assert.match(list.out.join("\n"), /claude-code {2}Claude Code {2}connected {2}0\.93\.0 \(tested: 0\.99\.0\) {2}model, effort {2}Work \(Claude Team · team\) · Default off · Api Key not signed in\n/);
       // (fails before: yes — nothing said what of a change of a chat's model or effort an agent's running turn follows)
-      assert.match(list.out.join("\n"), /\ncodex +Codex +off +next turn\n/, "an entry that says none: its next turn");
+      assert.match(list.out.join("\n"), /\ncodex +Codex +off +new session\n/, "an entry that says none: its next turn");
       // (fails before: yes — the list said no version, and nothing of Filament's own updates of an agent)
       assert.match(list.out.join("\n"), /\nClaude Code: checking 0\.100\.0, which Filament 0\.9\.88 was tested with, for when that Filament runs\.\n/);
       assert.match(list.out.join("\n"), /Claude Code's accounts — --account <name> picks one for sign-in, check and sign-out:\n {2}Default {2}off — Filament does not use it\n {2}Work {5}Claude Team · team\n {2}Api Key {2}not signed in/);

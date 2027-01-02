@@ -495,11 +495,11 @@ export const KNOWN_AGENTS = [
     sessionHoldsLine: true,
     modeAliases: { agent: ["bypassPermissions", "acceptEdits", "default"], plan: ["plan"], ask: ["default"] },
     install: { npm: "@agentclientprotocol/claude-agent-acp" },
-    about: "Anthropic's coding agent, on your Claude Pro or Max plan.",
+    about: "Anthropic's coding agent, on your Claude Pro, Max or Ultra plan.",
     registry: "claude-acp",
     docs: "https://github.com/agentclientprotocol/claude-agent-acp",
     notes:
-      "Official ACP adapter over the Claude Agent SDK. Claude models only. This is the sanctioned way to use a Claude Pro/Max subscription outside claude.ai: log in once with `claude auth login`. ANTHROPIC_API_KEY works too, billed by the API.",
+      "Official ACP adapter over the Claude Agent SDK. Claude models only. This is the sanctioned way to use a Claude Pro, Max or Ultra subscription outside claude.ai: log in once with `claude auth login`. ANTHROPIC_API_KEY works too, billed by the API.",
     login: "claude auth login",
     signIn: ["claude", "auth", "login"],
     home: "CLAUDE_CONFIG_DIR",
@@ -524,7 +524,7 @@ export const KNOWN_AGENTS = [
     // `,{`, or was refused as the same as its old_string.
     ownEditTrims: true,
     status: { cmd: "claude", args: ["auth", "status"], parse: "claude" },
-    account: "Your Claude Pro/Max subscription (Claude Code login) or an ANTHROPIC_API_KEY",
+    account: "Your Claude Pro, Max or Ultra subscription (Claude Code login) or an ANTHROPIC_API_KEY",
     guide: {
       context:
         "Choose it with the model id: plain ids (sonnet, haiku) use the standard window; ids ending in [1m] (opus[1m], claude-fable-5-2[1m]) use the 1-million-token window — a plain id runs in the standard window whatever window is set for it in Filament. Claude Code reports how full the window is on every request and compacts itself automatically when it gets full.",
@@ -907,7 +907,7 @@ const FOLLOWS_NONE = Object.freeze([]);
  * step goes on in the same thread on another of its models or levels (app/acp-turn.js `followInTurn`); an agent over
  * ACP whose cancel keeps what its turn did (`cancelKeepsWorkFrom`: Claude Code and Grok Build / Cursor from the
  * versions probed first) is cancelled at its next step, set on the change and carried on in the same session (acp/room-step.js
- * `follow`). None for every other agent: its next turn takes the change (`agentFollowsNoneWhy` says why). A move to
+ * `follow`). None for every other agent: its turn ends at its next step for the change (`agentFollowsNoneWhy` says why). A move to
  * another engine, provider or account each one follows, by ending its turn there. `declared`: what its program declared
  * at its last start (acp/profile.js `readProfile`), its adapter's version read against the catalogue's
  * (`cancelKeepsWorkFrom`), so an adapter older than the first probed follows none; null where it never started here, the
@@ -924,7 +924,7 @@ export function agentFollowsInTurn(u, declared = null) {
 }
 /**
  * Why a coding agent follows no change of the chat's model or effort inside its running turn (`agentFollowsInTurn`
- * none), as the switch's card says it beside its next turn, the one way it offers: the adapter it declared at its last
+ * none), as the switch's card says it where the change waits for its next turn: the adapter it declared at its last
  * start is older than the first seen to keep a turn's work when cancelled at a step, or no drive has seen it keep one.
  * Null where it follows them.
  * @param {{ type?: string, acp?: { command?: string } } | null | undefined} u
@@ -944,7 +944,7 @@ export function agentFollowsNoneWhy(u, declared = null) {
 /**
  * Whether a coding agent's session keeps the chat's compaction line of the window its turn began in until it opens
  * again (`sessionHoldsLine`: Claude Code), so that inside its turn a model of a smaller window would be filled past
- * it with no room made, and one of a bigger made room at too low a line: such a change waits for its next turn, which
+ * it with no room made, and one of a bigger made room at too low a line: the turn ends at its next step for its next, which
  * draws the line from the new window. Codex sizes its own context to each of its models.
  * @param {{ type?: string, acp?: { command?: string } } | null | undefined} u
  */

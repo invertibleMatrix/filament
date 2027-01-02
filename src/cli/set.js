@@ -180,7 +180,7 @@ async function runningSwitch(client, chat, { now, carry, sideModel, path, wrote,
   // stand are what that turn starts on.
   if (!sw?.on) return now ? { lines: ["No turn runs in this chat: its next turn uses it."], json: { running: false } } : null;
   if (!p) return now ? { lines: [`The turn running in this chat runs on ${sw.on.name} already: nothing to switch.`], json: { running: true, pending: null } } : null;
-  const moves = p.kind === "engine";
+  const moves = p.kind === "engine" && !p.goesOn;
   // Its engine follows no such change inside a turn: --now is refused in the server's words.
   if (!now && p.stays)
     return { lines: [`A turn runs in this chat on ${sw.on.name}: it goes on there (${p.stays}), and its next turn uses ${p.name}.`], json: { running: true, pending: p, answered: null } };
@@ -215,10 +215,12 @@ async function runningSwitch(client, chat, { now, carry, sideModel, path, wrote,
  */
 function stepLines(q) {
   const cache = q.kind === "effort" ? (q.cache === "keeps" ? ", its cache kept" : ", its cache written once more") : "";
-  const change = q.kind === "engine"
+  const moves = q.kind === "engine" && !q.goesOn;
+  const change = moves
     ? `The running turn ends at its next step, and Filament starts the next turn on ${q.name}${q.carry ? `, carrying ${q.carry}${q.sideModel ? ` written by ${q.sideModel}` : ""}` : ""}.`
+    : q.goesOn ? `The running turn ends at its next step, and the next turn goes on from there on ${q.name}, in ${q.goesOn === "fresh" ? "a fresh session from Filament's copy" : "the same session"}.`
     : `The running turn takes ${q.name} at its next step${cache}.`;
-  return ["Pending messages follow the switch. Check their delivery in the chat before resending.", ...(q.kind === "engine" ? ["The unanswered message and pictures continue on the new model. Only earlier turns can go in a summary."] : []), change];
+  return ["Pending messages follow the switch. Check their delivery in the chat before resending.", ...(moves ? ["The unanswered message and pictures continue on the new model. Only earlier turns can go in a summary."] : []), change];
 }
 
 /**

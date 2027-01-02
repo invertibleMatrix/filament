@@ -4873,15 +4873,16 @@ export function createAcpTurn(deps) {
      * the upstream spells it): its model id, its effort, and the name Filament keeps the model's window under — or why
      * the running turn cannot go on on it: it lands on another login, or sets another mode, or names a session of the
      * agent's own by its id.
-     * @param {string} name
+     * @param {import("./pipeline/context.js").TurnSwitchTo} s
      * @returns {{ modelId: string, effort: string | null, windowName: string } | string}
      */
-    const sideOf = (name) => {
+    const sideOf = ({ name, to }) => {
       const cfg = config();
       const read = readModelName(cfg, name);
       const at = findRoute(cfg, read.base) || findRoute(cfg, name);
       const next = at ? agentTurnModel(cfg, name, { base: read.base, route: at, template: at.upstreamModel }) : null;
-      if (!next || next.upstream !== upstream.id) return `${name} runs on another login than the one this turn runs on`;
+      // Under the Fallback order the name may lead to the chat's own login, while this one serves it (`to`).
+      if (!next || (next.upstream !== upstream.id && to?.upstream !== upstream.id)) return `${name} runs on another login than the one this turn runs on`;
       if (next.resume || sent.resume) return `a name that continues a session of ${agentName}'s own by its id is taken at its next turn`;
       if ((next.mode || null) !== (sent.mode || null)) return `${agentName} changes its mode at its next turn`;
       const level = read.suffixEffort || null;
@@ -4906,7 +4907,7 @@ export function createAcpTurn(deps) {
      * @param {import("./pipeline/context.js").TurnSwitchTo} s
      */
     const followInTurn = (s) => {
-      const side = sideOf(s.name);
+      const side = sideOf(s);
       if (typeof side === "string") return void switching?.cannot(s.id, side);
       if (side.modelId === modelId && side.effort === effortSent) return void takeSwitch({ s, side }, true);
       switchOwed = { cancelled: !!stepCtl };
@@ -4932,6 +4933,11 @@ export function createAcpTurn(deps) {
       windowName = side.windowName;
       chosenModel = windowName || modelId;
       rec.upstreamModel = modelId;
+      // The order holds to the model the turn goes on on, as do the workers it starts.
+      if (accountRoute && s.changed.includes("model")) {
+        accountRoute.switched(s.to.base);
+        if (promptReached && mem?.prep?.turn) memory.archive?.mergeTurnMeta?.(mem.prep.turn, { accountChoice: accountRoute.receipt() });
+      }
       const moved = switchWords(s.changed, s.from, s.to);
       (rec.priorChanges ||= []).push(`acp: ${moved} from ${agentName}'s next step on (${modelId}${effortSent ? `, effort ${effortSent}` : ""}), as the person chose while the turn ran`);
       events.publish(topic, { type: "switched", round: (run.agent?.round() ?? 0) + 1, kind: s.kind, changed: s.changed, model: modelId, words: moved });
@@ -4973,7 +4979,7 @@ export function createAcpTurn(deps) {
       const choice = switching?.now();
       let moved = null;
       if (choice && choice.kind !== "engine" && choice.changed.every((part) => agentFollowsInTurn(upstream).includes(part))) {
-        const side = sideOf(choice.name);
+        const side = sideOf(choice);
         if (typeof side === "string") switching?.cannot(choice.id, side);
         else {
           moved = takeSwitch({ s: choice, side });
@@ -5012,7 +5018,7 @@ export function createAcpTurn(deps) {
             if (!followWaits()) return null;
             const s = switching.now();
             if (!s || s.kind === "engine" || !s.changed.every((p) => agentFollowsInTurn(upstream).includes(p))) return null;
-            const side = sideOf(s.name);
+            const side = sideOf(s);
             if (typeof side === "string") {
               switching.cannot(s.id, side);
               return null;
@@ -5030,9 +5036,10 @@ export function createAcpTurn(deps) {
             const moved = o && o.s.id === id ? takeSwitch(o) : null;
             return moved ? switchedInTurnLine(moved, false) : null;
           },
-          cannot: (/** @type {number} */ id, /** @type {string} */ why) => {
+          cannot: (/** @type {number} */ id, /** @type {string} */ why, nextTakes = false) => {
             following = null;
-            switching.cannot(id, why);
+            // One the next turn takes ends this one at the step it was asked at.
+            if (switching.cannot(id, why, nextTakes) && nextTakes) moveIfAsked();
           },
         }
       : null;

@@ -564,9 +564,9 @@ describe("through the app: Claude Code follows a change of the chat's effort or 
     assert.deepEqual((await runEvents(runId)).filter((e) => e.type === "switched").map((e) => [e.kind, e.model]), [["model", "fake-b"]]);
   });
 
-  // (fails before: yes — the card offered the step to an adapter older than the first probed, which keeps no cancelled
-  // turn's work: the step was taken, and only the turn said at it that it could not)
-  test("an adapter older than the first probed: the card says from the change that its next turn takes it, and why; the step is refused, and the next turn runs on it", async () => {
+  // (fails before: yes — the owner's of 01-02: it waited for the turn's end, as an adapter older than the first probed
+  // keeps no cancelled turn's work)
+  test("an adapter older than the first probed: the turn ends at its next step, and goes on at the new level in a fresh session that has what it did", async () => {
     const chat = await newChat("old/sonnet", "low");
     rmSync(gate("old"), { force: true });
     const { reply } = await turn(chat.id, "~steps");
@@ -574,18 +574,15 @@ describe("through the app: Claude Code follows a change of the chat's effort or 
     await until(() => sentTo("old").length > 0 || null, "the turn under way");
     await settings(chat.at, { model: { effort: "high" } });
     const now = await switchOf(chat.at);
-    const why = "old takes a change of its model or effort at its next turn, not inside the one running: its adapter 0.92.0 is older than 0.93.0, the first seen to keep a turn's work when paused at a step";
-    assert.deepEqual([now?.takes, now?.pending?.kind, now?.pending?.stays], [[], "effort", why]);
+    assert.deepEqual([now?.takes, now?.pending?.kind, now?.pending?.goesOn, now?.pending?.stays], [[], "engine", "fresh", null]);
     const r = await shim.api(`${chat.at}/switch`, { method: "POST", body: { when: "step", id: now.pending.id } });
-    assert.equal(r.status, 409, await r.clone().text());
-    assert.equal((await r.json()).error, `${why}: the change waits for the next turn`);
+    assert.equal(r.status, 200, await r.clone().text());
     writeFileSync(gate("old"), "");
-    const words = await reply;
-    assert.ok(words.includes("all steps done"), "the turn ran to its end as it was");
-    assert.deepEqual(sentTo("old").map((s) => s.config?.effort), ["low"]);
-    const next = await shim.api(`/api/sessions/${encodeURIComponent(chat.id)}/turns`, { method: "POST", body: { content: "one more", stream: false } });
-    assert.equal(next.status, 200, await next.clone().text());
-    assert.equal(sentTo("old").at(-1)?.config?.effort, "high", "its next turn runs on it");
+    assert.ok((await reply).includes("(Filament: the chat switched the effort from low to high here"), "its reply closes on the switch");
+    await until(() => sentTo("old").length > 1 || null, "the turn that goes on");
+    const [first, next] = sentTo("old");
+    assert.deepEqual([first.config?.effort, next.config?.effort], ["low", "high"]);
+    assert.match(next.text, /^Earlier conversation[\s\S]*step 1 done/);
   });
 });
 
