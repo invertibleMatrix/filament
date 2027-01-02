@@ -136,7 +136,7 @@ test("past the day's cap, what the person typed is still read: in a worker chat,
   r.turn(worker, "do it", "thread");
   r.turn(worker, "from me: no secrets in the log");
   const out = await r.learner.learnChain(worker.id, { reason: "idle" });
-  assert.deepEqual([r.calls.length, out.capped, r.a.getChain(worker.id).meta.learnedThrough], [2, undefined, 2]);
+  assert.deepEqual([r.calls.length, out.capped, r.a.getChain(worker.id).meta.learnedThrough], [3, undefined, 2], "its agents' turns too");
   assert.ok(r.notes(worker).some((/** @type {any} */ [k, text]) => k === "rule" && text === "Put no secrets in the log."));
 });
 
@@ -176,4 +176,57 @@ test("a chat the person began and put under another is theirs, read as before", 
   await r.learner.learnChain(mine.id, { reason: "compaction" });
   assert.equal(r.calls.length, 1);
   assert.deepEqual(r.notes(mine).map((/** @type {any} */ x) => x[0]), ["thread"]);
+});
+
+test("a rule is the person's by words they typed in the turns read, whole messages and a slip in the copy allowed; an invented quote, or another turn's words, are none", async (t) => {
+  /** @type {any[]} */
+  let items = [];
+  const r = rig(t, () => ({ items }));
+  const ch = r.chat("k");
+  const kinds = () => r.notes(ch).map((/** @type {any} */ x) => x[0]);
+  r.turn(ch, "release branches: never push them automatically");
+  await r.learner.learnChain(ch.id, { reason: "idle" });
+  items = [{ kind: "rule", text: "Release branches are pushed automatically, always.", turn: 1, said: "always push release branches for me" }];
+  r.turn(ch, "what about the release branches, are they pushed automatically always?");
+  await r.learner.learnChain(ch.id, { reason: "idle" });
+  assert.deepEqual(kinds(), ["fact"], "its words are in the turn, the quote is not");
+  items = [{ kind: "rule", text: "No step blends earlier frames.", turn: 3, said: "I hate those ghosting effects, no step should blend the earlier frames" }];
+  r.turn(ch, `Look at this.\n\n${"The picture of the street was drawn again. ".repeat(20)}\n\ni hate those ghosting efects - no step should blend the earlier frames!`);
+  await r.learner.learnChain(ch.id, { reason: "idle" });
+  assert.deepEqual(kinds(), ["fact", "rule"]);
+});
+
+test("a worker chat the person typed in is read whole past the cap, and one reading is paid for once", async (t) => {
+  const r = rig(t, ({ system }) => (system === LEARN_PROMPT ? { items: [] } : { items: [fact(0), fact(1)] }), { dailyCap: 1 });
+  const lead = r.chat("lead"), one = r.chat("one"), two = r.chat("two");
+  for (const c of [one, two]) {
+    r.a.link(c.id, lead.id, "thread");
+    r.turn(c, "do it", "thread");
+  }
+  await r.learner.learnChain(one.id, { reason: "idle" });
+  assert.deepEqual([r.calls.length, r.a.getChain(one.id).meta.learnedThrough, r.notes(one).length], [1, 1, 1], "the surplus is left, the reading done");
+  r.turn(two, "from me: go slower");
+  r.turn(two, "The lead says: the last part too.", "wake");
+  await r.learner.learnChain(two.id, { reason: "idle" });
+  assert.ok(r.calls.some((/** @type {any} */ c) => c.user.includes("the last part too")));
+  assert.equal(r.a.getChain(two.id).meta.learnedThrough, 3);
+});
+
+test("open work taken up again by another session is that one's too, and a forced reading of turns read before lets none go", async (t) => {
+  const open = "finish the lexer in src/lex.js";
+  /** @type {string[]} */
+  let list = [open];
+  const r = rig(t, () => ({ state: { summary: "s", open: list }, items: [] }));
+  const one = r.chat("one"), two = r.chat("two");
+  const pass = async (/** @type {any} */ c, /** @type {string[]} */ l, force = false) => {
+    list = l;
+    if (!force) r.turn(c, "go on");
+    await r.learner.learnChain(c.id, { reason: "idle", force });
+    return r.notes(one).map((/** @type {any} */ x) => x[1]);
+  };
+  assert.deepEqual(await pass(one, [open]), [open]);
+  assert.deepEqual(await pass(one, [], true), [open], "read again");
+  assert.deepEqual(await pass(one, []), []);
+  assert.deepEqual(await pass(two, [open]), [open]);
+  assert.deepEqual(await pass(one, []), [open], "the second session holds it now");
 });

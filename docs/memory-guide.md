@@ -1593,7 +1593,7 @@ request's is. A compaction's summary is the chat's work and keeps the model's ow
 
    Its rules: an item only where a new session next month would go wrong without it, so most turns hold none and an
    empty list is the usual answer; every standing rule, correction or preference you gave, however many; then at most 4
-   others; never what the session did, measured or shipped, no file contents, no secrets; corrections are rules with
+   others (a convention, a pitfall, a fact, a procedure); never what the session did, measured or shipped, no file contents, no secrets; corrections are rules with
    importance 0.9; unfinished work in `state.open`, not in items: at most 5, the session's whole list as it stands now,
    written anew by each pass from the one before, which it is shown. A
    multi-step task that worked and is likely to be done again (a release, a deploy, a migration, a setup) is one
@@ -1624,7 +1624,8 @@ request's is. A compaction's summary is the chat's work and keeps the model's ow
      importance 0.6, of the pass's last turn. It is one list a session: a thread the learner filed from the session
      that the new list leaves out is dismissed (*its session's newest list of open work does not hold it*), and one
      listed again stands again. A thread you or an agent noted, one you confirmed, and one another session works on too
-     stay. Turns read again by a forced run change no list. A thread that names a file is anchored to it (chapter 5.13
+     stay. The model is shown the newest 20 of an older, longer list, and only those it was shown can leave. Turns read
+     again by a forced run change no list. A thread that names a file is anchored to it (chapter 5.13
      says when it comes back).
    - **Items:** kind must be one of the seven, text at least 8 characters, anything matching a key or token pattern
      (`sk-…`, `Bearer …`, `api_key=…`, `password:`) is discarded, importance clamped to [0.3, 1] with defaults 0.9
@@ -1635,9 +1636,10 @@ request's is. A compaction's summary is the chat's work and keeps the model's ow
      reads, at most 12 steps within 1,200 characters, in its goal's slot.
 
    Each item is then filed against what is on record (`brain.fileLearned`):
-   - **A rule, preference or decision needs your own words.** The words the learner quotes are looked for in every turn
-     you typed in the chat: found, and saying the item, they are kept with it, and that turn is its turn. Else it is
-     kept as one only when your own words of its turn say it: a third of its key words are among them. Text you pasted or quoted, Filament's notices and the
+   - **A rule, preference or decision needs your own words.** The words the learner quotes are looked for in the
+     turns of the pass that you typed, each message whole, a slip or two in a long quote allowed: found, they are kept
+     with it, and that turn is its turn; not found, it is no rule of yours. With no quote it is kept as one only when
+     your own words of its turn say it: a third of its key words are among them. Text you pasted or quoted, Filament's notices and the
      assistant's words do not count. Otherwise it is stored as a *fact*, and its history says why.
    - **The same words, or the same value in its slot, already on record:** an *evidence* event on that item ("said
      again in session …"), once per session, not a second item. The same words retired stay retired: the learner
@@ -1666,7 +1668,8 @@ is the session text, which is new each time, so prompt caching does not help her
 **A chat another chat's agent started** (a thread it briefed) holds its agents' words, not yours. A compaction there
 teaches nothing. Once it is quiet, its new turns are read in one request, the newest 12,000 tokens of them, with a
 prompt of its own: a title, where it ended, and at most 3 facts, conventions or procedures; no rules and no open work.
-What you typed in it yourself is read as any session of yours, without open work. A chat you began and put under
+What you typed in it yourself is read as any session of yours, without open work. Past the day's cap it waits for the
+next day, unless you typed in it. A chat another machine's agents run is read the same way. A chat you began and put under
 another is read as yours.
 
 **What a sub-agent found.** A sub-agent works in its session's project: it reads the files and runs the commands, and

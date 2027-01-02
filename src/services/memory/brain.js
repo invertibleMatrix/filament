@@ -172,9 +172,9 @@ export const PASTED_CHARS = 600;
  * ("> …"), and a long block under their opening paragraph (another agent's review below "look at this"). Free, and it
  * misses some on purpose: a paste with no opening line of theirs is read whole, and a long message of their own
  * keeps only its first paragraph.
- * @param {string} text @returns {string}
+ * @param {string} text @param {boolean} [whole]  every paragraph kept @returns {string}
  */
-export function ownWords(text) {
+export function ownWords(text, whole = false) {
   /** @type {string[]} */
   const kept = [];
   /** @type {string | null} */
@@ -194,7 +194,7 @@ export function ownWords(text) {
   }
   const t = kept.join("\n").trim();
   const paras = t.split(/\n\s*\n/);
-  if (paras.length > 1 && paras.slice(1).join("\n\n").trim().length >= PASTED_CHARS) return paras[0].trim();
+  if (!whole && paras.length > 1 && paras.slice(1).join("\n\n").trim().length >= PASTED_CHARS) return paras[0].trim();
   return t;
 }
 
@@ -214,6 +214,8 @@ export const QUOTE_CHARS = Object.freeze({ min: 8, max: 500 });
 const foldQuote = (t) => String(t ?? "").normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
 /** How many turns back a quote is looked for in its chat, newest first. */
 const QUOTE_TURNS = 500;
+/** Every turn of a chat, for `personTurns`. */
+export const ALL_TURNS = 1e9;
 /**
  * Whether a quote says the claim it is filed with (d1): half the claim's identifying words, its numbers among them, are
  * in the quote, each found as it stands — inside a run of a script written without spaces too, so a quote in the
@@ -240,15 +242,26 @@ const carriesSummary = (summary, words) => {
  * that carries a command's output, a team's result or a flow's news after its bracket is not theirs (`personPart`) — a
  * client's reminders and memory's blocks stripped, then their own words of it (`ownWords`). @param {any} msg
  * @returns {string}
+ * @param {boolean} [whole]  `ownWords`'s
  */
-const typedWords = (msg) => {
+const typedWords = (msg, whole = false) => {
   const c = msg?.content;
   const blocks = typeof c === "string" ? [{ type: "text", text: c }] : Array.isArray(c) ? c : [];
   const typed = blocks
     .filter((/** @type {any} */ b) => b?.type === "text" && typeof b.text === "string")
     .map((/** @type {any} */ b) => stripReminders(b.text).text)
     .filter((t) => !isFilamentText(t));
-  return ownWords(stripMemoryBlocks(typed.join("\n\n")));
+  return ownWords(stripMemoryBlocks(typed.join("\n\n")), whole);
+};
+/** A text's words alone, its marks and cases gone: how a quote a model copied is told in it. @param {string} t */
+const wordsAlone = (t) => (t.normalize("NFKC").toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) || []).join(" ");
+/** Whether words a model copied stand in a text: as they are, or all but a slip or two of a longer piece. @param {string} quote @param {string} text */
+const copiedFrom = (quote, text) => {
+  const q = wordsAlone(quote), t = wordsAlone(text);
+  if (q.replace(/ /g, "").length < 4) return false;
+  if (` ${t} `.includes(` ${q} `)) return true;
+  const words = q.split(" "), known = new Set(t.split(" "));
+  return words.length >= 6 && words.filter((w) => known.has(w)).length >= words.length * 0.85;
 };
 
 // Signals in the newest user message. How much memory looks up for it is never read from its words (the memory plan's
@@ -2193,30 +2206,38 @@ export class MemoryBrain {
   }
   /**
    * A session's own list of unfinished work as the learner last read it: the standing threads it filed from that
-   * session, oldest first. One the person or an agent noted is none of it: theirs to close.
+   * session, oldest first. One the person or an agent noted is none of it, theirs to close, nor one another session
+   * works on too, which is the project's (`openThreads`).
    * @param {string | null} projectId @param {string} chainId @returns {{ id: string, text: string }[]}
    */
   ownThreads(projectId, chainId) {
     return this.archive.items.standing(projectId)
-      .filter((it) => it.kind === "thread" && it.origin === "learner" && it.chain_id === chainId && it.status === "inferred")
+      .filter((it) => it.kind === "thread" && it.origin === "learner" && it.chain_id === chainId && it.status === "inferred" && !this.#sharedWork(it.id, chainId))
       .map((it) => ({ id: itemRef(it.id), text: it.text }));
   }
+  /** Whether another session said a thread too. @param {number} id @param {string} chainId */
+  #sharedWork(id, chainId) {
+    return this.archive.items.events(id).some((e) => e.action === "evidence" && !e.undone_at && e.detail?.chain && e.detail.chain !== chainId);
+  }
+  /** Whether a thread was dismissed because its session's list let it go, and by nothing since. @param {any} it */
+  #leftList(it) {
+    return it?.kind === "thread" && it.status === "dismissed" && this.archive.items.events(it.id).findLast((e) => e.action === "status" && !e.undone_at)?.reason === LEFT_LIST;
+  }
   /**
-   * A session's list of unfinished work written anew: the threads of its old list the new one does not hold leave it,
-   * dismissed, and one that left a list before and is listed again stands again. One another session works on too stays.
-   * @param {{ projectId: string | null, chainId: string, open: readonly number[] }} s  `open`: what the new list holds
+   * A session's list of unfinished work written anew: the threads its model was shown of the old one that the new one
+   * does not hold leave it, dismissed, and one that left a list before and is listed again stands again.
+   * @param {{ chainId: string, open: readonly number[], shown: readonly number[] }} s  `open`: what the new list holds
    */
-  async keepThreads({ projectId, chainId, open }) {
+  async keepThreads({ chainId, open, shown }) {
     const held = new Set(open);
-    const others = (/** @type {number} */ id) => this.archive.items.events(id).some((e) => e.action === "evidence" && !e.undone_at && e.detail?.chain && e.detail.chain !== chainId);
-    for (const t of this.ownThreads(projectId, chainId)) {
-      const id = Number(t.id.slice(1));
-      if (!held.has(id) && !others(id)) await this.setItemStatus(id, "dismissed", { by: "learner", chainId, reason: LEFT_LIST, errata: false });
+    for (const id of shown) {
+      if (!held.has(id)) await this.setItemStatus(id, "dismissed", { by: "learner", chainId, reason: LEFT_LIST, errata: false });
     }
     for (const id of held) {
       const it = this.archive.items.get(id);
-      const left = it?.status === "dismissed" && this.archive.items.events(id).findLast((e) => e.action === "status" && !e.undone_at);
-      if (left && left.reason === LEFT_LIST) await this.setItemStatus(id, "inferred", { by: "learner", chainId, reason: "its session lists it again" });
+      if (!this.#leftList(it)) continue;
+      await this.setItemStatus(id, "inferred", { by: "learner", chainId, reason: "a session lists it again" });
+      this.#evidence(it, { chainId, text: it.text });
     }
   }
   /**
@@ -6639,27 +6660,28 @@ export class MemoryBrain {
    *   naming it (M2-6).
    * A rule, a preference or a decision the person's own words of its turn do not say is filed as a fact (M2-6, MEMR-7):
    * text they pasted or quoted, a tool's output and the assistant's words give no authority over how to work, and are
-   * no decision of theirs. `quote`: the person's words the learner read it in, looked for in every turn they typed in the
-   * chat (`#heard`): found, they say it, whichever turn the learner named, and the claim keeps them and that turn.
+   * no decision of theirs. `quote`: the person's words the learner read it in, looked for in the turns it read that they
+   * typed (`read`, `#typedIn`): found, they say it, whichever turn the learner named, and the claim keeps them and that
+   * turn; not found, nothing else says it for them.
    * `ofUser` (`memory.aboutUser.everywhere`): a fact, a preference or a rule a session shows of the user is of no
    * project, a hint (`#hintOfUser`); a value the person had memory forget there comes back by their own words alone.
    * `saidAt`: when the session said it (its turn's start), so a session learned late does not overrule a newer one.
    * `origin`: the learner's reading of a session (`learner`) or of a sub-agent's report (`subagent`, with its `finder`,
    * M7-D19). Its words are a model's, read from other agents' and given back to agents: they open no notice of
    * Filament's (core/notices.js `unnoticed`).
-   * @param {{ projectId: string | null, chainId: string, turnId?: number | null, saidAt?: number | null, kind: string, text: string, importance: number, slot?: { slot: string, value: string, multi: boolean } | null, quote?: string }} c
+   * @param {{ projectId: string | null, chainId: string, turnId?: number | null, saidAt?: number | null, kind: string, text: string, importance: number, slot?: { slot: string, value: string, multi: boolean } | null, quote?: string, read?: readonly number[] }} c
    * @param {{ via?: string, alike?: (claim: any) => boolean, origin?: "learner" | "subagent", finder?: Finder | null, ofUser?: boolean, theirsAlone?: boolean, check?: () => void }} [o]
    * `theirsAlone`: one the person's words do not say is left unfiled ("left"). `kind`: what a new one was filed as.
    * @returns {Promise<{ id: number, filed: "added" | "evidence" | "known" | "dismissed" | "superseded" | "left", kind?: string }>}
    */
-  async fileLearned({ projectId: from, chainId, turnId: learnedAt = null, saidAt: learnedSaid = null, kind: asLearned, text: given, importance, slot = null, quote = "" }, { via = "filament-learn", alike = () => true, origin = "learner", finder = null, ofUser = false, theirsAlone = false, check } = {}) {
+  async fileLearned({ projectId: from, chainId, turnId: learnedAt = null, saidAt: learnedSaid = null, kind: asLearned, text: given, importance, slot = null, quote = "", read = [] }, { via = "filament-learn", alike = () => true, origin = "learner", finder = null, ofUser = false, theirsAlone = false, check } = {}) {
     check?.();
     const text = unnoticed(given);
-    const found = quote && AUTHORITY_KINDS.has(asLearned) ? this.#heard(quote, { text, chainId, turnId: learnedAt, finder: null, helper: false, learned: true }) : null;
-    const heard = found && "turn" in found && (quoteSays(quote, text) || this.#saidByPerson(found.turn, text)) ? found : null;
+    const quoted = !!quote && AUTHORITY_KINDS.has(asLearned);
+    const heard = quoted ? this.#typedIn(quote, chainId, read) : null;
     const turnId = heard ? heard.turn : learnedAt;
     const saidAt = heard ? heard.startedAt : learnedSaid;
-    const kind = AUTHORITY_KINDS.has(asLearned) && !heard && !this.#saidByPerson(turnId, text) ? "fact" : asLearned;
+    const kind = AUTHORITY_KINDS.has(asLearned) && !heard && (quoted || !this.#saidByPerson(turnId, text)) ? "fact" : asLearned;
     if (theirsAlone && !AUTHORITY_KINDS.has(kind)) return { id: 0, filed: "left" };
     const hint = ofUser && origin === "learner" && !!slot && aboutUser(slot.slot) && HINT_KINDS.has(kind);
     const projectId = hint ? null : from;
@@ -6682,6 +6704,7 @@ export class MemoryBrain {
     check?.();
     const near = close && alike(close) && (hint || !this.#hintOfUser(close)) ? close : null;
     if (near && !isRetired(near.status)) return this.#evidence(near, said);
+    if (this.#leftList(near)) return { id: near.id, filed: "known" }; // listed again in other words: `keepThreads`
     if (hint) {
       // Another session's reading may have filed it meanwhile.
       const now = this.archive.items.withText(null, kind, text) || this.archive.items.inSlot(null, slot.slot).find((c) => holdsValue(c, slot.value));
@@ -6802,7 +6825,7 @@ export class MemoryBrain {
   #saidByPerson(turnId, text) {
     const turn = turnId != null ? this.archive.getTurn(turnId) : null;
     const msg = turn?.user_hash ? this.archive.getMessage(turn.user_hash)?.message : null;
-    if (!msg || turn.meta?.by || this.#agentsChat(turn.chain_id)) return false;
+    if (!msg || turn.meta?.by || turn.meta?.own || turn.meta?.brief || this.#agentsChat(turn.chain_id)) return false;
     const own = new Set(keywordsOf(ownWords(personTextAt({ messages: [msg] }, 0)), { max: 200 }).map((k) => k.toLowerCase()));
     const keys = identifyingWords(text);
     return keys.length > 0 && keys.filter((k) => own.has(k)).length * 3 >= keys.length;
@@ -6819,11 +6842,10 @@ export class MemoryBrain {
    * words are compared as they stand. → the turn it was said in and the quote as kept, or why it stays a note.
    * The quote must say the claim (`quoteSays`), and the call stand on a turn of the chat. A message that cannot be read
    * is passed over.
-   * @param {string} quote @param {{ text: string, chainId: string | null, turnId: number | null, finder: Finder | null, helper: boolean, learned?: boolean }} o  `learned`: the
-   *   learner read it there, and weighs the claim against the whole turn found (`fileLearned`)
+   * @param {string} quote @param {{ text: string, chainId: string | null, turnId: number | null, finder: Finder | null, helper: boolean }} o
    * @returns {{ turn: number, n: number, startedAt: number, quote: string } | { why: string }}
    */
-  #heard(quote, { text, chainId, turnId, finder, helper, learned = false }) {
+  #heard(quote, { text, chainId, turnId, finder, helper }) {
     const q = foldQuote(quote);
     const chars = q.replace(/ /g, "").length;
     if (finder || helper) return { why: "a sub-agent's quote is not heard: the user spoke to the agent that launched it, which quotes them itself" };
@@ -6832,7 +6854,7 @@ export class MemoryBrain {
     const head = chainId ? this.archive.chainHead(String(chainId)) : null;
     if (!head || !LISTED_KINDS.includes(head.kind) || turnId == null) return { why: "this call stands on no turn of a chat of the user's, so no words of theirs to quote" };
     if (this.#agentsChat(head.id)) return { why: "this chat is another machine's agents': its words are theirs, not the user's, so it holds none of the user's to quote" };
-    if (!learned && !quoteSays(quote, text)) return { why: "the quote does not say what the memory says: quote the user's words that say it, or leave the quote out" };
+    if (!quoteSays(quote, text)) return { why: "the quote does not say what the memory says: quote the user's words that say it, or leave the quote out" };
     const read = new Set();
     for (const t of this.archive.personTurns(head.id, { last: QUOTE_TURNS })) {
       if (read.has(t.userHash)) continue;
@@ -6847,6 +6869,22 @@ export class MemoryBrain {
       if (foldQuote(said).includes(q)) return { turn: t.id, n: t.n, startedAt: t.startedAt, quote: clip(String(quote).trim(), 500) };
     }
     return { why: "the user's own words in this chat do not hold that quote, so it stays your note: quote them exactly, or leave the quote out" };
+  }
+
+  /**
+   * The turn of those a learning pass read in which the person typed the words its model copied, or null: a message of
+   * theirs read whole, as the model read it, whatever its length — never a turn someone else began.
+   * @param {string} quote @param {string} chainId @param {readonly number[]} read  the turns' ids
+   */
+  #typedIn(quote, chainId, read) {
+    if (this.#agentsChat(chainId)) return null;
+    const ids = new Set(read);
+    for (const t of this.archive.personTurns(chainId, { last: ALL_TURNS })) {
+      if (!ids.has(t.id)) continue;
+      const said = typedWords(this.archive.getMessage(t.userHash)?.message, true);
+      if (said && !opensCompaction(said) && copiedFrom(quote, said)) return { turn: t.id, n: t.n, startedAt: t.startedAt, quote: clip(String(quote).trim(), 500) };
+    }
+    return null;
   }
 
   /**

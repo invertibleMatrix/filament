@@ -892,7 +892,7 @@ item that states the current value of one thing. Each item is filed against the 
    - **The user's word holds its slot.** A learned value never supersedes a claim the user said, corrected or
      confirmed: it is filed dismissed, naming that claim.
    - **Authority needs the person's own words.** A learned `rule`, `preference` or `decision` is filed as a `fact` unless the
-     person's own words say it: the quote the learner gives, found in any turn they typed (`#heard`), or, of its turn, a third of its key words among theirs, with pasted, quoted and
+     person's own words say it: the quote the learner gives, found in a turn of the pass they typed (`#typedIn`), or, of its turn, a third of its key words among theirs, with pasted, quoted and
      filament-written text left out. The claim's history says why. Compaction summaries become a `compactions` row. The engine is never asked to `sleep`:
 what it would write by itself is fenced off on every start and never served (HarnessV3-Memory MD-0). Memory's model is called through
 Filament's own front door with `user-agent: filament-memory/0.1`, `x-filament-memory: off`, `x-session-id: memory-<id>`,

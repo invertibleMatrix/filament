@@ -43,7 +43,7 @@ test("learnChain: title, end state, turn summaries, typed items (no secrets, no 
     items.forEach((i) => assert.ok(a.items.get(i.id).memory_id, "archive items point at the store ids"));
     // nothing new: skipped; forced: runs again but items dedupe (archive) and the store copy is recognised
     assert.equal((await learner.learnChain(ch.id)).skipped, "nothing new");
-    const again = await learner.learnChain(ch.id, { force: true }); assert.equal(again.items, 0); assert.ok(again.dedupedItems >= 3);
+    const again = await learner.learnChain(ch.id, { force: true }); assert.equal(again.items, 0); assert.equal(again.dedupedItems, 2, "its open work is left as it stands: turns read before say what was open then");
     await outbox.drain(); assert.equal(store.mem.length, 3, "a learn that adds nothing queues nothing");
   } finally {
     brain.stop(); a.close(); removeTreeSync(dir);
