@@ -770,6 +770,7 @@ export function transcriptTurns(transcript, was = null) {
     // under a fold that says the work is being read. Work the archive never counted is counted from the work
     // itself, once all of it is read.
     const tail = replyBlocks(asked, final);
+    const ends = endParts(t.ends);
     const steps = Number(t.workCount) || 0;
     const tally = t.tally ? { calls: Number(t.tally.calls) || 0, legs: Number(t.tally.legs) || 0 } : steps ? null : { calls: 0, legs: 0 };
     const startedAt = Number(t.startedAt);
@@ -867,7 +868,7 @@ export function transcriptTurns(transcript, was = null) {
       ...(Number(t.letters) > 0 ? { letters: Number(t.letters) } : {}),
       ...(Array.isArray(t.unused) && t.unused.length ? { unused: t.unused } : {}),
       // A command's answer is Filament's text, kept off the model's blocks and drawn as Filament's.
-      blocks: t.command ? [] : tail.blocks,
+      blocks: t.command ? [] : steps ? blocksOf(ends, tail, 0) : tail.blocks,
       commandText: t.command ? textOf(t.final?.content) : null,
       steers: [],
       ...(t.steerMove ? { steerMove: t.steerMove } : {}),
@@ -906,7 +907,7 @@ export function transcriptTurns(transcript, was = null) {
       // is read), what was read of it in the order it happened (`parts`: a block the model said, or the calls that
       // followed as cards), how that counts, and the blocks that follow the work (the asked reply's words, the answer).
       held: steps
-        ? { total: steps, next: /** @type {number | null} */ (0), parts: /** @type {{ block?: any, tools?: any[], el?: any, drawn?: number }[]} */ ([]), calls: 0, legs: 0, tail, resumes: !!t.resumes, reading: /** @type {Promise<void> | null} */ (null), failed: "" }
+        ? { total: steps, next: /** @type {number | null} */ (0), ended: ends.length, parts: /** @type {{ block?: any, tools?: any[], el?: any, drawn?: number }[]} */ (ends), calls: 0, legs: 0, tail, resumes: !!t.resumes, reading: /** @type {Promise<void> | null} */ (null), failed: "" }
         : null,
       // A rewound line (Step 3 D11): the turn is kept but out of every request; the timeline draws the line.
       rewound: t.rewound || null,
@@ -937,10 +938,51 @@ export function transcriptTurns(transcript, was = null) {
   }
 }
 
+/**
+ * The end of a turn's work that came with its last message (`ends`, core/turn-answer.js): what its answer said before
+ * that message, drawn from the turn's first draw on, however much of its work is still to be read. In `takeWork`'s
+ * parts, each block with how many messages that said words come after it (`rear`).
+ * @param {any[] | undefined} ends
+ */
+function endParts(ends) {
+  const list = Array.isArray(ends) ? ends : [];
+  const says = (/** @type {any} */ m) => contentOf(m).some((b) => b?.type === "text" && !!b.text);
+  let after = list.filter(says).length;
+  /** @type {any[]} */
+  const parts = [];
+  for (const m of list) {
+    if (says(m)) after--;
+    for (const block of replyBlocks([m], null).blocks) parts.push({ block, rear: after + 1 });
+    addTools(parts, m.tools);
+  }
+  return parts;
+}
+
+/** A message's calls after its words; calls with no words between them share one box. @param {any[]} parts @param {any[] | undefined} tools */
+function addTools(parts, tools) {
+  if (!Array.isArray(tools) || !tools.length) return;
+  const last = parts.at(-1);
+  if (last?.tools) last.tools.push(...tools);
+  else parts.push({ tools: [...tools] });
+}
+
+/**
+ * A turn's blocks from the parts read of its work and its last message. While work between them is not read yet
+ * (`next`), the blocks past that gap say how far from the turn's end they are (`rear`), for the rounds' cards to find
+ * their place among them (lib/labels/folds.js `cardAnchors`).
+ * @param {any[]} parts @param {any} tail @param {number | null} next
+ */
+function blocksOf(parts, tail, next) {
+  const gap = next != null;
+  for (const p of parts) if (p.block) p.block.rear = gap ? p.rear : undefined;
+  for (const b of tail.blocks) b.rear = gap ? 0 : undefined;
+  return [...parts.flatMap((p) => (p.block ? [p.block] : [])), ...tail.blocks];
+}
+
 /** The turn's blocks from what was read of its work, and its counts once all of it is read. @param {any} turn */
 function workOnto(turn) {
   const held = turn.held;
-  turn.blocks = turn.command ? [] : [...held.parts.flatMap((/** @type {any} */ p) => (p.block ? [p.block] : [])), ...held.tail.blocks];
+  turn.blocks = turn.command ? [] : blocksOf(held.parts, held.tail, held.next);
   if (held.next == null) Object.assign(turn, { toolCalls: held.calls + held.tail.toolCalls, toolLegs: held.legs + held.tail.toolLegs });
 }
 
@@ -955,18 +997,19 @@ export function takeWork(turn, page) {
   const held = turn?.held;
   if (!held || !page || held.next == null || Number(page.from) !== held.next) return false;
   const work = Array.isArray(page.work) ? page.work : [];
+  // What came with the last message stands after the stretch, until the last stretch brings it.
+  const ends = held.ended ? held.parts.splice(-held.ended) : [];
   for (const m of held.next === 0 ? ownWork(held, work) : work) {
     const read = replyBlocks([m], null);
     for (const block of read.blocks) held.parts.push({ block });
     held.calls += read.toolCalls;
     held.legs += read.toolLegs;
-    if (!Array.isArray(m.tools) || !m.tools.length) continue;
-    const last = held.parts.at(-1);
-    if (last?.tools) last.tools.push(...m.tools);
-    else held.parts.push({ tools: [...m.tools] });
+    addTools(held.parts, m.tools);
   }
   held.total = Number(page.total) || held.total;
   held.next = page.next == null ? null : Number(page.next);
+  if (held.next == null) held.ended = 0;
+  else held.parts.push(...ends);
   workOnto(turn);
   return true;
 }
@@ -982,7 +1025,7 @@ export function withReadWork(turns, was) {
     const old = t.held ? had.get(t.turnId) : null;
     // A turn the reading kept (`transcriptTurns`) holds its own work already.
     if (!old || old === t.held || old.total !== t.held.total) continue;
-    Object.assign(t.held, { parts: old.parts, calls: old.calls, legs: old.legs, next: old.next });
+    Object.assign(t.held, { parts: old.parts, ended: old.ended, calls: old.calls, legs: old.legs, next: old.next });
     workOnto(t);
   }
   return turns;

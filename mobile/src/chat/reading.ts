@@ -298,10 +298,11 @@ export function createReading({ at, chain, page, began, source }: {
     }
     if (turn.aligned.note) turn.note = turn.aligned.note;
     if (!holed) letGoOfLog(turn.alignCache, events);
-    // What it said between its replies is in its work's words alone.
-    if (!source && [...turn.aligned.byRound.values()].some((cell: any) => cell.woke)) words(turn);
+    if (repliesWithin(turn)) words(turn);
     bump(turn);
   }
+  /** Its agent ended on a reply and was sent back to work: what it said then is in its work's words alone. */
+  const repliesWithin = (turn: Turn) => !source && [...(turn.aligned?.byRound.values() ?? [])].some((cell: any) => cell.woke);
   /** Its files' changes, for one that called tools: another can have made none. */
   const wantsChanges = (turn: Turn) => !source && turn.tree === undefined && turn.status !== "error" && (Number(turn.toolCalls) > 0 || Number(turn.toolLegs) > 0);
   async function changes(turn: Turn) {
@@ -332,6 +333,7 @@ export function createReading({ at, chain, page, began, source }: {
         if (!stands) return;
         running.dressed(stands);
         bump(stands);
+        if (!stands.held?.failed && repliesWithin(stands)) words(stands);
       });
     bump(turn);
   }

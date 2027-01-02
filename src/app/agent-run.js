@@ -2002,6 +2002,13 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
       else if (state === "waiting") go("planning", "Filament's words to the agent");
     },
     /**
+     * Filament kept its turn going as it would end, by its Stop hook: its turn had ended on the reply it wrote last, and
+     * `woke` marks that round, as a later prompt's does (`prompted`), so no work after it folds the reply away.
+     */
+    sentBack() {
+      if (!closing) go("planning", "Filament's words as its turn would end", { woke: true });
+    },
+    /**
      * Filament's words its agent read from a hook of its own (k3), which its stream never says: the archive keeps them
      * where it read them — beside the result of the call its hook after a call ran for (`call`), else after what it has
      * said so far, as its Stop hook's block goes; the spans of them said to its session alone with them (`alone`).

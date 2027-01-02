@@ -294,6 +294,10 @@ describe("a coding agent hears the loop's mid-turn lines", () => {
     const from = mark();
     const started = await say(id, `~stophook ~mcpcall tasks ${JSON.stringify({ action: "start", ids: ["t1"] })}`);
     assert.deepEqual(since(from), [line], "once, with its Stop hook");
+    // The page shows the reply its turn had ended on outside the work (fails before: yes — a Stop hook's block marked nothing).
+    const run = /** @type {any} */ (shim.app).memory.archive.getTurns(id).at(-1).requestIds.at(-1);
+    const { events } = await (await shim.api(`/api/runs/${encodeURIComponent(run)}/events?since=0&limit=500`)).json();
+    assert.equal(events.filter((/** @type {any} */ e) => e.type === "turn-state" && e.woke).length, 1);
     assert.equal(started.split(` stop:${line}`).length, 2, started);
     const t1 = () => /** @type {any} */ (shim.app).memory.archive.getChain(id).meta.graph.tasks.find((/** @type {any} */ t) => t.id === "t1");
     assert.deepEqual([t1().idle, t1().idleTold], [undefined, true], "told: its end leaves it unmarked");

@@ -65,6 +65,7 @@ import { carryBudget, carryWithin, owedLine } from "./carry-budget.js";
 import { fitAnswer, LEAST_BUDGET, pointerOf } from "../../core/result-fit.js";
 import { isLetter } from "../agent/envelopes.js";
 import { adaptTurn, wireFormatOf } from "../../core/turn-adapter.js";
+import { ANSWER_REACH, answerStart, answerText } from "../../core/turn-answer.js";
 import { toolsOfTurn, resultsOf, saidOf, workSteps, isModelMessage, kindOfName, WORK_PAGE } from "../../core/tool-vocab.js";
 import { flattenMessages, isUserTurn } from "../../core/wire/flatten.js";
 import { memoryToolDefs } from "../memory-tools.js";
@@ -9565,6 +9566,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const start = Math.max(0, Math.floor(Number(from)) || 0);
     const { total, messages } = a.turnWork(t.turnId, { from: start, to: start + WORK_PAGE });
     let end = start + messages.length;
+    // A short end of the work rides along, so no stretch ends inside what came with the turn's answer (`endsOf`).
+    if (total - end <= ANSWER_REACH) end = total, messages.splice(0, messages.length, ...a.turnWork(t.turnId, { from: start }).messages);
     while (end < total) {
       const [m] = a.turnWork(t.turnId, { from: end, to: end + 1 }).messages;
       if (isModelMessage(m)) break;
@@ -9580,6 +9583,31 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       next: end < total ? end : null,
       work: workSteps(kept, format, t.meta?.commandEnds),
     };
+  }
+
+  /**
+   * What a turn's answer said before its last message, as its work holds it (core/turn-answer.js): the messages from
+   * there to the work's end, and the format they are in. None where the last message is the whole answer. Read from the
+   * end, a message or two of most turns.
+   * @param {any} t  a turn's body
+   */
+  function answerEnd(t) {
+    const total = Number(t?.workCount) || 0;
+    if (!total || !t.final || t.meta?.notice || t.meta?.command) return { messages: /** @type {any[]} */ ([]), format: /** @type {const} */ ("anthropic") };
+    const a = archive();
+    const format = t.meta?.format ?? wireFormatOf([t.final]) ?? "anthropic";
+    /** @type {any[]} */
+    const read = [];
+    const from = answerStart(total, (i) => (read[i] = a.turnWork(t.turnId, { from: i, to: i + 1 }).messages[0]), format);
+    // The reply a resumed turn's work opens with was said on the turn that asked.
+    return { messages: read.slice(Math.max(from, t.meta?.resumes ? 1 : 0)).filter(Boolean), format };
+  }
+
+  /** A finished turn's answer in words, whole (`answerEnd`). @param {any} t */
+  function answerOf(t) {
+    if (!t?.final) return "";
+    const { messages, format } = answerEnd(t);
+    return answerText(messages, t.final, format);
   }
 
   /** The edit and write calls of the turns read last, by the turn's row and how many messages its work had then
@@ -10160,6 +10188,11 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         ...(accountRecoveryOf ? { accountRecoveryOf } : {}),
       };
     };
+    /** What its answer said before its last message (`answerEnd`), as the page draws work: none of it waits for the work to be read. @param {any} t */
+    const endsOf = (t) => {
+      const { messages, format } = answerEnd(t);
+      return messages.length ? { ends: workSteps(messages, format, t.meta?.commandEnds) } : {};
+    };
     // Who began each turn, as the one reader reads it (`turnByOf`): the marks the page draws by are of it.
     const marked = bySince(chain.id);
     const begunBy = new Map(turns.map((t) => [t, turnByOf(t, marked)]));
@@ -10249,6 +10282,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         ...(work === "held"
           ? { tally: t.meta?.tally || null, ...(t.meta?.resumes && t.workCount ? { opens: saidOf(a.turnWork(t.turnId, { from: 0, to: 1 }).messages[0]) } : {}) }
           : {}),
+        ...(work === "held" ? endsOf(t) : {}),
         final: paged ? filesApart(chain.id, t, t.final, t.messageHashes.at(-1)) : t.final,
         open: !t.final,
         // The visuals the agent drew in it (HarnessV4_Visuals_Plan E16), each by its id, title and size: the page
@@ -12097,7 +12131,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const theirs = turns.findLast((/** @type {any} */ x) => !x.meta?.command && !x.meta?.rewound && (own || !apartTurn(x)) && (fromThePerson(x, since) || turnByOf(x, since) === "thread"));
     const brief = !!theirs && turnByOf(theirs, since) === "thread";
     const person = theirs ? textOfMessage(withoutAskLine(theirs.user)).trim() : "";
-    return { person: person || null, ...(brief && person ? { brief: true } : {}), reply: t.final ? textOfMessage(t.final).trim() : "", notes: t.summary ? String(t.summary) : null };
+    return { person: person || null, ...(brief && person ? { brief: true } : {}), reply: answerOf(t), notes: t.summary ? String(t.summary) : null };
   }
 
   /**
@@ -12264,8 +12298,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const chain = { ...head, meta: a.metaOf(head.id, ["paused", "lastStop", ...ALONE_META]) };
     const busy = !!sessionTurns?.holder(chain.key) || liveTurns.has(chain.id);
     const last = a.turnBodies(chain.id, { last: 1 })[0] || null;
-    const final = last?.final ? textOfMessage(last.final).trim() : "";
-    const failure = failureOf(last, final);
+    const final = answerOf(last);
+    const failure = failureOf(last, last?.final ? textOfMessage(last.final).trim() : "");
     const marked = !!last && Number(chain.meta?.lastStop?.turn) > 0 && Number(chain.meta.lastStop.turn) === Number(last.n);
     const facts = {
       busy,
@@ -12660,6 +12694,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     besideFacts,
     spentOf,
     turnRead,
+    answerOf,
     wakeOf,
     turnPatch,
     sinceMessage,

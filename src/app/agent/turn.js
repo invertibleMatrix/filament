@@ -111,6 +111,7 @@ import { estimateCost } from "../../core/pricing.js";
 import { addSpent, callSpend, callsOf, countCalls, endedOf, pricedSum } from "../../services/memory/outcomes.js";
 import { steerGate, weighAside } from "./steer-fork.js";
 import { routineActs } from "../../core/routines.js";
+import { answerText } from "../../core/turn-answer.js";
 import { AGENTS_CHAT_HEADER, UNREAD_DEVICE, fullControl, heldGrant } from "../../services/devices.js";
 import { copiesRootOf } from "../../services/copies.js";
 import { visitorOf } from "../../services/embed.js";
@@ -3521,7 +3522,7 @@ export function createAgentLoopTurn(deps) {
       registry?.finish(host.id, {
         status: out.status,
         error: out.error,
-        report: out.final.filter((b) => b?.type === "text").map((b) => String(b.text || "")).join("\n").trim(),
+        report: answerText(out.work, out.final),
         convo: [...(liveConvo ?? messages), ...(out.final.length ? [{ role: "assistant", content: out.final }] : [])],
         rounds: t.rounds,
         toolCalls: t.toolCalls,

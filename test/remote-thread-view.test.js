@@ -16,6 +16,7 @@ import { pinnedFetch } from "../src/services/machines/pinned.js";
 import { anthropicReply, fakeUpstream } from "./helpers/app.js";
 import { keptForAgents, pairMachines, startTwoMachines } from "./helpers/two-machines.js";
 import { removeDirs, until } from "./helpers/wait.js";
+import { answerText } from "../src/core/turn-answer.js";
 
 /** @param {any} call @param {number} [status] */
 async function read(call, status = 200) {
@@ -301,7 +302,7 @@ test("the host checks the route, the exact start and the owner's time limit on e
   const views = createThreadViews(/** @type {any} */ ({
     memory: { archive }, self: () => host, now: () => now, quiet: () => quiet,
     devices: { onRevoke() {}, onGrant() {}, get: () => ({ scope: "agent", grants: { agents: true } }) },
-    sessions: { threadState: () => ({ busy: true, asking: false, goesOn: true }) },
+    sessions: { threadState: () => ({ busy: true, asking: false, goesOn: true }), answerOf: (/** @type {any} */ t) => answerText([], t.final) },
     runs: { getRun: () => ({ meta: { chain: chat } }) },
     liveWords: { blocks: () => [{ type: "thinking", text: "private" }, { type: "text", text: "Running" }] },
   }));

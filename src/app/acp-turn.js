@@ -93,6 +93,7 @@ import { CODEX_PATCH, callRewritten, claudeCall, filamentCalls, filamentResult, 
 import { CODER_CHECKLIST_TOOL, CODER_TASKS_TOOL, CODER_UNPLANNED_LINE, changesWhatFailed, agentsMachines, LAUNCH_KEY, plainSleepSeconds, SLEEP_REFUSAL, SLEEP_REFUSAL_REASON, SLEEP_REFUSE_SECONDS, cardOffTools } from "./agent/tools.js";
 import { cardServers, givesServer } from "../core/card-mcp.js";
 import { callsCardOff, cardOffWords } from "../core/tools-off.js";
+import { answerText } from "../core/turn-answer.js";
 import { FILAMENT, FILAMENT_HEAD, aloneSaid, carryOnPrompt, mixedPrompt, relayedWords, saidJoin, whoseStop } from "../core/relay-words.js";
 import { OPEN_BLOCK, RECALL_AFTER, WAITS_AGAIN, bodyWithDismiss, withDismiss } from "./agent/still-open.js";
 import { READERS, compose, textOf, viaOf } from "./agent/checkpoint.js";
@@ -1581,6 +1582,7 @@ export function createAcpTurn(deps) {
         const went = () => {
           back?.heard("hook", []);
           heard();
+          run.agent?.sentBack();
           readFromHook(steer, going, null);
         };
         if (sent)
@@ -1729,7 +1731,11 @@ export function createAcpTurn(deps) {
         // What one answer carries whole; the rest goes with the next hook (`fitHook`).
         const going = fitHook(event, words, o.sent ?? null);
         const steer = steerNow;
-        const kept = () => readFromHook(steer, going, call || null);
+        const kept = () => {
+          // A Stop hook's block sends its agent back from the reply its turn had ended on, as `stopSaid`'s does.
+          if (event === "Stop") run.agent?.sentBack();
+          readFromHook(steer, going, call || null);
+        };
         if (o.sent) void o.sent.then((ok) => ok && kept());
         else kept();
         return event === "Stop" ? { decision: "block", reason: going.text } : { hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: going.text } };
@@ -5950,6 +5956,11 @@ export function createAcpTurn(deps) {
       doorTurn = lt;
       doorShut = () => lt.close();
     };
+    /** A sub-agent's report: its closing words, with the report it gave before Filament sent it back (core/turn-answer.js). */
+    const reportWords = () => {
+      const own = run.agent?.archive();
+      return own ? answerText(own.work, own.final) : "";
+    };
     /** The agent's closing words so far. */
     const closingWords = (final = run.agent?.archive().final || []) => final.filter((/** @type {any} */ b) => b?.type === "text").map((/** @type {any} */ b) => String(b.text || "")).join("\n").trim();
     /**
@@ -6696,11 +6707,11 @@ export function createAcpTurn(deps) {
         // run's end has closed, and its last words — and, where it failed on its account, why, in one shape — and what
         // its context held, its next message's line is weighed by.
         if (host) {
-          const report = closingWords();
+          const report = reportWords();
           const counts = run.agent?.counts();
           const shaped = cause ? worded({ what: `${agentName}'s turn`, where: upstream.id, said: String(failed).slice(0, 300), code: null, status: null, tries: null, began: null, at: Date.now(), streamed: null, kept: null, next: null, cause: { kind: cause.kind, provider: upstream.id, resets: cause.resets } }) : null;
           const extra = summarySpend(spentFacts?.account);
-          registry?.finish(host.id, { status: aborted ? "aborted" : "failed", error: String(failed).slice(0, 300), report, convo: hostConvo(report), rounds: counts?.rounds || 0, toolCalls: counts?.tools || 0, tokensIn: (spent ? spent.input + spent.cacheRead + spent.cacheWrite : 0) + extra.tokensIn, tokensOut: (spent?.output ?? 0) + extra.tokensOut, spentUsd: (costs?.cost ?? 0) + extra.usd, roundIds: [rec.id], taskReport, held: heldNow(heldAt, report), ...seedFinish(), ...(shaped ? { failure: shaped } : {}), ...(blocked && !aborted && !stoppedNow() && !answered.length && !acted ? { workerBlocked: true } : {}), ...answeredFinish(spentFacts) });
+          registry?.finish(host.id, { status: aborted ? "aborted" : "failed", error: String(failed).slice(0, 300), report, convo: hostConvo(closingWords()), rounds: counts?.rounds || 0, toolCalls: counts?.tools || 0, tokensIn: (spent ? spent.input + spent.cacheRead + spent.cacheWrite : 0) + extra.tokensIn, tokensOut: (spent?.output ?? 0) + extra.tokensOut, spentUsd: (costs?.cost ?? 0) + extra.usd, roundIds: [rec.id], taskReport, held: heldNow(heldAt, closingWords()), ...seedFinish(), ...(shaped ? { failure: shaped } : {}), ...(blocked && !aborted && !stoppedNow() && !answered.length && !acted ? { workerBlocked: true } : {}), ...answeredFinish(spentFacts) });
         }
         const kindName = dest.label;
         // The failure by its kind (HarnessV3-ACP AC0-3), on the agent's health here, once: a prompt it refused, or
@@ -7133,13 +7144,13 @@ export function createAcpTurn(deps) {
     const hostStatus = host ? workerStatus({ stopped: !!stoppedBy, hungUp, stopReason: result.stopReason || null, keptEnd: !!keptEnd }) : null;
     const turnCounts = run.agent?.counts();
     if (host) {
-      const report = closingWords();
+      const report = reportWords();
       const extra = summarySpend(result.account);
       registry?.finish(host.id, {
         status: /** @type {NonNullable<typeof hostStatus>} */ (hostStatus),
         error: null,
         report,
-        convo: hostConvo(report),
+        convo: hostConvo(closingWords()),
         rounds: turnCounts?.rounds || 0,
         toolCalls: turnCounts?.tools || 0,
         tokensIn: inTokens + cacheRead + cacheWrite + extra.tokensIn,
@@ -7148,7 +7159,7 @@ export function createAcpTurn(deps) {
         roundIds: [rec.id],
         stoppedBy: stoppedBy?.by ?? null,
         taskReport,
-        held: heldNow(localReply ? null : ctx, report),
+        held: heldNow(localReply ? null : ctx, closingWords()),
         ...seedFinish(),
         ...answeredFinish(result),
       });

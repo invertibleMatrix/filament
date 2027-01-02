@@ -230,7 +230,7 @@ export function foldParts(segments, replies = null, heard = null) {
 /**
  * The replies a settled turn's agent ended its turn on before Filament woke it within the turn — a `woke` round that
  * said words (alignEvents): each one's text segment, the last block before its round's cards (roundCardAnchor), with
- * its round. foldParts stands each outside the work. Pure.
+ * its round; none whose words are not read yet. foldParts stands each outside the work. Pure.
  * @template {{ kind: string, block?: { type?: string } }} S
  * @param {readonly S[] | null | undefined} segments  the turn's, in order
  * @param {Map<number, any> | null | undefined} byRound
@@ -242,8 +242,9 @@ export function wokeReplies(segments, byRound) {
   const out = new Map();
   /** @type {((round: number) => number) | null} */
   let anchorAt = null;
+  const unread = unreadRounds(segs, byRound || new Map());
   for (const [r, c] of byRound || []) {
-    if (!c?.woke || !c.said) continue;
+    if (!c?.woke || !c.said || unread.has(r)) continue;
     anchorAt ||= cardAnchors([...segs], byRound || new Map());
     const last = segs.slice(0, anchorAt(r)).findLast((s) => s.kind === "block");
     if (last && isTextSegment(last)) out.set(last, r);
@@ -369,17 +370,51 @@ export function roundCardAnchor(segments, byRound, round) {
   return cardAnchors(segments, byRound)(round);
 }
 
+/** The rounds that said words, in order. @param {Map<number, any>} byRound @returns {number[]} */
+const saidRounds = (byRound) => [...byRound].filter(([, c]) => c?.said).map(([r]) => r).sort((a, b) => a - b);
+
+/**
+ * The rounds whose words are not read yet, among a turn's segments while part of its work is not (`gapAnchors`).
+ * @param {readonly any[]} segments @param {Map<number, any>} byRound @returns {Set<number>}
+ */
+function unreadRounds(segments, byRound) {
+  const texts = segments.filter(isTextSegment);
+  const front = texts.findIndex((s) => s.block?.rear != null);
+  return new Set(front < 0 ? [] : saidRounds(byRound).slice(front, -1 - Number(texts[front].block.rear)));
+}
+
+/**
+ * `cardAnchors` while part of a turn's work is not read: its first blocks (`front`), then the end of it that came with
+ * its last message (`rear`: how many messages that said words come after each, conversation/history.js). Counted from
+ * the turn's start, a round past the gap would stand after its answer; the rear's words are its last rounds that said
+ * any, so each later round stands by those, and every round of the gap before them.
+ * @param {any[]} segments @param {any[]} front @param {any[]} rear @param {Map<number, any>} byRound
+ * @returns {(round: number, segs?: any[]) => number}
+ */
+function gapAnchors(segments, front, rear, byRound) {
+  const said = saidRounds(byRound);
+  const placed = rear.map((s) => ({ s, round: said.at(-1 - Number(s.block.rear)) ?? 0 }));
+  const inFront = front.length ? cardAnchors(front, byRound) : null;
+  return (round, segs = segments) => {
+    if (inFront && round < placed[0].round) return inFront(round, segs);
+    const next = placed.find((p) => p.round > round);
+    return segs.indexOf(next ? next.s : rear[rear.length - 1]) + (next ? 0 : 1);
+  };
+}
+
 /**
  * `roundCardAnchor` for every round of a turn, from one reading of its segments and rounds: what it reads of them is
  * the same for each round, and read again per round it was the turn's cube (the owner's of 11-17: a long coding agent's
  * turn held the page 11 s placing its cards). → where round `round`'s cards splice into `segs` — the segments as they
  * stand now, which may hold cards, visuals and compactions spliced in since; never a block more or less than `segments`.
- * @param {{ kind: string, block?: { type?: string } }[]} segments
+ * @param {{ kind: string, block?: { type?: string, rear?: number } }[]} segments
  * @param {Map<number, { blocksBefore?: number, said?: boolean, thought?: boolean }>} byRound
  * @returns {(round: number, segs?: { kind: string, block?: { type?: string } }[]) => number}
  */
 export function cardAnchors(segments, byRound) {
   const blockSegs = (segments || []).filter((s) => s.kind === "block");
+  const rear = blockSegs.findIndex((s) => s.block?.rear != null);
+  if (rear >= 0) return gapAnchors(segments || [], blockSegs.slice(0, rear), blockSegs.slice(rear), byRound || new Map());
   const textBlocks = blockSegs.filter((s) => s.block?.type === "text");
   const cells = [...(byRound || new Map()).entries()];
   // The anchor counts the blocks the reply streamed, its thinking's included. A reply that holds none of the thinking

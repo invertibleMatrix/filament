@@ -41,7 +41,7 @@ function counts(moves: Moves, { type, round }: { type: string; round?: unknown }
   } else moves.all++;
 }
 
-type Block = { type: string; text: string; startedAt?: number; endedAt?: number };
+type Block = { type: string; text: string; startedAt?: number; endedAt?: number; rear?: number };
 /** What is being written now: a text or a thought whose words still come. They stand apart from the turn, which stands still. */
 export type Coming = { block: Block; now: Reads<{ words: string }> };
 export type LiveLine = ReturnType<typeof liveLineOf>;
@@ -308,7 +308,9 @@ export function createRunning({ at, lives, ask, gauge, drawn, reread, began }: {
     carryNames(said.slice(from), splitNote(answer, turn.note));
     if (!held || !all) return;
     const { calls, legs } = turn.toolCalls == null ? tallyOf(al) : { calls: turn.toolCalls - held.tail.toolCalls, legs: turn.toolLegs - held.tail.toolLegs };
-    Object.assign(held, { parts: said.slice(0, from).map((block) => ({ block })), next: null, calls, legs });
+    Object.assign(held, { parts: said.slice(0, from).map((block) => ({ block })), ended: 0, next: null, calls, legs });
+    // Nothing of it is missing now: no word is placed by how far from its end it is.
+    for (const block of answer) delete block.rear;
     Object.assign(turn, { blocks: [...said.slice(0, from), ...answer], toolCalls: calls + held.tail.toolCalls, toolLegs: legs + held.tail.toolLegs });
   }
 
@@ -337,7 +339,7 @@ export function createRunning({ at, lives, ask, gauge, drawn, reread, began }: {
         replay = held();
         size = PAGE;
         // What it did before it was tried again is read with its calls: their run is another one.
-        if (triedBefore(runs)) Object.assign(runs.held, { parts: [], next: 0, calls: 0, legs: 0 });
+        if (triedBefore(runs)) Object.assign(runs.held, { parts: [], ended: 0, next: 0, calls: 0, legs: 0 });
       }
       run.id ||= id;
       run.turn = runs;

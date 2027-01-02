@@ -59,7 +59,7 @@ function same(a, b) {
 /**
  * @param {{ memory: import("../../services/memory/index.js").MemoryService, devices: Devices, machines: Machines,
  * self: () => string, quiet: (chat: string) => boolean, now?: () => number,
- * sessions: { threadState: (chat: string) => { busy: boolean, asking: boolean, goesOn: boolean } },
+ * sessions: { threadState: (chat: string) => { busy: boolean, asking: boolean, goesOn: boolean }, answerOf: (turn: any) => string },
  * runs: { getRun: (id: string) => any }, liveWords: { blocks: (id: string) => any[] } }} deps
  */
 export function createThreadViews({ memory, devices, machines, self, quiet, sessions, runs, liveWords, now = Date.now }) {
@@ -114,7 +114,7 @@ export function createThreadViews({ memory, devices, machines, self, quiet, sess
       const user = opening(t);
       // A pause's final is Filament's card. Only the assistant's introduction
       // goes out, even after the answer moves it to the next turn's work.
-      let answer = m.notice || !m.composed ? "" : words(t.final);
+      let answer = m.notice || !m.composed ? "" : sessions.answerOf(t);
       const run = t.requestIds?.at(-1);
       if (paused?.requestId && t.requestIds?.includes(paused.requestId)) answer = words(paused.dangling);
       else if (m.notice) {

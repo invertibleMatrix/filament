@@ -3,7 +3,7 @@
 // calls share, where that box, its pictures, its compactions, its answered cards and its threads' cards go among the
 // words, and what stands under the work. The conversation (conversation/timeline.js) and the phone's app lay a turn
 // out by these: each hands in what it draws, and neither decides a place. Pure.
-import { cardAnchors, cardsApart, foldParts, foldSplit, heardRounds, isReceipt, ownCompacted, recordsOnly, wokeReplies } from "./labels/folds.js";
+import { cardAnchors, cardsApart, foldParts, foldSplit, heardRounds, isReceipt, keepsRecord, ownCompacted, recordsOnly, wokeReplies } from "./labels/folds.js";
 import { cardBoxes, mergedCell, roundDrew } from "./labels/envelopes.js";
 import { fileChangePaths, roundNotes, segmentsShown } from "./labels.js";
 import { cardsInWork } from "./thread-letters.js";
@@ -220,7 +220,8 @@ export function archivedSegments(segments, parts, { drew = [], published = [], b
       said = p.block;
       continue;
     }
-    const own = box(p, i);
+    // Record-keeping alone ends no answer (labels.js `answerBefore`), as where the turn's own run draws it (`recordsOnly`).
+    const own = { ...box(p, i), records: p.tools.every(keepsRecord) };
     const calls = new Set(p.tools.map((/** @type {any} */ t) => String(t.id)));
     const pics = drew.filter((x) => !placed.has(x.id) && calls.has(x.id));
     for (const x of pics) placed.add(x.id);

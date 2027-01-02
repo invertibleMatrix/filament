@@ -2362,6 +2362,7 @@ export function createTimeline(host, cb) {
         api_.applyEvents(turn, read?.events ?? null, view.has(turn));
         if (ended && read && !read.holed) letGoOfLog(turn.alignCache, read.events);
         if (read?.holed) again();
+        readOn(chat, turn);
         return !!read;
       })
       .catch((/** @type {any} */ e) => {
@@ -2620,10 +2621,20 @@ export function createTimeline(host, cb) {
       .then(() => {
         held.reading = null;
         keepingPlace(() => redrawPast(turn));
+        readOn(c, turn);
       });
     // Asked for by its row: the row says it is reading.
     if (asked) redrawPast(turn);
     return held.reading;
+  }
+
+  /** A turn whose agent ended on a reply and was sent back to work has such replies anywhere in its work, and they stand
+   *  outside the fold (lib/labels/folds.js `wokeReplies`): its work is read to its end, with no fold opened for it.
+   *  @param {any} c @param {any} turn */
+  function readOn(c, turn) {
+    const held = turn.held;
+    if (c !== chat || !held || !(Number(held.next) > 0) || held.reading || held.failed || !view.has(turn)) return;
+    if ([...(turn.aligned?.byRound.values() || [])].some((/** @type {any} */ cell) => cell.woke)) void heldWork(c, turn);
   }
 
   /** A past turn drawn again where it stands, from what the turn holds now. @param {any} turn */
