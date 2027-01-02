@@ -2161,7 +2161,8 @@ function byWords(t) {
  * says the turns it was added and changed in, for the recall tool to bring their words back; the open work a line each,
  * and the done and dropped tasks counted, the last added named (zg: a graph of 280 with 264 done came back in 264
  * lines with their summaries, every compaction, and filled what it was carried in); past `BACK_WAITS`, the tasks that
- * only wait on others by their ids. `shared`: the caller's live
+ * only wait on others by their ids. Asked for by its planner, the done and dropped ones before the newest `ENDED_SHOWN`
+ * say their id and name alone (01-02: 320 tasks with 258 done were 44,000 characters a show). `shared`: the caller's live
  * word on where the session's sub-agents work, else the graph's own (`sharingOf`).
  * @param {Graph} graph @param {Kept | null} [kept] @param {{ back?: boolean, shared?: boolean }} [o]
  */
@@ -2186,11 +2187,17 @@ export function showText(graph, kept = null, { back = false, shared } = {}) {
   /** @type {{ done: string[], dropped: string[] }} */
   const left = { done: [], dropped: [] };
   const waits = back && !graph.closed ? blocked(graph).map((x) => x.id) : [];
+  const ended = graph.tasks.filter((t) => !(t.under && byId.has(t.under)) && (t.state === "done" || t.state === "dropped")).map((t) => t.id);
+  const older = new Set(back ? [] : ended.slice(0, -ENDED_SHOWN));
   const unnamed = new Set(waits.length > BACK_WAITS ? waits.filter((id) => !(under.get(id) || []).some((k) => isOpen(k) && !waits.includes(k.id))) : []);
   for (const t of graph.tasks) {
     if ((t.under && byId.has(t.under)) || unnamed.has(t.id)) continue;
     if (back && (t.state === "done" || t.state === "dropped")) {
       left[t.state].push(t.id);
+      continue;
+    }
+    if (older.has(t.id)) {
+      lines.push(`- ${t.id} "${t.name}" — ${t.state}${kept?.[t.id] ? ` · keeps ${keptWords(kept[t.id])}` : ""}`);
       continue;
     }
     lines.push(`- ${taskLine(t, byId, kept, kids, back)}`);
@@ -7050,6 +7057,8 @@ export function checklistOpen(graph) {
 export const CHECKPOINT_ROOM = 4000;
 /** The most tasks that only wait on others a compaction gives a line each; past it, their ids alone. */
 const BACK_WAITS = 8;
+/** The most done and dropped tasks a show says in full, the last added; those before them say their id and name. */
+const ENDED_SHOWN = 10;
 /** How many of each list the pad names and how long, tried in turn until it weighs `PAD_TOKENS` at most. */
 const PAD_FITS = Object.freeze([
   { now: 6, aside: 6, failed: 5, next: 5, waits: 6, last: 3, notes: 6, own: 3, name: 110, step: 60, left: 160 },

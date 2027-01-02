@@ -447,10 +447,12 @@ test("to one who reads the chat's record a mostly done graph says its open work 
   assert.match(back, /\nLeft out here: 264 done — the last added d255, d256, d257, d258, d259, d260, d261, d262, d263, d264, and 254 before them; 1 dropped — d266\.\n/);
   assert.match(back, /\nKept behind tasks left out here: d3 "Design"\.\n/);
   assert.ok(back.startsWith("The task graph — The swarm\n265 of 278 done · running: d265 · ready: d267"), back.slice(0, 200));
-  // Bounded: the open work and a few lines beside it, where the whole show runs to every done task's line.
+  // Bounded: the open work and a few lines beside it. A show says the newest ten of the done and dropped in full, and the
+  // id and name of each before them.
   const lines = open.reduce((n, l) => n + l.length + 1, 0);
   assert.ok(back.length < lines + 1_500, `${back.length} of ${whole.length}\n${back}`);
-  assert.ok(whole.length > 10 * back.length, `${whole.length} against ${back.length}`);
+  assert.equal(whole.split("\n").filter((l) => /^- .* — (done|dropped): /.test(l)).length, 10, whole);
+  assert.ok(whole.includes(`\n- d3 "${work(3)}" — done · keeps 1 note\n- d4 "${work(4)}" — done\n`), whole.slice(0, 900));
   // Recall's line goes with a line that names a turn: none where only the tasks left out had one.
   const turned = applyTasks(null, { action: "add", goal: "g", tasks: [T("t1", "A")] }, { at: AT, turn: 12 });
   assert.ok(turned.ok);

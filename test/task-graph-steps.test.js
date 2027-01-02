@@ -215,7 +215,8 @@ describe("a graph of hundreds of tasks", () => {
       for (const id of ids) g = ok(call(g, { action: "done", id, summary: "done" })).graph;
     }
     const show = tg.showText(g);
-    assert.match(show, /\n- s1 "Step 1" — done: Its 19 sub-tasks are done: s1k1, s1k2, s1k3, s1k4, s1k5, s1k6, s1k7, s1k8, s1k9, s1k10 and 9 more\.\n {2}- done: s1k1, s1k2, s1k3, s1k4, s1k5, s1k6, s1k7, s1k8, s1k9, s1k10 and 9 more\n- s2 /);
+    assert.match(show, /\n- s10 "Step 10" — done: Its 19 sub-tasks are done: s10k1, s10k2, s10k3, s10k4, s10k5, s10k6, s10k7, s10k8, s10k9, s10k10 an…\n {2}- done: s10k1, s10k2, s10k3, s10k4, s10k5, s10k6, s10k7, s10k8, s10k9, s10k10 and 9 more\n- s11 /);
+    assert.match(show, /\n- s8 "Step 8" — done\n- s9 "Step 9" — done\n- s10 /, "one of long ago says its id and name");
     assert.ok(show.length < 12_000, `the whole graph in ${show.length} characters`);
     assert.match(show, /\n- s20 "Step 20" — waiting — 0 of 19 sub-tasks done\n {2}- s20k1 /);
     assert.match(/** @type {string} */ (tg.whereText(g)), /\nDone: 361 of 380 tasks\. [^\n]*\n[^\n]*\nCan start now: Part 1 of step 20 \(s20k1\); Part 2 of step 20 \(s20k2\); Part 3 of step 20 \(s20k3\); Part 4 of step 20 \(s20k4\); Part 5 of step 20 \(s20k5\); and 14 more\n/);
