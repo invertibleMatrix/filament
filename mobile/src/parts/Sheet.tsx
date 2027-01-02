@@ -149,27 +149,30 @@ export function Sheet({ title, sub, lead, end, tall = false, children }: {
         <Press label={title ? `Close ${title}` : "Close"} lit="transparent" onPress={() => onClose(0)} style={StyleSheet.absoluteFill} />
       </Animated.View>
       <GestureDetector gesture={pan} touchAction="none">
-        <Animated.View
-          testID="sheet"
-          onLayout={(e) => laid(e.nativeEvent.layout.height)}
-          style={[styles.sheet, {
-            width: Math.min(width - SIDE * 2, 560), bottom: foot, maxHeight: most, backgroundColor: c.sheet, borderColor: c.hair2,
-            boxShadow: `inset 0 1px 0 ${c.edge}, ${c.lift}`,
-          }, tall ? { height: most } : null, slide]}
-        >
-          <View style={styles.grab}><View style={[styles.bar, { backgroundColor: c.l3 }]} /></View>
-          {title ? (
-            <View style={styles.head}>
-              {lead}
-              <View style={styles.fill}>
-                <Words accessibilityRole="header" size={19} weight={600}>{title}</Words>
-                {sub ? <Words size={13.5} tone="l2">{sub}</Words> : null}
+        {/* As large as the screen: Android hands no touch to what moved out of the view the gesture is of, as the sheet does over the keyboard. */}
+        <View style={StyleSheet.absoluteFill} pointerEvents="box-none" collapsable={false}>
+          <Animated.View
+            testID="sheet"
+            onLayout={(e) => laid(e.nativeEvent.layout.height)}
+            style={[styles.sheet, {
+              width: Math.min(width - SIDE * 2, 560), bottom: foot, maxHeight: most, backgroundColor: c.sheet, borderColor: c.hair2,
+              boxShadow: `inset 0 1px 0 ${c.edge}, ${c.lift}`,
+            }, tall ? { height: most } : null, slide]}
+          >
+            <View style={styles.grab}><View style={[styles.bar, { backgroundColor: c.l3 }]} /></View>
+            {title ? (
+              <View style={styles.head}>
+                {lead}
+                <View style={styles.fill}>
+                  <Words accessibilityRole="header" size={19} weight={600}>{title}</Words>
+                  {sub ? <Words size={13.5} tone="l2">{sub}</Words> : null}
+                </View>
+                {end}
               </View>
-              {end}
-            </View>
-          ) : null}
-          <Within value={inside}>{children}</Within>
-        </Animated.View>
+            ) : null}
+            <Within value={inside}>{children}</Within>
+          </Animated.View>
+        </View>
       </GestureDetector>
     </View>
   );

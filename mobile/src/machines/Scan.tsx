@@ -40,7 +40,7 @@ export function Scan({ onRead, busy, hint }: { onRead: (text: string) => void; b
         <Over>
           <Icon name="camera" size={30} color="#fff" />
           <Words color="#fff" line={21} style={styles.middle}>Filament needs the camera to read the code.</Words>
-          <Button small onPress={() => void (allowed.canAskAgain ? ask() : Linking.openSettings())}>{allowed.canAskAgain ? "Allow the camera" : "Open settings"}</Button>
+          <Button small main onPress={() => void (allowed.canAskAgain ? ask() : Linking.openSettings())}>{allowed.canAskAgain ? "Allow the camera" : "Open settings"}</Button>
         </Over>
       ) : busy ? (
         <Over dim>
