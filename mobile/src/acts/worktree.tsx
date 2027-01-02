@@ -11,6 +11,7 @@ import { Icon } from "../look/Icon";
 import { useColors } from "../look/Look";
 import { Tile } from "../look/Mark";
 import { digits, Words } from "../look/Words";
+import { saysOf } from "../panes/changes/FileRow";
 import { Button } from "../parts/Button";
 import { Item, Label, Line, Note, Well, Wrong } from "../parts/Group";
 import { Sheet, SheetScroll, useSheet } from "../parts/Sheet";
@@ -100,17 +101,17 @@ export function WorktreeSheet({ chat, folder, places: readPlaces, copied: readCo
             </Well>
           </>
         ) : null}
-        <View accessibilityLiveRegion="polite" style={reading && plan ? styles.stale : null}>
+        <View style={reading && plan ? styles.stale : null}>
           {words ? (
             <>
-              {words.where ? <Note>{words.where}</Note> : null}
-              {plan.goes.length ? <Files head={words.goes} files={plan.goes} /> : <Note>{words.goes}</Note>}
+              {words.where ? <Note says>{words.where}</Note> : null}
+              {plan.goes.length ? <Files head={words.goes} files={plan.goes} /> : <Note says>{words.goes}</Note>}
               {stays.length ? <Files head={words.stays} files={stays} /> : null}
               {[words.committed, words.others, words.ignored, ...words.running].filter(Boolean).map((line) => <Note key={line}>{line}</Note>)}
             </>
           ) : null}
         </View>
-        {reading ? <Note>{`Reading what would go${place ? ` to ${placeWords(place)}` : ""}…`}</Note> : wrong || words?.blocked ? <Wrong words={wrong || words!.blocked} /> : null}
+        {reading ? <Note says>{`Reading what would go${place ? ` to ${placeWords(place)}` : ""}…`}</Note> : wrong || words?.blocked ? <Wrong words={wrong || words!.blocked} /> : null}
         <Foot>
           <Button grow disabled={busy} onPress={() => close()}>Cancel</Button>
           {!plan && !reading ? <Button grow main onPress={() => setAsked(asked + 1)}>Read it again</Button>
@@ -133,7 +134,7 @@ function Files({ head, files }: { head: string; files: readonly any[] }) {
           const { letter, cls } = statusLetter(file);
           const { dir, leaf } = dirLeaf(file.path);
           return (
-            <View key={file.path} accessible accessibilityLabel={`${file.path}, ${file.why ?? (file.binary ? "binary" : `${file.added ?? 0} added, ${file.removed ?? 0} removed`)}`} style={styles.file}>
+            <View key={file.path} accessible accessibilityLabel={`${file.path}, ${file.oldPath ? `from ${file.oldPath}, ` : letter === "M" ? "" : `${saysOf(letter)}, `}${file.why ?? (file.binary ? "binary" : `${file.added ?? 0} added, ${file.removed ?? 0} removed`)}`} style={styles.file}>
               <Words size={13} weight={600} code tone={TONES[cls]}>{letter}</Words>
               <Words size={13.5} line={19} style={styles.path}><Words size={13.5} tone="l3">{dir}</Words>{leaf}{file.oldPath ? <Words size={13.5} tone="l3">{` ← ${file.oldPath}`}</Words> : null}</Words>
               {file.why || file.binary ? <Words size={13} tone="l2" style={styles.why}>{file.why ?? "binary"}</Words> : (

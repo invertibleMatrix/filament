@@ -1,6 +1,6 @@
-import type { Ref } from "react";
+import type { ReactNode, Ref } from "react";
 import { Text, type HostInstance, type TextProps, type TextStyle } from "react-native";
-import { useStop } from "../move/reader";
+import { useSays, useStop } from "../move/reader";
 import type { Colors } from "./colors";
 import { useColors } from "./Look";
 
@@ -16,11 +16,23 @@ export const mono = (weight: 400 | 600 = 400): TextStyle =>
 /** Digits of one width, for what counts while it is looked at. */
 export const digits: TextStyle = { fontVariant: ["tabular-nums"] };
 
-export type WordsProps = TextProps & { size?: number; weight?: Weight; tone?: Tone; color?: string; code?: boolean; line?: number; ref?: Ref<HostInstance> };
+export type WordsProps = TextProps & { size?: number; weight?: Weight; tone?: Tone; color?: string; code?: boolean; line?: number; /** News: a screen reader reads it out as it comes, wherever it is. */ says?: boolean; ref?: Ref<HostInstance> };
 
 /** Words in the app's font. `lines={1}` cuts with an ellipsis, as RN's own Text does. */
-export function Words(props: WordsProps) {
+export function Words({ says, ...props }: WordsProps) {
+  if (says) return <><Aloud words={lettersOf(props.children)} /><Words {...props} /></>;
   return props.accessibilityRole === "header" ? <Heading {...props} /> : <Plain {...props} />;
+}
+
+function Aloud({ words }: { words: string }) {
+  useSays(words);
+  return null;
+}
+/** What is written in them, where some of it is drawn apart. */
+function lettersOf(node: ReactNode): string {
+  if (Array.isArray(node)) return node.map(lettersOf).join("");
+  if (node && typeof node === "object" && "props" in node) return lettersOf((node.props as { children?: ReactNode }).children);
+  return typeof node === "string" || typeof node === "number" ? String(node) : "";
 }
 
 /** The name of a page or of a part of it: a screen reader may begin there. */

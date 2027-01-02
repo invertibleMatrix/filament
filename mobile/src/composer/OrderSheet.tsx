@@ -355,7 +355,7 @@ const styles = StyleSheet.create({
   fill: { flex: 1, minWidth: 0 },
   rest: { flexGrow: 1, flexBasis: 0 },
   presets: { flexDirection: "row", flexWrap: "wrap", gap: 7, paddingTop: 12, paddingHorizontal: 2 },
-  pick: { flexDirection: "row", alignItems: "center", gap: 6, height: 34, paddingHorizontal: 13, borderRadius: 17 },
+  pick: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 34, paddingHorizontal: 13, borderRadius: 17 },
   does: { flexDirection: "row", gap: 8, paddingTop: 10, paddingHorizontal: 2 },
   apart: { marginTop: 10 },
   next: { paddingTop: 10, paddingHorizontal: 6 },

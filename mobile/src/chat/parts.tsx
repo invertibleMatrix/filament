@@ -88,6 +88,8 @@ export function Patch({ id, patch }: { id: string; patch: string }) {
     </View>
   );
 }
+/** A line of a change, for one who does not see its color. */
+export const lineSays = (sign: string, text: string) => (sign === "+" ? `added: ${text}` : sign === "-" ? `removed: ${text}` : sign === "@" ? "lines left out" : text || "an empty line");
 export function PatchLines({ lines }: { lines: ReturnType<typeof patchLines> }) {
   const c = useColors();
   const ground = { "+": soft(c.green, 0.13), "-": soft(c.red, 0.13), "@": "transparent", " ": "transparent" };
@@ -96,7 +98,7 @@ export function PatchLines({ lines }: { lines: ReturnType<typeof patchLines> }) 
     <Sideways inside={styles.wide}>
       <View style={styles.wide}>
         {lines.map(({ sign, text }, i) => (
-          <View key={i} style={[styles.line, { backgroundColor: ground[sign] }]}>
+          <View key={i} accessible accessibilityLabel={lineSays(sign, text)} style={[styles.line, { backgroundColor: ground[sign] }]}>
             <Words code size={12} line={18} color={ink[sign]} style={styles.sign}>{sign === "@" ? "" : sign}</Words>
             <Words code size={12} line={18} tone={sign === "@" ? "l3" : sign === " " ? "l2" : "l1"}>{text || " "}</Words>
           </View>

@@ -182,7 +182,7 @@ const Said = memo(function Said({ row: { note, open, key, step } }: { row: RowOf
 const styles = StyleSheet.create({
   rail: { marginLeft: 3, paddingLeft: 15, borderLeftWidth: 2 },
   further: { paddingLeft: 29 },
-  fold: { alignSelf: "flex-start", maxWidth: "100%", flexDirection: "row", alignItems: "center", gap: 7, height: 32, marginLeft: -4, paddingLeft: 4, paddingRight: 10, borderRadius: 16 },
+  fold: { alignSelf: "flex-start", maxWidth: "100%", flexDirection: "row", alignItems: "center", gap: 7, minHeight: 32, marginLeft: -4, paddingLeft: 4, paddingRight: 10, borderRadius: 16 },
   shrink: { flexShrink: 1 },
   fill: { flex: 1, minWidth: 0 },
   among: { paddingVertical: 6 },

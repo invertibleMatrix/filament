@@ -78,7 +78,7 @@ export function FilePage({ place, folder, path, away, line }: { place: Place; fo
   const picture = said?.kind === "image" ? said.dataUrl ?? "" : "";
   const go = useGoes(place.machine);
   const middle = (words: string, again = false) => (
-    <View style={styles.none} accessibilityLiveRegion="polite"><Words tone="l2" line={22} style={styles.middle}>{words}</Words>{again ? <Button small onPress={look}>Try again</Button> : null}</View>
+    <View style={styles.none}><Words says tone="l2" line={22} style={styles.middle}>{words}</Words>{again ? <Button small onPress={look}>Try again</Button> : null}</View>
   );
   return (
     <View testID="file" style={styles.whole}>
@@ -100,7 +100,7 @@ export function FilePage({ place, folder, path, away, line }: { place: Place; fo
         />
       </View>
       {said?.truncated ? <View style={[styles.band, { backgroundColor: c.fill }]}><Words size={13} color="#1c1200">Its first 2 MB. The rest is on its computer.</Words></View> : null}
-      {!said ? (wrong ? middle(wrong, true) : <View style={styles.none}><Arc size={22} color={c.l3} /></View>)
+      {!said ? (wrong ? middle(wrong, true) : <View style={styles.none}><Arc size={22} color={c.l3} label="Reading" /></View>)
         : picture ? (said.mime === "image/svg+xml" ? <Drawn of={picture} name={leaf} /> : (
           <Press label={`${leaf}. Look closer`} lit="transparent" disabled={!behind} onPress={() => viewer.open({ behind: behind!, pictures: [{ alt: leaf, data: picture }], at: 0 })} style={styles.picture}>
             <Image source={{ uri: picture }} resizeMode="contain" accessibilityIgnoresInvertColors style={StyleSheet.absoluteFill} />

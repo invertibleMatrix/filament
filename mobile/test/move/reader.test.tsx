@@ -6,6 +6,7 @@ import { LookProvider } from "../../src/look/Look";
 import { Words } from "../../src/look/Words";
 import { DeepPages, useDeep } from "../../src/move/Deep";
 import { PageRow, PagesProvider, usePages } from "../../src/move/Pages";
+import { Item } from "../../src/parts/Group";
 import { MenuItems, MenuProvider, useMenu } from "../../src/parts/Menu";
 import { Press } from "../../src/parts/Press";
 import { Scroll } from "../../src/parts/Scroll";
@@ -100,4 +101,39 @@ it("lets a text that is touched move nothing, but for a screen reader", async ()
   expect(screen.getByTestId("scroll").props.scrollsChildToFocus).toBe(false);
   await reader(true);
   expect(screen.getByTestId("scroll").props.scrollsChildToFocus).toBe(true);
+});
+
+it("reads out what is news, once it rests, and only to a screen reader", async () => {
+  const aloud: string[] = [];
+  jest.spyOn(AccessibilityInfo, "announceForAccessibilityWithOptions").mockImplementation((words) => { aloud.push(words); });
+  const shows = (words: string) => <LookProvider theme="dark"><Words says>{words}</Words></LookProvider>;
+  await reader(false);
+  const view = await render(shows("Searching…"));
+  await pass();
+  expect(aloud).toEqual([]);
+  await reader(true);
+  await view.rerender(shows("1"));
+  await view.rerender(shows("12"));
+  await pass();
+  await view.rerender(shows("12"));
+  await pass();
+  expect(aloud).toEqual(["12"]);
+});
+
+it("keeps a button at the end of a row in reach", async () => {
+  await render(
+    <LookProvider theme="dark">
+      <Item title="Never rm" sub="a rule" end={<Press label="Forget" onPress={() => {}} />} />
+      <Item title="An account" onPress={() => {}} end={<Press label="Add" onPress={() => {}} />} />
+      <Item title="What it is" value="4" />
+    </LookProvider>,
+  );
+  const held = (label: string) => {
+    for (let at = screen.getByLabelText(label).parent; at; at = at.parent) if (at.props.accessible) return true;
+    return false;
+  };
+  expect([held("Forget"), held("Add")]).toEqual([false, false]);
+  // One that only says something is read whole, and is no button.
+  const says = screen.getByLabelText("What it is, 4");
+  expect([says.props.accessible, says.props.accessibilityRole]).toEqual([true, undefined]);
 });

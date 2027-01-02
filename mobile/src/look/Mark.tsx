@@ -40,13 +40,13 @@ const holdClock = () => {
   return stop;
 };
 
-/** An arc that turns: something is at work. */
-export function Arc({ size, width = 1.7, color }: { size: number; width?: number; color: string }) {
+/** An arc that turns: something is at work. `label`: what, where no words beside it say so. */
+export function Arc({ size, width = 1.7, color, label }: { size: number; width?: number; color: string; label?: string }) {
   const turn = useAnimatedStyle(() => ({ transform: [{ rotate: `${clock.value * 360}deg` }] }));
   const r = (size - width) / 2;
   const round = 2 * Math.PI * r;
   return (
-    <Animated.View ref={holdClock} style={[{ width: size, height: size }, turn]}>
+    <Animated.View ref={holdClock} accessible={!!label} accessibilityLabel={label} style={[{ width: size, height: size }, turn]}>
       <Svg width={size} height={size}>
         <Circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeOpacity={0.22} strokeWidth={width} />
         <Circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeWidth={width} strokeLinecap="round" strokeDasharray={[round * 0.5, round]} />

@@ -99,8 +99,8 @@ export function PlanPage({ place }: { place: Place }) {
       {shows === "graph" ? <Graph stands={stands} store={store} place={place} now={now} />
         : shows === "checklist" ? <Scroll contentContainerStyle={styles.steps}><Checklist items={steps} live={stands.atWork} /></Scroll>
         : (
-          <View style={styles.none} accessibilityLiveRegion="polite">
-            {!read && !why ? <Arc size={22} color={c.l3} /> : <Words tone="l2" line={22} style={styles.middle}>{why || "No plan yet. Ask your agent for one with /plan and what to plan."}</Words>}
+          <View style={styles.none}>
+            {!read && !why ? <Arc size={22} color={c.l3} label="Reading" /> : <Words says tone="l2" line={22} style={styles.middle}>{why || "No plan yet. Ask your agent for one with /plan and what to plan."}</Words>}
             {why ? <Button small onPress={() => void store.look()}>Try again</Button> : null}
           </View>
         )}
@@ -172,7 +172,7 @@ function Head({ stands: { graph, atWork }, store, place }: { stands: Stands; sto
   const many = (Number(kept?.notes) || 0) + (Number(kept?.files) || 0);
   return (
     <View style={styles.top}>
-      <Press disabled={goal.length < 120} label={goal} onPress={() => showWhole(!whole)} lit="transparent"><Words size={15} line={21.5} numberOfLines={whole ? undefined : 3}>{goal || "The agent's checklist"}</Words></Press>
+      <Press label={goal} onPress={goal.length < 120 ? undefined : () => showWhole(!whole)} lit="transparent"><Words size={15} line={21.5} numberOfLines={whole ? undefined : 3}>{goal || "The agent's checklist"}</Words></Press>
       {closed ? <Words size={13.5} line={19} tone="l2">{`Closed: ${closed.reason}`}</Words> : null}
       {planning && !closed ? (
         <Question icon="listTodo" title="Waits for your approval" words={atWork ? "You can approve it once your agent’s turn ends." : "None of its agents starts until you approve it."}>

@@ -48,6 +48,12 @@ export const light: Colors = {
   lift: "0 1px 3px rgba(0,0,0,0.1), 0 16px 36px -16px rgba(0,0,0,0.32)",
 };
 
+/** For a phone that is asked for more contrast: the quiet words and the lines stand out as much as what is read needs. */
+export const clearer: { dark: Colors; light: Colors } = {
+  dark: { ...dark, l1: "#ffffff", l2: "rgba(235,235,245,0.84)", l3: "rgba(235,235,245,0.7)", hair: "rgba(255,255,255,0.3)", hair2: "rgba(255,255,255,0.42)", tree: "rgba(255,255,255,0.42)", blue: "#409cff", red: "#ff6961", purple: "#da8fff" },
+  light: { ...light, l1: "#000000", l2: "rgba(40,40,46,0.95)", l3: "rgba(50,50,56,0.9)", hair: "rgba(0,0,0,0.34)", hair2: "rgba(0,0,0,0.48)", tree: "rgba(0,0,0,0.48)", blue: "#004bb0", unread: "#0369a1" },
+};
+
 /** A color made weaker, as the design's color-mix with transparent does: `soft("#ff9f0a", 0.17)`. */
 export function soft(color: string, part: number) {
   "worklet";

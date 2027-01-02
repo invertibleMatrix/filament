@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
-import { StyleSheet, Text } from "react-native";
+import { Dimensions, StyleSheet, Text } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { PagesProvider, usePages } from "../../src/move/Pages";
@@ -57,4 +57,19 @@ it("moves the dock's thumb with the pages and says which one is open", async () 
   expect(screen.getByRole("button", { name: "Inbox, 3 waiting for you" }).props.accessibilityState).toEqual({ selected: true });
   expect(StyleSheet.flatten(screen.getByRole("button", { name: "Chats" }).props.style).width).toBe(108);
   jest.useRealTimers();
+});
+
+it("keeps the whole dock on a narrow phone", async () => {
+  const narrow = (width: number) => {
+    jest.spyOn(Dimensions, "get").mockReturnValue({ width, height: 640, scale: 2, fontScale: 1 });
+    return around(<PagesProvider><Dock needs={0} onSearch={() => {}} onNew={() => {}} /></PagesProvider>);
+  };
+  const wide = () => StyleSheet.flatten(screen.getByRole("button", { name: "Chats" }).props.style).width as number;
+  for (const width of [360, 320]) {
+    const view = await render(narrow(width));
+    // The two round buttons, the gaps, the tabs' own edge.
+    expect(wide() * 2 + 10 + 56 * 2 + 10 * 2 + 14 * 2).toBeLessThanOrEqual(width);
+    await view.unmount();
+  }
+  jest.restoreAllMocks();
 });

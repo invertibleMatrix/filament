@@ -2,7 +2,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import { useAge, useDesk, useLists, useView } from "../chats/desk";
-import { On, where } from "../chats/Rows";
+import { heard, On, where } from "../chats/Rows";
 import type { Chat, Machine, RunsOn } from "../chats/types";
 import { Icon } from "../look/Icon";
 import { useColors } from "../look/Look";
@@ -54,32 +54,33 @@ export function SearchSheet() {
             {hits.map((hit) => <Other key={hit.key} hit={hit} machines={machines} onPress={() => open(hit.key, hit.row)} />)}
           </View>
         ))}
-        <View accessibilityLiveRegion="polite">{said.map((line) => <Note key={line}>{line}</Note>)}</View>
+        {said.map((line) => <Note says key={line}>{line}</Note>)}
       </SheetScroll>
     </Sheet>
   );
 }
 
+const STILL = { running: false };
 const Name = ({ chat, onPress }: { chat: Chat; onPress: () => void }) =>
-  <Line title={chat.title} project={chat.project} at={chat.at} archived={chat.archived} runs={chat.runs} chat={chat.key} onPress={onPress} mark={<Mark maker={makerOf(chat.on)} running={chat.running} badge={chat.badge} />} />;
+  <Line title={chat.title} project={chat.project} at={chat.at} archived={chat.archived} runs={chat.runs} chat={chat.key} stands={chat} onPress={onPress} mark={<Mark maker={makerOf(chat.on)} running={chat.running} badge={chat.badge} />} />;
 
 function Other({ hit, machines, onPress }: { hit: Hit; machines: readonly Machine[]; onPress: () => void }) {
   const on = machines.length > 1 ? machines.find((machine) => machine.id === hit.machine) : undefined;
   return (
-    <Line title={hit.title} project={hit.project} at={hit.at} archived={hit.archived} runs={on ? { name: on.name, icon: on.icon, tone: on.tone, off: on.away, going: false } : null} chat={hit.key} onPress={onPress} mark={<Mark maker={makerOf(hit.on)} />}>
+    <Line title={hit.title} project={hit.project} at={hit.at} archived={hit.archived} runs={on ? { name: on.name, icon: on.icon, tone: on.tone, off: on.away, going: false } : null} chat={hit.key} found={hit.said?.map((piece) => piece.words).join("")} onPress={onPress} mark={<Mark maker={makerOf(hit.on)} />}>
       {hit.said ? <Words size={13} tone="l2" line={18} numberOfLines={2}>{hit.said.map((piece, i) => (piece.hit ? <Words key={i} size={13} weight={600}>{piece.words}</Words> : piece.words))}</Words> : null}
     </Line>
   );
 }
 
-function Line({ title, project, at, archived, runs, chat, mark, onPress, children }: {
-  title: string; project: string; at: number; archived: boolean; runs: RunsOn | null; chat: string; mark: ReactNode; onPress: () => void; children?: ReactNode;
+function Line({ title, project, at, archived, runs, chat, stands = STILL, found = "", mark, onPress, children }: {
+  title: string; project: string; at: number; archived: boolean; runs: RunsOn | null; chat: string; stands?: Pick<Chat, "badge" | "running">; /** The words of it that were searched for. */ found?: string; mark: ReactNode; onPress: () => void; children?: ReactNode;
 }) {
   const c = useColors();
   const age = useAge(at);
   const open = useView((view) => view.chat === chat);
   return (
-    <Press testID={`found-${chat}`} label={[title, project, archived ? "archived" : "", where(runs), age].filter(Boolean).join(", ")} state={{ selected: open }} onPress={onPress} style={[styles.row, open ? { backgroundColor: c.ctl } : null]}>
+    <Press testID={`found-${chat}`} label={heard(title, stands, project, archived ? "archived" : "", where(runs), age, found)} state={{ selected: open }} onPress={onPress} style={[styles.row, open ? { backgroundColor: c.ctl } : null]}>
       <View style={styles.mark}>{mark}</View>
       <View style={styles.fill}>
         <Words numberOfLines={1}>{title}</Words>
@@ -106,6 +107,6 @@ const styles = StyleSheet.create({
   fill: { flex: 1, minWidth: 0 },
   beside: { flexDirection: "row", alignItems: "center", gap: 5, minHeight: 18 },
   cuts: { flexShrink: 1 },
-  end: { flexDirection: "row", alignItems: "center", gap: 6, height: 24 },
+  end: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 24 },
   age: { minWidth: 26, textAlign: "right" },
 });

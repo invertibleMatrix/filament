@@ -47,7 +47,7 @@ function Shot({ picture, high, onPress }: { picture: Picture; high: number; onPr
   const wide = Math.max(high * 0.5, Math.min(high * 1.7, high * (shapes.get(asked.key) ?? FIRST_SHAPE)));
   const lost = said && !said.uri ? said.why : failed ? "Try again" : "";
   return (
-    <Press sinks label={picture.alt || "Picture"} onPress={lost ? again : onPress} style={[styles.shot, { width: wide, height: high, backgroundColor: c.code, borderColor: c.hair }]}>
+    <Press sinks label={[picture.alt || "Picture", lost].filter(Boolean).join(", ")} onPress={lost ? again : onPress} style={[styles.shot, { width: wide, height: high, backgroundColor: c.code, borderColor: c.hair }]}>
       {said?.uri ? (
         <Image
           source={{ uri: said.uri }}

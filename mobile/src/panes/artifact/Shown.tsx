@@ -108,9 +108,9 @@ export function Shown({ thing, machine, title, sub, icon, tone, page, why, items
           />
         ) : null}
         {not || !now.here ? (
-          <View style={[styles.over, { backgroundColor: c.bg }]} accessibilityLiveRegion="polite">
-            {not ? <><Words tone="l2" line={22} style={styles.middle}>{not}</Words><Button small icon="rotateCcw" onPress={onAgain}>Try again</Button></>
-              : <><Arc size={22} color={c.l3} /><Words size={14} tone="l3">{`Opening ${title}…`}</Words></>}
+          <View style={[styles.over, { backgroundColor: c.bg }]}>
+            {not ? <><Words says tone="l2" line={22} style={styles.middle}>{not}</Words><Button small icon="rotateCcw" onPress={onAgain}>Try again</Button></>
+              : <><Arc size={22} color={c.l3} /><Words says size={14} tone="l3">{`Opening ${title}…`}</Words></>}
           </View>
         ) : null}
         <View style={styles.edge} />
@@ -118,7 +118,7 @@ export function Shown({ thing, machine, title, sub, icon, tone, page, why, items
       {failed && now.here ? (
         <View style={[styles.failed, { borderTopColor: c.hair }]}>
           <Icon name="warning" size={16} color={c.needs} />
-          <Words size={13} line={18} tone="l2" numberOfLines={3} style={styles.fill}>{failed.line}</Words>
+          <Words says size={13} line={18} tone="l2" numberOfLines={3} style={styles.fill}>{failed.line}</Words>
           {onAsk ? <Link onPress={() => onAsk(failed.tell)}>Tell the agent</Link> : null}
         </View>
       ) : null}

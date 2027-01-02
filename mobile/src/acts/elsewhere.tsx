@@ -99,6 +99,7 @@ export function ElsewhereSheet({ chat, on, calls, model: readModel, onGoing }: {
             {machines.map(({ id, name, place }) => (
               <Item
                 key={id} title={name} sub={place ? placeWords(place, model) : "Asking it…"} picked={id === picked}
+                label={[name, place ? placeWords(place, model) : "Asking it…", machines.length > 1 && id === best?.id ? "recommended" : ""].filter(Boolean).join(", ")}
                 end={machines.length > 1 && id === best?.id ? <Words size={12.5} weight={600} tone="green">Recommended</Words> : null}
                 onPress={place && open(place) ? () => pick(id) : undefined}
               />
@@ -106,11 +107,11 @@ export function ElsewhereSheet({ chat, on, calls, model: readModel, onGoing }: {
           </Well>
         ) : null}
         {sheet ? <Goes look={look!} again={() => paint((n) => n + 1)} /> : null}
-        <View accessibilityLiveRegion="polite">
-          {wrong ? <Wrong words={wrong} /> : none ? <Note>{none}</Note> : !machines ? <Note>Looking for your machines…</Note> : null}
-          {!look ? null : look.words ? <Wrong words={look.words} /> : !sheet ? <Note>{readingWords(look.move)}</Note>
-            : look.pressing ? <Note>{`Asking ${to?.name}…`}</Note>
-            : inWay ? <Wrong words={inWay} /> : look.then || chat.running ? <Note>{look.then || "A turn runs now: the move waits until it ends."}</Note> : null}
+        <View>
+          {wrong ? <Wrong words={wrong} /> : none ? <Note says>{none}</Note> : !machines ? <Note says>Looking for your machines…</Note> : null}
+          {!look ? null : look.words ? <Wrong words={look.words} /> : !sheet ? <Note says>{readingWords(look.move)}</Note>
+            : look.pressing ? <Note says>{`Asking ${to?.name}…`}</Note>
+            : inWay ? <Wrong words={inWay} /> : look.then || chat.running ? <Note says>{look.then || "A turn runs now: the move waits until it ends."}</Note> : null}
         </View>
         <Foot>
           <Button grow onPress={() => close()}>Cancel</Button>

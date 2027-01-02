@@ -25,7 +25,7 @@ import { Press } from "../../parts/Press";
 import { Scroll } from "../../parts/Scroll";
 import { useStore } from "../../store/store";
 import { besideNone } from "../browser/words";
-import { Letter } from "../changes/FileRow";
+import { Letter, saysOf } from "../changes/FileRow";
 import { FilePage } from "./FilePage";
 import { branchesOf, createTree, type Branch, type Tree } from "./tree";
 
@@ -59,7 +59,7 @@ export function FilesPage({ place }: { place: Place }) {
           <Words accessibilityRole="header" size={17} weight={600}>Files</Words>
           {folder ? <Words size={12.5} tone="l3" numberOfLines={1} ellipsizeMode="head">{folder}</Words> : null}
         </View>
-        {reading ? <View style={styles.reads}><Arc size={18} color={c.l3} /></View> : <Round icon="refreshCw" iconSize={18} label="Read again" onPress={() => setTimes(times + 1)} />}
+        {reading ? <View style={styles.reads}><Arc size={18} color={c.l3} label="Reading" /></View> : <Round icon="refreshCw" iconSize={18} label="Read again" onPress={() => setTimes(times + 1)} />}
       </View>
       <View style={styles.tools}>
         <Segments label="Which files" value={shows} onPick={show} options={[{ id: "folder", label: placeName(folder) || "Folder", disabled: !folder }, { id: "outputs", label: "Outside git" }]} />
@@ -119,7 +119,7 @@ const One = memo(function One({ branch: b, tree, does }: { branch: Branch; tree:
   const dir = entry.kind === "dir";
   return (
     <Press
-      ref={at} state={dir ? { expanded: open } : undefined} label={[entry.name, letter ? { A: "new", D: "deleted", R: "renamed", U: "in conflict" }[letter] ?? "changed" : "", within ? "has changes" : ""].filter(Boolean).join(", ")}
+      ref={at} state={dir ? { expanded: open } : undefined} label={[entry.name, letter ? saysOf(letter) : "", within ? "has changes" : ""].filter(Boolean).join(", ")}
       onPress={() => (dir ? tree.turn(entry.path) : does.show(entry.path))} onHold={() => does.hold(at.current, entry.path, dir)} style={[styles.row, inset]}
     >
       <View style={styles.turn}>{dir ? <Chevron open={open} size={14} /> : null}</View>
@@ -154,7 +154,7 @@ function Found({ tree, place, folder, words }: { tree: Tree; place: Place; folde
     const rests = setTimeout(() => void tree.search(words).then((found) => { if (mine === round.current) setSaid(found); }, (why: Error) => { if (mine === round.current) setSaid({ files: [], total: 0, wrong: why.message }); }), REST_MS);
     return () => clearTimeout(rests);
   }, [tree, words]);
-  if (!said || !said.files.length) return <Words tone="l2" style={styles.none} accessibilityLiveRegion="polite">{!said ? "Searching…" : said.wrong ? `The search failed: ${said.wrong}` : "No file is called so."}</Words>;
+  if (!said || !said.files.length) return <Words tone="l2" style={styles.none} says>{!said ? "Searching…" : said.wrong ? `The search failed: ${said.wrong}` : "No file is called so."}</Words>;
   return (
     <FlashList
       testID="found" data={said.files} keyExtractor={({ path }) => path} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" overScrollMode="never" showsVerticalScrollIndicator={false}

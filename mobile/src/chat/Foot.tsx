@@ -118,7 +118,7 @@ export const Fault = memo(function Fault({ row: { said, limit, again, open, key,
       <View style={styles.top}>
         <Tile icon="warning" tone="red" size={28} />
         <View style={styles.fill}>
-          <Words size={15} weight={600} line={21}>{plan?.title ?? said.head}</Words>
+          <Words says={last} size={15} weight={600} line={21}>{plan?.title ?? said.head}</Words>
           {(plan ? plan.line : said.more) ? <Words size={13.5} line={19.5} tone="l2">{plan ? plan.line : said.more}</Words> : null}
           {said.repeat ? <Words size={13.5} line={19.5} tone="needs">{said.repeat}</Words> : null}
         </View>

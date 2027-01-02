@@ -127,6 +127,6 @@ const styles = StyleSheet.create({
   unseen: { position: "absolute", left: 0, bottom: 0, width: 1, height: 1, opacity: 0 },
   row: { position: "absolute", left: 0, right: 0, bottom: 0, height: ROW, flexDirection: "row", alignItems: "center", borderTopWidth: 1 },
   keys: { gap: 6, paddingHorizontal: 10, alignItems: "center" },
-  key: { minWidth: 42, height: 36, paddingHorizontal: 11, borderRadius: 10, alignItems: "center", justifyContent: "center" },
+  key: { minWidth: 42, minHeight: 36, paddingHorizontal: 11, borderRadius: 10, alignItems: "center", justifyContent: "center" },
   done: { height: ROW, paddingHorizontal: 14, justifyContent: "center" },
 });

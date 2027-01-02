@@ -57,7 +57,7 @@ function NotePage({ machine, title, read }: { machine: string; title: string; re
         <Words accessibilityRole="header" size={16} weight={600} numberOfLines={2} style={styles.whole}>{title}</Words>
       </View>
       {text !== null ? <Scroll contentContainerStyle={{ padding: 18, paddingBottom: bottom + 40 }}><Answer words={text} onOpen={go} /></Scroll>
-        : <View style={styles.none}>{wrong ? <><Words tone="l2">{wrong}</Words><Button small onPress={() => { setWrong(""); again(n + 1); }}>Try again</Button></> : <Arc size={22} color={c.l3} />}</View>}
+        : <View style={styles.none}>{wrong ? <><Words says tone="l2">{wrong}</Words><Button small onPress={() => { setWrong(""); again(n + 1); }}>Try again</Button></> : <Arc size={22} color={c.l3} label="Reading" />}</View>}
     </View>
   );
 }

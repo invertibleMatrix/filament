@@ -13,6 +13,7 @@ import { Tile } from "../look/Mark";
 import { soft } from "../look/colors";
 import { digits, Words } from "../look/Words";
 import { useMine } from "../machines/mine";
+import { useSays } from "../move/reader";
 import { SPRING, SURE } from "../move/settle";
 import { Press } from "../parts/Press";
 import { Scroll } from "../parts/Scroll";
@@ -80,18 +81,21 @@ function Card({ one: fed, count, next, viewOnly, does }: { one: Waits; count: st
   const name = useDesk((desk) => (agent ? desk.chats[`m:${one.machine}/thread:${agent}`]?.title || "A sub-agent" : ""));
   const { icon, tone, title } = headOf(one);
   const sub = subOf(one, name);
+  useSays([title, sub].filter(Boolean).join(". "));
   const body = { said: [title, sub], viewOnly, does };
   return (
     <View style={[styles.card, cardLook(one, c), { boxShadow: c.lift }]}>
       {isBlue(one) ? <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.tint, { backgroundColor: soft(c.blue, 0.07) }]} /> : null}
-      <Press onPress={writes ? Keyboard.dismiss : undefined} label={writes ? `${title} ${sub} Show it` : undefined} style={styles.head}>
-        <Tile icon={icon} tone={tone} size={30} />
-        <View style={styles.fill}>
-          <Words accessibilityRole={writes ? undefined : "header"} size={15} weight={600} line={20.5} numberOfLines={writes ? 1 : undefined}>{title}</Words>
-          {sub ? <Words size={13} tone="l2" line={18} numberOfLines={writes ? 1 : 2}>{sub}</Words> : null}
-        </View>
+      <View style={styles.head}>
+        <Press onPress={writes ? Keyboard.dismiss : undefined} label={writes ? `${title} ${sub} Show it` : undefined} style={styles.named}>
+          <Tile icon={icon} tone={tone} size={30} />
+          <View style={styles.fill}>
+            <Words accessibilityRole={writes ? undefined : "header"} size={15} weight={600} line={20.5} numberOfLines={writes ? 1 : undefined}>{title}</Words>
+            {sub ? <Words size={13} tone="l2" line={18} numberOfLines={writes ? 1 : 2}>{sub}</Words> : null}
+          </View>
+        </Press>
         {count ? <Press sinks slop={8} label={`${count}, show the next`} onPress={next} style={[styles.count, { backgroundColor: c.ctl }]}><Words size={12.5} weight={600} tone="l2" style={digits}>{count}</Words><Icon name="chevronRight" size={13} color={c.l3} /></Press> : null}
-      </Press>
+      </View>
       {writes ? null : (
         <Scroll testID="ask-dock-scroll" bounces={false} style={[styles.scroll, { maxHeight: height * MOST }]} contentContainerStyle={styles.inside}>
           {isOffer(one) ? <OfferBody key={rowOf(one)} offer={one} {...body} /> : <AskBody key={rowOf(one)} ask={one} rest={rest} {...body} />}
@@ -105,9 +109,10 @@ const styles = StyleSheet.create({
   stand: { transformOrigin: "50% 100%" },
   card: { marginHorizontal: 10, marginBottom: 8, paddingTop: 13, borderRadius: 22, borderWidth: 1 },
   tint: { borderRadius: 21 },
-  head: { flexDirection: "row", alignItems: "center", gap: 11, paddingHorizontal: 14, paddingBottom: 1, borderRadius: 14 },
+  head: { flexDirection: "row", alignItems: "center", gap: 11, paddingHorizontal: 14, paddingBottom: 1 },
+  named: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 11, borderRadius: 14 },
   fill: { flex: 1, minWidth: 0 },
-  count: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 2, height: 26, paddingLeft: 9, paddingRight: 5, borderRadius: 13 },
+  count: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 2, minHeight: 26, paddingLeft: 9, paddingRight: 5, borderRadius: 13 },
   scroll: { flexGrow: 0 },
   inside: { paddingHorizontal: 14, paddingBottom: 12 },
 });

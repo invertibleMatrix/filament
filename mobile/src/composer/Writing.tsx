@@ -170,7 +170,7 @@ export function Writing({ at, on, over, input, facts, live, stopping, hint, fres
         draft={text} ready={(!!text.trim() && (!plans || !!planWordsOf(draft)?.trim())) || files.length > 0} reads={reads}
         over={
           <>
-            {asks ? <Words accessibilityLiveRegion="polite" size={13} line={18} tone="l2" style={styles.asks}>{askedSays(asks)}</Words> : null}
+            {asks ? <Words says size={13} line={18} tone="l2" style={styles.asks}>{askedSays(asks)}</Words> : null}
             <Attached files={files} reads={reads} onOut={busy ? undefined : (id) => box.attach(at, box.files(at).filter((one) => one.id !== id))} />
           </>
         }

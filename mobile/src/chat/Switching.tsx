@@ -37,7 +37,7 @@ function Its({ sw, told }: { sw: SwitchState; told: boolean }) {
   const [going, setGoing] = useState(false);
   const { line, card } = switchNow(sw, kept, { told }) ?? {};
   const { said, failed } = useAsked(card?.weighs ? behind.weights(sw.pending!.id) : null);
-  if (line) return <View style={styles.line}><Icon name="arrowRightLeft" size={15} color={c.l3} /><Words accessibilityLiveRegion="polite" size={13.5} line={20} tone="l2" style={styles.fill}>{line}</Words></View>;
+  if (line) return <View style={styles.line}><Icon name="arrowRightLeft" size={15} color={c.l3} /><Words says size={13.5} line={20} tone="l2" style={styles.fill}>{line}</Words></View>;
   if (!card) return null;
   const weights = said ?? null;
   const weighed = said !== undefined || failed;

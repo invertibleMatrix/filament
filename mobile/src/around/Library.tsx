@@ -40,7 +40,7 @@ function Held({ id, machine, named }: { id: LibraryId; machine: Machine; named: 
   return (
     <View>
       {named ? <Words accessibilityRole="header" size={20} weight={700} line={26} style={{ paddingTop: 20, paddingHorizontal: 6 }}>{machine.name}</Words> : null}
-      {lacks ? <View accessibilityLiveRegion="polite"><Note>{lacks}</Note></View> : null}
+      {lacks ? <Note says>{lacks}</Note> : null}
       {groups?.map((group) => <Some key={group.name} machine={machine.id} {...group} />)}
       {groups && !groups.length ? <Note>{WORDS[id].none}</Note> : null}
     </View>

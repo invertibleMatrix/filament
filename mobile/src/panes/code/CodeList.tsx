@@ -6,6 +6,7 @@ import { ScrollView } from "react-native-gesture-handler";
 import { type Colors, soft } from "../../look/colors";
 import { useColors } from "../../look/Look";
 import { Words } from "../../look/Words";
+import { lineSays } from "../../chat/parts";
 import type { Ink } from "./ink";
 import type { Row } from "./lines";
 
@@ -23,7 +24,7 @@ const One = memo(function One({ row, gutter, signs }: { row: Row; gutter: number
   const tint = sign === "+" ? c.green : sign === "-" ? c.red : "";
   const plain = sign === "@" ? "l3" : "l1";
   return (
-    <View style={[styles.line, tint ? { backgroundColor: soft(tint, 0.13) } : sign === "@" ? { backgroundColor: c.code } : null]}>
+    <View accessible accessibilityLabel={lineSays(signs ? sign : "", pieces.map(({ text }) => text).join(""))} style={[styles.line, tint ? { backgroundColor: soft(tint, 0.13) } : sign === "@" ? { backgroundColor: c.code } : null]}>
       <Words code size={SIZE - 1.5} line={LINE} tone="l3" maxFontSizeMultiplier={LARGEST} accessible={false} style={[styles.no, { width: gutter }]}>{no ?? ""}</Words>
       {signs ? <Words code size={SIZE} line={LINE} color={tint || undefined} maxFontSizeMultiplier={LARGEST} style={styles.sign}>{tint ? (sign === "-" ? "−" : "+") : " "}</Words> : null}
       <Words code size={SIZE} line={LINE} tone={plain} numberOfLines={1} ellipsizeMode="clip" maxFontSizeMultiplier={LARGEST}>

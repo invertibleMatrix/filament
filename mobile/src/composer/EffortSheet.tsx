@@ -150,7 +150,7 @@ function stripes(hue: string) {
 const styles = StyleSheet.create({
   part: { marginBottom: 14 },
   meter: { flexDirection: "row", gap: 3, padding: 5, borderRadius: 18 },
-  level: { flex: 1, minWidth: 0, height: 92, borderRadius: 14, borderWidth: 1.5, borderColor: "transparent", alignItems: "center", justifyContent: "flex-end", gap: 9, paddingBottom: 10 },
+  level: { flex: 1, minWidth: 0, minHeight: 92, borderRadius: 14, borderWidth: 1.5, borderColor: "transparent", alignItems: "center", justifyContent: "flex-end", gap: 9, paddingBottom: 10 },
   step: { width: 26, borderRadius: 7, overflow: "hidden", alignItems: "center", paddingTop: 3 },
   own: { marginBottom: 8 },
   foot: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 6 },

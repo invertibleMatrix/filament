@@ -98,7 +98,7 @@ export function Inbox({ onOpen }: { onOpen: (chat: string) => void }) {
           <LayoutAnimationConfig skipEntering>
             <Words accessibilityRole="header" size={31} weight={700} line={36} style={styles.title}>Inbox</Words>
             {said.length ? (
-              <Words size={16} tone="l2" line={24} style={styles.lede} accessibilityLiveRegion="polite">
+              <Words size={16} tone="l2" line={24} style={styles.lede} says>
                 {said.map(({ words, strong, needs }, i) => (strong ? <Words key={i} size={16} weight={600} tone={needs ? "needs" : "l1"}>{words}</Words> : words))}
               </Words>
             ) : null}
@@ -125,7 +125,7 @@ export function Inbox({ onOpen }: { onOpen: (chat: string) => void }) {
       {fresh.cards || fresh.done ? (
         <Animated.View entering={COMES} exiting={GOES} pointerEvents="box-none" style={[styles.fresh, { top: top + TOP_ROOM + 6 }]}>
           <Press sinks testID="fresh" onPress={up} style={[styles.pill, { backgroundColor: c.raised, borderColor: c.hair2, boxShadow: c.lift }]}>
-            <Words size={14} weight={600} tone={fresh.cards ? "needs" : "l1"}>{fresh.cards ? `${fresh.cards} more ${fresh.cards === 1 ? "needs" : "need"} you` : `${fresh.done} more finished`}</Words>
+            <Words says size={14} weight={600} tone={fresh.cards ? "needs" : "l1"}>{fresh.cards ? `${fresh.cards} more ${fresh.cards === 1 ? "needs" : "need"} you` : `${fresh.done} more finished`}</Words>
           </Press>
         </Animated.View>
       ) : null}
@@ -142,5 +142,5 @@ const styles = StyleSheet.create({
   caps: { letterSpacing: 0.7, textTransform: "uppercase" },
   clear: { marginLeft: "auto", paddingHorizontal: 10, paddingVertical: 8, borderRadius: 10 },
   fresh: { position: "absolute", left: 0, right: 0, alignItems: "center" },
-  pill: { height: 38, paddingHorizontal: 16, borderRadius: 19, borderWidth: 1, justifyContent: "center" },
+  pill: { minHeight: 38, paddingHorizontal: 16, borderRadius: 19, borderWidth: 1, justifyContent: "center" },
 });

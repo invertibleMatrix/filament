@@ -39,9 +39,9 @@ export function Question({ icon, title, words, note, children }: { icon: IconNam
     <View testID="question" style={[styles.question, asks(c)]}>
       <View style={styles.head}>
         <Tile icon={icon} tone="blue" size={30} />
-        <Words accessibilityRole="header" size={15} weight={600} line={20.5} style={styles.fill}>{title}</Words>
+        <Words says accessibilityRole="header" size={15} weight={600} line={20.5} style={styles.fill}>{title}</Words>
       </View>
-      {note ? <View accessibilityLiveRegion="polite"><Small warns>{note}</Small></View> : null}
+      {note ? <Small warns says>{note}</Small> : null}
       {words ? <Small>{words}</Small> : null}
       {children}
     </View>
@@ -49,7 +49,7 @@ export function Question({ icon, title, words, note, children }: { icon: IconNam
 }
 
 export const Buttons = ({ children }: { children: ReactNode }) => <View style={styles.buttons}>{children}</View>;
-export const Small = ({ children, warns }: { children: ReactNode; warns?: boolean }) => <Words size={13} tone={warns ? "needs" : "l2"} line={18.5} style={styles.small}>{children}</Words>;
+export const Small = ({ children, warns, says }: { children: ReactNode; warns?: boolean; /** It is news. */ says?: boolean }) => <Words says={says} size={13} tone={warns ? "needs" : "l2"} line={18.5} style={styles.small}>{children}</Words>;
 
 /** A command, an address, a rule: as it is written. `cut`: its first lines. */
 export function Exact({ words, lead, cut }: { words: string; lead?: string; cut?: boolean }) {

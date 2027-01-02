@@ -45,14 +45,14 @@ export function Scan({ onRead, busy, hint }: { onRead: (text: string) => void; b
       ) : busy ? (
         <Over dim>
           <Arc size={34} width={3} color="#fff" />
-          <Words weight={600} color="#fff">{busy}</Words>
+          <Words says weight={600} color="#fff">{busy}</Words>
         </Over>
       ) : (
         <View pointerEvents="none" style={styles.finder}>
           {(["0deg", "90deg", "180deg", "270deg"] as const).map((rotate) => <View key={rotate} style={[StyleSheet.absoluteFill, { transform: [{ rotate }] }]}><View style={styles.corner} /></View>)}
         </View>
       )}
-      {hint && !busy ? <View pointerEvents="none" accessibilityLiveRegion="polite" style={styles.hint}><Words size={14} line={19} weight={600} color="#fff" style={styles.middle}>{hint}</Words></View> : null}
+      {hint && !busy ? <View pointerEvents="none" style={styles.hint}><Words says size={14} line={19} weight={600} color="#fff" style={styles.middle}>{hint}</Words></View> : null}
       {/* The phone draws the camera on a surface of its own, which no rounded corner cuts: they are painted over it. */}
       <View pointerEvents="none" style={[styles.corners, { borderColor: c.sheet }]} />
     </View>

@@ -77,5 +77,5 @@ export function WordsSheet({ of, title, sub, label, hint = label, yes, onSay, wa
 const styles = StyleSheet.create({
   gap: { height: 8 },
   words: { minHeight: 96, maxHeight: 190, paddingVertical: 12, paddingHorizontal: 13, fontSize: 16, lineHeight: 23, textAlignVertical: "top" },
-  line: { height: 52, paddingHorizontal: 13, fontSize: 16.5 },
+  line: { minHeight: 52, paddingHorizontal: 13, fontSize: 16.5 },
 });

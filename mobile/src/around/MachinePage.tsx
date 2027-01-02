@@ -47,7 +47,7 @@ function useOf(machine: Machine, path: string): [any, ReactNode, Said] {
   const [said = UNSAID] = useSaid([machine.id], path);
   const away = useStanding(machine).state !== "live";
   const why = saidWords(said, { name: machine.name, away });
-  return [said.shut ? undefined : said.body, why ? <View key="why" accessibilityLiveRegion="polite"><Note>{why}</Note></View> : null, said];
+  return [said.shut ? undefined : said.body, why ? <Note key="why" says>{why}</Note> : null, said];
 }
 const COMPUTER = "on the computer.";
 
@@ -220,7 +220,7 @@ function Context({ machine }: { machine: Machine }) {
         return (
           <View key={path} style={{ gap: 7 }}>
             <Label>{title}</Label>
-            <View pointerEvents={set ? "auto" : "none"}><Segments label={title} options={[{ id: "ask", label: yes }, { id: "go", label: no }]} value={asks ? "ask" : "go"} onPick={(id) => { if ((id === "ask") !== asks) set?.(path, id === "ask" ? ask : goes); }} /></View>
+            <View pointerEvents={set ? "auto" : "none"}><Segments label={title} options={[{ id: "ask", label: yes, disabled: !set }, { id: "go", label: no, disabled: !set }]} value={asks ? "ask" : "go"} onPick={(id) => { if ((id === "ask") !== asks) set?.(path, id === "ask" ? ask : goes); }} /></View>
             <Note>{sub}</Note>
           </View>
         );

@@ -10,7 +10,7 @@ import { Icon } from "../look/Icon";
 import { digits, Words } from "../look/Words";
 import { useBack } from "../move/back";
 import { Under } from "../move/covered";
-import { Front } from "../move/reader";
+import { Front, useReader } from "../move/reader";
 import { dragged, isFlat, restsOn, SLOP, SPRING } from "../move/settle";
 import { Press } from "../parts/Press";
 import { GONE, type Behind } from "./behind";
@@ -54,6 +54,7 @@ const FADE = { duration: 170 };
 function Viewer({ behind, pictures, at: first, onGone }: Seen & { onGone: () => void }) {
   const { width, height } = useWindowDimensions();
   const { top, bottom } = useSafeAreaInsets();
+  const reads = useReader();
   const last = pictures.length - 1;
   const [here, setHere] = useState(first);
   const at = useSharedValue(first);
@@ -138,6 +139,8 @@ function Viewer({ behind, pictures, at: first, onGone }: Seen & { onGone: () => 
   const gesture = useSimultaneousGestures(pan, pinch, twice);
   const ground = useAnimatedStyle(() => ({ opacity: shown.value }));
   const alt = pictures[here]?.alt;
+  const beside = (to: number, label: string, icon: "chevronLeft" | "chevronRight") =>
+    to < 0 || to > last ? null : <Press sinks label={label} onPress={() => { rest(); at.value = withSpring(to, SPRING); setHere(to); }} lit="rgba(255,255,255,0.18)" style={styles.close}><Icon name={icon} size={20} color="#fff" /></Press>;
   return (
     <View style={StyleSheet.absoluteFill} accessibilityViewIsModal onAccessibilityEscape={leave} testID="viewer">
       <Animated.View style={[StyleSheet.absoluteFill, styles.ground, ground]} />
@@ -151,7 +154,8 @@ function Viewer({ behind, pictures, at: first, onGone }: Seen & { onGone: () => 
       <Animated.View pointerEvents="box-none" style={[styles.head, { paddingTop: top + 6 }, ground]}>
         <Front here><Press sinks label="Close" onPress={leave} lit="rgba(255,255,255,0.18)" style={styles.close}><Icon name="x" size={20} color="#fff" /></Press></Front>
         {last ? <Words size={14.5} weight={600} color="#fff" style={digits}>{`${here + 1} of ${pictures.length}`}</Words> : null}
-        <View style={styles.close} />
+        {/* A swipe turns them, which a screen reader keeps for itself. */}
+        {reads && last ? <View style={styles.ways}>{beside(here - 1, "The picture before", "chevronLeft")}{beside(here + 1, "The next picture", "chevronRight")}</View> : <View style={styles.close} />}
       </Animated.View>
       {alt ? <Animated.View pointerEvents="none" style={[styles.foot, { paddingBottom: bottom + 18 }, ground]}><Words size={13.5} line={19} color="rgba(255,255,255,0.78)" numberOfLines={3} style={styles.alt}>{alt}</Words></Animated.View> : null}
     </View>
@@ -170,7 +174,7 @@ function Page({ i, at, width, here, near, x, y, shown, children }: {
 
 function Whole({ behind, picture }: { behind: Behind; picture: Picture }) {
   const { said, failed, again } = useAskedOf(behind, behind.picture(picture));
-  if (said?.uri) return <Image source={{ uri: said.uri }} accessibilityLabel={picture.alt || "Picture"} accessibilityIgnoresInvertColors resizeMode="contain" style={StyleSheet.absoluteFill} />;
+  if (said?.uri) return <Image source={{ uri: said.uri }} alt={picture.alt || "Picture"} accessibilityIgnoresInvertColors resizeMode="contain" style={StyleSheet.absoluteFill} />;
   return (
     <View style={styles.none}>
       <Words color="rgba(255,255,255,0.7)">{said?.why || (failed ? "It could not be read." : "Reading the picture…")}</Words>
@@ -183,6 +187,7 @@ const styles = StyleSheet.create({
   ground: { backgroundColor: "#000" },
   head: { position: "absolute", left: 0, right: 0, top: 0, paddingHorizontal: 10, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   close: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
+  ways: { flexDirection: "row" },
   foot: { position: "absolute", left: 0, right: 0, bottom: 0, paddingHorizontal: 22 },
   alt: { textAlign: "center" },
   none: { flex: 1, alignItems: "center", justifyContent: "center", gap: 6 },

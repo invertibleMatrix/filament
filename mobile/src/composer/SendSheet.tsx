@@ -29,7 +29,7 @@ export function SendSheet({ at, onSend, onStop }: { at: Place; onSend: (row: Row
   };
   return (
     <Sheet title="How to send it">
-      {run === undefined ? <View style={styles.asks}><Arc size={20} color={c.l3} /></View> : (
+      {run === undefined ? <View style={styles.asks}><Arc size={20} color={c.l3} label="Reading" /></View> : (
         <SheetScroll>
           <Well>
             {waysOf(run).map(({ row, icon, tone, title, about }, i) => (

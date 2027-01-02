@@ -29,6 +29,25 @@ function hear(onChange: () => void) {
 /** Whether a screen reader reads the screen to the person. */
 export const useReader = () => useSyncExternalStore(hear, () => reads);
 
+/** Read out now, after what is being read. */
+export function say(words: string) {
+  AccessibilityInfo.announceForAccessibilityWithOptions(words, { queue: true });
+}
+/** What comes quickly one after another is read once it rests. */
+const RESTS = 350;
+/** Read out as it comes and as it changes, wherever the reader is: a live region is Android's alone. `from`: it is known as it opens, and only what it becomes is news. */
+export function useSays(words: string, from?: "then") {
+  const last = useRef(from ? words : "");
+  useEffect(() => {
+    if (words === last.current) return;
+    const timer = setTimeout(() => {
+      last.current = words;
+      if (words && reads) say(words);
+    }, RESTS);
+    return () => clearTimeout(timer);
+  }, [words]);
+}
+
 /** To one of them, soon. What comes in goes before what something else left, where one press does both. */
 function goTo(find: () => HostInstance | null | undefined, comesIn: boolean) {
   if (!reads || (asked?.in && !comesIn)) return;
@@ -66,11 +85,12 @@ function useLayer(passing: boolean) {
 
 /**
  * A page, a sheet or a menu. `again`: it gets in front as what lay over it goes, so it is read on from where it was.
- * `passing`: a menu, whose own rows are no place to come back to.
+ * `passing`: a menu, whose own rows are no place to come back to. `name`: with another one it is another step of it, read anew.
  */
-export function Front({ here, again = false, passing = false, children }: { here: boolean; again?: boolean; passing?: boolean; children: ReactNode }) {
+export function Front({ here, again = false, passing = false, name, children }: { here: boolean; again?: boolean; passing?: boolean; name?: string; children: ReactNode }) {
   const { layer, has, first } = useLayer(passing);
   const was = useRef(false);
+  const named = useRef(name);
   const left = useRef<HostInstance | null>(null);
   useEffect(listen, []);
   useEffect(() => {
@@ -79,6 +99,11 @@ export function Front({ here, again = false, passing = false, children }: { here
     if (!here) left.current = has(pressed) ? pressed : null;
     else goTo(() => (again && has(left.current) ? left.current : first()), true);
   }, [here, again, has, first]);
+  useEffect(() => {
+    if (name === named.current) return;
+    named.current = name;
+    if (was.current) goTo(first, true);
+  }, [name, first]);
   return <Current value={layer}>{children}</Current>;
 }
 

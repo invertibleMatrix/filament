@@ -49,7 +49,7 @@ export function OfferBody({ offer, said, where, viewOnly, does, onOpen }: BodyPr
       <>
         <Tasks all={held.launches.map((launch) => ({ id: String(launch.n), name: launch.description, sub: heldLaunchSub(launch) }))} />
         {where}
-        {held.paused || (left != null && left > -GRACE_MS) ? <View accessibilityRole="timer"><Words size={13} tone={warns ? "needs" : "l2"} line={18.5} style={[digits, styles.clock]}>{heldClockWords(held, left ?? 0)}</Words></View> : null}
+        {held.paused || (left != null && left > -GRACE_MS) ? <View accessible accessibilityRole="timer"><Words size={13} tone={warns ? "needs" : "l2"} line={18.5} style={[digits, styles.clock]}>{heldClockWords(held, left ?? 0)}</Words></View> : null}
         {foot ?? (
           <Buttons>
             <Button onPress={answer("decline")}>{held.launches.length > 1 ? "One at a time" : "Keep it with the agent"}</Button>
@@ -68,7 +68,7 @@ export function OfferBody({ offer, said, where, viewOnly, does, onOpen }: BodyPr
         <Tasks all={side.tasks.map(({ id, name, writes }) => ({ id, name, sub: writes.length ? `writes ${writesWords(writes)}` : "reads only" }))} />
         {where}
         <Small warns={!side.model}>{side.model ? `On ${prettyModel(side.model)}, your agent's model. Each result comes to your agent as a report, and your agent applies it.` : NO_MODEL_WORDS}</Small>
-        {clock ? <View accessibilityRole="timer"><Words size={13} tone={side.onTimeout === "accept" ? "l2" : "needs"} line={18.5} style={[digits, styles.clock]}>{clock}</Words></View> : null}
+        {clock ? <View accessible accessibilityRole="timer"><Words size={13} tone={side.onTimeout === "accept" ? "l2" : "needs"} line={18.5} style={[digits, styles.clock]}>{clock}</Words></View> : null}
         {foot ?? (
           <Buttons>
             <Button onPress={answer("decline")}>Ignore</Button>

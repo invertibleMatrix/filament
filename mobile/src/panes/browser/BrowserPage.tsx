@@ -18,6 +18,7 @@ import type { IconName } from "../../look/shapes";
 import { digits, face, Words } from "../../look/Words";
 import { useMine } from "../../machines/mine";
 import { useDeep } from "../../move/Deep";
+import { say } from "../../move/reader";
 import { Button, Round } from "../../parts/Button";
 import { doneTap, pickTap } from "../../parts/feel";
 import { Item, Line, Well } from "../../parts/Group";
@@ -135,11 +136,11 @@ function Shown({ browser, place, title, working, maker }: { browser: Browser; pl
         </View>
         {browser.viewOnly ? null : <Round ref={more} icon="ellipsis" label="More" onPress={() => menu.open({ at: rectOf(more.current), body: <MenuItems items={items()} /> })} />}
       </View>
-      {now.why && st ? <View style={[styles.band, { backgroundColor: c.fill }]} accessibilityLiveRegion="polite"><Words size={13} tone="l2" numberOfLines={2}>{now.why}</Words></View> : null}
+      {now.why && st ? <View style={[styles.band, { backgroundColor: c.fill }]}><Words says size={13} tone="l2" numberOfLines={2}>{now.why}</Words></View> : null}
       <Screen browser={browser} covered={covered} onRoom={setRoom} label={tab ? `The page ${tab.title || shortOf(url)}, live` : "No page"}>
         {words || !live ? (
-          <View style={[styles.over, { backgroundColor: c.bar }]} accessibilityLiveRegion="polite">
-            {words ? <Words tone="l2" line={22} style={styles.middle}>{words}</Words> : <><Arc size={22} color={c.l3} /><Words size={14} tone="l3">{st ? "The page is coming…" : "Reading the chat's browser…"}</Words></>}
+          <View style={[styles.over, { backgroundColor: c.bar }]}>
+            {words ? <Words says tone="l2" line={22} style={styles.middle}>{words}</Words> : <><Arc size={22} color={c.l3} /><Words says size={14} tone="l3">{st ? "The page is coming…" : "Reading the chat's browser…"}</Words></>}
             {acting && !tab ? <Button small icon="plus" onPress={() => setTo("")}>Go to an address</Button> : null}
           </View>
         ) : null}
@@ -170,6 +171,7 @@ function Own({ who, busy, taken, driven, kept, maker, onTake, onGive }: { who: s
   useEffect(() => {
     if (!kept) return;
     pickTap();
+    say("The agent is using this page. Take over to press it");
     shift.value = withSequence(withTiming(-7, { duration: 55 }), withTiming(6, { duration: 75 }), withTiming(0, { duration: 90 }));
   }, [kept, shift]);
   const moves = useAnimatedStyle(() => ({ transform: [{ translateX: shift.value }] }));
@@ -178,7 +180,7 @@ function Own({ who, busy, taken, driven, kept, maker, onTake, onGive }: { who: s
     <Animated.View testID="browser-own" style={[styles.own, moves]}>
       {taken ? <Icon name="hand" size={17} color="#fff" /> : <Mark maker={maker} size={19} running color="#fff" />}
       <View style={styles.fill}>
-        <Words size={14} weight={600} color="#fff" numberOfLines={1}>{taken ? "You have this page" : `${who} is using this page`}</Words>
+        <Words says size={14} weight={600} color="#fff" numberOfLines={1}>{taken ? "You have this page" : `${who} is using this page`}</Words>
         {busy || taken ? <Words size={12.5} color="rgba(255,255,255,0.7)" numberOfLines={1}>{taken ? "The agent waits until you give it back" : busy}</Words> : null}
       </View>
       <Press sinks onPress={taken ? onGive : onTake} lit="rgba(255,255,255,0.14)" style={styles.take}><Words size={13.5} weight={600} color="#fff">{taken ? "Give back" : "Take over"}</Words></Press>
@@ -253,9 +255,9 @@ function Tabs({ browser, onDo }: { browser: Browser; onDo: (what: { act: string 
 const styles = StyleSheet.create({
   whole: { flex: 1 },
   head: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingBottom: 8, borderBottomWidth: 1 },
-  at: { flex: 1, minWidth: 0, height: 42, borderRadius: 21, flexDirection: "row", alignItems: "center", overflow: "hidden" },
-  address: { flex: 1, minWidth: 0, height: 42, flexDirection: "row", alignItems: "center", gap: 8, paddingLeft: 14, paddingRight: 6 },
-  write: { flex: 1, height: 42, paddingHorizontal: 15, paddingVertical: 0, fontSize: 15 },
+  at: { flex: 1, minWidth: 0, minHeight: 42, borderRadius: 21, flexDirection: "row", alignItems: "center", overflow: "hidden" },
+  address: { flex: 1, minWidth: 0, minHeight: 42, flexDirection: "row", alignItems: "center", gap: 8, paddingLeft: 14, paddingRight: 6 },
+  write: { flex: 1, minHeight: 42, paddingHorizontal: 15, paddingVertical: 0, fontSize: 15 },
   reload: { width: 42, height: 42, borderRadius: 21, alignItems: "center", justifyContent: "center" },
   fill: { flex: 1, minWidth: 0 },
   band: { paddingHorizontal: 16, paddingVertical: 7 },
@@ -263,9 +265,9 @@ const styles = StyleSheet.create({
   middle: { textAlign: "center" },
   fits: { position: "absolute", left: 0, right: 0, bottom: 84, alignItems: "center" },
   own: { position: "absolute", left: 10, right: 10, bottom: 10, minHeight: 50, flexDirection: "row", alignItems: "center", gap: 10, paddingLeft: 15, paddingRight: 7, paddingVertical: 7, borderRadius: 25, backgroundColor: "rgba(28,28,32,0.94)", borderWidth: 1, borderColor: "rgba(255,255,255,0.12)" },
-  take: { height: 36, paddingHorizontal: 14, borderRadius: 18, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(255,255,255,0.18)" },
+  take: { minHeight: 36, paddingHorizontal: 14, borderRadius: 18, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(255,255,255,0.18)" },
   foot: { flexDirection: "row", justifyContent: "space-around", paddingTop: 5, paddingHorizontal: 8, borderTopWidth: 1 },
-  key: { minWidth: 54, height: 44, borderRadius: 14, flexDirection: "row", gap: 5, alignItems: "center", justifyContent: "center" },
+  key: { minWidth: 54, minHeight: 44, borderRadius: 14, flexDirection: "row", gap: 5, alignItems: "center", justifyContent: "center" },
   faint: { opacity: 0.35 },
   sizes: { flexDirection: "row", gap: 10, marginTop: 12 },
   tab: { flexDirection: "row", alignItems: "center" },

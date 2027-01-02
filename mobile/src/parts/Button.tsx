@@ -70,8 +70,8 @@ const styles = StyleSheet.create({
   },
   corner: { position: "absolute", top: -3, right: -3 },
   count: { minWidth: 18, minHeight: 18, paddingHorizontal: 5, borderRadius: 9, alignItems: "center", justifyContent: "center" },
-  button: { height: 42, paddingHorizontal: 16, borderRadius: 21, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7 },
-  small: { height: 34, paddingHorizontal: 13 },
+  button: { minHeight: 42, paddingHorizontal: 16, borderRadius: 21, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7 },
+  small: { minHeight: 34, paddingHorizontal: 13 },
   square: { width: 42, paddingHorizontal: 0 },
   grow: { flex: 1 },
 });

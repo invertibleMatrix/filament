@@ -231,7 +231,7 @@ function Group({ g, open, onPress }: { g: LookedAt; open: boolean; onPress: () =
 
 const styles = StyleSheet.create({
   line: { flexDirection: "row", gap: 7, marginHorizontal: 10, marginBottom: 8 },
-  chip: { flexDirection: "row", alignItems: "center", gap: 6, height: 34, paddingHorizontal: 12, borderRadius: 17, borderWidth: 1 },
+  chip: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 34, paddingHorizontal: 12, borderRadius: 17, borderWidth: 1 },
   new: { width: 7, height: 7, borderRadius: 4 },
   stack: { flexDirection: "row", paddingLeft: 7 },
   thumb: { width: 22, height: 22, marginLeft: -7, borderRadius: 7, borderWidth: 1.5, overflow: "hidden" },
@@ -243,6 +243,6 @@ const styles = StyleSheet.create({
   named: { flexDirection: "row", alignItems: "center", gap: 7 },
   cuts: { flexShrink: 1, minWidth: 0 },
   off: { width: 44, height: 44, borderRadius: 14, alignItems: "center", justifyContent: "center" },
-  back: { height: 44, paddingHorizontal: 13, borderRadius: 14, justifyContent: "center" },
+  back: { minHeight: 44, paddingHorizontal: 13, borderRadius: 14, justifyContent: "center" },
   pictures: { gap: 7, paddingHorizontal: 13, paddingBottom: 12 },
 });

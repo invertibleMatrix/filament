@@ -54,7 +54,7 @@ function Held({ title, end, waits, children }: { title: string; end?: React.Reac
     </View>
   );
 }
-const Note = ({ children, warns }: { children: string; warns?: boolean }) => <Words size={13.5} line={19.5} tone={warns ? "needs" : "l2"}>{children}</Words>;
+const Note = ({ children, warns, says }: { children: string; warns?: boolean; says?: boolean }) => <Words says={says} size={13.5} line={19.5} tone={warns ? "needs" : "l2"}>{children}</Words>;
 const stayed = ({ work: w, machine }: any) => (w.left?.length ? <Note>{leftNote(w.left, machine?.name || null, w.leftMore)}</Note> : null);
 
 /** Nothing of it waits: it went in, or there was nothing. */
@@ -78,7 +78,7 @@ function Settled({ chat, row }: { chat: OpenAgent; row: any }) {
     <Held title="Changes in its copy">
       <Note>{last ? resultLine({ at: last.at, by: last.by, reason: last.reason || null, files: last.files, came: last.came || null, hand: !!last.hand }, messageTimeLabel) : w.applied ? "Its changes were applied to the session's folder." : nothingWords({ there: !!w.there, machine: row.machine?.name || null, left: w.left || null })}</Note>
       {stayed(row)}
-      {wrong ? <Note warns>{wrong}</Note> : null}
+      {wrong ? <Note says warns>{wrong}</Note> : null}
       {last?.undo && !viewOnly ? <View style={styles.does}><Button small disabled={busy} onPress={undo}>{busy ? "Undoing…" : "Undo"}</Button></View> : null}
     </Held>
   );
@@ -157,8 +157,8 @@ function Waits({ chat, row }: { chat: OpenAgent; row: any }) {
       waits title="Changes in its copy"
       end={<Words size={13} weight={600} style={digits}><Words size={13} weight={600} color={c.green}>{`+${w.added}`}</Words>{" "}<Words size={13} weight={600} color={c.red}>{`−${w.removed}`}</Words></Words>}
     >
-      <View accessibilityLiveRegion="polite"><Note warns={!!wrong || !!trial?.conflicts.length}>{wrong || (trial ? effectLine({ folder: trial.repo || trial.folder || "your folder", came: trial.came, conflicts: trial.conflicts }) : "Checking what Apply would do…")}</Note></View>
-      {refused ? <Note warns>{refused}</Note> : null}
+      <Note says warns={!!wrong || !!trial?.conflicts.length}>{wrong || (trial ? effectLine({ folder: trial.repo || trial.folder || "your folder", came: trial.came, conflicts: trial.conflicts }) : "Checking what Apply would do…")}</Note>
+      {refused ? <Note says warns>{refused}</Note> : null}
       {overlaps.map((one) => <Overlap key={one.path} one={one} choice={choices[one.path]} off={viewOnly || !!busy} onPick={(choice) => pick(one.path, choice)} />)}
       <View>{w.files.map((file: any) => <File key={file.path} chat={chat} file={file} />)}</View>
       {w.pending > w.files.length ? <Note>{`… and ${w.pending - w.files.length} more`}</Note> : null}

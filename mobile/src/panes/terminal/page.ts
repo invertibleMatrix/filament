@@ -68,7 +68,7 @@ const HOLD_MS = 450;
 const SCRIPT = `(function(){${EARS}
 var box=document.getElementById("box"),pick=document.getElementById("pick"),letters=${LETTERS.first},mine=false,theirs=null,sent="",mute=0,modes="",ends=false;
 function say(m){ears.postMessage(JSON.stringify(m))}
-var term=new Terminal({fontFamily:"ui-monospace, Menlo, monospace",fontSize:letters,scrollback:4000,theme:LOOK,cursorBlink:false,cursorInactiveStyle:"block"});
+var term=new Terminal({fontFamily:"ui-monospace, Menlo, monospace",fontSize:letters,scrollback:4000,theme:LOOK,screenReaderMode:READS,cursorBlink:false,cursorInactiveStyle:"block"});
 term.open(box);
 // The phone's own keyboard is over the page: nothing in here may call up the web view's.
 term.textarea.disabled=true;
@@ -167,7 +167,7 @@ lay();say({up:true});
 /** The engine's code never ends the script it stands in. */
 const inside = (code: string) => code.replace(/<\/(script|style)/gi, "<\\/$1");
 export type Engine = { code: string; style: string };
-export function pageOf({ code, style }: Engine, dark: boolean): Page {
+export function pageOf({ code, style }: Engine, dark: boolean, reads = false): Page {
   const look = lookOf(dark);
   return {
     from: "", own: "", inside: "",
@@ -176,7 +176,7 @@ export function pageOf({ code, style }: Engine, dark: boolean): Page {
 html,body{margin:0;height:100%;overflow:hidden;background:${look.background};color:${look.foreground};-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-text-size-adjust:none}
 #box{position:absolute;inset:0 6px;overflow:hidden;touch-action:none}.xterm-viewport{overflow:hidden!important;background:transparent!important}.xterm-helper-textarea{display:none}
 #pick{display:none;position:absolute;inset:0;margin:0;padding:8px 10px 24px;overflow:auto;-webkit-overflow-scrolling:touch;background:inherit;font:${LETTERS.first}px/1.35 ui-monospace,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere;-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}</style></head>
-<body><div id="box"></div><pre id="pick"></pre><script>${inside(code)}</script><script>var LOOK=${JSON.stringify(look)};${SCRIPT}</script></body></html>`,
+<body><div id="box"></div><pre id="pick"></pre><script>${inside(code)}</script><script>var LOOK=${JSON.stringify(look)},READS=${reads};${SCRIPT}</script></body></html>`,
   };
 }
 

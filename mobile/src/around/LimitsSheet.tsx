@@ -71,7 +71,7 @@ export function LimitsSheet() {
         {shown.length ? <Well>{shown.map(row)}</Well> : null}
         {quiet.length ? <>{shown.length ? <Label>Plans that show no limit</Label> : null}<Well>{quiet.map(row)}</Well></> : null}
         {plans.length || lacks.length ? null : <Note>No coding agent is connected yet. Settings › Coding agents on the computer connects one.</Note>}
-        <View accessibilityLiveRegion="polite">{lacks.map((words) => <Note key={words}>{words}</Note>)}</View>
+        {lacks.map((words) => <Note says key={words}>{words}</Note>)}
         {spends.length ? <Spending all={spends} machines={machines} named /> : null}
       </SheetScroll>
     </Sheet>

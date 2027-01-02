@@ -69,7 +69,7 @@ function Writes({ chat, row }: { chat: OpenAgent; row: any }) {
     <View style={styles.all}>
       {failed ? (
         <View style={[styles.failed, { backgroundColor: c.panel, borderColor: c.hair }]}>
-          <Words size={14} line={19} tone="l2" style={styles.fill}>{row.status === "aborted" ? "It was cut off before it answered." : "It failed before it answered."}</Words>
+          <Words says size={14} line={19} tone="l2" style={styles.fill}>{row.status === "aborted" ? "It was cut off before it answered." : "It failed before it answered."}</Words>
           <Button small icon="rotateCcw" disabled={!!busy} onPress={() => void does("retry", () => acts.retryAgent(chat.place, chat.agent))}>{busy === "retry" ? "Asking…" : "Retry"}</Button>
         </View>
       ) : null}

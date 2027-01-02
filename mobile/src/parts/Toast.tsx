@@ -1,10 +1,11 @@
 // A line over the dock that says what was just done, for a moment, with its Undo where there is one.
 import { createContext, use, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { AccessibilityInfo, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "../look/Look";
 import { Words } from "../look/Words";
+import { say as aloud, useReader } from "../move/reader";
 import { SPRING } from "../move/settle";
 import { Press } from "./Press";
 
@@ -29,6 +30,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const [here, setHere] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const at = useSharedValue(0);
+  const reads = useReader();
   const move = useCallback((on: boolean) => {
     setHere(on);
     at.value = on ? withSpring(1, SPRING) : withTiming(0, { duration: 180 });
@@ -37,9 +39,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     clearTimeout(timer.current);
     setSaid({ words, undo, back });
     move(true);
-    AccessibilityInfo.announceForAccessibility(words);
-    timer.current = setTimeout(() => move(false), Math.max(undo ? STAYS_WITH_UNDO : STAYS, words.length * A_LETTER));
-  }, [move]);
+    aloud(undo ? `${words}. ${back} is at the end of the screen` : words);
+    // Who has to find it first is given the time.
+    if (!undo || !reads) timer.current = setTimeout(() => move(false), Math.max(undo ? STAYS_WITH_UNDO : STAYS, words.length * A_LETTER));
+  }, [move, reads]);
   useEffect(() => () => clearTimeout(timer.current), []);
   const rise = useAnimatedStyle(() => ({ opacity: Math.min(1, at.value), transform: [{ translateY: (1 - at.value) * 30 }, { scale: 0.9 + at.value * 0.1 }] }));
   return (

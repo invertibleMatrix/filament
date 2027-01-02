@@ -7,6 +7,8 @@ import { digits, Words } from "../../look/Words";
 import { Press } from "../../parts/Press";
 
 const LETTERS: Record<string, Tone> = { A: "green", U: "green", D: "red", R: "blue" };
+/** What that letter means. */
+export const saysOf = (letter: string) => ({ A: "new", D: "deleted", R: "renamed", U: "in conflict" })[letter] ?? "changed";
 /** What git says of a file in a letter, and its color's tone. */
 export function Letter({ of }: { of: string }) {
   const c = useColors();
@@ -20,7 +22,7 @@ export function FileRow({ file, open, onPress, end }: { file: Changed; open?: bo
   const { dir, leaf } = dirLeaf(file.path);
   const many = file.binary ? "binary" : `+${file.added ?? 0} −${file.removed ?? 0}`;
   const also = file.also?.length ? `also ${file.also[0]}${file.also.length > 1 ? ` +${file.also.length - 1}` : ""}` : "";
-  const said = [file.path, file.oldPath ? `from ${file.oldPath}` : "", file.untracked ? "new" : "", file.binary ? "binary" : `${file.added ?? 0} added, ${file.removed ?? 0} removed`, also];
+  const said = [file.path, file.oldPath ? `from ${file.oldPath}` : "", file.untracked ? "new" : file.oldPath || file.status === "M" ? "" : saysOf(file.status), file.binary ? "binary" : `${file.added ?? 0} added, ${file.removed ?? 0} removed`, also];
   return (
     <Press state={open === undefined ? undefined : { expanded: open }} onPress={onPress} label={said.filter(Boolean).join(", ")} style={styles.file}>
       <Letter of={file.status} />

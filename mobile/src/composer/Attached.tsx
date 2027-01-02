@@ -15,7 +15,7 @@ export function Attached({ files, reads = false, onOut }: { files: readonly Piec
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={styles.row} contentContainerStyle={styles.inside}>
       {files.map((piece) => <Card key={piece.id} piece={piece} onOut={onOut} />)}
-      {reads ? <View accessible accessibilityLiveRegion="polite" accessibilityLabel="Adding it" style={[styles.card, styles.reads, { backgroundColor: c.ctl }]}><Arc size={18} color={c.l2} /></View> : null}
+      {reads ? <View accessible accessibilityLabel="Adding it" style={[styles.card, styles.reads, { backgroundColor: c.ctl }]}><Arc size={18} color={c.l2} /></View> : null}
     </ScrollView>
   );
 }

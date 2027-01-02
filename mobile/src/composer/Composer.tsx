@@ -120,7 +120,7 @@ function Hears({ onDone }: { onDone: () => void }) {
   return (
     <Press sinks label="Stop listening" onPress={onDone} style={[styles.pill, styles.hears, { backgroundColor: soft(c.red, 0.16) }]}>
       <Icon name="mic" size={17} color={c.red} />
-      <Words accessibilityLiveRegion="polite" size={14} weight={500} maxFontSizeMultiplier={1.15}>Listening…</Words>
+      <Words says size={14} weight={500} maxFontSizeMultiplier={1.15}>Listening…</Words>
       <Words size={14} weight={600} tone="err" maxFontSizeMultiplier={1.15}>Done</Words>
     </Press>
   );
@@ -186,6 +186,8 @@ export function Stop({ stopping, onPress }: { stopping?: Stopping; onPress: (for
   );
 }
 
+/** One row of a phone's width holds all of it, so its words grow no more than this. */
+const WIDEST = 1.3;
 /** The words' color for each state of a chat, and what lights their back. */
 const SAYS = {
   idle: ["l2", null], working: ["blue", "blue"], asks: ["needs", "fill"], room: ["teal", "teal"], stopped: ["err", "red"], later: ["l2", null],
@@ -196,7 +198,7 @@ export function Strip({ facts, live, fresh, onOpen }: { facts: Facts; live?: boo
   if (fresh)
     return (
       <View style={styles.strip}>
-        <Fact label="Where it works" onPress={() => onOpen("place")}><Icon name="gitFork" size={15} /><Words size={13} tone="l2" numberOfLines={1}>{fresh}</Words></Fact>
+        <Fact label="Where it works" onPress={() => onOpen("place")}><Icon name="gitFork" size={15} /><Words size={13} maxFontSizeMultiplier={WIDEST} tone="l2" numberOfLines={1}>{fresh}</Words></Fact>
       </View>
     );
   const { status, branch, files = 0, added = 0, removed = 0 } = facts;
@@ -209,19 +211,19 @@ export function Strip({ facts, live, fresh, onOpen }: { facts: Facts; live?: boo
       {words ? (
         <Fact label={title} back={back ? soft(c[back], 0.15) : c.ctl} onPress={() => onOpen("status")}>
           {state === "working" || state === "room" ? <Arc size={13} width={2} color={c[tone]} /> : state === "later" ? <Icon name="clock3" size={14} color={c.l2} /> : null}
-          <Words size={13} weight={600} tone={tone} style={digits}>{words}</Words>
+          <Words size={13} maxFontSizeMultiplier={WIDEST} weight={600} tone={tone} style={digits}>{words}</Words>
         </Fact>
       ) : <Fact label={title} onPress={() => onOpen("status")}><Icon name="activity" size={15} /></Fact>}
       {branch ? (
         <Fact label={`Branch ${branch}${files ? `, ${files} ${files === 1 ? "file" : "files"} changed` : ""}${lines ? `, lines: ${lines}` : ""}`} back={c.ctl} cuts onPress={() => onOpen("changes")}>
           <Icon name="gitBranch" size={15} />
-          <Words size={13} weight={500} numberOfLines={1} style={styles.cuts}>{branch}</Words>
-          {added ? <Words size={13} weight={600} tone="green" style={digits}>+{added}</Words> : removed ? <Words size={13} weight={600} tone="err" style={digits}>−{removed}</Words> : null}
+          <Words size={13} maxFontSizeMultiplier={WIDEST} weight={500} numberOfLines={1} style={styles.cuts}>{branch}</Words>
+          {added ? <Words size={13} maxFontSizeMultiplier={WIDEST} weight={600} tone="green" style={digits}>+{added}</Words> : removed ? <Words size={13} maxFontSizeMultiplier={WIDEST} weight={600} tone="err" style={digits}>−{removed}</Words> : null}
         </Fact>
       ) : null}
       <View style={styles.gap} />
-      {facts.cache ? <Fact label={`Cache ${facts.cache}`} onPress={() => onOpen("so-far")}><Icon name="zap" size={15} color={facts.cold ? c.l3 : c.green} /><Words size={13} tone="l2" style={digits}>{facts.cache}</Words></Fact> : null}
-      {facts.cost ? <Fact label={`Cost ${facts.cost}${facts.listed ? " at list price" : ""}`} onPress={() => onOpen("so-far")}><Words size={13} tone="l2" style={digits}>{facts.cost}</Words></Fact> : null}
+      {facts.cache ? <Fact label={`Cache ${facts.cache}`} onPress={() => onOpen("so-far")}><Icon name="zap" size={15} color={facts.cold ? c.l3 : c.green} /><Words size={13} maxFontSizeMultiplier={WIDEST} tone="l2" style={digits}>{facts.cache}</Words></Fact> : null}
+      {facts.cost ? <Fact label={`Cost ${facts.cost}${facts.listed ? " at list price" : ""}`} onPress={() => onOpen("so-far")}><Words size={13} maxFontSizeMultiplier={WIDEST} tone="l2" style={digits}>{facts.cost}</Words></Fact> : null}
     </View>
   );
 }
@@ -236,7 +238,7 @@ const styles = StyleSheet.create({
   words: { minHeight: 26, maxHeight: 130, padding: 0, paddingRight: 6, fontSize: 16, lineHeight: 24, textAlignVertical: "top" },
   bar: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 9, marginLeft: -6 },
   gap: { flex: 1 },
-  pill: { flexDirection: "row", alignItems: "center", gap: 7, height: 36, paddingHorizontal: 11, borderRadius: 18 },
+  pill: { flexDirection: "row", alignItems: "center", gap: 7, minHeight: 36, paddingHorizontal: 11, borderRadius: 18 },
   hears: { gap: 9, paddingHorizontal: 13 },
   round: { width: 36, paddingHorizontal: 0, justifyContent: "center" },
   bare: { paddingHorizontal: 4 },
@@ -249,6 +251,6 @@ const styles = StyleSheet.create({
   square: { width: 12, height: 12, borderRadius: 2.5 },
   turning: { position: "absolute", left: -4, top: -4 },
   strip: { flexDirection: "row", alignItems: "center", gap: 4, height: STRIP - 6, marginTop: 4, marginBottom: 2, marginHorizontal: 14 },
-  fact: { flexDirection: "row", alignItems: "center", gap: 6, height: 32, paddingHorizontal: 6, borderRadius: 16 },
+  fact: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 32, paddingHorizontal: 6, borderRadius: 16 },
   filled: { paddingHorizontal: 10 },
 });

@@ -102,6 +102,8 @@ function Row({ m, i, of, live, held, by }: { m: Message; i: number; of: number; 
     <MenuItems items={[
       { label: live ? "Send at its next step" : "Send now", icon: "arrowUp", onPress: () => box.goNow(place, m.id) },
       ...(i ? [{ label: "Put first", icon: "arrowUpFromLine" as const, onPress: () => move(0) }] : []),
+      ...(i > 1 ? [{ label: "Move up", icon: "arrowUp" as const, onPress: () => move(i - 1) }] : []),
+      ...(i < of - 1 ? [{ label: "Move down", icon: "arrowDown" as const, onPress: () => move(i + 1) }] : []),
       { label: "Edit", icon: "pencil", onPress: () => { const one = box.take(place, m.id); if (one) back(one); } },
       { type: "separator" },
       { label: "Delete", icon: "trash2", bad: true, onPress: () => void box.take(place, m.id) },
@@ -126,5 +128,5 @@ const styles = StyleSheet.create({
   rows: { flexGrow: 0, marginBottom: 6 },
   row: { height: HIGH, flexDirection: "row", alignItems: "center", paddingRight: 6 },
   grip: { width: 36, height: HIGH, alignItems: "center", justifyContent: "center" },
-  words: { flex: 1, minWidth: 0, height: 38, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 8, borderRadius: 10 },
+  words: { flex: 1, minWidth: 0, minHeight: 38, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 8, borderRadius: 10 },
 });

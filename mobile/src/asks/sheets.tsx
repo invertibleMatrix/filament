@@ -91,5 +91,5 @@ function Hidden() {
 }
 
 const styles = StyleSheet.create({
-  secret: { height: 52, paddingHorizontal: 13, fontSize: 16.5 },
+  secret: { minHeight: 52, paddingHorizontal: 13, fontSize: 16.5 },
 });

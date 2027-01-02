@@ -53,7 +53,7 @@ export const Row = memo(function Row({ line, touch }: { line: Line; touch: Touch
 
 /** What a chat is up to, for one who hears its row and does not see its mark. */
 const STATE = { needs: "waits for you", err: "failed", unread: "not read yet" } as const;
-const heard = (title: string, { badge, running }: { badge?: Badge; running: boolean }, ...more: string[]) =>
+export const heard = (title: string, { badge, running }: { badge?: Badge; running: boolean }, ...more: string[]) =>
   [title, badge ? STATE[badge] : running ? "at work" : "", ...more].filter(Boolean).join(", ");
 export const where = (runs: RunsOn | null) => (runs ? `${runs.going ? "going to" : "on"} ${runs.name}` : "");
 const SILENT = "its machine does not answer";
@@ -388,7 +388,7 @@ function GroupHead({ group }: { group: Group }) {
   return (
     <View style={styles.group}>
       {group === "works" ? <Arc size={10} width={1.6} color={c.l3} /> : <View style={[styles.dot, { backgroundColor: group === "needs" ? c.fill : c.green }]} />}
-      <Words size={12.5} weight={600} tone="l3">{GROUP[group]}</Words>
+      <Words accessibilityRole="header" size={12.5} weight={600} tone="l3">{GROUP[group]}</Words>
       {group === "done" ? <Press label="Clear what is done" slop={8} onPress={() => acts.clearDone()} style={styles.clear}><Words size={12.5} weight={500} tone="l2">Clear</Words></Press> : null}
     </View>
   );

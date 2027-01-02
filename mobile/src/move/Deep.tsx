@@ -10,7 +10,7 @@ import { soft } from "../look/colors";
 import { useColors } from "../look/Look";
 import { useBack } from "./back";
 import { hiddenUnless, Under } from "./covered";
-import { Edge, usePages } from "./Pages";
+import { Between, Edge, usePages } from "./Pages";
 import { Front } from "./reader";
 import { deepGoes, SLOP, SPRING } from "./settle";
 
@@ -110,7 +110,7 @@ function Over({ i, edge, depth, here, onRest, children }: {
     <GestureDetector gesture={pan} touchAction="pan-y">
       <Animated.View style={[styles.over, { backgroundColor: c.bar }, slide]} {...hiddenUnless(here)}>
         <Edge />
-        <Front here={here} again>{children}</Front>
+        <Between><Front here={here} again>{children}</Front></Between>
         {bottom >= BUTTONS ? <View testID="foot" pointerEvents="none" style={[styles.foot, { height: bottom + 14, backgroundImage: `linear-gradient(0deg, ${c.bar} 62%, ${soft(c.bar, 0)})` }]} /> : null}
       </Animated.View>
     </GestureDetector>

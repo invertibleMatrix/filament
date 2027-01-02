@@ -12,7 +12,7 @@ import { useToast } from "../parts/Toast";
 import { useStore } from "../store/store";
 import { useHere } from "./here";
 import { Held } from "./Held";
-import { Said } from "./Message";
+import { Said, Yours } from "./Message";
 import { Link } from "./parts";
 
 /** One that goes at once says nothing of it. */
@@ -41,8 +41,8 @@ export const Sent = memo(function Sent({ m, held }: { m: Going; held: boolean })
   const bubble = (
     <View style={styles.mine}>
       {m.files?.length ? <Attached files={m.files} /> : null}
-      {m.text ? <View style={[styles.bubble, { backgroundColor: c.bubble }]}><Said id={m.id} text={m.text} /></View> : null}
-      {words ? <Words accessibilityLiveRegion="polite" size={12} line={17} tone={stopped ? "needs" : "l3"} style={styles.said}>{words}</Words> : null}
+      {m.text ? <View style={[styles.bubble, { backgroundColor: c.bubble }]}><Yours /><Said id={m.id} text={m.text} /></View> : null}
+      {words ? <Words says size={12} line={17} tone={stopped ? "needs" : "l3"} style={styles.said}>{words}</Words> : null}
       {m.room && m.state === "goes" ? <View style={styles.ways}><Link onPress={() => void box.stopRoom(chat.place).catch((why: Error) => say(why.message))}>Stop</Link></View> : null}
       {(stopped && !m.asks) || (m.state === "waits" && !m.maybe && (away || held)) ? (
         <View style={styles.ways}>

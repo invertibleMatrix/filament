@@ -19,6 +19,7 @@ const STRAIGHT = 1.7;
 /** What is written in stays this far over the keyboard. */
 const OVER_KEYS = 56;
 const DOT = 34;
+const TURNS = [{ name: "down", label: "Scroll down" }, { name: "up", label: "Scroll up" }];
 
 /** `covered`: how much of its foot the keyboard and its keys lie over. `label`: the page in words. `children`: what lies over it. */
 export function Screen({ browser, covered, label, onRoom, children }: { browser: Browser; covered: SharedValue<number>; label: string; onRoom: (room: Size) => void; children?: ReactNode }) {
@@ -58,6 +59,12 @@ export function Screen({ browser, covered, label, onRoom, children }: { browser:
   const dotted = useSharedValue(0);
   const tap = (at: { x: number; y: number }) => { if (browser.tap(at)) dotted.value = withSequence(withTiming(1, { duration: 60 }), withTiming(0, { duration: 260 })); };
   const press = (at: { x: number; y: number }) => { if (browser.press(at)) heldTap(); };
+
+  /** By most of what is seen, for one whose finger is a screen reader's. */
+  const turns = (way: 1 | -1) => {
+    const scale = scaleOf(look.value, page.value, free());
+    if (scale > 0) browser.scroll({ x: 0, y: (way * room.height * 0.8) / scale }, nearestTo({ x: room.width / 2, y: room.height / 2 }, look.value, page.value, free()));
+  };
 
   /** The picture by so much, and the page by what is left. */
   const at = useSharedValue({ x: 0, y: 0 });
@@ -172,7 +179,7 @@ export function Screen({ browser, covered, label, onRoom, children }: { browser:
       }}
     >
       <GestureDetector gesture={gesture} touchAction="none">
-        <View testID="browser-screen" style={StyleSheet.absoluteFill} accessible accessibilityLabel={label} accessibilityRole="image">
+        <View testID="browser-screen" style={StyleSheet.absoluteFill} accessible accessibilityLabel={label} accessibilityRole="image" accessibilityActions={TURNS} onAccessibilityAction={(e) => turns(e.nativeEvent.actionName === "down" ? 1 : -1)}>
           <Animated.View style={[styles.page, size, lies]}>
             {CastView ? (
               <CastView

@@ -73,8 +73,8 @@ export function ChangesPage({ place }: { place: Place }) {
     <View testID="changes-page" style={styles.whole}>
       <Scroll contentContainerStyle={{ paddingTop: top + TOP_ROOM + 4, paddingHorizontal: 14, paddingBottom: bottom + 30 }}>
         {empty ? (
-          <View style={styles.none} accessibilityLiveRegion="polite">
-            <Words weight={600} style={styles.middle}>{empty.title}</Words>
+          <View style={styles.none}>
+            <Words says weight={600} style={styles.middle}>{empty.title}</Words>
             {empty.line ? <Words size={14} line={21} tone="l2" style={styles.middle}>{empty.line}</Words> : null}
           </View>
         ) : null}
@@ -90,7 +90,7 @@ export function ChangesPage({ place }: { place: Place }) {
       <Top>
         <Round icon="chevronLeft" label="Back" onPress={close} />
         <Words accessibilityRole="header" size={17} weight={600} style={styles.fill}>Changes</Words>
-        {viewOnly ? null : now.reading ? <View style={styles.reads}><Arc size={18} color="#8e8e93" /></View> : <Round icon="refreshCw" iconSize={18} label="Read again" onPress={() => void places.look(true)} />}
+        {viewOnly ? null : now.reading ? <View style={styles.reads}><Arc size={18} color="#8e8e93" label="Reading" /></View> : <Round icon="refreshCw" iconSize={18} label="Read again" onPress={() => void places.look(true)} />}
       </Top>
     </View>
   );
@@ -127,7 +127,7 @@ function Block({ block: b, ...shared }: { block: PlaceBlock } & Shared) {
         {b.agents.map((line) => <Agent key={line.key} line={line} {...shared}>{(list) => files(list, line.key)}</Agent>)}
         {b.others.length ? (
           <View>
-            <Press disabled={!b.agents.length} state={{ expanded: others }} onPress={() => showOthers(!others)} style={styles.agent}>
+            <Press state={{ expanded: others }} onPress={b.agents.length ? () => showOthers(!others) : undefined} style={styles.agent}>
               <View style={styles.fill}>
                 <Words size={14.5} weight={500}>{`Other changes · ${b.others.length} file${b.others.length === 1 ? "" : "s"}`}</Words>
                 <Words size={13} tone="l2">Not from an agent's edit</Words>
@@ -158,7 +158,7 @@ function Agent({ line: a, place, on, children }: { line: AgentLine; children: (f
   const goes = a.sub ? () => acts.agent(place, String(a.sub!.id)) : a.mine ? null : () => acts.ask("chat", chatKey(place.machine, a.chain));
   return (
     <View>
-      <Press state={{ expanded: shown }} disabled={!a.files.length && !goes} onPress={a.files.length ? () => turn(!shown) : goes ?? undefined} onHold={goes ?? undefined} style={styles.agent}>
+      <Press state={{ expanded: shown }} onPress={a.files.length ? () => turn(!shown) : goes ?? undefined} onHold={goes ?? undefined} holds="Open its chat" style={styles.agent}>
         <Mark maker={maker} size={24} running={a.tone === "works"} color={c.l2} />
         <View style={styles.fill}>
           <Words size={14.5} weight={600} numberOfLines={2}>{a.name}</Words>

@@ -39,18 +39,21 @@ type ItemProps = {
   picked?: boolean; on?: boolean; goes?: boolean; value?: string; code?: boolean;
   ref?: Ref<View>;
 };
+/** With nothing to press it is read as it stands; a choice that cannot be made now is one all the same. What stands at the `end` of one that can be pressed is beside it: a button there is its own. */
 export function Item({ title, sub, lead, end, onPress, onHold, label, picked, on, goes, value, code, ref }: ItemProps) {
   const c = useColors();
-  return (
+  const presses = !!(onPress || onHold);
+  const chosen = picked !== undefined || on !== undefined;
+  const row = (
     <Press
       ref={ref}
-      disabled={!onPress}
+      disabled={!onPress && chosen}
       onPress={onPress}
       onHold={onHold}
-      label={label ?? [title, typeof sub === "string" ? sub : "", value].filter(Boolean).join(", ")}
+      label={!presses && end ? undefined : label ?? [title, typeof sub === "string" ? sub : "", value].filter(Boolean).join(", ")}
       role={on !== undefined ? "switch" : undefined}
       state={on !== undefined ? { checked: on } : picked !== undefined ? { selected: picked } : undefined}
-      style={styles.item}
+      style={[styles.item, presses && end ? styles.fill : null]}
     >
       {lead}
       <View style={styles.fill}>
@@ -58,18 +61,20 @@ export function Item({ title, sub, lead, end, onPress, onHold, label, picked, on
         {sub ? <Words size={13} tone="l2" line={18} code={code}>{sub}</Words> : null}
       </View>
       {value ? <Words size={14} tone="l2" style={digits}>{value}</Words> : null}
-      {end}
+      {presses ? null : end}
       {on !== undefined ? <Toggle on={on} /> : null}
       {picked ? <Icon name="check" size={20} color={c.blue} /> : null}
       {goes ? <Icon name="chevronRight" size={16} color={c.l3} /> : null}
     </Press>
   );
+  return presses && end ? <View style={styles.beside}>{row}<View style={styles.end}>{end}</View></View> : row;
 }
 
-export const Note = ({ children }: { children: ReactNode }) => <Words size={13} tone="l2" line={19} style={styles.note}>{children}</Words>;
+/** `says`: it is news. */
+export const Note = ({ children, says }: { children: ReactNode; says?: boolean }) => <Words says={says} size={13} tone="l2" line={19} style={styles.note}>{children}</Words>;
 
 /** Why something came to nothing, in the sheet it was asked in. */
-export const Wrong = ({ words }: { words: string }) => <View accessibilityLiveRegion="polite"><Words size={13} tone="err" line={19} style={styles.note}>{words}</Words></View>;
+export const Wrong = ({ words }: { words: string }) => <Words says size={13} tone="err" line={19} style={styles.note}>{words}</Words>;
 
 /** One of a few, side by side. */
 export function Segments<T extends string | number>({ options, value, onPick, label }: { options: readonly { id: T; label: string; /** It cannot be chosen now. */ disabled?: boolean }[]; value: T; onPick: (id: T) => void; label: string }) {
@@ -151,17 +156,19 @@ export function Line({ label, value, onChange, onDone, placeholder, autoFocus, s
 
 const styles = StyleSheet.create({
   write: { minHeight: 58, justifyContent: "center", paddingVertical: 8, paddingHorizontal: 13 },
-  written: { padding: 0, height: 26, fontSize: 16.5 },
+  written: { padding: 0, minHeight: 26, fontSize: 16.5 },
   label: { flexDirection: "row", justifyContent: "space-between", paddingTop: 14, paddingHorizontal: 6, paddingBottom: 7 },
   first: { paddingTop: 2 },
   well: { borderRadius: 18, overflow: "hidden" },
   line: { height: 1, marginLeft: 13 },
   item: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 52, paddingVertical: 9, paddingHorizontal: 13 },
+  beside: { flexDirection: "row", alignItems: "center" },
+  end: { paddingRight: 13 },
   fill: { flex: 1, minWidth: 0 },
   note: { paddingTop: 9, paddingHorizontal: 6 },
   segments: { flexDirection: "row", padding: 3, borderRadius: 15 },
   off: { opacity: 0.45 },
-  segment: { flex: 1, height: 36, borderRadius: 12, alignItems: "center", justifyContent: "center" },
+  segment: { flex: 1, minHeight: 36, borderRadius: 12, alignItems: "center", justifyContent: "center" },
   field: { flexDirection: "row", alignItems: "center", gap: 10, height: 44, marginHorizontal: 14, marginBottom: 10, paddingHorizontal: 14, borderRadius: 16 },
   input: { flex: 1, minWidth: 0, height: 44, padding: 0, fontSize: 15.5 },
 });

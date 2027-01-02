@@ -88,9 +88,9 @@ afterEach(() => jest.useRealTimers());
 
 it("has every agent, by what each needs of the person, and opens each but a coding agent's own", async () => {
   const at = await show();
-  expect(names()).toEqual(["Back", "Ask an agent", "Mend it, Builder, 2 files to apply, your agent, 30s", expect.stringMatching(/^Read the stick, QA, Read src\/stick\.js, yours, /), "Task 1, Builder, sent, your agent, 30s", expect.stringMatching(/^Look around, .*Claude Code's own/)]);
+  expect(names()).toEqual(["Back", "Ask an agent", "Mend it, Builder, 2 files to apply, your agent, 30s", expect.stringMatching(/^Read the stick, QA, Read src\/stick\.js, yours, /), "Task 1, Builder, sent, your agent, 30s"]);
   expect(at.getAllByRole("header").map(({ props }) => props.children)).toEqual(["Agents", "Needs you", "Working", "Done"]);
-  expect(at.getByRole("button", { name: /^Look around/ }).props.accessibilityState).toMatchObject({ disabled: true });
+  expect(at.getByText("Look around")).toBeTruthy();
   await press(at, /^Mend it/, 600);
   expect(screen.getByText(/^This phone has no .+ any more\.$/)).toBeTruthy();
 });

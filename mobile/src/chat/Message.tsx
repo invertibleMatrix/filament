@@ -14,6 +14,7 @@ import { useMine } from "../machines/mine";
 import { Press } from "../parts/Press";
 import { useToast } from "../parts/Toast";
 import { useHere, useUnfolded } from "./here";
+import { useReader } from "../move/reader";
 import { Card, Chevron, Dot, headOf, Link } from "./parts";
 import type { RowOf } from "./rows";
 import { Shots } from "./Shots";
@@ -40,6 +41,9 @@ const Files = ({ files }: { files: readonly string[] }) => {
   ));
 };
 
+/** Whose words these are, which their side and their bubble alone say. A heading: a screen reader goes from one to the next. */
+export const Yours = () => <View accessible accessibilityRole="header" accessibilityLabel="You said" pointerEvents="none" style={StyleSheet.absoluteFill} />;
+
 export const Mine = memo(function Mine({ row: { said, key } }: { row: RowOf<"mine"> }) {
   const c = useColors();
   return (
@@ -47,6 +51,7 @@ export const Mine = memo(function Mine({ row: { said, key } }: { row: RowOf<"min
       {said.pictures.length ? <Shots id={key} pictures={said.pictures} inset /> : null}
       {said.text || said.files.length ? (
         <View style={[styles.bubble, { backgroundColor: c.bubble }]}>
+          <Yours />
           {said.text ? <Said id={key} text={said.text} /> : null}
           <Files files={said.files} />
         </View>
@@ -75,6 +80,7 @@ export const Steer = memo(function Steer({ row: { said, key, turn } }: { row: Ro
       {said.from ? <Words size={12} tone="l3" style={styles.mark}>{said.from}</Words> : null}
       {said.pictures.length ? <Shots id={key} pictures={said.pictures} inset /> : null}
       <View style={[styles.bubble, { backgroundColor: c.bubble }]}>
+        <Yours />
         <Said id={key} text={said.text} />
         <Files files={said.files} />
       </View>
@@ -95,6 +101,7 @@ export const Steer = memo(function Steer({ row: { said, key, turn } }: { row: Ro
 export const Began = memo(function Began({ row: { capsule, open, key } }: { row: RowOf<"capsule"> }) {
   const c = useColors();
   const { chat, go } = useHere();
+  const reads = useReader();
   const { read, lines = [], guide } = capsule;
   const named = typeof capsule.words === "string" ? [capsule.words] : capsule.words;
   const more = !!read || lines.some((line) => line.words.length > 100 || line.words.includes("\n")) || !!capsule.title;
@@ -107,6 +114,8 @@ export const Began = memo(function Began({ row: { capsule, open, key } }: { row:
         </Words>
         {more ? <Chevron open={open} size={14} /> : null}
       </Press>
+      {/* To a screen reader the capsule is one button, its names in it. */}
+      {more && reads ? named.map((run, i) => (typeof run === "string" ? null : <Link key={i} onPress={() => go({ chat: run.chain })}>{`Open ${run.name}`}</Link>)) : null}
       {guide?.text ? <Card><Said id={`${key} guide`} text={guide.text} size={14.5} line={21} /></Card> : null}
       {lines.map((line, i) => <Told key={i} line={line} whole={open} />)}
       {open && capsule.title ? <Words size={13} line={19} tone="l3" style={styles.about}>{capsule.title}</Words> : null}
@@ -201,7 +210,7 @@ const styles = StyleSheet.create({
   mine: { alignSelf: "flex-end", alignItems: "flex-end", maxWidth: "84%", gap: 6 },
   bubble: { paddingVertical: 10, paddingHorizontal: 15, borderRadius: 20, gap: 7 },
   mark: { textAlign: "right", paddingHorizontal: 4 },
-  file: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", maxWidth: "100%", gap: 6, height: 28, paddingHorizontal: 10, borderRadius: 14 },
+  file: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", maxWidth: "100%", gap: 6, minHeight: 28, paddingHorizontal: 10, borderRadius: 14 },
   shrink: { flexShrink: 1 },
   ways: { flexDirection: "row", gap: 18, paddingHorizontal: 4 },
   fill: { flex: 1, minWidth: 0 },

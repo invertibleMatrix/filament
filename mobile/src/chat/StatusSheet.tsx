@@ -114,7 +114,7 @@ function Row({ name, does, line, since, now = 0, tone, end, onPress }: RowProps)
   return (
     <View style={styles.row}>
       <View style={[styles.dot, { backgroundColor: color }]} />
-      <Press disabled={!onPress} onPress={onPress} label={[name, does, line, took].filter(Boolean).join(", ")} style={styles.said}>
+      <Press onPress={onPress} label={[name, does, line, took].filter(Boolean).join(", ")} style={styles.said}>
         <View style={styles.named}>
           <Words size={15} weight={500} line={20.5} numberOfLines={2} style={styles.fill}>{name}</Words>
           {took ? <Words size={13} tone="l2" style={digits}>{took}</Words> : null}

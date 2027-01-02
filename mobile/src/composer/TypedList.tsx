@@ -24,7 +24,7 @@ export function TypedList({ list: { sign, query, title, rows, searching, none },
       <View style={styles.head}>
         <View style={[styles.sign, { backgroundColor: c.ctl2 }]}><Words size={13} weight={600} code>{sign}</Words></View>
         <Words accessibilityRole="header" size={13.5} weight={600} numberOfLines={1} style={styles.fill}>{query || title}</Words>
-        <Words accessibilityLiveRegion="polite" size={12.5} tone="l3" style={digits}>{searching ? "Searching…" : rows.length ? `${rows.length}` : ""}</Words>
+        <Words says size={12.5} tone="l3" style={digits}>{searching ? "Searching…" : rows.length ? `${rows.length}` : ""}</Words>
         <Press label="Close the list" slop={8} sinks lit="transparent" onPress={onClose} style={styles.close}><Icon name="x" size={16} color={c.l3} /></Press>
       </View>
       <Scroll keyboardShouldPersistTaps="always" bounces={false} style={styles.rows} contentContainerStyle={styles.inside}>

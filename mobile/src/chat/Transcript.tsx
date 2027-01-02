@@ -15,6 +15,7 @@ import type { Going } from "../composer/outbox";
 import { useMine } from "../machines/mine";
 import { Round } from "../parts/Button";
 import { TOP_ROOM } from "../parts/Top";
+import { useSays } from "../move/reader";
 import { useStore, type Reads } from "../store/store";
 import { useFollow } from "./follow";
 import { useHere } from "./here";
@@ -192,6 +193,9 @@ function Now({ written, gap, after, end }: { written: readonly Row[]; gap: numbe
   const why = useStore(chat.now, (now) => now.why);
   const gone = useStore(chat.now, (now) => now.state === "gone");
   const away = useDesk((desk) => !!desk.machines?.find((machine) => machine.id === chat.place.machine)?.away);
+  const works = !!live || running;
+  // What it asks, and why it failed, is said where that stands.
+  useSays(live?.asks ? "" : works ? "Working" : "The turn is over", "then");
   return (
     <>
       {written.map((row, i) => <View key={row.key} style={{ marginTop: i ? gapAfter(written[i - 1]!, row) : gap }}><ChatRow row={row} /></View>)}
@@ -239,7 +243,7 @@ function Nothing() {
   const words = state === "gone" ? (agent ? GONE : `This chat is on ${on} no more.`) : state === "there" ? "Nothing was said here yet." : away ? `${on} does not answer. What was said here is read once it does.` : why ? `${why}.` : "";
   return (
     <View style={styles.nothing}>
-      {words ? <Words tone="l2" line={22} style={styles.middle}>{words}</Words> : <Arc size={22} width={2} color={c.l3} />}
+      {words ? <Words says tone="l2" line={22} style={styles.middle}>{words}</Words> : <Arc size={22} width={2} color={c.l3} label="Reading" />}
       {why && !away ? <Link onPress={chat.again}>Try again</Link> : null}
     </View>
   );
@@ -247,9 +251,9 @@ function Nothing() {
 
 
 const styles = StyleSheet.create({
-  earlier: { height: 40, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 9 },
+  earlier: { minHeight: 40, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 9 },
   now: { gap: 12, paddingTop: 12 },
-  works: { flexDirection: "row", alignItems: "center", gap: 9, height: 32 },
+  works: { flexDirection: "row", alignItems: "center", gap: 9, minHeight: 32 },
   does: { flex: 1, minWidth: 0 },
   down: { position: "absolute", right: 16, bottom: 12 },
   nothing: { flex: 1, alignItems: "center", justifyContent: "center", gap: 14, paddingHorizontal: 44 },

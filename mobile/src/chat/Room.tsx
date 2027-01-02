@@ -49,7 +49,7 @@ export const sideFor = (what: string) => `For this ${what} only: nothing is save
 /** While its machine weighs the ways. */
 export function Weighs({ children }: { children: string }) {
   const c = useColors();
-  return <View style={styles.weighs}><Arc size={14} color={c.l3} /><Words accessibilityLiveRegion="polite" size={13} tone="l2" line={18} style={styles.fill}>{children}</Words></View>;
+  return <View style={styles.weighs}><Arc size={14} color={c.l3} /><Words says size={13} tone="l2" line={18} style={styles.fill}>{children}</Words></View>;
 }
 
 /** The compaction it asks for, as its machine takes it. */

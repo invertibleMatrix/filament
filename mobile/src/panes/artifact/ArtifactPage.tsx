@@ -155,8 +155,8 @@ function useAddress(key: string, ask: () => Promise<string>, way: string) {
 function Band({ words, press, onPress }: { words: string; press?: string; onPress?: () => void }) {
   const c = useColors();
   return (
-    <View accessibilityLiveRegion="polite" style={[styles.band, { backgroundColor: c.ctl }]}>
-      <Words size={13} line={18} tone="l2" style={styles.fill}>{words}</Words>
+    <View style={[styles.band, { backgroundColor: c.ctl }]}>
+      <Words says size={13} line={18} tone="l2" style={styles.fill}>{words}</Words>
       {press ? <Button small onPress={onPress!}>{press}</Button> : null}
     </View>
   );

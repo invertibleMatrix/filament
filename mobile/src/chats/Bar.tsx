@@ -136,7 +136,7 @@ function ChooseMachine({ onAll }: { onAll: () => void }) {
 
 const styles = StyleSheet.create({
   whole: { flex: 1 },
-  cap: { flexDirection: "row", alignItems: "center", gap: 9, height: 42, paddingLeft: 12, paddingRight: 14, borderRadius: 21, borderWidth: 1, flexShrink: 1 },
+  cap: { flexDirection: "row", alignItems: "center", gap: 9, minHeight: 42, paddingLeft: 12, paddingRight: 14, borderRadius: 21, borderWidth: 1, flexShrink: 1 },
   icons: { flexDirection: "row", gap: 5 },
   name: { flexShrink: 1 },
   end: { marginLeft: "auto" },

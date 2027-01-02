@@ -116,5 +116,5 @@ const styles = StyleSheet.create({
   line: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "center", gap: 9, maxWidth: "100%" },
   pick: { flexDirection: "row", alignItems: "center", gap: 7, minHeight: 36, maxWidth: 260, paddingHorizontal: 12, borderRadius: 18 },
   cuts: { flexShrink: 1, minWidth: 0 },
-  cap: { height: 42, paddingHorizontal: 16, borderRadius: 21, borderWidth: 1, alignItems: "center", justifyContent: "center" },
+  cap: { minHeight: 42, paddingHorizontal: 16, borderRadius: 21, borderWidth: 1, alignItems: "center", justifyContent: "center" },
 });

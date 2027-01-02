@@ -162,7 +162,7 @@ export function Sheet({ title, sub, lead, end, tall = false, children }: {
           }, tall ? { height: most } : null, slide]}
         >
           <View style={styles.grab}><View style={[styles.bar, { backgroundColor: c.l3 }]} /></View>
-          <Front here={!going}>
+          <Front here={!going} name={title}>
             {title ? (
               <View style={styles.head}>
                 {lead}

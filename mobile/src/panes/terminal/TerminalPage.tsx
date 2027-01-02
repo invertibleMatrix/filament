@@ -17,6 +17,7 @@ import { Arc } from "../../look/Mark";
 import { Words } from "../../look/Words";
 import { useMine } from "../../machines/mine";
 import { EDGE, useDeep } from "../../move/Deep";
+import { useReader } from "../../move/reader";
 import { Button, Round } from "../../parts/Button";
 import { MenuItems, rectOf, useMenu, type MenuItem } from "../../parts/Menu";
 import { Press } from "../../parts/Press";
@@ -45,7 +46,7 @@ let letters = LETTERS.first;
 export function TerminalPage({ place: { machine, chain } }: { place: Place }) {
   const { c } = useLook();
   const { chats, wire } = useMine();
-  const { top, bottom } = useSafeAreaInsets();
+  const { top, bottom, left, right } = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const { close } = useDeep();
   const { open } = useSheet();
@@ -71,7 +72,7 @@ export function TerminalPage({ place: { machine, chain } }: { place: Place }) {
     if (!folder) return say("Choose the chat's folder first: the terminal works there");
     setOpens(true);
     try {
-      const made = await does.open(folder, cellsIn(width, height - top - bottom - HEAD - ROW, letters));
+      const made = await does.open(folder, cellsIn(width - left - right, height - top - bottom - HEAD - ROW, letters));
       own.current.add(made.id);
       pick(made.id);
     } catch (why) {
@@ -114,7 +115,7 @@ export function TerminalPage({ place: { machine, chain } }: { place: Place }) {
         <View style={[styles.strip, { borderBottomColor: c.hair }]}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabs}>
             {rows.map((one, i) => (
-              <Press key={one.id} role="tab" label={`${names[i]}${one.exited ? ", ended" : ""}`} state={{ selected: one === row }} onPress={() => pick(one.id)} onHold={() => end(one, names[i]!)} style={[styles.tab, { backgroundColor: one === row ? c.ctl2 : "transparent" }]}>
+              <Press key={one.id} role="tab" label={`${names[i]}${one.exited ? ", ended" : ""}`} state={{ selected: one === row }} onPress={() => pick(one.id)} onHold={() => end(one, names[i]!)} holds="Close it" style={[styles.tab, { backgroundColor: one === row ? c.ctl2 : "transparent" }]}>
                 <Words size={13.5} weight={one === row ? 600 : 400} tone={one === row ? "l1" : "l2"} numberOfLines={1}>{names[i]}</Words>
                 {one.exited ? <View style={[styles.dot, { backgroundColor: c.l3 }]} /> : null}
               </Press>
@@ -123,15 +124,15 @@ export function TerminalPage({ place: { machine, chain } }: { place: Place }) {
         </View>
       ) : null}
       {row ? <Shown key={row.id} ref={shows} machine={machine} row={row} name={name} own={own.current} onEnd={() => end({ ...row, exited: true }, name)} onCopy={(text) => acts.copy(text, "What it shows")} /> : (
-        <View style={styles.none} accessibilityLiveRegion="polite">
-          {not ? <Words tone="l2" line={22} style={styles.middle}>{not}</Words>
+        <View style={styles.none}>
+          {not ? <Words says tone="l2" line={22} style={styles.middle}>{not}</Words>
             : rows ? (
               <>
                 <Words tone="l2" line={22} style={styles.middle}>{folder ? `No terminal is open on ${on}.` : "This chat has no folder, where a terminal would work."}</Words>
                 {folder ? <Button main icon="plus" disabled={opens} onPress={() => void begin()}>{opens ? "Opening…" : `Open one in ${placeName(folder)}`}</Button> : null}
               </>
-            ) : why ? <><Words tone="l2" line={22} style={styles.middle}>{why}</Words><Button small icon="rotateCcw" onPress={() => void look()}>Try again</Button></>
-              : <Arc size={22} color={c.l3} />}
+            ) : why ? <><Words says tone="l2" line={22} style={styles.middle}>{why}</Words><Button small icon="rotateCcw" onPress={() => void look()}>Try again</Button></>
+              : <Arc size={22} color={c.l3} label="Reading" />}
         </View>
       )}
     </View>
@@ -176,8 +177,8 @@ function Shown({ machine, row, name, own, onEnd, onCopy, ref }: { machine: strin
   }, [terminal]);
   const { engine, why } = made;
   // The look it begins in: a change of it is told, and begins nothing anew.
-  const began = useRef(dark);
-  const page = useMemo(() => engine && pageOf(engine, began.current), [engine]);
+  const began = useRef({ dark, reads: useReader() });
+  const page = useMemo(() => engine && pageOf(engine, began.current.dark, began.current.reads), [engine]);
   useEffect(() => terminal.put({ look: lookOf(dark) }), [dark, terminal, round, now.stands === "joining"]);
   useEffect(() => { if (letters !== LETTERS.first) terminal.put({ letters }); }, [terminal, round]);
 
@@ -214,8 +215,8 @@ function Shown({ machine, row, name, own, onEnd, onCopy, ref }: { machine: strin
   return (
     <>
       {line && engine ? (
-        <View style={[styles.band, { borderBottomColor: c.hair }]} accessibilityLiveRegion="polite">
-          <Words size={13} tone="l2" style={styles.fill}>{line}</Words>
+        <View style={[styles.band, { borderBottomColor: c.hair }]} >
+          <Words says size={13} tone="l2" style={styles.fill}>{line}</Words>
           {chooses ? <Button small onPress={() => choose(false)}>Done</Button> : ended ? <Button small onPress={onEnd}>Close it</Button> : now.stands === "away" ? <Arc size={16} color={c.l3} /> : null}
         </View>
       ) : null}
@@ -235,8 +236,8 @@ function Shown({ machine, row, name, own, onEnd, onCopy, ref }: { machine: strin
               onFile={() => {}}
             />
           ) : (
-            <View style={styles.none} accessibilityLiveRegion="polite">
-              {why ? <><Words tone="l2" line={22} style={styles.middle}>{why}</Words><Button small icon="rotateCcw" onPress={read}>Try again</Button></> : <Arc size={22} color={c.l3} />}
+            <View style={styles.none}>
+              {why ? <><Words says tone="l2" line={22} style={styles.middle}>{why}</Words><Button small icon="rotateCcw" onPress={read}>Try again</Button></> : <Arc size={22} color={c.l3} label="Reading" />}
             </View>
           )}
           <View style={styles.edge} />
@@ -270,9 +271,9 @@ const styles = StyleSheet.create({
   whole: { flex: 1 },
   fill: { flex: 1, minWidth: 0 },
   head: { flexDirection: "row", alignItems: "center", gap: 9, paddingHorizontal: 14, paddingBottom: 8, borderBottomWidth: 1 },
-  strip: { height: 44, borderBottomWidth: 1 },
+  strip: { minHeight: 44, borderBottomWidth: 1 },
   tabs: { alignItems: "center", gap: 6, paddingHorizontal: 12 },
-  tab: { flexDirection: "row", alignItems: "center", gap: 7, height: 32, maxWidth: 180, paddingHorizontal: 12, borderRadius: 16 },
+  tab: { flexDirection: "row", alignItems: "center", gap: 7, minHeight: 32, maxWidth: 180, paddingHorizontal: 12, borderRadius: 16 },
   dot: { width: 6, height: 6, borderRadius: 3 },
   band: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 40, paddingHorizontal: 16, paddingVertical: 6, borderBottomWidth: 1 },
   none: { flex: 1, alignItems: "center", justifyContent: "center", gap: 16, padding: 40 },

@@ -65,10 +65,10 @@ export function DiffPage({ file, read, moves, whole, onAsk }: { file: Changed; r
       </View>
       {note && rows.length ? <View style={[styles.band, { backgroundColor: soft(c.fill, 0.16) }]}><Words size={13} tone="needs">{`The diff is ${note}`}</Words></View> : null}
       {rows.length ? <CodeList rows={rows} signs bottom={bottom + 24} /> : (
-        <View style={styles.none} accessibilityLiveRegion="polite">
-          {wrong ? <><Words tone="l2" line={22} style={styles.middle}>{wrong}</Words><Button small onPress={look}>Try again</Button></>
-            : said ? <Words tone="l2" line={22} style={styles.middle}>{note || nothing}</Words>
-            : <><Arc size={22} color={c.l3} /><Words size={14} tone="l3">Reading what changed…</Words></>}
+        <View style={styles.none}>
+          {wrong ? <><Words says tone="l2" line={22} style={styles.middle}>{wrong}</Words><Button small onPress={look}>Try again</Button></>
+            : said ? <Words says tone="l2" line={22} style={styles.middle}>{note || nothing}</Words>
+            : <><Arc size={22} color={c.l3} /><Words says size={14} tone="l3">Reading what changed…</Words></>}
         </View>
       )}
     </View>

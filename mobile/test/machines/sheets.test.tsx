@@ -104,7 +104,7 @@ it("scans a code, says who answers, and pairs once told to", async () => {
   says("This phone does everything there that you can");
   // Learned as its line came up.
   expect(button("On the network, 10.0.0.2")).toBeSelected();
-  expect(button("On your tailnet, pc.tail.ts.net")).toBeOnTheScreen();
+  expect(screen.getByLabelText("On your tailnet, pc.tail.ts.net")).toBeOnTheScreen();
   expect(screen.queryByText(/on its own network alone/)).toBeNull();
   await press("Done");
   await settle();
@@ -249,8 +249,8 @@ it("lists its machines with how they stand, and forgets one on a second word", a
   await press("More about Main PC");
   await laid();
   says("Does everything there that you can");
-  expect(button("From anywhere, Through your home's router")).toBeOnTheScreen();
-  expect(button("From anywhere, home.example.net")).toBeOnTheScreen();
+  expect(screen.getByLabelText("From anywhere, Through your home's router")).toBeOnTheScreen();
+  expect(screen.getByLabelText("From anywhere, home.example.net")).toBeOnTheScreen();
   await press("Forget it…");
   says("Forget Main PC?");
   expect(there.transport.forget).not.toHaveBeenCalled();

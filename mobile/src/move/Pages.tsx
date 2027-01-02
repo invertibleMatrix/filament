@@ -5,6 +5,7 @@ import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { GestureDetector, GestureStateManager, usePanGesture } from "react-native-gesture-handler";
 import Animated, { cancelAnimation, useAnimatedReaction, useAnimatedStyle, useSharedValue, withSpring, type SharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors, useLook } from "../look/Look";
 import { useBack } from "./back";
 import { hiddenUnless } from "./covered";
@@ -150,7 +151,7 @@ function Page({ i, width, here, children }: { i: number; width: number; here: bo
   return (
     <Animated.View style={[styles.page, { backgroundColor: i <= HOME ? c.bar : c.bg }, slide]} {...hiddenUnless(here)}>
       {i > 0 ? <Edge /> : null}
-      <Front here={here} again={back}>{children}</Front>
+      <Between><Front here={here} again={back}>{children}</Front></Between>
       <Animated.View style={[styles.shade, shade]} />
     </Animated.View>
   );
@@ -163,7 +164,13 @@ function Dock({ width, here, children }: { width: number; here: boolean; childre
     if (gone >= 1) return { opacity: 0, transform: [{ translateX: width * 2 }] };
     return { opacity: 1 - gone * 0.9, transform: [{ translateX: -gone * PARALLAX * width }] };
   });
-  return <Animated.View style={[styles.dock, slide]} pointerEvents="box-none" {...hiddenUnless(here)}>{children}</Animated.View>;
+  return <Animated.View style={[styles.dock, slide]} pointerEvents="box-none" {...hiddenUnless(here)}><Between low>{children}</Between></Animated.View>;
+}
+
+/** What a page holds keeps clear of the camera and the round corners of a phone that lies on its side. Its ground does not. `low`: as high as what it holds. */
+export function Between({ low = false, children }: { low?: boolean; children: ReactNode }) {
+  const { left, right } = useSafeAreaInsets();
+  return <View pointerEvents="box-none" style={[low ? null : styles.between, { marginLeft: left, marginRight: right }]}>{children}</View>;
 }
 
 /** The hairline and the shadow a page throws on the one it lies over. A gradient: it costs nothing to move. */
@@ -179,6 +186,7 @@ export function Edge() {
 
 const styles = StyleSheet.create({
   row: { flex: 1, overflow: "hidden" },
+  between: { flex: 1 },
   page: { ...StyleSheet.absoluteFill },
   dock: { position: "absolute", left: 0, right: 0, bottom: 0 },
   shade: { ...StyleSheet.absoluteFill, backgroundColor: "#000", pointerEvents: "none" },
