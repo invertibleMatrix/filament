@@ -66,6 +66,7 @@ it.each<[string, Event[], string[]]>([
   ["an agent sent off", [{ type: "subagent-dispatch", agentId: "sa_1", description: "Look at the tests" }], ["(cornerUpRight) You sent Agent “Look at the tests” off"]],
   ["an agent back", [{ type: "subagent-arrival", agentId: "sa_1", description: "Look at the tests", status: "done", ms: 9000 }], ["(check) Agent “Look at the tests” reported — the main agent reads it at its next step · 9s"]],
   ["an agent back with nothing", [{ type: "subagent-arrival", agentId: "sa_1", description: "Look", status: "failed", error: "It lost its line" }], [expect.stringMatching(/^\(warning\) .*“Look”.*\[why: It lost its line\]$/) as unknown as string]],
+  ["an agent back with an answer that waits for the person", [{ type: "subagent-arrival", agentId: "sa_1", description: "Look", status: "done", delivery: "held" }], ["(check) Agent “Look” reported — its report was kept for you"]],
   ["one put in the background", [{ type: "subagent-detached", agentId: "sa_1", report: true }], [expect.stringMatching(/^\(cornerDownRight\) You sent .* to the background/) as unknown as string]],
   ["what it read of an agent's changes", [{ type: "subagent-report", agentId: "sa_1", kind: "applied", description: "Look" }], ["(cornerDownRight) The main agent read here that you applied the changes of “Look”"]],
   ["a task that ended", [{ type: "subagent-report", agentId: "", kind: "task", task: "t1", state: "done", description: "Parse the file" }], ["(check) Task “Parse the file” is done"]],

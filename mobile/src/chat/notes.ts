@@ -38,7 +38,7 @@ export function markNote(m: any, between: boolean): Note {
   }
   const { words, facts } = arrivalSaid(m);
   const status = m.status || "done";
-  return { icon: status === "done" ? "check" : "warning", tone: toneOf(statusTone(status)), words: `${words}${m.deliver === false ? "" : arrivalWhere(m, between)}`, facts: facts.join(" · "), ...(m.error ? { under: String(m.error), called: "why" } : {}) };
+  return { icon: status === "done" ? "check" : "warning", tone: toneOf(statusTone(status)), words: `${words}${m.delivery === "held" ? " — its report was kept for you" : arrivalWhere(m, between)}`, facts: facts.join(" · "), ...(m.error ? { under: String(m.error), called: "why" } : {}) };
 }
 
 /** A row between turns; null for one that says nothing here. `divider`: who answers now is said beside it. */

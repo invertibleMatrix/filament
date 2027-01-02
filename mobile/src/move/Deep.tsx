@@ -1,7 +1,7 @@
 // Pages that lie over all the others: a machine's settings, the whole of one agent's card. Each slides in from the
 // right over the one before it, and goes with Back or a swipe.
 import { createContext, use, useCallback, useMemo, useRef, useState, type ReactNode } from "react";
-import { StyleSheet, useWindowDimensions } from "react-native";
+import { Keyboard, StyleSheet, useWindowDimensions } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, { cancelAnimation, useAnimatedReaction, useAnimatedStyle, useSharedValue, withSpring, type SharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
@@ -42,6 +42,8 @@ export function DeepPages({ children }: { children: ReactNode }) {
     });
   }, [cut, depth]);
   const open = useCallback((page: ReactNode, edge = false) => {
+    // What is typed from here on is no longer for the page below.
+    Keyboard.dismiss();
     const id = ++next.current;
     setLayers((was) => [...was.slice(0, staying), { id, page, edge }]);
     rest(staying + 1);
